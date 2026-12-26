@@ -163,12 +163,14 @@ fn pose(m: &Motion) -> Pose {
     let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 - top * 0.12 + down * 0.1;
     let twist = Quat::from_rotation_y(sin * mix(0.08, 0.16) * step);
     let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
+    // Curling up shortens the back.
+    let curl = 1.0 - m.tuck * 0.35;
     let upper = joint(hips, tilt * Quat::from_rotation_x(lean) * twist);
-    let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, y - HIPS, z));
+    let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, (y - HIPS) * curl, z));
 
     let thighs = [0, 1].map(|i| {
         let side = i as f32 * 2.0 - 1.0;
-        joint(hips + Vec3::new(1.9 * side, 0.4, 0.0), Quat::from_rotation_x(legs[i].0))
+        joint(hips + Vec3::new(1.9 * side, 0.4, m.tuck * -2.6), Quat::from_rotation_x(legs[i].0))
     });
     let shins = [0, 1].map(|i| {
         joint(thighs[i].transform_point(Vec3::NEG_Y * THIGH), Quat::from_rotation_x(legs[i].0 - legs[i].1))
@@ -200,13 +202,13 @@ fn pose(m: &Motion) -> Pose {
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
     Pose {
-        torso: joint(above(0.0, HIPS, 0.0), upper.rotation),
+        torso: joint(above(0.0, HIPS, 0.0), upper.rotation).with_scale(Vec3::new(1.0, curl, 1.0 + m.tuck * 0.15)),
         thighs,
         shins,
         arms: [left, right],
         cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation * Quat::from_rotation_x(stream * (1.0 - m.tuck) - lean * 0.6))
-            .with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
-        head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 5.0, -0.3), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.3)),
+            .with_scale(Vec3::new(1.0, 1.0 - m.tuck * 0.4, 1.0)),
+        head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 1.5, -0.3 - m.tuck * 2.5), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
         staff: joint(hand, held),
     }
 }
@@ -223,6 +225,14 @@ fn lowest(pose: &Pose, turn: Quat) -> f32 {
 fn ramp(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Share of a roll's full turn done after `t` of its time: it leans into the turn, then keeps
+/// an even pace, as fast as the ground passes under it.
+fn turned_over(t: f32) -> f32 {
+    let t = ((t - 0.04) / 0.8).clamp(0.0, 1.0);
+    let even = t + (t * TAU).sin() * -0.05;
+    even.clamp(0.0, 1.0)
 }
 
 fn animate(
@@ -265,9 +275,10 @@ fn animate(
         hero.crouch *= (-9.0 * dt).exp();
 
         let rolled = if body.roll > 0.0 { 1.0 - body.roll / ROLL_TIME } else { 0.0 };
-        let tuck = ramp(0.0, 0.22, rolled) * (1.0 - ramp(0.7, 1.0, rolled));
-        if rolled > 0.8 {
-            hero.crouch = hero.crouch.max(ramp(0.8, 1.0, rolled) * 0.7);
+        // Dive, roll over the back, then come up through a crouch.
+        let tuck = ramp(0.02, 0.32, rolled) * (1.0 - ramp(0.6, 1.0, rolled));
+        if rolled > 0.6 {
+            hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
         let pose = pose(&Motion {
             time: time.elapsed_secs(),
@@ -287,7 +298,7 @@ fn animate(
         let stretch = hero.air * (body.velocity.y / 8.0).abs().min(1.0) * 0.1 - hero.crouch * 0.14;
         root.scale = Vec3::new(1.0 - stretch * 0.5, 1.0 + stretch, 1.0 - stretch * 0.5);
         if rolled > 0.0 {
-            let turn = Quat::from_rotation_x(-TAU * ramp(0.02, 0.9, rolled));
+            let turn = Quat::from_rotation_x(-TAU * turned_over(rolled));
             let middle = Vec3::Y * 10.0;
             let along = root.rotation * (middle - turn * middle).with_y(0.0);
             root.translation += (along - Vec3::Y * lowest(&pose, turn)) * UNIT;

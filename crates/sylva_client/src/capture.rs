@@ -87,7 +87,6 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 }
 
 const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump"];
-const SHOTS: u32 = 10;
 
 fn act(
     mut commands: Commands,
@@ -125,7 +124,7 @@ fn act(
     let every = if matches!(*name, "roll" | "jump") { 4 } else { 3 };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == SHOTS {
+        if shot == if *name == "roll" { 14 } else { 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;

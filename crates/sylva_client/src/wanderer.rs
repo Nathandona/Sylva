@@ -59,6 +59,10 @@ pub fn torso() -> Assembly {
         let (x, z) = (p.x as f32 - 9.0, p.z as f32 - 7.5);
         let flare = (8 - p.y) as f32 * 0.24;
         let r = rounded(Vec3::new(x, 0.0, z), Vec3::new(5.7 + flare, 1.0, 4.4 + flare));
+        // Trousers fill the top of it.
+        if r < 0.8 && p.y > 4 {
+            return Some(Mat::Ink);
+        }
         let split = p.y < 7 && (x.abs() < 1.0 && z < 0.0 || z.abs() < 0.6);
         (r < 1.0 && r > 0.72 && !split).then_some(if p.y == 0 { Mat::ClothLight } else { Mat::Cloth })
     });

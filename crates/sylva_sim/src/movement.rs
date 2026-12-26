@@ -10,9 +10,10 @@ use sylva_worldgen::{
 
 const WALK: f32 = 4.2;
 const RUN: f32 = 7.4;
-const ROLL_SPEED: f32 = 9.5;
-pub const ROLL_TIME: f32 = 0.55;
-const ROLL_REST: f32 = 0.22;
+/// Speed when diving into a roll, and when getting back up.
+const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
+pub const ROLL_TIME: f32 = 0.8;
+const ROLL_REST: f32 = 0.12;
 const JUMP: f32 = 8.2;
 /// Rising is light and falling is heavy, so a jump does not float.
 const GRAVITY_UP: f32 = 26.0;
@@ -51,8 +52,8 @@ fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
 
     let current = body.velocity.xz();
     let speed = if body.roll > 0.0 {
-        // Fast at first, slower when getting back up.
-        body.forward() * ROLL_SPEED * (0.55 + 0.45 * body.roll / ROLL_TIME)
+        let (dive, rise) = ROLL_SPEED;
+        body.forward() * (rise + (dive - rise) * body.roll / ROLL_TIME)
     } else {
         if walk.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(walk), 14.0 * dt);
