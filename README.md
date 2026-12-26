@@ -27,7 +27,7 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 |---|---|
 | Move | WASD (ZQSD on a French keyboard) |
 | Run | Left Shift |
-| Jump | Space |
+| Jump | Space (hold it to jump higher) |
 | Roll | Left Ctrl or C |
 | Zoom | Mouse wheel |
 

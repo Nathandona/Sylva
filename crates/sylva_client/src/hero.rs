@@ -22,11 +22,15 @@ impl Plugin for HeroPlugin {
 pub struct Hero {
     /// Where the feet are, without the bounce of the animation. The camera follows this.
     pub feet: Vec3,
+    /// Height the camera uses. It trails behind, so that a jump is seen to rise.
+    pub eye: f32,
     stride: f32,
     pace: f32,
     yaw: f32,
     bank: f32,
     air: f32,
+    /// 1 at full speed upwards, -1 downwards.
+    rising: f32,
     /// Fastest fall since leaving the ground, to land harder from higher.
     fall: f32,
     /// How far the knees are bent, 0 to 1.
@@ -189,7 +193,7 @@ fn spawn(
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, fall: 0.0, crouch: 0.0 },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0 },
             Transform::from_translation(at),
             Visibility::default(),
         ))
@@ -238,6 +242,9 @@ fn joint(at: Vec3, rotation: Quat) -> Transform {
 fn pose(m: &Motion) -> Pose {
     let mix = |walk: f32, run: f32| walk + (run - walk) * m.running;
     let grounded = 1.0 - m.air;
+    // Push off, gather at the top, then reach for the ground.
+    let (up, down) = (m.rising.max(0.0), (-m.rising).max(0.0));
+    let top = m.air * (1.0 - up - down);
     let (sin, cos) = m.stride.sin_cos();
     let step = m.moving * grounded * (1.0 - m.tuck);
     let breath = (m.time * 1.8).sin();
@@ -249,7 +256,7 @@ fn pose(m: &Motion) -> Pose {
     let hips = Vec3::new(0.0, 5.5 + hop - drop, 0.0);
 
     // Everything above the hips leans and turns together.
-    let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 + m.air * 0.05;
+    let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 - top * 0.12 + down * 0.1;
     let twist = Quat::from_rotation_y(sin * mix(0.1, 0.2) * step);
     let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
     let upper = joint(hips + Vec3::Y * rise, tilt * Quat::from_rotation_x(lean) * twist);
@@ -258,15 +265,18 @@ fn pose(m: &Motion) -> Pose {
     // A foot swings back along the ground and is lifted on its way forward.
     let leg = |side: f32| {
         let (sin, cos) = (sin * -side, cos * -side);
-        let swing = sin * mix(0.62, 1.0) * step + m.air * side * (0.45 + m.rising * 0.25) + m.tuck * 1.9;
-        let lift = cos.max(0.0) * mix(1.1, 2.0) * step + m.air * 1.2 + m.tuck * 1.5;
+        let swing = sin * mix(0.62, 1.0) * step + m.tuck * 1.9
+            // Running, a jump is a long stride. On the spot, both knees come up.
+            + m.moving * side * (up * 0.7 + top * 0.95 + down * 0.35)
+            + (1.0 - m.moving) * (up * -0.15 + top * 0.8 + down * 0.25);
+        let lift = cos.max(0.0) * mix(1.1, 2.0) * step + top * 2.4 + down * 0.4 + m.tuck * 1.5;
         let hip = Vec3::new(2.2 * side, 6.0 + hop - drop + lift * 0.6, -0.4 * lift);
         joint(hip, Quat::from_rotation_x(swing)).with_scale(Vec3::new(1.0, 1.0 - drop / 6.0, 1.0))
     };
 
     // Free arm: against the leg of its side. It lifts for balance in the air.
     let left_swing = sin * -mix(0.55, 1.0) * step + mix(0.0, 0.25) * step + m.tuck * 1.7;
-    let left_out = -0.16 - breath * 0.015 - m.air * 0.9 * (1.0 - m.tuck);
+    let left_out = -0.16 - breath * 0.015 - (up * 0.3 + top * 0.8 + down * 1.5) * (1.0 - m.tuck);
     let left = joint(
         above(-5.6, 14.2, 0.0),
         upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing),
@@ -276,7 +286,7 @@ fn pose(m: &Motion) -> Pose {
     let reach = Vec3::new(0.78, -0.42, -0.5)
         .lerp(Vec3::new(0.72, -0.66, -0.12), m.running * m.moving)
         .lerp(Vec3::new(0.25, -0.5, -0.8), m.tuck)
-        + Vec3::new(0.0, m.air * 0.25, sin * mix(0.16, 0.3) * step);
+        + Vec3::new(0.0, top * 0.25 + down * 0.55, sin * mix(0.16, 0.3) * step);
     let right = joint(above(5.6, 14.2, 0.0), upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize()));
     let hand = right.transform_point(Vec3::new(0.0, -6.5, 0.0));
     let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
@@ -286,7 +296,7 @@ fn pose(m: &Motion) -> Pose {
     let held = upright.slerp(carried, (m.running * m.moving).max(m.air * 0.5)).slerp(across, m.tuck);
 
     let flap = (m.time * mix(6.0, 11.0)).sin() * 0.05 * m.moving + (m.time * 1.3).sin() * 0.015;
-    let stream = -mix(0.2, 0.62) * m.moving - m.air * (0.25 - m.rising * 0.35) + flap;
+    let stream = -mix(0.2, 0.62) * m.moving + up * 0.12 - top * 0.25 - down * 0.75 + flap;
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
     Pose {
@@ -329,15 +339,22 @@ fn animate(
         let height = hero.feet.y + gap * if body.grounded && gap.abs() < 1.0 { ease(18.0) } else { 1.0 };
         hero.feet = at.with_y(height);
 
+        hero.eye += (height - hero.eye) * ease(if body.grounded { 12.0 } else { 6.0 });
+
         let speed = body.velocity.xz().length();
         hero.pace += (speed - hero.pace) * ease(12.0);
         // Steps per second grow less than speed does: running also takes longer steps.
         hero.stride = (hero.stride + (hero.pace * 0.5).min(1.05 + hero.pace * 0.25) * TAU * dt) % TAU;
+        if hero.air > 0.8 {
+            // Land on the leg that is in front.
+            hero.stride = 0.75 * TAU;
+        }
         let turned = (body.yaw - hero.yaw + PI).rem_euclid(TAU) - PI;
         hero.yaw = body.yaw;
         let bank = (turned / dt.max(0.001) * hero.pace * 0.006).clamp(-0.22, 0.22);
         hero.bank += (bank - hero.bank) * ease(8.0);
-        hero.air += (if body.grounded { 0.0 } else { 1.0 } - hero.air) * ease(16.0);
+        hero.air += (if body.grounded { 0.0 } else { 1.0 } - hero.air) * ease(24.0);
+        hero.rising += ((body.velocity.y / 7.0).clamp(-1.0, 1.0) - hero.rising) * ease(20.0);
         if body.grounded {
             hero.crouch = hero.crouch.max((-hero.fall - 3.0).max(0.0) / 7.0).min(1.0);
             hero.fall = 0.0;
@@ -358,13 +375,16 @@ fn animate(
             running: ramp(4.4, 7.2, hero.pace),
             bank: hero.bank,
             air: hero.air,
-            rising: (body.velocity.y / 7.0).clamp(-1.0, 1.0),
+            rising: hero.rising,
             crouch: hero.crouch,
             tuck,
         });
 
         root.translation = hero.feet;
         root.rotation = Quat::from_rotation_y(body.yaw);
+        // Longer when fast in the air, flatter on impact.
+        let stretch = hero.air * (body.velocity.y / 8.0).abs().min(1.0) * 0.1 - hero.crouch * 0.14;
+        root.scale = Vec3::new(1.0 - stretch * 0.5, 1.0 + stretch, 1.0 - stretch * 0.5);
         if rolled > 0.0 {
             let turn = Quat::from_rotation_x(-TAU * ramp(0.02, 0.9, rolled));
             let middle = Vec3::Y * 9.0;

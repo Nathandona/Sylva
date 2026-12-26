@@ -120,6 +120,7 @@ fn act(
     let warm = 24;
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
+    intent.jump_held = *name == "jump";
     let every = if matches!(*name, "roll" | "jump") { 4 } else { 3 };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;

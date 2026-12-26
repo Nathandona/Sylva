@@ -40,6 +40,8 @@ pub struct Intent {
     pub run: bool,
     /// Presses stay set until a tick has used them, so none is lost between ticks.
     pub jump: bool,
+    /// The jump key is still down: letting go early makes a lower jump.
+    pub jump_held: bool,
     pub roll: bool,
 }
 
@@ -53,6 +55,10 @@ pub struct Body {
     /// Heading in radians, 0 looks towards -z.
     pub yaw: f32,
     pub grounded: bool,
+    /// Seconds left in which a jump is still allowed after leaving the ground.
+    pub footing: f32,
+    /// Seconds left in which a jump asked for too early still counts.
+    pub jump_asked: f32,
     /// Seconds left in the current roll.
     pub roll: f32,
     pub roll_rest: f32,
@@ -66,6 +72,8 @@ impl Body {
             velocity: Vec3::ZERO,
             yaw: 0.0,
             grounded: true,
+            footing: 0.0,
+            jump_asked: 0.0,
             roll: 0.0,
             roll_rest: 0.0,
         }

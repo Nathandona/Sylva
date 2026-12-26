@@ -112,6 +112,7 @@ fn command_hero(keys: Res<ButtonInput<KeyCode>>, orbit: Res<Orbit>, mut players:
         }
         intent.walk = walk.clamp_length_max(1.0);
         intent.run = keys.pressed(KeyCode::ShiftLeft);
+        intent.jump_held = keys.pressed(KeyCode::Space);
         intent.jump |= keys.just_pressed(KeyCode::Space);
         intent.roll |= keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC);
     }
@@ -126,7 +127,7 @@ fn follow(
 ) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
     let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
-    let shoulder = hero.feet + Vec3::Y * 1.55 + rotation * Vec3::X * 0.35;
+    let shoulder = hero.feet.with_y(hero.eye) + Vec3::Y * 1.55 + rotation * Vec3::X * 0.35;
     let back = rotation * Vec3::Z;
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.

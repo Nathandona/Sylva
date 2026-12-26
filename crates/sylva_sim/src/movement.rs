@@ -13,8 +13,15 @@ const RUN: f32 = 7.4;
 const ROLL_SPEED: f32 = 9.5;
 pub const ROLL_TIME: f32 = 0.55;
 const ROLL_REST: f32 = 0.22;
-const JUMP: f32 = 7.6;
-const GRAVITY: f32 = 22.0;
+const JUMP: f32 = 8.2;
+/// Rising is light and falling is heavy, so a jump does not float.
+const GRAVITY_UP: f32 = 26.0;
+const GRAVITY_CUT: f32 = 52.0;
+const GRAVITY_DOWN: f32 = 38.0;
+const TOP_FALL: f32 = 24.0;
+/// How late or how early a jump may be pressed around leaving or touching the ground.
+const LATE_JUMP: f32 = 0.1;
+const EARLY_JUMP: f32 = 0.12;
 const RADIUS: f32 = 0.32;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
@@ -51,17 +58,26 @@ fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
             body.yaw = turn_towards(body.yaw, heading(walk), 14.0 * dt);
         }
         let target = walk * if intent.run { RUN } else { WALK };
-        let grip = if body.grounded { 14.0 } else { 3.5 };
+        let grip = if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
     body.velocity.x = speed.x;
     body.velocity.z = speed.y;
 
-    if intent.jump && body.grounded && body.roll == 0.0 {
+    body.footing = if body.grounded { LATE_JUMP } else { (body.footing - dt).max(0.0) };
+    body.jump_asked = if intent.jump { EARLY_JUMP } else { (body.jump_asked - dt).max(0.0) };
+    if body.jump_asked > 0.0 && body.footing > 0.0 && body.roll == 0.0 {
         body.velocity.y = JUMP;
         body.grounded = false;
+        body.footing = 0.0;
+        body.jump_asked = 0.0;
     }
-    body.velocity.y -= GRAVITY * dt;
+    let gravity = match body.velocity.y {
+        v if v <= 0.0 => GRAVITY_DOWN,
+        _ if intent.jump_held => GRAVITY_UP,
+        _ => GRAVITY_CUT,
+    };
+    body.velocity.y = (body.velocity.y - gravity * dt).max(-TOP_FALL);
 
     // One axis at a time, so walls let you slide along them.
     for axis in [Vec2::X, Vec2::Y] {
@@ -147,15 +163,35 @@ mod tests {
         let world = Clearing::new(7);
         let mut body = Body::new(world.spawn);
         let start = body.at.y;
+        let mut leap = |jump_held| {
+            advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &world, DT);
+            assert!(!body.grounded);
+            let mut top = start;
+            for _ in 0..90 {
+                advance(&mut body, &Intent { jump_held, ..Default::default() }, &world, DT);
+                top = top.max(body.at.y);
+            }
+            assert!(body.grounded && (body.at.y - start).abs() < 0.01);
+            top - start
+        };
+        let (long, short) = (leap(true), leap(false));
+        assert!(long > 1.0, "only {long} m high");
+        assert!(short > 0.4 && short < long * 0.7, "a tap gives {short} m, holding {long} m");
+    }
+
+    #[test]
+    fn a_jump_pressed_just_before_landing_counts() {
+        let world = Clearing::new(7);
+        let mut body = Body::new(world.spawn);
+        body.at.y += 0.1;
+        body.grounded = false;
         advance(&mut body, &Intent { jump: true, ..Default::default() }, &world, DT);
-        assert!(!body.grounded);
-        let mut top = start;
-        for _ in 0..90 {
+        assert!(!body.grounded && body.velocity.y < 0.0);
+        let jumped = (0..7).any(|_| {
             advance(&mut body, &Intent::default(), &world, DT);
-            top = top.max(body.at.y);
-        }
-        assert!(top - start > 1.0);
-        assert!(body.grounded && (body.at.y - start).abs() < 0.01);
+            body.velocity.y > 0.0
+        });
+        assert!(jumped);
     }
 
     #[test]
