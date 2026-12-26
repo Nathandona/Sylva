@@ -1,7 +1,7 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
-use crate::{hero::Hero, look::Sky};
-use sylva_sim::{Body, fight::{Fighter, Side, Vitals}};
+use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}};
+use sylva_sim::{Body, arms::Seed, fight::{Fighter, Side, Vitals}};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -52,6 +52,7 @@ fn spawn(mut commands: Commands) {
         Camera3d::default(),
         // The palette is chosen by eye, so colours reach the screen untouched.
         Tonemapping::None,
+        flashes([Vec4::ZERO; MAX_FLASHES]),
         Msaa::Sample4,
         // Crisp edges suit flat light, and they are the cheapest.
         ShadowFilteringMethod::Hardware2x2,
@@ -185,6 +186,13 @@ fn command_hero(
         intent.jump_held = keys.pressed(KeyCode::Space);
         intent.jump |= keys.just_pressed(KeyCode::Space);
         intent.attack |= keys.just_pressed(KeyCode::KeyJ) || clicked(MouseButton::Left);
+        intent.heavy_held = keys.pressed(KeyCode::KeyK) || (mouse && buttons.pressed(MouseButton::Right));
+        intent.look = Some(Vec2::new(-sin, -cos));
+        for (key, seed) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().zip(Seed::ALL) {
+            if keys.just_pressed(key) {
+                intent.plant = Some(seed);
+            }
+        }
         intent.heavy |= keys.just_pressed(KeyCode::KeyK) || clicked(MouseButton::Right);
         intent.face = foe.map(|foe| (foe.at - body.at).xz().normalize_or(body.forward()));
         intent.roll |= keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC);

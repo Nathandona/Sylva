@@ -81,7 +81,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: 
         if ahead.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
-        let target = walk * if intent.run { gait.run } else { gait.walk };
+        let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace;
         let grip = if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };

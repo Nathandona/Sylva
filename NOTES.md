@@ -20,11 +20,13 @@ In order. Each step should be playable before the next one starts.
 - [x] Impact: short freeze, knockback, particles, camera shake
 - [x] Death and return to a safe place
 - [x] Health and stamina bars, bodies that break into voxels
-- [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `fight.rs` and at the top of `foe.rs`)
+- [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `arms.rs` and at the top of `foe.rs`)
+- [x] The mage: bolts, roots, a push, and three seeds to try (Frost, Thorn, Bloom)
 - [ ] Basic sounds
 - [ ] Gamepad
 
 ### 3. Reasons to continue
+- [ ] Seeds dropped by enemies (keys 1 to 3 plant them for free until then)
 - [ ] Loot on the ground, inventory, equipment that shows on the hero
 - [ ] Levels and a few skills
 - [ ] 3 or 4 enemies that fight differently, and one boss
@@ -54,6 +56,33 @@ In order. Each step should be playable before the next one starts.
 - [ ] Builds for Windows and Linux, and testers other than Nathan
 - [ ] Co-op
 - [ ] Steam page and trailer
+
+## Plan for the classes
+Decided on 2026-12-26 unless marked as open.
+- **The weapon is the class, and nobody is stuck.** Pick up a staff and you are a mage. Each weapon has its own mastery that grows with use.
+- **Seeds change how a weapon behaves**, up to three at a time. The same seed acts differently on each weapon. Finding them is what makes adventures differ.
+- **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows. Reset at a heart-tree. Only once changing seeds is fun by itself.
+- **Healing is a seed (Bloom) for now.** The healer class comes with co-op.
+
+| Weapon | Class | What sets it apart | When |
+|---|---|---|---|
+| Staff | Mage | Controls space from medium range | now |
+| Daggers | Assassin | Dashes, strikes from behind | second |
+| Sword and shield | Knight | Blocks and parries | later |
+| Dual swords | Blade dancer | Faster the longer it hits without being hit | later |
+| Bow | Hunter | Long range, charged shots, weak spots | later |
+| Bell or flute | Healer | Heals and strengthens, sound waves that push | with co-op |
+
+| Seed | Staff | Daggers | Sword and shield |
+|---|---|---|---|
+| Frost | Shots slow, roots hold | Dash leaves ice | Parry freezes the attacker |
+| Thorn | Shots and roots split in three | Cuts bleed | Block hurts the attacker |
+| Bloom | Hits heal, roots leave a healing patch | Strike from behind heals | Perfect parry heals |
+| Ember | Shots explode | Kills set off a blast | Charge leaves fire |
+
+Open: carry two weapons and swap at any time, or only at heart-trees? On death, drop the seeds that are not planted?
+
+Order: mage, sound, two more enemies and a boss, loot and saving, daggers, endless world and sea of clouds, other weapons one at a time, co-op with the healer.
 
 ## Ideas
 - **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.

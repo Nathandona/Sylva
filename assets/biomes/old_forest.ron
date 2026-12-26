@@ -51,5 +51,8 @@
         hair: "#5a3f45",
         cloth_light: "#7fb0c4",
         ember: "#ff5630",
+        sprout: "#d9f27c",
+        ice: "#c4f0f7",
+        petal: "#ffb7c4",
     ),
 )

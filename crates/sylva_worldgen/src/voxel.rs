@@ -31,15 +31,19 @@ pub enum Mat {
     ClothLight,
     /// Burns inside enemies. Shines like `Glow`.
     Ember,
+    /// Living light, frozen light and blossom: the magic of seeds. They shine too.
+    Sprout,
+    Ice,
+    Petal,
 }
 
 impl Mat {
     #[rustfmt::skip]
-    pub const ALL: [Mat; 25] = [
+    pub const ALL: [Mat; 28] = [
         Mat::Moss, Mat::MossDark, Mat::Path, Mat::Earth, Mat::Bark, Mat::BarkDark, Mat::LeafLight, Mat::LeafMid,
         Mat::LeafDark, Mat::Ochre, Mat::Rock, Mat::RockDark, Mat::Water, Mat::Grass, Mat::Bamboo, Mat::Cinnabar,
         Mat::CinnabarDark, Mat::Glow, Mat::Skin, Mat::Ink, Mat::Cloth, Mat::Flower, Mat::Hair, Mat::ClothLight,
-        Mat::Ember,
+        Mat::Ember, Mat::Sprout, Mat::Ice, Mat::Petal,
     ];
 }
 

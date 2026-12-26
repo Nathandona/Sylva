@@ -5,6 +5,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Player, SimSystems,
+    arms::{Seed, Seeds},
     fight::{Fighter, Side, Struck},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -28,14 +29,29 @@ pub struct Edge {
     last: Option<(Vec3, Vec3)>,
 }
 
-#[derive(Component)]
-struct Chip {
-    speed: Vec3,
-    weight: f32,
-    age: f32,
-    life: f32,
-    size: Vec3,
-    floor: f32,
+#[derive(Component, Default)]
+pub struct Chip {
+    pub speed: Vec3,
+    pub weight: f32,
+    pub age: f32,
+    pub life: f32,
+    pub size: Vec3,
+    pub floor: f32,
+}
+
+/// Colours of the light that seeds give to magic.
+pub fn shades(seeds: Seeds) -> Vec<Mat> {
+    let mut out = vec![Mat::Glow, Mat::Sprout];
+    if seeds.has(Seed::Frost) {
+        out = vec![Mat::Ice, Mat::Flower];
+    }
+    if seeds.has(Seed::Thorn) {
+        out.push(Mat::LeafMid);
+    }
+    if seeds.has(Seed::Bloom) {
+        out.push(Mat::Petal);
+    }
+    out
 }
 
 /// One voxel of each material that flies around.
@@ -73,11 +89,11 @@ fn burst(
     for hit in news.read() {
         let Ok((victim, wounded)) = fighters.get(hit.victim) else { continue };
         let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player)| player == Some(&Player(0)));
-        let strong = hit.attack.is_heavy() || hit.deadly;
+        let strong = hit.attack.blow().breaks || hit.deadly;
         if wounded == Some(&Player(0)) {
             orbit.shake = 1.0;
         } else if struck_by_me {
-            orbit.shake = orbit.shake.max(if strong { 0.8 } else { 0.3 });
+            orbit.shake = orbit.shake.max(if strong { 0.8 } else if hit.attack.blow().staggers { 0.35 } else { 0.12 });
         }
         let mats = match victim.side {
             Side::Foes => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
@@ -101,6 +117,16 @@ fn burst(
             let speed = towards * (1.5 + dice(4) * 3.5) + around * 2.4;
             let size = Vec3::splat(0.035 + dice(5) * 0.06);
             throw(mats[i % 4], speed, 12.0, 0.45 + dice(6) * 0.5, size, Quat::from_euler(EulerRot::XYZ, dice(7) * TAU, dice(8) * TAU, 0.0));
+        }
+        // Magic leaves its own light behind.
+        if victim.side == Side::Foes {
+            let shades = shades(hit.seeds);
+            for i in 0..if strong { 18 } else { 9 } {
+                *count = (*count + 1) % 100_000;
+                let dice = |salt: i32| hash(*count, salt, 57) - 0.5;
+                let speed = Vec3::new(dice(1), dice(2) + 0.2, dice(3)) * 7.0 + towards * 1.5;
+                throw(shades[i % shades.len()], speed, 3.0, 0.35 + dice(4) * 0.3, Vec3::splat(0.07 + dice(5) * 0.05), Quat::IDENTITY);
+            }
         }
         // A short star where it landed.
         for i in 0..7 {

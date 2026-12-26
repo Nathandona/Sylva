@@ -21,6 +21,9 @@ A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to t
 ## The hollow
 The first enemy: a dead stump that walks on its roots, with arms too long for it. Its mask is pale wood with one cinnabar stroke, and an ember burns where its heart was. The ember swells before it strikes: that is the warning, so nothing else may do the same.
 
+## Magic
+Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom. Planted seeds circle the crook.
+
 ## Bars and marks
 Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.
 

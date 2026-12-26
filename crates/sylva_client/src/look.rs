@@ -13,6 +13,7 @@ use std::{fs, path::PathBuf, time::SystemTime};
 
 const BIOME: &str = "biomes/old_forest.ron";
 pub const MAX_GLOWS: usize = 8;
+pub const MAX_FLASHES: usize = 3;
 /// Render layer seen by the sun but not by the camera.
 pub const SUN_ONLY: usize = 1;
 
@@ -68,7 +69,7 @@ macro_rules! palette {
 palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
-    hair, cloth_light, ember,
+    hair, cloth_light, ember, sprout, ice, petal,
 );
 
 #[derive(Clone, Default, ShaderType, Debug)]
@@ -144,6 +145,20 @@ impl BiomeFile {
 /// Lights in the world: position, and reach in metres.
 #[derive(Resource, Default)]
 pub struct Glows(pub Vec<Vec4>);
+
+/// The same for magic, which changes every frame. Changing the material would send it again for
+/// each of the thousands of things that share it (7 ms a frame), so these lights travel in the
+/// camera's fog settings, which Sylva has no other use for. `ink.wesl` unpacks them.
+pub fn flashes(lights: [Vec4; MAX_FLASHES]) -> DistanceFog {
+    let [a, b, c] = lights;
+    let raw = |v: Vec4| Color::LinearRgba(LinearRgba::from_vec4(v));
+    DistanceFog {
+        color: raw(a),
+        directional_light_color: raw(b),
+        directional_light_exponent: c.w,
+        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: Vec3::ZERO },
+    }
+}
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 pub struct InkMaterial {

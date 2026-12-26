@@ -2,6 +2,7 @@
 
 use crate::{
     Body, Gait, Intent, Place, Player,
+    arms::{Arms, Weapon},
     fight::{Fighter, Side, Vitals},
     movement::heading,
 };
@@ -56,6 +57,7 @@ pub fn hollow(home: Vec3, dice: u32) -> impl Bundle {
         Brain::new(home, dice),
         Body::new(home),
         Gait { walk: 2.3, run: 5.2, turn: 6.0, radius: 0.48 },
+        Arms::new(Weapon::Claws),
         Fighter::new(Side::Foes),
         Vitals::foe(home),
     )
@@ -147,7 +149,8 @@ pub fn think(
 mod tests {
     use crate::{
         Body, Intent, Place, Player, SimPlugin,
-        fight::{Attack, Fighter, Side, Struck, Vitals},
+        arms::{Arms, Attack, Seed, Weapon},
+        fight::{Fighter, Side, Struck, Vitals},
         foe::{Brain, hollow},
     };
     use bevy_app::App;
@@ -169,7 +172,7 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         let hero = app
             .world_mut()
-            .spawn((Player(0), Body::new(spawn), Fighter::new(Side::Heroes), Vitals::hero(spawn)))
+            .spawn((Player(0), Arms::new(Weapon::Staff), Body::new(spawn), Fighter::new(Side::Heroes), Vitals::hero(spawn)))
             .id();
         let foe = app.world_mut().spawn(hollow(home, 3)).id();
         app.update();
@@ -188,22 +191,37 @@ mod tests {
         app.world_mut().entity_mut(foe).remove::<Brain>();
     }
 
-    #[test]
-    fn a_light_attack_wounds_once() {
-        let (mut app, hero, foe) = duel(1.6);
-        calm_down(&mut app, foe);
-        wish(&mut app, hero, |i| i.attack = true);
-        (0..60).for_each(|_| app.update());
-        let v = vitals(&app, foe);
-        assert_eq!(v.health, v.health_most - 14.0);
+    fn lost(app: &App, who: Entity) -> f32 {
+        vitals(app, who).health_most - vitals(app, who).health
     }
 
     #[test]
-    fn light_attacks_chain() {
-        let (mut app, hero, foe) = duel(1.6);
+    fn a_seed_of_light_flies_to_its_target() {
+        let (mut app, hero, foe) = duel(7.0);
+        calm_down(&mut app, foe);
+        // Aimed a little to the side.
+        wish(&mut app, hero, |i| (i.attack, i.look) = (true, Some(Vec2::new(0.25, -1.0))));
+        (0..15).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 0.0);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 7.0);
+    }
+
+    #[test]
+    fn a_seed_of_light_does_not_fly_forever() {
+        let (mut app, hero, foe) = duel(13.0);
+        calm_down(&mut app, foe);
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..120).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 0.0);
+    }
+
+    #[test]
+    fn bolts_chain_and_the_third_is_larger() {
+        let (mut app, hero, foe) = duel(6.0);
         calm_down(&mut app, foe);
         let mut seen = Vec::new();
-        for i in 0..110 {
+        for i in 0..150 {
             if i % 8 == 0 && i < 60 {
                 wish(&mut app, hero, |i| i.attack = true);
             }
@@ -213,7 +231,73 @@ mod tests {
                 seen.push(swing);
             }
         }
-        assert!(seen.starts_with(&[Some(Attack::Sweep), Some(Attack::Backhand), Some(Attack::Overhead)]), "{seen:?}");
+        assert!(seen.starts_with(&[Some(Attack::Bolt), Some(Attack::SecondBolt), Some(Attack::GreatBolt)]), "{seen:?}");
+    }
+
+    #[test]
+    fn the_staff_pushes_back_who_comes_too_close() {
+        let (mut app, hero, foe) = duel(1.4);
+        calm_down(&mut app, foe);
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..60).for_each(|_| app.update());
+        let away = |app: &App| app.world().get::<Body>(foe).unwrap().at.distance(app.world().get::<Body>(hero).unwrap().at);
+        assert!(away(&app) > 2.4, "only {} m away", away(&app));
+        assert!(lost(&app, foe) > 0.0);
+    }
+
+    #[test]
+    fn roots_reach_further_and_hurt_more_when_charged() {
+        let hurt = |held: usize| {
+            let (mut app, hero, foe) = duel(7.0);
+            calm_down(&mut app, foe);
+            wish(&mut app, hero, |i| (i.heavy, i.heavy_held) = (true, true));
+            (0..held).for_each(|_| app.update());
+            wish(&mut app, hero, |i| i.heavy_held = false);
+            (0..60).for_each(|_| app.update());
+            lost(&app, foe)
+        };
+        assert_eq!(hurt(2), 0.0);
+        assert!(hurt(90) > 40.0);
+    }
+
+    fn with_seed(seed: Seed, gap: f32) -> (App, Entity, Entity) {
+        let (mut app, hero, foe) = duel(gap);
+        calm_down(&mut app, foe);
+        wish(&mut app, hero, |i| i.plant = Some(seed));
+        app.update();
+        (app, hero, foe)
+    }
+
+    #[test]
+    fn frozen_roots_hold() {
+        let (mut app, hero, foe) = with_seed(Seed::Frost, 3.0);
+        wish(&mut app, hero, |i| i.heavy = true);
+        (0..45).for_each(|_| app.update());
+        assert!(app.world().get::<Fighter>(foe).unwrap().held > 0.0);
+        let before = app.world().get::<Body>(foe).unwrap().at;
+        for _ in 0..30 {
+            wish(&mut app, foe, |i| (i.walk, i.run) = (Vec2::X, true));
+            app.update();
+        }
+        assert!(app.world().get::<Body>(foe).unwrap().at.distance(before) < 0.1);
+    }
+
+    #[test]
+    fn thorns_split_a_bolt_in_three() {
+        let (mut app, hero, _) = with_seed(Seed::Thorn, 9.0);
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..14).for_each(|_| app.update());
+        assert_eq!(app.world_mut().query::<&crate::magic::Shot>().iter(app.world()).count(), 3);
+    }
+
+    #[test]
+    fn blooming_roots_heal() {
+        let (mut app, hero, _) = with_seed(Seed::Bloom, 12.0);
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 50.0;
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 0.0;
+        wish(&mut app, hero, |i| i.heavy = true);
+        (0..60 * 3).for_each(|_| app.update());
+        assert!(vitals(&app, hero).health > 58.0);
     }
 
     #[test]
@@ -276,7 +360,7 @@ mod tests {
     fn heavy_blows_beat_a_hollow_and_cost_breath() {
         let (mut app, hero, foe) = duel(1.8);
         calm_down(&mut app, foe);
-        for i in 0..60 * 4 {
+        for i in 0..60 * 6 {
             if i % 80 == 0 {
                 let away = app.world().get::<Body>(foe).unwrap().at - app.world().get::<Body>(hero).unwrap().at;
                 wish(&mut app, hero, |i| (i.heavy, i.walk) = (true, Vec2::new(away.x, away.z).normalize()));

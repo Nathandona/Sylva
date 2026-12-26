@@ -6,6 +6,7 @@ mod hero;
 mod hollow;
 mod hud;
 mod look;
+mod magic;
 mod meshing;
 mod scene;
 mod shatter;
@@ -62,6 +63,7 @@ fn main() {
         hero::HeroPlugin,
         hollow::HollowPlugin,
         effects::EffectsPlugin,
+        magic::MagicPlugin,
         hud::HudPlugin,
         shatter::ShatterPlugin,
     ));

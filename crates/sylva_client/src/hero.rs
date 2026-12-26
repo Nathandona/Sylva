@@ -5,7 +5,8 @@ use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Player, SimSystems,
-    fight::{Attack, FLINCH, Fighter, Side, Vitals},
+    arms::{Arms, Attack, Weapon},
+    fight::{FLINCH, Fighter, Side, Vitals},
     movement::ROLL_TIME,
 };
 
@@ -79,29 +80,35 @@ impl Stance {
     fn of(attack: Attack) -> [Self; 2] {
         let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low };
         match attack {
-            Attack::Sweep => [
+            // The crook is thrown forwards, from one side, then the other, then with the whole body.
+            Attack::Bolt => [
+                stance([10.0, 19.0, 4.0], -0.6, 1.3, -0.5, 0.04, 0.12),
+                stance([4.0, 18.0, -9.0], 0.05, 0.4, 0.4, -0.14, 0.28),
+            ],
+            Attack::SecondBolt => [
+                stance([0.0, 21.0, -6.0], 1.0, 1.35, 0.5, 0.02, 0.12),
+                stance([7.0, 18.0, -9.0], -0.15, 0.4, -0.25, -0.14, 0.28),
+            ],
+            // The staff goes up beside the hat, not through it.
+            Attack::GreatBolt => [
+                stance([11.0, 26.0, 2.0], 0.4, 2.0, -0.6, 0.18, 0.25),
+                stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
+            ],
+            Attack::Push | Attack::Claw => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],
-            Attack::Backhand => [
-                stance([-5.0, 17.0, -7.0], 2.1, 0.25, 0.85, -0.05, 0.3),
-                stance([12.0, 15.0, -5.0], -1.7, 0.0, -0.65, -0.18, 0.45),
-            ],
-            // The staff goes up beside the hat, not through it.
-            Attack::Overhead => [
-                stance([11.0, 27.0, -1.0], 0.6, 2.2, -0.45, 0.14, 0.15),
-                stance([2.0, 12.0, -10.0], 0.1, -0.35, 0.4, -0.45, 0.65),
-            ],
-            Attack::Slam | Attack::Claw => [
-                stance([11.0, 28.0, 2.0], 0.7, 2.6, -0.75, 0.24, 0.5),
-                stance([1.0, 9.0, -10.0], 0.05, -0.5, 0.5, -0.65, 0.95),
+            // Raised upright, then its foot driven into the ground.
+            Attack::Roots => [
+                stance([7.0, 25.0, -7.0], 0.0, 1.5, -0.15, 0.1, 0.15),
+                stance([4.0, 12.0, -9.0], 0.0, 1.35, 0.15, -0.4, 0.85),
             ],
         }
     }
 }
 
 #[derive(Component, Clone, Copy)]
-enum Limb {
+pub enum Limb {
     Torso,
     LeftThigh,
     RightThigh,
@@ -138,6 +145,7 @@ fn spawn(
             Player(0),
             Body::new(at),
             Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0 },
+            Arms::new(Weapon::Staff),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
             Edge::default(),
@@ -209,7 +217,7 @@ fn pose(m: &Motion) -> Pose {
     let step = m.moving * grounded * (1.0 - m.tuck);
     let breath = (m.time * 1.8).sin();
     // The legs stop walking to hold a blow.
-    let step = step * (1.0 - m.armed * 0.85);
+    let step = step * (1.0 - m.armed * (m.stance.low * 2.0).min(0.85));
     let low = m.stance.low * m.armed * grounded;
 
     // Angle of a thigh, forward, and how much its knee is bent.
@@ -347,6 +355,9 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, ease: f32) {
         let t = 1.0 - (1.0 - since / blow.windup).powi(3);
         hero.stance = from.lerp(ready, t);
         hero.armed = armed + (1.0 - armed) * t;
+        // Holding back all that power is hard.
+        hero.stance.twist += (fighter.charge * 90.0).sin() * 0.03 * fighter.charge;
+        hero.stance.lean += fighter.charge * 0.08;
     } else {
         let t = ((since - blow.windup) / blow.strike).min(1.0);
         hero.stance = ready.lerp(through, 1.0 - (1.0 - t).powi(2));
@@ -441,7 +452,7 @@ fn animate(
         }
         edge.at = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 20.0) * UNIT);
         edge.inner = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 14.0) * UNIT);
-        edge.cuts = fighter.striking();
+        edge.cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
 
         for child in children.iter() {
             let Ok((limb, mut drawn)) = limbs.get_mut(child) else { continue };

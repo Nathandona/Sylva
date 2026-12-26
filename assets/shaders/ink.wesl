@@ -1,7 +1,7 @@
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::skinning;
-import bevy_pbr::render::mesh_view_bindings::{view, globals};
+import bevy_pbr::render::mesh_view_bindings::{view, globals, fog};
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import super::look::{Look, hash3, noise2, steps};
@@ -10,6 +10,7 @@ import super::look::{Look, hash3, noise2, steps};
 
 const WATER: u32 = 13u;
 const GLOW: u32 = 18u;
+// This one and those after it: ember, sprout, ice, petal.
 const EMBER: u32 = 25u;
 const GROUND_VOXEL: f32 = 0.25;
 
@@ -82,7 +83,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Three flat values: full light, glancing light, shade.
     let light = sunlit * smoothstep(0.03, 0.09, facing) * (0.62 + 0.38 * smoothstep(0.42, 0.5, facing));
 
-    if (material == GLOW || material == EMBER) {
+    if (material == GLOW || material >= EMBER) {
         return vec4<f32>(into_distance(albedo * 1.05, position, away), 1.0);
     }
 
@@ -91,8 +92,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var ink = look.shadow_ink.rgb * look.shadow_ink.a * open * from_sky;
     ink += look.light_ink.rgb * look.light_ink.a * light * (0.75 + 0.25 * in.uv.y);
 
-    for (var i = 0u; i < 8u; i++) {
-        let lamp = look.glows[i];
+    // Lamps of the biome, then the three lights of magic (see `flashes` in `look.rs`).
+    for (var i = 0u; i < 11u; i++) {
+        var lamp = vec4<f32>(fog.be, fog.directional_light_exponent);
+        if (i < 8u) {
+            lamp = look.glows[i];
+        } else if (i == 8u) {
+            lamp = fog.base_color;
+        } else if (i == 9u) {
+            lamp = fog.directional_light_color;
+        }
         if (lamp.w > 0.0) {
             let to_lamp = lamp.xyz - position;
             let near = clamp(1.0 - length(to_lamp) / lamp.w, 0.0, 1.0);

@@ -1,0 +1,224 @@
+//! What leaves the staff and lives on its own: seeds of light, and roots in the ground.
+
+use crate::{
+    Body, Gait, Place,
+    arms::{Attack, CHARGED, Seed, Seeds, Shape},
+    fight::{Everyone, Fighter, Side, Struck, Wound},
+};
+use bevy_ecs::prelude::*;
+use bevy_math::{Vec2, Vec3, Vec3Swizzles};
+use bevy_time::Time;
+
+/// How sharply a shot follows its target, in radians per second.
+const FOLLOWS: f32 = 3.5;
+const ROOT_SPEED: f32 = 17.0;
+const ROOT_WIDTH: f32 = 0.7;
+/// How long roots stay out, and how long they stay in bloom.
+const ROOTS_LAST: f32 = 1.4;
+const BLOOM_LASTS: f32 = 5.0;
+const BLOOM_HEALS: f32 = 5.0;
+/// Angle between the three parts of what a thorn seed splits, and the share of the blow each keeps.
+const SPLIT: f32 = 0.3;
+const SPLIT_SHARE: f32 = 0.45;
+
+#[derive(Component, Debug)]
+pub struct Shot {
+    by: Entity,
+    side: Side,
+    pub attack: Attack,
+    pub seeds: Seeds,
+    damage: f32,
+    pub at: Vec3,
+    pub before: Vec3,
+    pub way: Vec3,
+    target: Option<Entity>,
+    left: f32,
+}
+
+/// A line of roots that opens in the ground, from its caster outwards.
+#[derive(Component, Debug)]
+pub struct Roots {
+    by: Entity,
+    side: Side,
+    pub seeds: Seeds,
+    damage: f32,
+    charge: f32,
+    pub from: Vec3,
+    pub way: Vec2,
+    pub length: f32,
+    pub reached: f32,
+    pub age: f32,
+    struck: Vec<Entity>,
+}
+
+impl Roots {
+    pub fn lasts(&self) -> f32 {
+        if self.seeds.has(Seed::Bloom) { BLOOM_LASTS } else { ROOTS_LAST }
+    }
+}
+
+/// A shot that ended without touching anyone.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Fizzled {
+    pub at: Vec3,
+    pub seeds: Seeds,
+}
+
+/// Lets go of what `attack` makes. `charge` goes from 0 to 1.
+pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter, seeds: Seeds, attack: Attack) {
+    let blow = attack.blow();
+    let (angles, share): (&[f32], f32) =
+        if seeds.has(Seed::Thorn) { (&[-SPLIT, 0.0, SPLIT], SPLIT_SHARE) } else { (&[0.0], 1.0) };
+    let forward = body.forward();
+    for angle in angles {
+        let way = Vec2::from_angle(*angle).rotate(forward);
+        match blow.shape {
+            Shape::Arc { .. } => {}
+            Shape::Shot { range, .. } => {
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * 1.5;
+                commands.spawn(Shot {
+                    by,
+                    side: fighter.side,
+                    attack,
+                    seeds,
+                    damage: blow.damage * share,
+                    at,
+                    before: at,
+                    way: Vec3::new(way.x, 0.0, way.y),
+                    target: fighter.target,
+                    left: range,
+                });
+            }
+            Shape::Roots { short, long } => {
+                commands.spawn(Roots {
+                    by,
+                    side: fighter.side,
+                    seeds,
+                    damage: blow.damage * (1.0 + (CHARGED * fighter.charge)) * share,
+                    charge: fighter.charge,
+                    from: body.at,
+                    way,
+                    length: short + (long - short) * fighter.charge,
+                    reached: 0.4,
+                    age: 0.0,
+                    struck: Vec::new(),
+                });
+            }
+        }
+    }
+}
+
+pub fn fly(
+    mut commands: Commands,
+    time: Res<Time>,
+    place: Res<Place>,
+    mut shots: Query<(Entity, &mut Shot)>,
+    mut everyone: Everyone,
+    gaits: Query<&Gait>,
+    mut news: MessageWriter<Struck>,
+    mut fizzled: MessageWriter<Fizzled>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut shot) in &mut shots {
+        let blow = shot.attack.blow();
+        let Shape::Shot { speed, .. } = blow.shape else { continue };
+        shot.before = shot.at;
+        let target = shot.target.and_then(|target| everyone.get(target).ok());
+        match target.filter(|(_, _, _, _, vitals)| !vitals.is_down()).map(|(_, body, ..)| body.at + Vec3::Y) {
+            Some(chest) => {
+                let wanted = (chest - shot.at).normalize_or(shot.way);
+                let angle = shot.way.angle_between(wanted);
+                let turn = if angle > 0.001 { (FOLLOWS * dt / angle).min(1.0) } else { 1.0 };
+                // Once past its target it goes straight on.
+                if angle < 1.4 {
+                    shot.way = shot.way.lerp(wanted, turn).normalize_or(shot.way);
+                }
+            }
+            None => {
+                // Follows the slope of the ground.
+                let over = place.0.floor(shot.at.x, shot.at.z, shot.at.y) + 1.2;
+                shot.at.y += (over - shot.at.y) * (4.0 * dt);
+            }
+        }
+        let step = shot.way * speed * dt;
+        shot.at += step;
+        shot.left -= speed * dt;
+
+        let wide = if shot.attack == Attack::GreatBolt { 0.35 } else { 0.2 };
+        let mut healed = 0.0;
+        let mut hit = false;
+        for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
+            let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
+            let gap = body.at - shot.at;
+            let touches = gap.xz().length() < girth + wide && (-2.1..0.2).contains(&gap.y);
+            if !touches || !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
+                continue;
+            }
+            let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
+            news.write(wound.land(victim, &mut body, &mut fighter, &mut vitals));
+            healed = wound.heals();
+            hit = true;
+            break;
+        }
+        if healed > 0.0 && let Ok((_, _, _, _, mut vitals)) = everyone.get_mut(shot.by) {
+            vitals.heal(healed);
+        }
+        let at = shot.at;
+        let blocked = place.0.floor(at.x, at.z, at.y + 0.3) > at.y - 0.05
+            || place.0.solids.iter().any(|solid| solid.at.distance(at.xz()) < solid.radius);
+        if hit || blocked || shot.left <= 0.0 {
+            if !hit {
+                fizzled.write(Fizzled { at, seeds: shot.seeds });
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+pub fn spread(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut roots: Query<(Entity, &mut Roots)>,
+    mut everyone: Everyone,
+    gaits: Query<&Gait>,
+    mut news: MessageWriter<Struck>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut line) in &mut roots {
+        line.age += dt;
+        line.reached = (line.reached + ROOT_SPEED * dt).min(line.length);
+        if line.age > line.lasts() {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let mut healed = 0.0;
+        for (someone, mut body, _, mut fighter, mut vitals) in &mut everyone {
+            let girth = gaits.get(someone).map_or(0.3, |gait| gait.radius);
+            let gap = body.at - line.from;
+            let (along, across) = (gap.xz().dot(line.way), gap.xz().perp_dot(line.way).abs());
+            if !(0.0..line.reached + girth).contains(&along) || across > ROOT_WIDTH + girth || gap.y.abs() > 2.5 {
+                continue;
+            }
+            if line.seeds.has(Seed::Bloom) && fighter.side == line.side && !vitals.is_down() {
+                vitals.heal(BLOOM_HEALS * dt);
+            }
+            // They hurt while they come out, not once they stand there.
+            let growing = line.age < line.length / ROOT_SPEED + 0.1;
+            if !growing || line.struck.contains(&someone) || !fighter.can_be_hurt_by(line.side, &body, &vitals) {
+                continue;
+            }
+            line.struck.push(someone);
+            let wound = Wound { by: line.by, attack: Attack::Roots, seeds: line.seeds, damage: line.damage, towards: line.way, girth };
+            news.write(wound.land(someone, &mut body, &mut fighter, &mut vitals));
+            healed += wound.heals();
+            // Thrown in the air, unless ice holds them down.
+            if !line.seeds.has(Seed::Frost) {
+                body.velocity.y = 5.5 + 3.0 * line.charge;
+                body.grounded = false;
+            }
+        }
+        if healed > 0.0 && let Ok((_, _, _, _, mut vitals)) = everyone.get_mut(line.by) {
+            vitals.heal(healed);
+        }
+    }
+}

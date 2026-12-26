@@ -9,6 +9,7 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
     Body, Player, SimSystems,
+    arms::{Arms, Seed, Seeds},
     fight::{Fighter, Side, Vitals},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -52,7 +53,14 @@ struct Bars {
     health: f32,
     stamina: f32,
     jolt: f32,
+    /// Seeds shown, and seconds left to show that they changed.
+    seeds: Seeds,
+    changed: f32,
 }
+
+/// A seed in its socket.
+#[derive(Component)]
+struct Planted(Seed);
 
 #[derive(Component)]
 struct Pip {
@@ -62,7 +70,7 @@ struct Pip {
 
 /// The seed in the crook: it beats like a heart.
 #[derive(Component)]
-struct Seed;
+struct Heart;
 
 /// A lost pip on its way out of the view.
 #[derive(Component)]
@@ -155,6 +163,26 @@ fn frame() -> Mesh {
     })
 }
 
+/// Told apart by shape as well as colour: a crystal, a burr, a flower.
+fn seed_shape(kind: Seed) -> Mesh {
+    carved([7, 7, 7], [3.5; 3], VOXEL, move |p| {
+        let q = (p - 3).as_vec3().abs();
+        let flat = Vec2::new(q.x, q.y);
+        match kind {
+            Seed::Frost => (q.x * 1.6 + q.y + q.z * 1.6 < 3.8).then_some(if p.y > 3 { Mat::Flower } else { Mat::Ice }),
+            Seed::Thorn => {
+                let spike = [q.x, q.y, q.z].iter().filter(|v| **v < 0.5).count() == 2;
+                (spike || q.length() < 2.0).then_some(if spike && q.length() > 1.8 { Mat::Sprout } else { Mat::LeafMid })
+            }
+            Seed::Bloom => {
+                let petal = flat.length() < 3.5 && (flat.min_element() < 1.5) && q.z < 1.0;
+                let heart = q.length() < 1.6;
+                (petal || heart).then_some(if heart { Mat::Ochre } else { Mat::Petal })
+            }
+        }
+    })
+}
+
 fn pip(stamina: bool) -> Mesh {
     let [step, high, ..] = if stamina { STAMINA } else { HEALTH };
     let wide = step - 1;
@@ -183,10 +211,25 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     }));
     let pips = [false, true].map(|stamina| meshes.add(pip(stamina)));
     let whole = meshes.add(frame());
+    // Three knots in the wood, in the order of the keys that fill them.
+    let socket = meshes.add(carved([11, 11, 3], [5.5, 5.5, 0.0], VOXEL, |p| {
+        let r = Vec2::new(p.x as f32 - 5.0, p.y as f32 - 5.0).length();
+        match () {
+            _ if r < 3.6 => (p.z == 0).then_some(Mat::Ink),
+            _ if r < 5.3 => Some(if hash(p.x / 2, p.y / 2, 11) > 0.6 { Mat::Earth } else { Mat::Path }),
+            _ => None,
+        }
+    }));
+    let sockets = Seed::ALL.map(|kind| meshes.add(seed_shape(kind)));
     commands.entity(*camera).with_children(|camera| {
         camera.spawn((Bars::default(), Transform::default(), Visibility::default())).with_children(|bars| {
             bars.spawn(drawn(whole));
-            bars.spawn((Seed, drawn(seed)));
+            bars.spawn((Heart, drawn(seed)));
+            for (i, (kind, mesh)) in Seed::ALL.into_iter().zip(sockets).enumerate() {
+                let at = Transform::from_translation(Vec3::new(27.0 + i as f32 * 13.0, 26.0, 0.0) * VOXEL);
+                bars.spawn((drawn(socket.clone()), Visibility::Inherited)).insert(at);
+                bars.spawn((Planted(kind), drawn(mesh))).insert(at.with_translation(at.translation + Vec3::Z * 3.0 * VOXEL).with_scale(Vec3::ZERO));
+            }
             for index in 0..PIPS {
                 for stamina in [false, true] {
                     bars.spawn((Pip { index, stamina }, drawn(pips[stamina as usize].clone())));
@@ -232,20 +275,31 @@ fn own_bars(
     mut commands: Commands,
     time: Res<Time>,
     lock: Res<Lock>,
-    heroes: Query<(&Player, &Vitals)>,
+    heroes: Query<(&Player, &Vitals, &Arms)>,
     projection: Single<&Projection, With<Camera3d>>,
     mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
-    mut seed: Single<&mut Transform, (With<Seed>, Without<Bars>, Without<Pip>)>,
+    mut seed: Single<&mut Transform, (With<Heart>, Without<Bars>, Without<Pip>)>,
+    mut planted: Query<(&Planted, &mut Transform), (Without<Heart>, Without<Bars>, Without<Pip>)>,
     mut beat: Local<f32>,
 ) {
-    let Some((_, vitals)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let (group, bars, place) = &mut *bars;
+    bars.changed -= dt;
+    if bars.seeds != arms.seeds {
+        bars.seeds = arms.seeds;
+        bars.changed = 2.5;
+    }
+    for (Planted(kind), mut drawn) in &mut planted {
+        let size = drawn.scale.x + (arms.seeds.has(*kind) as i32 as f32 - drawn.scale.x) * ease(14.0);
+        drawn.scale = Vec3::splat(size.max(0.001));
+        drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.25, (time.elapsed_secs() * 1.3).sin() * 0.6, 0.0);
+    }
     // Out of the way when there is nothing to tell.
     let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most;
-    let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0;
+    let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 
     let health = vitals.health / vitals.health_most * PIPS as f32;

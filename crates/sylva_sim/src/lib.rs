@@ -2,8 +2,10 @@
 //! players send an `Intent`, the simulation decides what happens. A co-op server will run
 //! this same crate, so nothing here may assume there is only one player.
 
+pub mod arms;
 pub mod fight;
 pub mod foe;
+pub mod magic;
 pub mod movement;
 
 use bevy_app::{App, FixedUpdate, Plugin, Startup};
@@ -20,10 +22,11 @@ impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
+            .add_message::<magic::Fizzled>()
             .add_systems(Startup, foe::settle)
             .add_systems(
                 FixedUpdate,
-                (foe::think, fight::act, fight::strike, fight::fall_and_return, movement::keep_apart, movement::step)
+                (foe::think, fight::act, fight::strike, magic::fly, magic::spread, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );
@@ -54,6 +57,12 @@ pub struct Intent {
     pub roll: bool,
     pub attack: bool,
     pub heavy: bool,
+    /// Still pressed: holds a heavy attack back.
+    pub heavy_held: bool,
+    /// Seed to plant in the weapon, or to take out of it.
+    pub plant: Option<arms::Seed>,
+    /// Where the player looks, to aim when no enemy is locked.
+    pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.
     pub face: Option<Vec2>,
 }
@@ -97,6 +106,8 @@ pub struct Body {
     pub shove: Vec2,
     /// Seconds left of the short stop when a hit lands.
     pub freeze: f32,
+    /// Share of the usual speed, less when cold.
+    pub pace: f32,
 }
 
 impl Body {
@@ -114,6 +125,7 @@ impl Body {
             driven: None,
             shove: Vec2::ZERO,
             freeze: 0.0,
+            pace: 1.0,
         }
     }
 

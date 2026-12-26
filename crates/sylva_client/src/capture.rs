@@ -18,6 +18,7 @@ use std::f32::consts::PI;
 use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_sim::{
     Body, Intent, Place, Player,
+    arms::{Arms, Seed},
     fight::Vitals,
     foe::{Brain, Hollow, hollow},
 };
@@ -96,13 +97,13 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom"];
 
 fn act(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals), With<Player>>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &Arms), With<Player>>,
     mut foes: Query<(Entity, &mut Body), (With<Hollow>, Without<Player>)>,
     acts: Res<Acts>,
     place: Res<Place>,
@@ -117,7 +118,7 @@ fn act(
         }
         return;
     };
-    let (body, intent, vitals) = &mut *hero;
+    let (body, intent, vitals, arms) = &mut *hero;
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
@@ -125,25 +126,27 @@ fn act(
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
+        let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom");
+        let gap = if magic { 4.5 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
-            let home = on_ground(start - Vec3::Z * 1.9);
+            let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
                 "claw" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() })),
                 _ => {}
             }
         }
         for (_, mut foe) in &mut foes {
-            foe.at = on_ground(start - Vec3::Z * 1.9);
+            foe.at = on_ground(start - Vec3::Z * gap);
             foe.yaw = PI;
         }
-        *orbit = Orbit { yaw, pitch: -0.12, distance: 3.6, ..default() };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: if magic { 5.5 } else { 3.6 }, ..default() };
         return;
     }
     let since = frame - ready;
     intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill") {
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom") {
         intent.walk = Vec2::ZERO;
     }
     if *name == "strafe" {
@@ -154,6 +157,20 @@ fn act(
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
+    // Out with the seed of the act before, in with this one.
+    let wanted = match *name {
+        "frost" => Some(Seed::Frost),
+        "thorn" => Some(Seed::Thorn),
+        "bloom" => Some(Seed::Bloom),
+        _ => None,
+    };
+    if since < 8 {
+        intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
+    }
+    intent.look = Some(Vec2::NEG_Y);
+    intent.attack |= (*name == "push" || wanted.is_some()) && since == warm;
+    intent.heavy |= wanted.is_some() && since == warm + 30;
+    intent.heavy_held = *name == "heavy" && since < warm + 60;
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
     intent.heavy |= matches!(*name, "heavy" | "kill") && since == warm;
     if *name == "kill" && since == 0 {
@@ -172,7 +189,8 @@ fn act(
         vitals.health = 0.0;
     }
     let every = match *name {
-        "roll" | "jump" | "combo" | "heavy" => 4,
+        "roll" | "jump" | "combo" | "push" => 4,
+        "heavy" | "frost" | "thorn" | "bloom" => 6,
         "claw" => 6,
         "death" => 11,
         "kill" => 8,
@@ -180,7 +198,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "heavy" | "claw" => 14, "combo" | "death" | "kill" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;

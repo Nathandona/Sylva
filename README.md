@@ -2,7 +2,7 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is very early: one forest clearing to explore, one weapon and one kind of enemy, with no loot yet. [NOTES.md](NOTES.md) says what comes next.
+It is very early: one forest clearing to explore, one weapon (a mage's staff) and one kind of enemy, with no loot yet. [NOTES.md](NOTES.md) says what comes next.
 
 ![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
 
@@ -28,8 +28,9 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 | Move | WASD (ZQSD on a French keyboard) |
 | Run | Left Shift |
 | Jump | Space (hold it to jump higher) |
-| Light attack (up to three in a row) | Left click or J |
-| Heavy attack | Right click or K |
+| Throw seeds of light (up to three in a row), or push back an enemy that is too close | Left click or J |
+| Send roots through the ground (hold to charge) | Right click or K |
+| Plant a seed in the staff, or take it out: frost, thorn, bloom | 1, 2, 3 |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
 | Zoom | Mouse wheel |
