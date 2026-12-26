@@ -100,13 +100,15 @@ impl Gear {
     }
 }
 
-/// Weapons that can be carried besides the one in hand.
+/// A hero carries this many weapons of the kind in hand. The heart-tree keeps as many of each other
+/// kind.
 pub const BAG: usize = 10;
 
 #[derive(Component, Clone, Debug)]
 pub struct Arms {
     pub gear: Gear,
-    /// The others, each in its place.
+    /// The others, each in its place. Those of the kind in hand are carried, the rest is kept by
+    /// the heart-tree.
     pub bag: Vec<Gear>,
     /// The last one held before changing to another kind: it waits at the heart-tree.
     pub rested: Option<Gear>,
@@ -135,6 +137,10 @@ impl Arms {
     pub fn other(&self) -> Option<usize> {
         let other = |gear: &Gear| gear.kind != self.gear.kind;
         self.bag.iter().position(|gear| other(gear) && Some(*gear) == self.rested).or_else(|| self.bag.iter().rposition(other))
+    }
+
+    pub fn has_room(&self, kind: Weapon) -> bool {
+        self.bag.iter().filter(|gear| gear.kind == kind).count() < BAG
     }
 
     /// Seeds planted, the oldest first.

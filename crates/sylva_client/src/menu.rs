@@ -2,10 +2,10 @@
 //! lets one tick through whenever something was asked of it.
 
 use crate::{
-    board::{Carved, Drop, Sheet, What, hang, hung, pointed, seen_at, view_of},
+    board::{Carved, Fade, Sheet, What, hang, hung, pointed, seen_at, view_of},
     effects::Chips,
     letters,
-    look::{BiomeFile, HudInk},
+    look::{BiomeFile, HudMaterial},
     settings::{Do, Labels, Settings},
     words,
 };
@@ -17,7 +17,8 @@ use bevy::{
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, BAG, Gear, Rank, SLOTS_LIMIT, Seed, Weapon},
-    loot::REST_REACH,
+    fight::Vitals,
+    loot::{CHEST_REACH, Chest, REST_REACH, SETTLED},
 };
 use sylva_worldgen::Mat;
 
@@ -27,13 +28,15 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Menu>()
             .add_systems(PostStartup, spawn)
-            .add_systems(PreUpdate, (steer, draw, veil, wait).chain().after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, (at_root, steer, draw, veil, wait).chain().after(bevy::input::InputSystems));
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Bag,
+    /// What the heart-tree keeps: weapons of the other kinds.
+    Tree,
     Pause,
     Settings,
     Keys,
@@ -51,6 +54,12 @@ pub struct Menu {
     just_closed: bool,
     /// Something was chosen this frame, and the highlight dips.
     pressed: bool,
+    /// The hero stands at the root, where weapons of all kinds can be taken.
+    at_root: bool,
+    /// Out of a fight for long enough to look for another weapon in the bag.
+    settled: bool,
+    /// Reached for it.
+    asked: bool,
     buttons: Vec<(Vec2, Vec2, Act)>,
 }
 
@@ -97,7 +106,8 @@ const COLUMNS: usize = 5;
 struct Hung {
     sheet: Option<Sheet<Act>>,
     page: Option<Page>,
-    drop: Drop,
+    fade: Fade,
+    ink: Handle<HudMaterial>,
     turn: Option<Turn>,
     /// 1 when a button has just been pressed.
     press: f32,
@@ -133,13 +143,14 @@ fn spawn(
     mut commands: Commands,
     camera: Single<Entity, With<Camera3d>>,
     chips: Res<Chips>,
-    ink: Res<HudInk>,
+    mut huds: ResMut<Assets<HudMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut veils: ResMut<Assets<StandardMaterial>>,
 ) {
-    commands.spawn((Hung::default(), Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
+    let ink = huds.add(HudMaterial::default());
+    commands.spawn((Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
         board.spawn((Leaf, Transform::default(), Visibility::default()));
-        board.spawn((Mark, chips.of(Mat::Ochre), MeshMaterial3d(ink.0.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+        board.spawn((Mark, chips.of(Mat::Ochre), MeshMaterial3d(ink), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
     });
     // Too small to be seen until it is needed, but drawn, so that its shader is ready.
     commands.spawn((
@@ -177,6 +188,7 @@ fn knots(sheet: &mut Sheet<Act>, x: f32, y: f32, gear: &Gear, planted: &[Seed]) 
 struct Seen<'a> {
     arms: &'a Arms,
     at_root: bool,
+    may_take: bool,
     settings: &'a Settings,
     labels: &'a Labels,
 }
@@ -188,15 +200,20 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     let top = TALL / 2.0 - 30.0;
     let left = -WIDE / 2.0 + 22.0;
     match page {
-        Page::Bag => {
-            let arms = seen.arms;
-            out.text(left, top, 2.0, Mat::Ink, "Bag");
-            if arms.bag.len() >= BAG {
+        Page::Bag | Page::Tree => {
+            let tree = page == Page::Tree;
+            out.text(left, top, 2.0, Mat::Ink, if tree { "Kept by the heart-tree" } else { "Bag" });
+            if !tree && !seen.arms.has_room(seen.arms.weapon()) {
                 out.text(left + 48.0, top + 1.0, 1.0, Mat::CinnabarDark, "It is full.");
             }
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
-            inventory(&mut out, focus, seen, left, top - 18.0);
+            inventory(&mut out, focus, seen, tree, left, top - 18.0);
+            // The last button, so that the others keep their numbers.
+            if seen.at_root {
+                let (name, other) = if tree { ("Bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
+                button(&mut out, Vec2::new(WIDE / 2.0 - 115.0, top + 5.0), Vec2::new(72.0, 17.0), name, Act::Go(other));
+            }
         }
         Page::Pause => {
             out.centred(0.0, top - 14.0, 3.0, Mat::Ink, "Paused");
@@ -256,9 +273,10 @@ fn rim(gear: &Gear) -> Mat {
 }
 
 /// On the left what the hero has: the weapon in hand, the seeds, the bag. On the right, what is
-/// known of the one that is chosen.
-fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, left: f32, top: f32) {
+/// known of the one that is chosen. At the heart-tree, what it keeps takes the place of the bag.
+fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, tree: bool, left: f32, top: f32) {
     let arms = seen.arms;
+    let shelf: Vec<(usize, &Gear)> = arms.bag.iter().enumerate().filter(|(_, gear)| (gear.kind == arms.weapon()) != tree).collect();
     // In hand, with its seeds beside it and a seal of cinnabar.
     let at = Vec2::new(left + 29.0, top - 31.0);
     cell(out, at, Vec2::new(58.0, 62.0), rim(&arms.gear), Act::Look);
@@ -281,11 +299,11 @@ fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, left: f32, top: f3
 
     for i in 0..BAG {
         let at = Vec2::new(left + 19.0 + (i % COLUMNS) as f32 * 42.0, top - 131.0 - (i / COLUMNS) as f32 * 42.0);
-        let Some(gear) = arms.bag.get(i) else {
+        let Some(&(place, gear)) = shelf.get(i) else {
             cell(out, at, Vec2::splat(38.0), Mat::Earth, Act::Look);
             continue;
         };
-        cell(out, at, Vec2::splat(38.0), rim(gear), Act::Hold(i));
+        cell(out, at, Vec2::splat(38.0), rim(gear), Act::Hold(place));
         out.add(at.x, at.y + 3.0, 11.0, What::Item(*gear, if gear.kind == Weapon::Staff { 34.0 } else { 21.0 }));
         let power = gear.power.to_string();
         out.add(at.x + 16.0 - letters::width(&power) as f32, at.y - 15.0, 15.0, What::Text(power, 1.0, Mat::Ink));
@@ -299,9 +317,9 @@ fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, left: f32, top: f3
     match focus.checked_sub(first) {
         None => weapon(out, seen, &arms.gear, None, x, y, wide),
         Some(i) if i < Seed::ALL.len() => seed(out, seen, Seed::ALL[i], x, y, wide),
-        Some(i) => match arms.bag.get(i - Seed::ALL.len()) {
-            Some(gear) => weapon(out, seen, gear, Some(i - Seed::ALL.len()), x, y, wide),
-            None => drop(out.wrapped(x, y, wide, Mat::Bark, "Nothing here yet. Enemies and chests leave weapons.")),
+        Some(i) => match shelf.get(i - Seed::ALL.len()) {
+            Some((place, gear)) => weapon(out, seen, gear, Some(*place), x, y, wide),
+            None => drop(out.wrapped(x, y, wide, Mat::Bark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons." })),
         },
     }
 }
@@ -328,7 +346,7 @@ fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<usize>, 
         y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 6.0;
     }
     let Some(place) = place else { return };
-    let help = if gear.kind == arms.weapon() || seen.at_root { "Click or press Enter to use it." } else { "To use another kind of weapon, go to the root of the heart-tree." };
+    let help = if seen.may_take { "Click or press Enter to take it." } else { "Not in the middle of a fight." };
     y = out.wrapped(x, y, wide, Mat::Bark, help);
     if arms.may_toss(place) {
         out.wrapped(x, y, wide, Mat::Bark, "Right click or press X to throw it away.");
@@ -371,6 +389,22 @@ fn next(buttons: &[(Vec2, Vec2, Act)], focus: usize, way: Vec2) -> usize {
         .map_or(focus, |(i, _)| i)
 }
 
+/// Reaching for the root shows what the tree keeps, unless a chest is closer at hand.
+fn at_root(
+    keys: Res<ButtonInput<KeyCode>>,
+    settings: Res<Settings>,
+    place: Res<Place>,
+    heroes: Query<(&Player, &Body, &Vitals)>,
+    chests: Query<&Chest>,
+    mut menu: ResMut<Menu>,
+) {
+    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let chest = chests.iter().any(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH);
+    menu.at_root = body.at.distance(place.0.rest) < REST_REACH && !vitals.is_down();
+    menu.settled = vitals.calm >= SETTLED;
+    menu.asked = menu.at_root && !chest && !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn steer(
     keys: Res<ButtonInput<KeyCode>>,
@@ -407,6 +441,10 @@ fn steer(
     let mut step = 1.0;
     match menu.page {
         None if escape => menu.go(Some(Page::Pause)),
+        None if menu.asked => {
+            menu.go(Some(Page::Tree));
+            menu.focus = HAND + 1 + Seed::ALL.len();
+        }
         None if bag => {
             menu.go(Some(Page::Bag));
             menu.focus = HAND;
@@ -417,7 +455,7 @@ fn steer(
             Page::Keys => Some(Page::Settings),
             _ => None,
         }),
-        Some(Page::Bag) if bag => menu.go(None),
+        Some(Page::Bag | Page::Tree) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(page) => {
             let ways = [(KeyCode::ArrowUp, Vec2::Y), (KeyCode::ArrowDown, Vec2::NEG_Y), (KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X)];
             let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
@@ -450,7 +488,7 @@ fn steer(
                 }
             }
             let throws = mouse.just_pressed(MouseButton::Right) && under == Some(menu.focus) || keys.just_pressed(KeyCode::KeyX);
-            if page == Page::Bag
+            if matches!(page, Page::Bag | Page::Tree)
                 && throws
                 && let Some((.., Act::Hold(which))) = menu.buttons.get(menu.focus)
             {
@@ -459,19 +497,26 @@ fn steer(
         }
     }
     moved.clear();
-    menu.pressed = chosen.is_some_and(|act| act != Act::Look);
+    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Hold(_))));
 
     match chosen {
         None | Some(Act::Look) => {}
         Some(Act::Go(page)) => {
             menu.go(Some(page));
-            menu.focus = if page == Page::Bag { HAND } else { 0 };
+            menu.focus = match page {
+                Page::Bag => HAND,
+                Page::Tree => HAND + 1 + Seed::ALL.len(),
+                _ => 0,
+            };
         }
         Some(Act::Close) => menu.go(None),
         Some(Act::Quit) => drop(exit.write(AppExit::Success)),
-        Some(Act::Hold(which)) => {
+        // The board leaves, to see the hero take it.
+        Some(Act::Hold(which)) if menu.at_root || menu.settled => {
             own(&mut heroes, |intent| intent.hold = Some(which));
+            menu.go(None);
         }
+        Some(Act::Hold(_)) => {}
         Some(Act::Plant(seed)) => own(&mut heroes, |intent| intent.plant = Some(seed)),
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
         Some(Act::Flip) => settings.flip ^= true,
@@ -511,8 +556,7 @@ fn draw(
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
-    place: Res<Place>,
-    heroes: Query<(&Player, &Arms, &Body)>,
+    heroes: Query<(&Player, &Arms)>,
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
     leaf: Single<Entity, With<Leaf>>,
@@ -520,11 +564,11 @@ fn draw(
     mut carved: ResMut<Carved>,
     mut meshes: ResMut<Assets<Mesh>>,
     chips: Res<Chips>,
-    ink: Res<HudInk>,
+    mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let seen = Seen { arms, at_root: body.at.distance(place.0.rest) < REST_REACH, settings: &settings, labels: &labels };
+    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels };
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
     let mut jumps = !lively;
 
@@ -545,7 +589,7 @@ fn draw(
         if let Some(old) = board.page.replace(page).filter(|old| *old != page) {
             let way = if page as i32 > old as i32 { 1.0 } else { -1.0 };
             board.turn = match board.turn.take() {
-                _ if !lively || board.drop.shown < 0.3 => None,
+                _ if !lively || board.fade.shown < 0.3 => None,
                 // Changed again: back over the edge, from where it is.
                 Some(turn) if turn.age > 0.5 => Some(Turn { age: 1.0 - turn.age, way: -turn.way }),
                 Some(turn) => Some(turn),
@@ -559,10 +603,10 @@ fn draw(
         if !on_edge && board.sheet.as_ref() != Some(&new) {
             let same = board.sheet.as_ref().filter(|_| lively && board.turn.is_none());
             jumps |= same.is_none();
-            hang(&mut commands, *leaf, &new, same, &mut carved, &mut meshes, &chips, &ink);
+            hang(&mut commands, *leaf, &new, same, &mut carved, &mut meshes, &chips, &board.ink);
             board.sheet = Some(new);
         }
-    } else if board.sheet.is_some() && board.drop.shown < 0.01 {
+    } else if board.sheet.is_some() && board.fade.shown == 0.0 {
         commands.entity(*leaf).despawn_related::<Children>();
         (board.sheet, board.page, board.turn) = (None, None, None);
         mark.scale = Vec3::ZERO;
@@ -582,10 +626,10 @@ fn draw(
         mark.scale = mark.scale.lerp(size, near.max(if menu.pressed { 1.0 } else { 0.0 }));
     }
 
-    // It drops into the view, and goes back up.
-    board.drop.go(menu.is_open(), lively, dt);
-    **drawn = hung(view_of(&projection), Vec2::new(0.0, (1.0 - board.drop.shown) * 330.0), WIDE + 20.0);
-    drawn.rotation = board.drop.tilt();
+    board.fade.go(menu.is_open(), lively, dt);
+    board.fade.paint(&board.ink, &mut huds);
+    **drawn = hung(view_of(&projection), Vec2::ZERO, WIDE + 20.0);
+    drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
     if let Some(turn) = &board.turn {
         // Mostly drawn narrower: a real turn this close to the eye would leave the screen.
         let t = turn.age;
@@ -606,7 +650,7 @@ fn veil(
     mut inks: ResMut<Assets<StandardMaterial>>,
     mut last: Local<f32>,
 ) {
-    let shade = board.drop.shown.clamp(0.0, 1.0) * 0.5;
+    let shade = board.fade.shown * 0.5;
     let shade = if shade < 0.004 { 0.0 } else { shade };
     if shade == *last {
         return;
@@ -640,10 +684,10 @@ mod tests {
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5)).collect();
-        for page in [Page::Bag, Page::Pause, Page::Settings, Page::Keys] {
-            for focus in 0..20 {
+        for page in [Page::Bag, Page::Tree, Page::Pause, Page::Settings, Page::Keys] {
+            for focus in 0..18 {
                 let menu = Menu { page: Some(page), focus, ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, settings: &Settings::default(), labels: &Labels::default() });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
                 for (at, what) in &sheet.things {
                     let (from, to) = match what {
                         What::Text(text, size, _) => (at.x, at.x + letters::width(text) as f32 * size),
@@ -671,6 +715,7 @@ mod tests {
         let hero = app.world_mut().spawn((Player(0), Intent::default())).id();
         let mut arms = Arms::hero();
         arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
+        app.world_mut().resource_mut::<Menu>().settled = true;
         let mut press = |key: KeyCode| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
@@ -681,7 +726,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, settings: &settings, labels: &labels });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -695,10 +740,10 @@ mod tests {
         assert_eq!(press(KeyCode::ArrowDown).1, first);
         assert_eq!(press(KeyCode::ArrowRight).1, first + 1);
         press(KeyCode::ArrowLeft);
-        assert_eq!(press(KeyCode::Enter).3, Some(0));
         assert_eq!(press(KeyCode::KeyX).4, Some(0));
-        let shut = press(KeyCode::KeyI);
-        assert!(shut.0.is_none() && shut.2, "the key that closes it does nothing else");
+        let taken = press(KeyCode::Enter);
+        assert_eq!((taken.0, taken.3), (None, Some(0)));
+        assert!(taken.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
         press(KeyCode::ArrowDown);
         press(KeyCode::ArrowDown);

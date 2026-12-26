@@ -2,7 +2,7 @@
 
 use crate::{
     Body, Intent, Place, Player,
-    arms::{Arms, BAG, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
+    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::{Fighter, Struck, Vitals},
     foe::Foe,
 };
@@ -102,9 +102,11 @@ impl Luck {
     }
 }
 
-/// Weapons in the bag can be reached by hand, but another kind only waits at the root.
+/// Weapons of another kind are kept by the heart-tree, and taken this close to its root.
 pub const REST_REACH: f32 = 2.4;
 pub const CHEST_REACH: f32 = 2.0;
+/// Seconds without a blow before a weapon can be taken out of the bag.
+pub const SETTLED: f32 = 4.0;
 
 #[derive(Component, Debug)]
 pub struct Chest {
@@ -149,7 +151,7 @@ pub fn handle(
         }
         let at_root = body.at.distance(place.0.rest) < REST_REACH;
         let free = fighter.swing.is_none();
-        if let Some(which) = hold.filter(|which| free && arms.bag.get(*which).is_some_and(|gear| at_root || gear.kind == arms.weapon())) {
+        if let Some(which) = hold.filter(|which| free && arms.bag.get(*which).is_some_and(|gear| at_root || gear.kind == arms.weapon() && vitals.calm >= SETTLED)) {
             arms.hold(which);
         }
         if let Some(which) = toss.filter(|which| arms.may_toss(*which)) {
@@ -169,8 +171,6 @@ pub fn handle(
                 // One after the other, once the lid is up.
                 commands.spawn(Fallen { waits: 1.4 + i as f32 * 0.7, ..Fallen::new(*gift, at) });
             }
-        } else if at_root && free && let Some(other) = arms.other() {
-            arms.hold(other);
         }
     }
 }
@@ -221,7 +221,7 @@ pub fn pick(
             .min_by(|a, b| a.1.at.distance(fallen.at).total_cmp(&b.1.at.distance(fallen.at)));
         let Some((by, body, mut arms, mut vitals)) = closest else { continue };
         // Weapons wait until there is room for them.
-        if matches!(fallen.gift, Gift::Gear(_)) && arms.bag.len() >= BAG {
+        if matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)) {
             continue;
         }
         let gap = body.at - fallen.at;

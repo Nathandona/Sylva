@@ -6,7 +6,7 @@ use crate::{
     effects::Chips,
     hud::view_size,
     letters,
-    look::HudInk,
+    look::HudMaterial,
     meshing::mesh_of,
     seeds::seed_shape,
     wanderer::shown,
@@ -100,34 +100,34 @@ impl<A> Sheet<A> {
 #[derive(Resource, Default)]
 pub struct Carved(HashMap<String, Handle<Mesh>>);
 
-/// How far a board is into the view. It falls on a spring, tips with its speed, and can be called
-/// back at any moment.
+/// How much of a board is there. It fades in while it grows a little, quickly, because menus are
+/// opened all the time. It can be called back at any moment.
 #[derive(Clone, Copy, Default)]
-pub struct Drop {
+pub struct Fade {
     pub shown: f32,
-    speed: f32,
 }
 
-impl Drop {
-    pub fn go(&mut self, down: bool, lively: bool, dt: f32) {
-        let wanted = down as i32 as f32;
-        if !lively {
-            (self.shown, self.speed) = (wanted, 0.0);
-            return;
-        }
-        // Settles with a small bounce, and leaves faster than it came.
-        let (pull, brake) = if down { (17.0f32, 0.74) } else { (24.0, 1.0) };
-        let step = dt.min(0.05) / 8.0;
-        for _ in 0..8 {
-            self.speed += ((wanted - self.shown) * pull * pull - self.speed * 2.0 * brake * pull) * step;
-            self.shown += self.speed * step;
-        }
+/// Seconds to come and to go.
+const COMES: f32 = 0.16;
+const GOES: f32 = 0.11;
+
+impl Fade {
+    pub fn go(&mut self, on: bool, lively: bool, dt: f32) {
+        let step = if !lively { 1.0 } else if on { dt / COMES } else { dt / GOES };
+        self.shown = (self.shown + if on { step } else { -step }).clamp(0.0, 1.0);
     }
 
-    /// The board trails behind its own fall.
-    pub fn tilt(&self) -> Quat {
-        let speed = self.speed.clamp(-8.0, 8.0);
-        Quat::from_rotation_x(speed * 0.035) * Quat::from_rotation_z(speed * 0.006)
+    pub fn size(&self) -> f32 {
+        0.965 + 0.035 * ease_out(self.shown)
+    }
+
+    pub fn paint(&self, ink: &Handle<HudMaterial>, huds: &mut Assets<HudMaterial>) {
+        let gone = 1.0 - self.shown;
+        if huds.get(ink).is_some_and(|ink| ink.gone.x != gone)
+            && let Some(mut ink) = huds.get_mut(ink)
+        {
+            ink.gone.x = gone;
+        }
     }
 }
 
@@ -183,7 +183,7 @@ fn wood(size: Vec2) -> Assembly {
 
 /// Hangs the sheet under `root`, in place of what was there. Objects that are not in `old` pop in.
 #[allow(clippy::too_many_arguments)]
-pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Option<&Sheet<A>>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &HudInk) {
+pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Option<&Sheet<A>>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &Handle<HudMaterial>) {
     commands.entity(root).despawn_related::<Children>();
     // Menus say few different things, but nobody knows which.
     if carved.0.len() > 400 {
@@ -240,7 +240,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
             }
         };
         place.scale *= true_size;
-        let mut thing = commands.spawn((mesh, MeshMaterial3d(ink.0.clone()), place, NotShadowCaster, ChildOf(root)));
+        let mut thing = commands.spawn((mesh, MeshMaterial3d(ink.clone()), place, NotShadowCaster, ChildOf(root)));
         if let Some(turns) = turns {
             thing.insert(turns);
         }

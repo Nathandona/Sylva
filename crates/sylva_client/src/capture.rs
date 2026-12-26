@@ -58,6 +58,7 @@ const VIEWS: &[View] = &[
     View { name: "11-chest", at: Vec2::new(-0.3, 1.5), yaw: 0.5, pitch: -0.3, distance: 3.2, walk: Vec2::ZERO },
     View { name: "12-weapon", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
     View { name: "13-seed", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "13-tree", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
     View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
@@ -241,7 +242,9 @@ fn act(
     intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
     intent.heavy |= wanted.is_some() && *name != "emberdash" && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
-    intent.reach_out |= *name == "swap" && since == warm;
+    if *name == "swap" && since == warm {
+        intent.hold = Some(0);
+    }
     // Charged for the leap, not for the dash, which goes on with cuts in the back.
     intent.heavy |= matches!(*name, "dash" | "leap" | "emberdash") && since == warm;
     intent.heavy_held |= *name == "leap" && since < warm + 50;
@@ -271,13 +274,13 @@ fn act(
         "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
         "kill" => 8,
-        "menu" => 3,
+        "menu" => 2,
         "chest" => 8,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 40, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -348,6 +351,7 @@ fn run(
     if frame == 0 {
         menu.page = match view.name {
             "12-weapon" | "13-seed" => Some(Page::Bag),
+            "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
@@ -370,6 +374,7 @@ fn run(
                 menu.focus = 6;
             }
             "13-seed" => menu.focus = 5,
+            "13-tree" => menu.focus = 6,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
             "17-notice" => notices.0 = [Notice::Seed(Seed::Ember)].into(),
             "18-notice-gear" => notices.0 = [Notice::Gear(rare)].into(),

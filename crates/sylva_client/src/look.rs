@@ -220,6 +220,9 @@ impl Material for SkyMaterial {
 pub struct HudMaterial {
     #[uniform(0)]
     look: LookUniform,
+    /// How much of it has gone, 0 to 1, in the first number. Boards come and go this way.
+    #[uniform(1)]
+    pub gone: Vec4,
 }
 
 impl Material for HudMaterial {

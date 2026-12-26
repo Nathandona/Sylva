@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
     Player, SimSystems,
-    arms::{Arms, BAG, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
+    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
     loot::HEALTH_LIMIT,
 };
@@ -143,12 +143,15 @@ impl Save {
         let hand = self.hand.map_or(Gear::worn(weapon(self.held)), Tool::gear);
         *arms = Arms::new(hand.kind);
         arms.gear = hand;
-        arms.bag = self.bag.iter().take(BAG).map(|tool| tool.gear()).collect();
+        for gear in self.bag.iter().map(|tool| tool.gear()) {
+            if arms.has_room(gear.kind) {
+                arms.bag.push(gear);
+            }
+        }
         arms.rested = self.rested.map(Tool::gear);
         // Everyone has at least a worn one of each.
         for kind in [Weapon::Staff, Weapon::Daggers] {
             if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
-                arms.bag.truncate(BAG - 1);
                 arms.bag.push(Gear::worn(kind));
             }
         }
@@ -238,6 +241,7 @@ fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sylva_sim::arms::BAG;
 
     fn hero() -> (Arms, Vitals) {
         (Arms::hero(), Vitals::hero(Vec3::ZERO))
@@ -299,7 +303,7 @@ mod tests {
         Save { health_most: 9000.0, found: vec![Name::Frost], planted: vec![Name::Thorn], hand: Some(cheat), bag: vec![cheat; 99], ..default() }.give(&mut arms, &mut vitals);
         assert_eq!(vitals.health_most, HEALTH_LIMIT);
         assert!(arms.found.has(Seed::Frost) && !arms.seeds.has(Seed::Thorn));
-        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, BAG));
+        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, BAG + 1));
         assert!(arms.other().is_some());
     }
 

@@ -695,7 +695,7 @@ mod tests {
         calm_down(&mut app, foe);
         app.world_mut().entity_mut(hero).insert(Arms::hero());
         let swap = |app: &mut App| {
-            wish(app, hero, |i| i.reach_out = true);
+            wish(app, hero, |i| i.hold = Some(0));
             app.update();
             app.world().get::<Arms>(hero).unwrap().weapon()
         };
@@ -845,16 +845,22 @@ mod tests {
         let found = *arms.bag.last().unwrap();
         assert!(found.power > 14 && found.knack.is_some());
 
-        // Another weapon of the same kind can be held anywhere, another kind only at the root.
+        // A better one of the same kind can be held anywhere, but not in a fight. Another kind
+        // waits at the root.
         let kind = arms.weapon();
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 0.0;
         wish(&mut app, hero, |i| i.hold = Some(1));
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at + Vec3::Z * 9.0;
+        app.update();
+        assert!(app.world().get::<Arms>(hero).unwrap().gear != found);
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 9.0;
+        wish(&mut app, hero, |i| i.hold = Some(1));
         app.update();
         assert_eq!(app.world().get::<Arms>(hero).unwrap().gear == found, found.kind == kind);
 
         // With a full bag, weapons stay on the ground.
         let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
-        arms.bag.resize(BAG, found);
+        arms.bag = vec![found; BAG];
         let here = app.world().get::<Body>(hero).unwrap().at;
         app.world_mut().spawn(Fallen::new(Gift::Gear(found), here));
         (0..120).for_each(|_| app.update());

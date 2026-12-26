@@ -28,7 +28,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
 - [x] Seeds, health and the weapon in hand are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
-- [x] A root of the heart-tree keeps the other weapon and swaps it (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
+- [x] A root of the heart-tree keeps weapons of the other kinds, and shows them (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
 - [ ] Playtest the enemies and the daggers (character of each enemy at the top of `foe.rs`, attacks in `arms.rs`, dash and back strikes at the top of `fight.rs`)
 - [x] Panel that says what a seed or a weapon does when it is picked up (`notice.rs`)
 - [x] Bag (`menu.rs`): the weapon in hand, all seeds with an outline and a clue for those not found, and a cell for each weapon. Texts are in `words.rs`
@@ -83,7 +83,7 @@ Decided on 2026-12-26 unless marked as open.
 - **The weapon is the class, and nobody is stuck.** Pick up a staff and you are a mage. Each weapon has its own mastery that grows with use.
 - **Seeds change how a weapon behaves**, up to three at a time. The same seed acts differently on each weapon. Finding them is what makes adventures differ.
 - **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows. Reset at a heart-tree. Only once changing seeds is fun by itself.
-- **Weapons are swapped at heart-trees only**, never in a fight, so choosing one matters and heart-trees are worth coming back to.
+- **Changing the kind of weapon happens at heart-trees only**, never in a fight, so choosing one matters and heart-trees are worth coming back to.
 - **Healing is a seed (Bloom) for now.** The healer class comes with co-op.
 
 | Weapon | Class | What sets it apart | When |
@@ -104,7 +104,7 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
-- **A better weapon of the same kind can be taken from the bag anywhere.** Another kind waits at the root.
+- **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
 Hook, suggested and not decided: seeds change the world as they change a weapon. Beating a guardian leaves its heart-tree empty, and the seed planted there decides what the region becomes. Regions not yet planted are wild: stranger and more dangerous, never grey. Step 4 tests it before anything is built on it.

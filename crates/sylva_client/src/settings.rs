@@ -58,7 +58,7 @@ impl Do {
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
         (Do::Roll, "Roll", KeyCode::ControlLeft), (Do::Light, "Light attack", KeyCode::KeyJ),
         (Do::Heavy, "Heavy attack", KeyCode::KeyK), (Do::Lock, "Lock an enemy", KeyCode::Tab),
-        (Do::Reach, "Open or swap", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
+        (Do::Reach, "Open or take", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
         (Do::Seed1, "Frost seed", KeyCode::Digit1), (Do::Seed2, "Thorn seed", KeyCode::Digit2),
         (Do::Seed3, "Bloom seed", KeyCode::Digit3), (Do::Seed4, "Ember seed", KeyCode::Digit4),
     ];
