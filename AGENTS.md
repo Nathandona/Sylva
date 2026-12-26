@@ -16,6 +16,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 
 ## Rules
+- Nathan works alone: commit straight to `main`, no branches or pull requests unless asked. Run the tests first.
 - No digging or terrain editing. Terrain stays a pure function of seed and position.
 - Co-op must stay possible: clients only write `Intent`, the simulation decides. Never assume one player. Nothing random or time-based in worldgen except through the seed.
 - Colours belong in the biome file, never in code. A new `Mat` also needs an entry in the `Palette` of `look.rs`, in the same order.

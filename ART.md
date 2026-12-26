@@ -25,6 +25,7 @@ One per region, seen from far away. Each has its own strange silhouette. The old
 | Biome | Light / shadow | Status |
 |---|---|---|
 | Old forest | silk gold / azurite | first version in game |
+| Sea of clouds | warm gold / azurite | idea |
 | Red canyon | pale gold / violet | concept |
 | Frozen pines | pale rose / deep blue | concept |
 | Mushroom hollow | mint / aubergine | concept |

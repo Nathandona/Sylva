@@ -20,6 +20,15 @@ Open an [issue](https://github.com/Nathandona/Sylva/issues/new/choose). For a bu
 
 6. Open the pull request and explain why the change is worth making.
 
+## Where things are
+
+| Folder | Role |
+|---|---|
+| `crates/sylva_worldgen` | Grows the world from a seed: terrain, trees, rocks, layout |
+| `crates/sylva_sim` | The rules of the game, on a fixed tick, with no rendering |
+| `crates/sylva_client` | Rendering, camera, animation and controls, with [Bevy](https://bevy.org) |
+| `assets` | Biome colours and shaders. Save a biome file while the game runs and the world repaints itself |
+
 ## What keeps Sylva coherent
 
 - **The look has rules.** Read [ART.md](ART.md) before adding anything visible. Colours belong in the biome file, and red is kept for what matters.
