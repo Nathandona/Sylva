@@ -1,6 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, cloak, head, shin, staff, thigh, torso}};
+use crate::{cloth, look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{Body, Player, SimSystems, movement::ROLL_TIME};
@@ -10,7 +10,7 @@ pub struct HeroPlugin;
 impl Plugin for HeroPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(Update, animate.after(SimSystems));
+            .add_systems(Update, (cloth::dress, animate, cloth::flow).chain().after(SimSystems));
     }
 }
 
@@ -32,6 +32,10 @@ pub struct Hero {
     fall: f32,
     /// How far the knees are bent, 0 to 1.
     crouch: f32,
+    /// How curled up the body is, 0 to 1.
+    pub tuck: f32,
+    /// Where the cloak is sewn on, from the feet, in metres.
+    pub shoulders: Transform,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -43,7 +47,7 @@ enum Limb {
     RightShin,
     LeftArm,
     RightArm,
-    Cloak,
+    Scarf,
     Head,
     Staff,
 }
@@ -63,7 +67,7 @@ fn spawn(
         (Limb::RightShin, shin()),
         (Limb::LeftArm, arm(0.45)),
         (Limb::RightArm, arm(0.0)),
-        (Limb::Cloak, cloak()),
+        (Limb::Scarf, scarf()),
         (Limb::Head, head()),
         (Limb::Staff, staff()),
     ];
@@ -71,7 +75,7 @@ fn spawn(
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0 },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY },
             Transform::from_translation(at),
             Visibility::default(),
         ))
@@ -197,8 +201,6 @@ fn pose(m: &Motion) -> Pose {
     let across = Quat::from_rotation_z(1.5);
     let held = upright.slerp(carried, (m.running * m.moving).max(m.air * 0.5)).slerp(across, m.tuck);
 
-    let flap = (m.time * mix(6.0, 11.0)).sin() * 0.05 * m.moving + (m.time * 1.3).sin() * 0.015;
-    let stream = -mix(0.2, 0.62) * m.moving + up * 0.12 - top * 0.25 - down * 0.75 + flap;
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
     Pose {
@@ -206,7 +208,7 @@ fn pose(m: &Motion) -> Pose {
         thighs,
         shins,
         arms: [left, right],
-        cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation * Quat::from_rotation_x(stream * (1.0 - m.tuck) - lean * 0.6))
+        cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation)
             .with_scale(Vec3::new(1.0, 1.0 - m.tuck * 0.4, 1.0)),
         head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 1.5, -0.3 - m.tuck * 2.5), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
         staff: joint(hand, held),
@@ -292,6 +294,9 @@ fn animate(
             tuck,
         });
 
+        hero.tuck = tuck;
+        hero.shoulders = pose.cloak;
+        hero.shoulders.translation *= UNIT;
         root.translation = hero.feet;
         root.rotation = Quat::from_rotation_y(body.yaw);
         // Longer when fast in the air, flatter on impact.
@@ -315,7 +320,7 @@ fn animate(
                 Limb::RightShin => pose.shins[1],
                 Limb::LeftArm => pose.arms[0],
                 Limb::RightArm => pose.arms[1],
-                Limb::Cloak => pose.cloak,
+                Limb::Scarf => pose.cloak,
                 Limb::Head => pose.head,
                 Limb::Staff => pose.staff,
             };

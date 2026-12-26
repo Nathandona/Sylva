@@ -1,5 +1,6 @@
 mod camera;
 mod capture;
+mod cloth;
 mod hero;
 mod look;
 mod meshing;

@@ -1,5 +1,6 @@
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
+import bevy_pbr::render::skinning;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
@@ -16,6 +17,9 @@ const GROUND_VOXEL: f32 = 0.25;
 fn vertex(raw: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let v = decompress_vertex(raw, raw.instance_index);
+    @if(SKINNED)
+    let world_from_local = skinning::skin_model(v.joint_indices, v.joint_weights, raw.instance_index);
+    @if(!SKINNED)
     let world_from_local = mesh_functions::get_world_from_local(raw.instance_index);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
 
@@ -25,6 +29,9 @@ fn vertex(raw: Vertex) -> VertexOutput {
     world.z += cos(phase * 0.8) * v.uv_b.y * gust * 0.6;
 
     out.world_position = world;
+    @if(SKINNED)
+    out.world_normal = skinning::skin_normals(world_from_local, v.normal);
+    @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.position = position_world_to_clip(world.xyz);
     out.uv = v.uv;

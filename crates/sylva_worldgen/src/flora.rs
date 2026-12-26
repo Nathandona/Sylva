@@ -33,9 +33,13 @@ fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel
         let width = (r * 2.0).ceil() as i32 + 2;
         let centre = width as f32 / 2.0;
         let seed = i as i32 * 31 + (a.x * 13.0) as i32;
+        // Segments overlap. Each is turned a little around its own axis, because two faces at
+        // the same depth flicker as the camera moves.
+        let twist = (i % 4) as f32 * 0.39 + if a.x > 0.0 { 0.2 } else { 0.0 };
         let model = VoxelModel::from_fn(IVec3::new(width, length, width), |p| {
             let (x, z) = (p.x as f32 + 0.5 - centre, p.z as f32 + 0.5 - centre);
-            let angle = z.atan2(x);
+            // Bark and ridges carry on from one segment to the next.
+            let angle = (z.atan2(x) - twist + PI).rem_euclid(2.0 * PI) - PI;
             let ridge = 1.0 + 0.1 * (angle * 5.0 + t * 6.0).sin();
             if x.hypot(z) > r * ridge {
                 return None;
@@ -52,7 +56,7 @@ fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel
                 Mat::Bark
             })
         });
-        let rotation = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y));
+        let rotation = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize_or(Vec3::Y)) * Quat::from_rotation_y(twist);
         tree.push(Part::new(model, vec3(centre, 0.5, centre), a, rotation, voxel));
     }
 }

@@ -160,7 +160,21 @@ pub fn arm(bend: f32) -> Assembly {
     out
 }
 
-/// A long worn cloak, a darker cape cut like leaves, and a scarf wound up to the nose.
+/// Length of the cloak, in its own voxels.
+pub const CLOAK_LENGTH: f32 = 26.0;
+
+/// How many voxels below the top of the cloak a height is, in metres.
+pub fn cloak_down(y: f32) -> f32 {
+    0.5 - y / VOXEL
+}
+
+/// A point of the cloak without its folds, `turn` around it and `down` from its top.
+pub fn cloak_surface(turn: f32, down: f32) -> Vec3 {
+    let (sin, cos) = turn.sin_cos();
+    Vec3::new(cos * (7.0 + down * 0.15), 0.5 - down, sin * (5.4 + down * 0.2)) * VOXEL
+}
+
+/// A long worn cloak under a darker cape cut like leaves. `cloth.rs` makes them flow.
 pub fn cloak() -> Assembly {
     let mut out = Assembly::default();
     let cloth = |length: i32, extra: f32, cape: bool| {
@@ -196,7 +210,12 @@ pub fn cloak() -> Assembly {
     };
     out.push(part(cloth(27, 0.0, false), [16.5, 26.0, 13.5], [0.0; 3], Quat::IDENTITY));
     out.push(part(cloth(12, 1.2, true), [16.5, 11.0, 13.5], [0.0, 0.4, 0.0], Quat::IDENTITY));
+    out
+}
 
+/// Wound up to the nose and pinned.
+pub fn scarf() -> Assembly {
+    let mut out = Assembly::default();
     let scarf = solid(17, 6, 17, |p| {
         let (x, z) = (p.x as f32 - 8.0, p.z as f32 - 8.0);
         let ring = ((x / 6.4).hypot(z / 6.2) - 0.86) * 6.0;
