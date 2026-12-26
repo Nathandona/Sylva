@@ -16,7 +16,7 @@ fn carved(size: IVec3, pivot: Vec3, voxel: f32, f: impl FnMut(IVec3) -> Option<M
     out
 }
 
-/// Made to be seen from +z. A dark outline behind it keeps it readable over grass and light.
+/// The same from the front (+z) and from behind. A thin dark rim keeps it readable over grass and light.
 pub fn seed_shape(kind: Seed, voxel: f32) -> Assembly {
     let (paint, outline): (fn(Vec3) -> Option<Mat>, Mat) = match kind {
         Seed::Frost => (crystal, Mat::Cloth),
@@ -27,7 +27,7 @@ pub fn seed_shape(kind: Seed, voxel: f32) -> Assembly {
         let q = (p - MIDDLE).as_vec3();
         let near = |q: Vec3| (-3..=3).any(|z| paint(q.with_z(z as f32)).is_some());
         let edge = |q: Vec3| [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y].iter().any(|d| near(q + *d));
-        paint(q).or_else(|| (q.z == -2.0 && edge(q)).then_some(outline))
+        paint(q).or_else(|| (q.z == 0.0 && !near(q) && edge(q)).then_some(outline))
     })
 }
 
@@ -50,7 +50,7 @@ fn crystal(q: Vec3) -> Option<Mat> {
 fn burr(q: Vec3) -> Option<Mat> {
     let r = q.length();
     if r < 4.3 {
-        return Some(if (q - Vec3::new(-1.6, 1.8, 3.0)).length() < 2.3 { Mat::LeafMid } else { Mat::LeafDark });
+        return Some(if (q.with_z(q.z.abs()) - Vec3::new(-1.6, 1.8, 3.0)).length() < 2.3 { Mat::LeafMid } else { Mat::LeafDark });
     }
     let thorn = (0..6).any(|i| {
         let way = Vec2::from_angle(i as f32 * TAU / 6.0 + 0.25);
@@ -67,9 +67,9 @@ fn burr(q: Vec3) -> Option<Mat> {
 fn lotus(q: Vec3) -> Option<Mat> {
     let foot = Vec2::new(0.0, -6.5);
     let flat = q.xy() - foot;
-    let petals = [(0.0f32, 13.5f32, 2.0f32), (0.55, 12.5, 1.0), (-0.55, 12.5, 1.0), (0.28, 14.5, -1.0), (-0.28, 14.5, -1.0), (1.05, 11.0, 0.0), (-1.05, 11.0, 0.0)];
+    let petals = [(0.0f32, 13.5f32, 3.0f32), (0.55, 12.5, 2.0), (-0.55, 12.5, 2.0), (1.05, 11.0, 1.0), (-1.05, 11.0, 1.0), (0.28, 14.5, 0.0), (-0.28, 14.5, 0.0)];
     for (lean, long, z) in petals {
-        if q.z != z {
+        if q.z.abs() != z {
             continue;
         }
         let way = Vec2::new(lean.sin(), lean.cos());
@@ -82,8 +82,8 @@ fn lotus(q: Vec3) -> Option<Mat> {
             return Some(if wide - across < 1.05 || t > 0.86 { Mat::Petal } else { Mat::Flower });
         }
     }
-    let heart = flat.length() < 2.4 && flat.y > -0.5 && (q.z == 3.0 || q.z == 2.0);
-    let leaf = (flat.x / 5.5).powi(2) + (flat.y / 1.4).powi(2) < 1.0 && q.z.abs() < 2.5;
+    let heart = flat.length() < 2.4 && flat.y > -0.5 && q.z.abs() == 4.0;
+    let leaf = (flat.x / 5.5).powi(2) + (flat.y / 1.4).powi(2) < 1.0 && q.z.abs() < 3.5;
     if heart { Some(Mat::Glow) } else { leaf.then_some(Mat::LeafMid) }
 }
 

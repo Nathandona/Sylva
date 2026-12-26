@@ -2,6 +2,7 @@
 //! the light all of it throws around.
 
 use crate::{
+    camera::Orbit,
     effects::{Chip, Chips, ring, shades, streak},
     hero::{Hero, Limb},
     seeds::{Head, seed_shape},
@@ -113,7 +114,9 @@ fn dress_staff(
     heroes: Query<&Arms, With<Hero>>,
     shapes: Res<Shapes>,
     ink: Res<Ink>,
-    mut motes: Query<(&Mote, &mut Transform)>,
+    orbit: Res<Orbit>,
+    staffs: Query<&GlobalTransform, Without<Mote>>,
+    mut motes: Query<(&Mote, &ChildOf, &mut Transform)>,
 ) {
     for (limb, kind, owner) in &limbs {
         if matches!(kind, Limb::Staff) {
@@ -130,12 +133,14 @@ fn dress_staff(
         }
     }
     let t = time.elapsed_secs();
-    for (mote, mut drawn) in &mut motes {
+    for (mote, staff, mut drawn) in &mut motes {
         let planted = heroes.get(mote.owner).is_ok_and(|arms| arms.seeds.has(mote.seed));
         let angle = t * 2.2 + mote.seed as i32 as f32 * TAU / 3.0;
         // The seed's place in the crook, in the staff's own space.
         drawn.translation = Vec3::new(0.16, 1.2, 0.0) + Vec3::new(angle.cos() * 0.3, (t * 1.7 + angle).sin() * 0.1, angle.sin() * 0.3);
-        drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.2, (t * 1.1 + angle).sin() * 0.6, 0.0);
+        // However the staff is held, they show their face.
+        let held = staffs.get(staff.parent()).map_or(Quat::IDENTITY, |staff| staff.rotation());
+        drawn.rotation = held.inverse() * Quat::from_rotation_y(orbit.yaw + (t * 1.1 + angle).sin() * 0.4);
         let size = if planted { 1.0 } else { 0.0 };
         let eased = drawn.scale.x + (size - drawn.scale.x) * (1.0 - (-10.0 * time.delta_secs()).exp());
         drawn.scale = Vec3::splat(eased);
