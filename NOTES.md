@@ -22,43 +22,58 @@ In order. Each step should be playable before the next one starts.
 - [x] Health and stamina bars, bodies that break into voxels
 - [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `arms.rs` and at the top of `foe.rs`)
 - [x] The mage: bolts, roots, a push, and three seeds to try (Frost, Thorn, Bloom)
-- [ ] Basic sounds
-- [ ] Gamepad
 
-### 3. Reasons to continue (now)
-- [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
-- [ ] Loot on the ground, inventory, equipment that shows on the hero
-- [ ] Levels and a few skills
+### 3. Seeds and weapons worth finding (now)
 - [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 20 more health, up to 160
-- [ ] Playtest them (character of each at the top of `foe.rs`, attacks in `arms.rs`)
-- [x] Seeds and health are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
+- [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
+- [x] Seeds, health and the weapon in hand are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
 - [x] A root of the heart-tree keeps the other weapon and swaps it (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
-- [ ] Playtest the daggers (numbers in `arms.rs` and at the top of `fight.rs`)
+- [ ] Playtest the enemies and the daggers (character of each enemy at the top of `foe.rs`, attacks in `arms.rs`, dash and back strikes at the top of `fight.rs`)
+- [ ] Panel that says what a seed does when it is picked up
+- [ ] Page of all seeds, with an outline for those not found
+- [ ] Weapons with a power, 1 to 3 seed slots, and a trait when rare. The hero starts with a worn one and one slot
+- [ ] Enemies and chests that leave weapons, a small inventory, and a different look for better weapons
+- [ ] Fourth seed: Ember
 - [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
 
-### 4. Endless world
+### 4. Test the hook: plant a seed in the world
+- [ ] Concept images of the clearing planted with Frost and with Bloom
+- [ ] After the elder, choose a seed to plant in the heart-tree. It leaves the weapon
+- [ ] The clearing changes around the hero: colours, one or two plants, one rule. Frost and Bloom only
+- [ ] Playtest, then keep it as the heart of the game or drop it
+
+### 5. Endless world
 - [ ] Terrain that loads around the player and unloads behind
 - [ ] Tree and rock detail that follows the player
+- [ ] Regions: each knows its biome, its distance from the start and its state (wild, or planted with a seed), all saved
 - [ ] Biome map from noise (temperature, humidity, height) with soft borders
-- [ ] Second biome: sea of clouds
+- [ ] Second biome: sea of clouds, with its own enemies, guardian and seeds
+- [ ] Enemies stronger with distance
 - [ ] Heart-trees as distant landmarks and fast travel
 - [ ] Map and compass
 - [ ] Day, night and weather
 
-### 5. Full loop
+### 6. Full loop
+- [ ] Sword and shield, then bow, then dual swords
+- [ ] Mastery and a small skill tree for each weapon
+- [ ] Red canyon, frozen pines, mushroom hollow, each with enemies, a guardian and seeds, up to 10 or 12 seeds
 - [ ] Village with people, a shop and crafting
-- [ ] Quests, camps and small discoveries between landmarks
-- [ ] Dungeon with a boss
+- [ ] Camps, dungeons and small discoveries between landmarks
 - [ ] Glider and climbing
-- [ ] Red canyon, frozen pines, mushroom hollow
-- [ ] Music and ambient sound for each biome
-- [ ] Choose the hook (living forest, regions losing their colour) and tell the story through it
+- [ ] Sounds, then music for each biome
+- [ ] Gamepad
 
-### 6. Share it
-- [ ] Hero customisation and a first few minutes that teach the game
+### 7. Endgame
+- [ ] Far regions that change the rules of a fight
+- [ ] Every seed can be planted in every biome, and neighbouring regions can combine
+- [ ] Rare traits and seeds found only far away
+- [ ] Guardians that can be fought again, stronger
+
+### 8. Share it
+- [ ] First few minutes that teach the game, and hero customisation
 - [ ] Builds for Windows and Linux, and testers other than Nathan
-- [ ] Co-op
+- [ ] Co-op, with the healer
 - [ ] Steam page and trailer
 
 ## Plan for the classes
@@ -89,11 +104,11 @@ Decided on 2026-12-26 unless marked as open.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - Next: the panel and page for seeds, then weapons with power and slots, then the endless world.
 
-Endgame, suggested and not decided: regions far from the start are withered, stronger, and change the rules of a fight. Beating the guardian brings the heart-tree and its region back to life, then opens a harder one further out. Rewards are new traits and seeds more than bigger numbers.
+Hook, suggested and not decided: seeds change the world as they change a weapon. Beating a guardian leaves its heart-tree empty, and the seed planted there decides what the region becomes. Regions not yet planted are wild: stranger and more dangerous, never grey. Step 4 tests it before anything is built on it.
 
 Open: on death, drop the seeds that are not planted?
 
-Order: seed panel, weapons with power and slots, endless world and sea of clouds, other weapons one at a time, co-op with the healer. Sound when Nathan asks for it.
+The order is the one of the list above.
 
 ## Ideas
 - **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.
