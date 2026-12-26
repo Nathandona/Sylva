@@ -48,7 +48,15 @@ In order. Each step should be playable before the next one starts.
 - [ ] The clearing changes around the hero: colours, one or two plants, one rule. Frost and Bloom only
 - [ ] Playtest, then keep it as the heart of the game or drop it
 
-### 5. Endless world
+### 5. Armor
+- [ ] Settle the numbers of the three styles (see the plan for the classes), one at a time in the test zone
+- [ ] Three pieces, hat, cloak and boots, each one seen on the hero. The sapling stays on every hat: it is the emblem of the game
+- [ ] Places for them in the bag, what they do and cost in plain words, a comparison with what is worn
+- [ ] Found like weapons: seldom on ordinary enemies, more on elites, guardians and in chests
+- [ ] Balance again with a fresh save: armor makes the game easier, so enemies have to answer (several at once, answers to a repeated attack)
+- [ ] Playtest
+
+### 6. Endless world
 - [ ] Terrain that loads around the player and unloads behind
 - [ ] Tree and rock detail that follows the player
 - [ ] Regions: each knows its biome, its distance from the start and its state (wild, or planted with a seed), all saved
@@ -59,7 +67,7 @@ In order. Each step should be playable before the next one starts.
 - [ ] Map and compass
 - [ ] Day, night and weather
 
-### 6. Full loop
+### 7. Full loop
 - [ ] Sword and shield, then bow, then dual swords
 - [ ] Mastery and a small skill tree for each weapon
 - [ ] Red canyon, frozen pines, mushroom hollow, each with enemies, a guardian and seeds, up to 10 or 12 seeds
@@ -69,13 +77,13 @@ In order. Each step should be playable before the next one starts.
 - [ ] Sounds, then music for each biome
 - [ ] Gamepad
 
-### 7. Endgame
+### 8. Endgame
 - [ ] Far regions that change the rules of a fight
 - [ ] Every seed can be planted in every biome, and neighbouring regions can combine
 - [ ] Rare traits and seeds found only far away
 - [ ] Guardians that can be fought again, stronger
 
-### 8. Share it
+### 9. Share it
 - [ ] First few minutes that teach the game, and hero customisation
 - [ ] Builds for Windows and Linux, and testers other than Nathan
 - [ ] Co-op, with the healer
@@ -106,6 +114,7 @@ Decided on 2026-12-26 unless marked as open.
 | Ember | Shots and roots explode | Third cut and kills set off a blast | Charge leaves fire |
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
+- **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each one changes how the hero plays and has a real cost, so none is simply the best. No lists of small percentages. First ideas, numbers open: a robe (stamina comes back faster, more damage taken), leather (a longer roll and a stronger blow right after it, little protection), bark plate (blows do not interrupt, but slower and a shorter roll).
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
