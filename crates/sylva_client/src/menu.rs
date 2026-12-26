@@ -290,15 +290,16 @@ fn shelf(arms: &Arms, tree: bool) -> impl Iterator<Item = (usize, &Gear)> {
 fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f32, top: f32) {
     let arms = seen.arms;
     let shelf: Vec<(usize, &Gear)> = shelf(arms, tree).collect();
-    // In hand, with its seeds beside it and a seal of cinnabar.
+    // In hand, with its seeds beside it.
     let at = Vec2::new(left + 29.0, top - 31.0);
     cell(out, at, Vec2::new(58.0, 62.0), rim(&arms.gear), Act::Look);
     out.add(at.x, at.y, 11.0, What::Item(arms.gear, if arms.weapon() == Weapon::Staff { 58.0 } else { 36.0 }));
-    out.add(at.x - 23.0, at.y + 25.0, 8.2, What::Slab(Vec2::splat(6.0), Mat::Cinnabar));
     let x = left + 70.0;
-    out.text(x, top - 13.0, 1.0, Mat::Ink, words::gear(&arms.gear));
-    out.text(x, top - 26.0, 1.0, Mat::BarkDark, format!("Power {}", arms.gear.power));
-    knots(out, x + 8.0, top - 50.0, &arms.gear, &arms.planted().collect::<Vec<_>>());
+    out.text(x, top - 8.0, 1.0, Mat::BarkDark, "In your hands");
+    out.text(x, top - 21.0, 1.0, Mat::Ink, words::gear(&arms.gear));
+    out.text(x, top - 34.0, 1.0, Mat::BarkDark, format!("Power {}", arms.gear.power));
+    knots(out, x + 8.0, top - 54.0, &arms.gear, &arms.planted().collect::<Vec<_>>());
+    out.text(x + 62.0, top - 57.0, 1.0, Mat::BarkDark, "seeds");
 
     for (i, seed) in Seed::ALL.into_iter().enumerate() {
         let at = Vec2::new(left + 17.0 + i as f32 * 42.0, top - 87.0);
@@ -319,7 +320,7 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
         cell(out, at, Vec2::splat(38.0), rim(gear), Act::Hold(place));
         out.add(at.x, at.y + 3.0, 11.0, What::Item(*gear, if gear.kind == Weapon::Staff { 34.0 } else { 21.0 }));
         if menu.fresh.contains(gear) {
-            out.add(at.x - 12.5, at.y + 12.5, 13.0, What::Slab(Vec2::splat(6.0), Mat::Cloth));
+            out.add(at.x - 16.0, at.y + 9.0, 15.0, What::Text("New".into(), 1.0, Mat::Ink));
         }
         let power = gear.power.to_string();
         out.add(at.x + 16.0 - letters::width(&power) as f32, at.y - 15.0, 15.0, What::Text(power, 1.0, Mat::Ink));
