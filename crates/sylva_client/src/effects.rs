@@ -5,7 +5,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Player, SimSystems,
-    arms::{Seed, Seeds},
+    arms::{Arms, Attack, Seed, Seeds},
     fight::{Fighter, Side, Struck},
     foe::Foe,
 };
@@ -27,7 +27,9 @@ pub struct Edge {
     pub at: Vec3,
     pub inner: Vec3,
     pub cuts: bool,
-    last: Option<(Vec3, Vec3)>,
+    /// The blade in the other hand: tip, inner point, and whether it cuts.
+    pub second: Option<(Vec3, Vec3, bool)>,
+    last: [Option<(Vec3, Vec3)>; 2],
 }
 
 #[derive(Component, Default)]
@@ -141,7 +143,7 @@ fn burst(
         if wounded == Some(&Player(0)) {
             orbit.shake = 1.0;
         } else if struck_by_me {
-            orbit.shake = orbit.shake.max(if strong { 0.8 } else if hit.attack.blow().staggers { 0.35 } else { 0.12 });
+            orbit.shake = orbit.shake.max(if strong { 0.8 } else if hit.behind { 0.5 } else if hit.attack.blow().staggers { 0.35 } else { 0.12 });
         }
         let mats = match kind.map(|foe| foe.0) {
             Some(Dweller::Thistle) => [Mat::LeafMid, Mat::LeafDark, Mat::Flower, Mat::LeafLight],
@@ -182,6 +184,18 @@ fn burst(
             let shade = shades(hit.seeds)[0];
             ring(&mut commands, &chips, &ink, &[Mat::Flower, shade], hit.at, towards, if strong { 16 } else { 10 }, if strong { 6.5 } else { 4.5 }, if strong { 0.4 } else { 0.24 }, 0.2);
         }
+        // In the back: two long cuts that cross, and a wider ring.
+        if hit.behind {
+            let shade = shades(hit.seeds)[0];
+            let across = Vec3::Y.cross(towards).normalize_or(Vec3::X);
+            let at = hit.at - towards * 0.25;
+            for side in [-1.0, 1.0] {
+                let way = (across * side + Vec3::Y * 0.75).normalize();
+                streak(&mut commands, &chips, &ink, Mat::Flower, at - way * 1.05, at + way * 1.05, 0.13, 0.2);
+                streak(&mut commands, &chips, &ink, shade, at - way * 1.4, at + way * 1.4, 0.05, 0.3);
+            }
+            ring(&mut commands, &chips, &ink, &[shade, Mat::Flower], at, towards, 18, 8.0, 0.45, 0.24);
+        }
         // A short star where it landed.
         for i in 0..7 {
             let turn = Quat::from_rotation_arc(Vec3::Z, towards) * Quat::from_rotation_z(i as f32 * TAU / 7.0 + *count as f32);
@@ -191,41 +205,55 @@ fn burst(
     }
 }
 
-fn trail(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, mut edges: Query<(&mut Edge, &Fighter, &Transform)>) {
-    for (mut edge, fighter, body) in &mut edges {
-        let now = (edge.at, edge.inner);
-        let last = edge.last.replace(now).unwrap_or(now);
-        if !edge.cuts {
-            continue;
-        }
-        // A crescent: bright and thick at the tip, thinner and shorter-lived towards the hand.
-        let mats = if fighter.side == Side::Heroes { [Mat::Flower, Mat::Glow, Mat::Glow, Mat::Sprout, Mat::Sprout] } else { [Mat::Ember; 5] };
-        for (band, mat) in mats.into_iter().enumerate() {
-            let in_by = band as f32 / 4.0;
-            let (from, to) = (last.0.lerp(last.1, in_by), now.0.lerp(now.1, in_by));
-            let wide = 0.075 - in_by * 0.045;
-            // A weapon turns around the shoulders, so its wake is round however few frames there are.
-            let pivot = body.translation + Vec3::Y * 1.1;
-            let (start, end) = (from - pivot, to - pivot);
-            let sweep = Quat::from_rotation_arc(start.normalize_or(Vec3::Z), end.normalize_or(Vec3::Z));
-            let on_arc = |t: f32| {
-                let long = start.length() + (end.length() - start.length()) * t;
-                pivot + Quat::IDENTITY.slerp(sweep, t) * start.normalize_or(Vec3::Z) * long
+fn trail(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, mut edges: Query<(&mut Edge, &Fighter, &Transform, Option<&Arms>)>) {
+    for (mut edge, fighter, body, arms) in &mut edges {
+        let blades = [Some((edge.at, edge.inner, edge.cuts)), edge.second];
+        // Too fast for an arc: a dash leaves straight lines.
+        let straight = fighter.swing == Some(Attack::Dash);
+        for (which, blade) in blades.into_iter().enumerate() {
+            let Some((tip, inner, cuts)) = blade else {
+                edge.last[which] = None;
+                continue;
             };
-            let pieces = (start.distance(end) / 0.1).ceil().min(24.0) as i32;
-            for i in 0..pieces {
-                let t = (i as f32 + 0.5) / pieces as f32;
-                let (a, b) = (on_arc(i as f32 / pieces as f32), on_arc((i + 1) as f32 / pieces as f32));
-                let turn = Quat::from_rotation_arc(Vec3::Z, (b - a).normalize_or(Vec3::Z));
-                let size = Vec3::new(wide, wide, a.distance(b) * 1.05);
-                commands.spawn((
-                    // The oldest part of the wake goes first.
-                    Chip { speed: Vec3::ZERO, weight: 0.0, age: 0.02 * (1.0 - t), life: 0.24 - in_by * 0.12, size, floor: f32::MIN },
-                    chips.of(mat),
-                    MeshMaterial3d(ink.0.clone()),
-                    Transform::from_translation((a + b) / 2.0).with_rotation(turn).with_scale(size),
-                    NotShadowCaster,
-                ));
+            let now = (tip, inner);
+            let last = edge.last[which].replace(now).unwrap_or(now);
+            if !cuts {
+                continue;
+            }
+            // A crescent: bright and thick at the tip, thinner and shorter-lived towards the hand.
+            let shades = shades(arms.map_or(Seeds::default(), |arms| arms.seeds));
+            let (first, second) = (shades[0], shades[shades.len() - 1]);
+            let mats = if fighter.side == Side::Heroes { [Mat::Flower, first, first, second, second] } else { [Mat::Ember; 5] };
+            for (band, mat) in mats.into_iter().enumerate() {
+                let in_by = band as f32 / 4.0;
+                let (from, to) = (last.0.lerp(last.1, in_by), now.0.lerp(now.1, in_by));
+                let wide = 0.075 - in_by * 0.045;
+                // A weapon turns around the shoulders, so its wake is round however few frames there are.
+                let pivot = body.translation + Vec3::Y * 1.1;
+                let (start, end) = (from - pivot, to - pivot);
+                let sweep = Quat::from_rotation_arc(start.normalize_or(Vec3::Z), end.normalize_or(Vec3::Z));
+                let on_arc = |t: f32| {
+                    if straight {
+                        return from.lerp(to, t);
+                    }
+                    let long = start.length() + (end.length() - start.length()) * t;
+                    pivot + Quat::IDENTITY.slerp(sweep, t) * start.normalize_or(Vec3::Z) * long
+                };
+                let pieces = (start.distance(end) / 0.1).ceil().min(24.0) as i32;
+                for i in 0..pieces {
+                    let t = (i as f32 + 0.5) / pieces as f32;
+                    let (a, b) = (on_arc(i as f32 / pieces as f32), on_arc((i + 1) as f32 / pieces as f32));
+                    let turn = Quat::from_rotation_arc(Vec3::Z, (b - a).normalize_or(Vec3::Z));
+                    let size = Vec3::new(wide, wide, a.distance(b) * 1.05);
+                    commands.spawn((
+                        // The oldest part of the wake goes first.
+                        Chip { speed: Vec3::ZERO, weight: 0.0, age: 0.02 * (1.0 - t), life: 0.24 - in_by * 0.12, size, floor: f32::MIN },
+                        chips.of(mat),
+                        MeshMaterial3d(ink.0.clone()),
+                        Transform::from_translation((a + b) / 2.0).with_rotation(turn).with_scale(size),
+                        NotShadowCaster,
+                    ));
+                }
             }
         }
     }

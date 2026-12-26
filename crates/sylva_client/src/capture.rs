@@ -19,7 +19,7 @@ use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_worldgen::Dweller;
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, Seed},
+    arms::{Arms, Seed, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift},
@@ -31,7 +31,7 @@ const MEASURE: u32 = 150;
 
 struct View {
     name: &'static str,
-    /// Where the hero stands (x, z).
+    /// Where the hero stands (x, z). From the root that keeps weapons, for "10-rest".
     at: Vec2,
     yaw: f32,
     pitch: f32,
@@ -49,6 +49,7 @@ const VIEWS: &[View] = &[
     View { name: "7-thistle", at: Vec2::new(-4.0, -22.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "8-boulder", at: Vec2::new(-9.4, -4.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
+    View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
 ];
 
 #[derive(Resource)]
@@ -102,7 +103,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap"];
 
 fn act(
     mut commands: Commands,
@@ -127,19 +128,21 @@ fn act(
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
-        let start = place.0.spawn + Vec3::Z * 3.0;
+        let start = if *name == "swap" { place.0.rest + Vec3::Z * 1.7 } else { place.0.spawn + Vec3::Z * 3.0 };
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom");
         let big = matches!(*name, "greatclaw" | "quake");
-        let magic = magic || big;
+        let magic = magic || big || *name == "dash";
+        let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap");
+        (arms.weapon, arms.other) = if daggers { (Weapon::Daggers, Some(Weapon::Staff)) } else { (Weapon::Staff, Some(Weapon::Daggers)) };
         let gap = if magic || matches!(*name, "spit" | "tumble") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
                 "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "gift" => {
                     let kind = match *name {
                         "claw" => Dweller::Hollow,
@@ -167,7 +170,7 @@ fn act(
     }
     let since = frame - ready;
     let warm = 24;
-    intent.walk = if matches!(*name, "stand" | "seeds") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
@@ -178,7 +181,7 @@ fn act(
     if *name == "strafe" {
         (intent.walk, intent.face) = (Vec2::X, Some(Vec2::NEG_Y));
     }
-    intent.run = matches!(*name, "run" | "jump");
+    intent.run = matches!(*name, "run" | "jump" | "bladerun");
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
@@ -201,6 +204,12 @@ fn act(
     intent.attack |= (*name == "push" || wanted.is_some()) && since == warm;
     intent.heavy |= wanted.is_some() && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
+    intent.swap |= *name == "swap" && since == warm;
+    // Charged for the leap, not for the dash, which goes on with cuts in the back.
+    intent.heavy |= matches!(*name, "dash" | "leap") && since == warm;
+    intent.heavy_held |= *name == "leap" && since < warm + 50;
+    intent.attack |= *name == "dash" && since > warm + 20 && since % 10 == 0 && since < warm + 60;
+    intent.attack |= *name == "cuts" && since >= warm && since % 8 == 0 && since < warm + 40;
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
     intent.heavy |= matches!(*name, "heavy" | "kill" | "gift") && since == warm;
     if matches!(*name, "kill" | "gift") && since == 0 {
@@ -219,8 +228,8 @@ fn act(
         vitals.health = 0.0;
     }
     let every = match *name {
-        "roll" | "jump" | "combo" | "push" => 4,
-        "heavy" | "frost" | "thorn" | "bloom" => 6,
+        "roll" | "jump" | "combo" | "push" | "dash" | "swap" => 4,
+        "heavy" | "frost" | "thorn" | "bloom" | "leap" => 6,
         "claw" | "spit" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
@@ -229,7 +238,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" | "cuts" | "dash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -287,8 +296,8 @@ fn run(
     };
     let (body, intent, vitals) = &mut *hero;
     if frame == 0 {
-        let y = place.0.terrain.surface(view.at.x, view.at.y);
-        **body = Body::new(Vec3::new(view.at.x, y, view.at.y));
+        let at = if view.name == "10-rest" { place.0.rest.xz() + view.at } else { view.at };
+        **body = Body::new(Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y));
         *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, ..default() };
     }
     // Enemies only pose.

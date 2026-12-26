@@ -369,3 +369,44 @@ pub fn staff() -> Assembly {
     out.push(part(seed, [1.5, 2.0, 1.5], seed_at, Quat::from_rotation_z(0.3)));
     out
 }
+
+/// A blade shaped like a bamboo leaf, with a pale edge. The seed sits where the leaf meets the stem.
+/// Held at its origin, it points up and its edge looks ahead.
+pub fn dagger() -> Assembly {
+    let (hand, neck, tip) = (4.0, 8.0, 20.0);
+    let blade = solid(3, 21, 7, |p| {
+        let (x, y, z) = (p.x as f32 - 1.0, p.y as f32, p.z as f32 - 3.0);
+        if y < neck {
+            // Wrapped in red cord, with a knot of wood at the end.
+            let thick = if y < 1.0 { 1.5 } else { 1.05 };
+            return (x.hypot(z) < thick).then_some(match p.y {
+                0 => Mat::Path,
+                y if y % 3 == 0 => Mat::CinnabarDark,
+                _ => Mat::Cinnabar,
+            });
+        }
+        let t = (y - neck) / (tip - neck);
+        // Widest a third of the way up, and swept back towards the tip.
+        let middle = t * t * 1.6;
+        let half = (t.powf(0.7) * std::f32::consts::PI).sin().max(0.0) * 2.1 + 0.55 * (1.0 - t);
+        let across = z - middle;
+        if across.abs() > half || x.abs() > if t < 0.45 && across.abs() < 0.8 { 1.0 } else { 0.0 } {
+            return None;
+        }
+        Some(match () {
+            // Pale, to stand out against leaves.
+            _ if across.abs() < 0.6 => Mat::LeafMid,
+            _ => Mat::Flower,
+        })
+    });
+    let guard = solid(3, 2, 7, |p| {
+        let z = p.z as f32 - 3.0;
+        (z.abs() + (p.x as f32 - 1.0).abs() < 3.6).then_some(if p.z % 6 == 0 { Mat::Sprout } else { Mat::Ochre })
+    });
+    let seed = solid(5, 3, 3, |p| (Vec3::new((p.x - 2) as f32 * 0.7, (p.y - 1) as f32, (p.z - 1) as f32).length() < 1.5).then_some(Mat::Glow));
+    let mut out = Assembly::default();
+    out.push(part(blade, [1.5, hand, 3.5], [0.0; 3], Quat::IDENTITY));
+    out.push(part(guard, [1.5, 1.0, 3.5], [0.0, (neck - hand) / 1.5, 0.0], Quat::IDENTITY));
+    out.push(part(seed, [2.5, 1.5, 1.5], [0.0, (neck - hand) / 1.5 + 0.2, 0.0], Quat::IDENTITY));
+    out
+}

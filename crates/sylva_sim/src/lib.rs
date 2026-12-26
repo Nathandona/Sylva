@@ -28,7 +28,7 @@ impl Plugin for SimPlugin {
             .add_systems(Startup, foe::settle)
             .add_systems(
                 FixedUpdate,
-                (foe::think, fight::act, fight::strike, magic::fly, magic::spread, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
+                (foe::think, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );
@@ -63,6 +63,8 @@ pub struct Intent {
     pub heavy_held: bool,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
+    /// Take the weapon left at the heart-tree, and leave this one there.
+    pub swap: bool,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

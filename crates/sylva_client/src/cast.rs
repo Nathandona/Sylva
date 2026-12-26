@@ -271,6 +271,10 @@ fn wake(
 ) {
     let Some(line) = lines.iter().find(|line| line.side == Side::Heroes) else { return };
     let Some((body, fighter, player)) = heroes.iter().min_by(|a, b| a.0.at.distance(line.from).total_cmp(&b.0.at.distance(line.from))) else { return };
+    // A frozen dash leaves roots too, but nobody drives a staff into the ground.
+    if fighter.swing != Some(Attack::Roots) {
+        return;
+    }
     let charge = fighter.charge;
     let shades = shades(line.seeds);
     let at = body.at + Vec3::Y * 0.14;

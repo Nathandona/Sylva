@@ -3,8 +3,8 @@
 
 use crate::{
     camera::Orbit,
-    effects::{Chip, Chips, ring, shades, streak},
-    hero::{Hero, Limb},
+    effects::{Chip, Chips, Edge, ring, shades, streak},
+    hero::Hero,
     seeds::{Head, seed_shape},
     look::{Ink, MAX_FLASHES, flashes},
     meshing::mesh_of,
@@ -14,7 +14,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, SimSystems,
     arms::{Arms, Attack, Seed, Seeds},
-    fight::{Fighter, Side},
+    fight::{Fighter, Side, Vitals},
     magic::{Fizzled, Roots, Shot},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -24,8 +24,8 @@ pub struct MagicPlugin;
 impl Plugin for MagicPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, carve)
-            .add_systems(Update, (dress_staff, dress_shots, move_shots, sprout, grow, fizzle, cold).after(SimSystems))
-            .add_systems(PostUpdate, light.before(TransformSystems::Propagate));
+            .add_systems(Update, (dress_shots, move_shots, sprout, grow, fizzle, cold).after(SimSystems))
+            .add_systems(PostUpdate, (motes, light).before(TransformSystems::Propagate));
     }
 }
 
@@ -92,7 +92,7 @@ fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     });
 }
 
-/// Turns round the crook of the staff, one for each seed planted in it.
+/// Turns round the crook of the staff, or round whoever holds daggers. One for each seed planted.
 #[derive(Component)]
 struct Mote {
     seed: Seed,
@@ -107,41 +107,38 @@ pub fn shade(seed: Seed) -> Mat {
     }
 }
 
-fn dress_staff(
+fn motes(
     mut commands: Commands,
     time: Res<Time>,
-    limbs: Query<(Entity, &Limb, &ChildOf), Added<Limb>>,
-    heroes: Query<&Arms, With<Hero>>,
+    new: Query<Entity, Added<Hero>>,
+    heroes: Query<(&Arms, &Edge, &Vitals, &Transform, &Hero), Without<Mote>>,
     shapes: Res<Shapes>,
     ink: Res<Ink>,
     orbit: Res<Orbit>,
-    staffs: Query<&GlobalTransform, Without<Mote>>,
-    mut motes: Query<(&Mote, &ChildOf, &mut Transform)>,
+    mut motes: Query<(&Mote, &mut Transform)>,
 ) {
-    for (limb, kind, owner) in &limbs {
-        if matches!(kind, Limb::Staff) {
-            for seed in Seed::ALL {
-                commands.spawn((
-                    Mote { seed, owner: owner.parent() },
-                    Mesh3d(shapes.seeds[seed as usize].clone()),
-                    MeshMaterial3d(ink.0.clone()),
-                    Transform::from_scale(Vec3::ZERO),
-                    NotShadowCaster,
-                    ChildOf(limb),
-                ));
-            }
+    for owner in &new {
+        for seed in Seed::ALL {
+            commands.spawn((
+                Mote { seed, owner },
+                Mesh3d(shapes.seeds[seed as usize].clone()),
+                MeshMaterial3d(ink.0.clone()),
+                Transform::from_scale(Vec3::ZERO),
+                NotShadowCaster,
+            ));
         }
     }
     let t = time.elapsed_secs();
-    for (mote, staff, mut drawn) in &mut motes {
-        let planted = heroes.get(mote.owner).is_ok_and(|arms| arms.seeds.has(mote.seed));
+    for (mote, mut drawn) in &mut motes {
+        let Ok((arms, edge, vitals, body, hero)) = heroes.get(mote.owner) else { continue };
         let angle = t * 2.2 + mote.seed as i32 as f32 * TAU / 3.0;
-        // The seed's place in the crook, in the staff's own space.
-        drawn.translation = Vec3::new(0.16, 1.2, 0.0) + Vec3::new(angle.cos() * 0.3, (t * 1.7 + angle).sin() * 0.1, angle.sin() * 0.3);
-        // However the staff is held, they show their face.
-        let held = staffs.get(staff.parent()).map_or(Quat::IDENTITY, |staff| staff.rotation());
-        drawn.rotation = held.inverse() * Quat::from_rotation_y(orbit.yaw + (t * 1.1 + angle).sin() * 0.4);
-        let size = if planted { 1.0 } else { 0.0 };
+        let round = Vec3::new(angle.cos(), (t * 1.7 + angle).sin() * 0.33, angle.sin());
+        let chest = body.transform_point(Vec3::Y * 1.05) + round * Vec3::new(0.62, 0.4, 0.62);
+        drawn.translation = (edge.at + round * 0.3).lerp(chest, hero.pair);
+        // They show their face, whatever they turn around.
+        drawn.rotation = Quat::from_rotation_y(orbit.yaw + (t * 1.1 + angle).sin() * 0.4);
+        let shown = arms.seeds.has(mote.seed) && !vitals.is_down() && vitals.arriving == 0.0;
+        let size = if shown { 1.0 } else { 0.0 };
         let eased = drawn.scale.x + (size - drawn.scale.x) * (1.0 - (-10.0 * time.delta_secs()).exp());
         drawn.scale = Vec3::splat(eased);
     }

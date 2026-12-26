@@ -1,3 +1,4 @@
+mod blades;
 mod boulder;
 mod camera;
 mod capture;
@@ -11,6 +12,7 @@ mod hud;
 mod look;
 mod magic;
 mod meshing;
+mod rest;
 mod save;
 mod scene;
 mod seeds;
@@ -69,7 +71,7 @@ fn main() {
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin),
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin),
         hud::HudPlugin,
         shatter::ShatterPlugin,
     ));

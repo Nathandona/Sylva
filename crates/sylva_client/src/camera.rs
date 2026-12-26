@@ -149,7 +149,8 @@ fn look_around(
         if gap.length() > 0.7 {
             // Slightly to the side, so both are seen.
             let off = (-gap.x).atan2(-gap.y) + 0.24 - orbit.yaw;
-            turn.x += ((off + PI).rem_euclid(TAU) - PI) * (1.0 - (-6.0 * dt).exp());
+            // Not too fast: a dash can end right behind them.
+            turn.x += (((off + PI).rem_euclid(TAU) - PI) * (1.0 - (-6.0 * dt).exp())).clamp(-3.6 * dt, 3.6 * dt);
         }
     } else if orbit.untouched > 0.8 {
         turn.x += axis(&keys, KeyCode::KeyA, KeyCode::KeyD) * 0.9 * dt;
@@ -193,6 +194,7 @@ fn command_hero(
                 intent.plant = Some(seed);
             }
         }
+        intent.swap |= keys.just_pressed(KeyCode::KeyF);
         intent.heavy |= keys.just_pressed(KeyCode::KeyK) || clicked(MouseButton::Right);
         intent.face = foe.map(|foe| (foe.at - body.at).xz().normalize_or(body.forward()));
         intent.roll |= keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC);
@@ -204,15 +206,23 @@ pub fn follow(
     lock: Res<Lock>,
     mut orbit: ResMut<Orbit>,
     place: Res<Place>,
-    heroes: Query<(&Player, &Hero)>,
+    heroes: Query<(&Player, &Hero, &Fighter)>,
+    mut late: Local<(Vec3, Vec3)>,
     mut camera: Single<&mut Transform, With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
 ) {
-    let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, hero, fighter)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
     let wanted = lock.0.is_some() as i32 as f32;
     orbit.aside += (wanted - orbit.aside) * (1.0 - (-5.0 * time.delta_secs()).exp());
-    let shoulder = hero.feet.with_y(hero.eye) + Vec3::Y * (1.75 + orbit.aside * 0.3) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
+    // Left behind by a dash, then it catches up.
+    let (last, behind) = &mut *late;
+    if fighter.dashing() {
+        *behind = (*behind - (hero.feet - *last).with_y(0.0) * 0.6).clamp_length_max(4.5);
+    }
+    *behind *= (-7.0 * time.delta_secs()).exp();
+    *last = hero.feet;
+    let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
     let back = rotation * Vec3::Z;
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.

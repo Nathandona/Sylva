@@ -13,6 +13,8 @@ use std::f32::consts::TAU;
 /// How sharply a shot follows its target, in radians per second.
 const FOLLOWS: f32 = 3.5;
 const ROOT_WIDTH: f32 = 0.7;
+/// Seconds during which roots hurt as they come out.
+const WAVE: f32 = 0.22;
 /// How long roots stay out, and how long they stay in bloom.
 const ROOTS_LAST: f32 = 1.4;
 const BLOOM_LASTS: f32 = 5.0;
@@ -119,6 +121,25 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     }
 }
 
+/// Ice that a frozen dash leaves in the ground behind it. It holds whoever was crossed.
+pub fn freeze_path(commands: &mut Commands, by: Entity, side: Side, seeds: Seeds, from: Vec3, way: Vec2, length: f32) {
+    commands.spawn(Roots {
+        by,
+        side,
+        attack: Attack::Roots,
+        seeds,
+        damage: 4.0,
+        speed: 26.0,
+        charge: 0.0,
+        from,
+        way,
+        length,
+        reached: 0.4,
+        age: 0.0,
+        struck: Vec::new(),
+    });
+}
+
 pub fn fly(
     mut commands: Commands,
     time: Res<Time>,
@@ -166,8 +187,9 @@ pub fn fly(
                 continue;
             }
             let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
-            news.write(wound.land(victim, &mut body, &mut fighter, &mut vitals));
-            healed = wound.heals();
+            let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
+            news.write(told);
+            healed = wound.heals(&told);
             hit = true;
             break;
         }
@@ -213,15 +235,16 @@ pub fn spread(
             if line.seeds.has(Seed::Bloom) && fighter.side == line.side && !vitals.is_down() {
                 vitals.heal(BLOOM_HEALS * dt);
             }
-            // They hurt while they come out, not once they stand there.
-            let growing = line.age < line.length / line.speed + 0.1;
+            // They hurt where they come out, not once they stand there: whoever lets the wave pass is safe.
+            let growing = line.age * line.speed + 0.4 - along < line.speed * WAVE;
             if !growing || line.struck.contains(&someone) || !fighter.can_be_hurt_by(line.side, &body, &vitals) {
                 continue;
             }
             line.struck.push(someone);
             let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, damage: line.damage, towards: line.way, girth };
-            news.write(wound.land(someone, &mut body, &mut fighter, &mut vitals));
-            healed += wound.heals();
+            let told = wound.land(someone, &mut body, &mut fighter, &mut vitals);
+            news.write(told);
+            healed += wound.heals(&told);
             // Thrown in the air, unless ice holds them down.
             if !line.seeds.has(Seed::Frost) && !fighter.tough {
                 body.velocity.y = 5.5 + 3.0 * line.charge;

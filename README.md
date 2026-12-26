@@ -2,7 +2,7 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is very early: one forest clearing to explore, one weapon (a mage's staff), three kinds of enemies that carry seeds of magic, and an elder that guards the heart-tree. [NOTES.md](NOTES.md) says what comes next.
+It is very early: one forest clearing to explore, two weapons (a mage's staff and an assassin's daggers), three kinds of enemies that carry seeds of magic, and an elder that guards the heart-tree. [NOTES.md](NOTES.md) says what comes next.
 
 ![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
 
@@ -28,14 +28,17 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 | Move | WASD (ZQSD on a French keyboard) |
 | Run | Left Shift |
 | Jump | Space (hold it to jump higher) |
-| Throw seeds of light (up to three in a row), or push back an enemy that is too close | Left click or J |
-| Send roots through the ground (hold to charge) | Right click or K |
-| Plant a seed you have found in the staff, or take it out: frost, thorn, bloom | 1, 2, 3 |
+| Staff: throw seeds of light (up to three in a row), or push back an enemy that is too close | Left click or J |
+| Staff: send roots through the ground (hold to charge) | Right click or K |
+| Daggers: three quick cuts, twice as strong from behind | Left click or J |
+| Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
+| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom | 1, 2, 3 |
+| Swap weapons, at the open root on the path before the heart-tree | F |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
 | Zoom | Mouse wheel |
 
-The seeds you find and the health you gain are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over.
+The seeds you find, the health you gain and the weapon you carry are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over.
 
 ## Contribute
 

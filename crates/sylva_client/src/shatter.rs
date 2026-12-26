@@ -190,6 +190,10 @@ fn part(
         for child in children.iter() {
             let Ok((crumbs, limb)) = limbs.get(child) else { continue };
             let limb = limb.compute_transform();
+            // The weapon left at the heart-tree.
+            if limb.scale.x < 0.1 {
+                continue;
+            }
             all.extend(crumbs.0.iter().map(|crumb| (child, *crumb, home(&limb, crumb))));
         }
         let chip = |crumb: &Crumb, at: Transform| (chips.of(crumb.mat), MeshMaterial3d(ink.0.clone()), at, NotShadowCaster);

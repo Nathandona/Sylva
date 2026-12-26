@@ -1,6 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, shin, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
@@ -46,6 +46,8 @@ pub struct Hero {
     armed: f32,
     came_from: (Stance, f32),
     since: f32,
+    /// 0 with the staff in hand, 1 with the daggers. In between, one goes and the other comes.
+    pub pair: f32,
 }
 
 /// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
@@ -61,6 +63,10 @@ struct Stance {
     lean: f32,
     /// How low, and how far apart the legs are.
     low: f32,
+    /// The left hand and its blade, with daggers. It helps to hold a staff.
+    left: Vec3,
+    left_around: f32,
+    left_up: f32,
 }
 
 impl Stance {
@@ -73,12 +79,34 @@ impl Stance {
             twist: mix(self.twist, to.twist),
             lean: mix(self.lean, to.lean),
             low: mix(self.low, to.low),
+            left: self.left.lerp(to.left, t),
+            left_around: mix(self.left_around, to.left_around),
+            left_up: mix(self.left_up, to.left_up),
+        }
+    }
+
+    fn with_left(self, left: [f32; 3], left_around: f32, left_up: f32) -> Self {
+        Self { left: left.into(), left_around, left_up, ..self }
+    }
+
+    /// The same, done by the other hand.
+    fn mirrored(self) -> Self {
+        let flip = |v: Vec3| v * Vec3::new(-1.0, 1.0, 1.0);
+        Self {
+            hand: flip(self.left),
+            around: -self.left_around,
+            up: self.left_up,
+            left: flip(self.hand),
+            left_around: -self.around,
+            left_up: self.up,
+            twist: -self.twist,
+            ..self
         }
     }
 
     /// Drawn back, then at the end of the blow.
     fn of(attack: Attack) -> [Self; 2] {
-        let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low };
+        let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low, ..default() };
         match attack {
             // The crook is thrown forwards, from one side, then the other, then with the whole body.
             Attack::Bolt | Attack::Spit => [
@@ -103,6 +131,22 @@ impl Stance {
                 stance([7.0, 25.0, -7.0], 0.0, 1.5, -0.15, 0.1, 0.15),
                 stance([4.0, 12.0, -9.0], 0.0, 1.35, 0.15, -0.4, 0.85),
             ],
+            // One blade goes through while the other guards, then they trade places.
+            Attack::Slash => [
+                stance([14.0, 20.0, 4.0], -2.0, 0.35, -0.85, -0.05, 0.3).with_left([-5.0, 16.0, -8.0], -0.5, 0.35),
+                stance([-3.0, 16.0, -10.0], 1.3, -0.1, 0.8, -0.24, 0.5).with_left([-13.0, 13.0, 5.0], 2.3, -0.1),
+            ],
+            Attack::BackSlash => Self::of(Attack::Slash).map(Self::mirrored),
+            // Both raised wide, then crossed all the way down.
+            Attack::CrossCut => [
+                stance([13.0, 27.0, 2.0], -0.7, 1.7, 0.0, 0.2, 0.2).with_left([-13.0, 27.0, 2.0], 0.7, 1.7),
+                stance([-2.0, 12.0, -9.0], 0.9, -0.45, 0.0, -0.46, 0.75).with_left([2.0, 12.0, -9.0], -0.9, -0.45),
+            ],
+            // Coiled, blades behind. Then an arrow, with the blades spread like wings.
+            Attack::Dash => [
+                stance([11.0, 14.0, 8.0], -2.6, 0.1, -0.25, -0.5, 0.95).with_left([-9.0, 15.0, -6.0], -0.9, 0.2),
+                stance([14.0, 18.0, 5.0], -1.9, 0.05, 0.0, -0.62, 0.9).with_left([-14.0, 18.0, 5.0], 1.9, 0.05),
+            ],
         }
     }
 }
@@ -119,6 +163,8 @@ pub enum Limb {
     Scarf,
     Head,
     Staff,
+    RightBlade,
+    LeftBlade,
 }
 
 fn spawn(
@@ -139,13 +185,15 @@ fn spawn(
         (Limb::Scarf, scarf()),
         (Limb::Head, head()),
         (Limb::Staff, staff()),
+        (Limb::RightBlade, dagger()),
+        (Limb::LeftBlade, dagger()),
     ];
     commands
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0 },
-            Arms::new(Weapon::Staff),
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0 },
+            Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
             Edge::default(),
@@ -174,6 +222,8 @@ struct Pose {
     cloak: Transform,
     head: Transform,
     staff: Transform,
+    /// Right, then left.
+    blades: [Transform; 2],
 }
 
 /// What the pose depends on, all worked out from the simulated body.
@@ -194,6 +244,8 @@ struct Motion {
     way: Vec2,
     stance: Stance,
     armed: f32,
+    /// 1 with daggers in hand.
+    pair: f32,
     /// 1 when just wounded.
     flinch: f32,
 }
@@ -206,6 +258,8 @@ fn joint(at: Vec3, rotation: Quat) -> Transform {
 const HIPS: f32 = 9.6;
 const SHOULDERS: f32 = 19.4;
 const NECK: f32 = 20.6;
+/// From the hand to the tip of a dagger.
+const DAGGER: f32 = 9.5;
 
 fn pose(m: &Motion) -> Pose {
     let mix = |walk: f32, run: f32| walk + (run - walk) * m.running;
@@ -282,22 +336,41 @@ fn pose(m: &Motion) -> Pose {
     let shoulder = above(5.0, SHOULDERS, 0.0);
     let swung = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.hand - shoulder).normalize_or(Vec3::NEG_Y));
     let right = upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize());
-    let right = joint(shoulder, right.slerp(swung, m.armed));
+    // With a dagger the arm hangs loose, and trails behind at a run.
+    let trailing = m.running * m.moving * (1.0 - m.tuck);
+    let loose = |side: f32| {
+        let reach = Vec3::new(0.38 * side, -0.86, -0.3)
+            .lerp(Vec3::new(0.62 * side, -0.62, 0.72), trailing)
+            .lerp(Vec3::new(0.2 * side, -0.5, -0.8), m.tuck)
+            + Vec3::new((up * 0.1 + top * 0.35 + down * 0.7) * side, top * 0.3 + down * 0.5, sin * side * mix(0.32, 0.08) * step - breath * 0.015);
+        upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize())
+    };
+    let right = joint(shoulder, right.slerp(loose(1.0), m.pair).slerp(swung, m.armed));
     let hand = right.transform_point(Vec3::new(0.0, -9.0, 0.0));
     let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
     let carried = Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(-1.2 + sin * 0.12 * step);
     // Curled up, the staff lies along the axis of the roll, so it never hits the ground.
     let across = Quat::from_rotation_z(1.5);
     let held = upright.slerp(carried, (m.running * m.moving).max(m.air * 0.5)).slerp(across, m.tuck);
-    let aimed = Quat::from_rotation_y(m.stance.around) * Quat::from_rotation_x(m.stance.up - PI / 2.0);
+    let point = |around: f32, up: f32| Quat::from_rotation_y(around) * Quat::from_rotation_x(up - PI / 2.0);
+    let aimed = point(m.stance.around, m.stance.up);
     let held = held.slerp(aimed, m.armed);
+    // Blades point ahead and out, and back along the arms at a run.
+    let blade = |side: f32| point(side * -0.35, -0.25).slerp(point(side * -2.7, -0.05), trailing).slerp(across, m.tuck);
 
     // The other hand helps to hold the staff in a blow.
     let shoulder = above(-5.0, SHOULDERS, 0.0);
-    let loose = upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing);
+    let free = upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing);
     let grip = hand + held * Vec3::NEG_Y * 4.0 - shoulder;
     let holding = Quat::from_rotation_arc(Vec3::NEG_Y, grip.normalize_or(Vec3::NEG_Y));
-    let left = joint(shoulder, loose.slerp(holding, m.armed * 0.9));
+    let left = if m.pair > 0.5 {
+        let cutting = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.left - shoulder).normalize_or(Vec3::NEG_Y));
+        loose(-1.0).slerp(cutting, m.armed)
+    } else {
+        free.slerp(holding, m.armed * 0.9)
+    };
+    let left = joint(shoulder, left);
+    let left_hand = left.transform_point(Vec3::new(0.0, -9.0, 0.0));
 
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
@@ -309,7 +382,12 @@ fn pose(m: &Motion) -> Pose {
         cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation)
             .with_scale(Vec3::new(1.0, 1.0 - m.tuck * 0.4, 1.0)),
         head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 1.5, -0.3 - m.tuck * 2.5), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
-        staff: joint(hand, held),
+        staff: joint(hand, held).with_scale(Vec3::splat(1.0 - ramp(0.0, 0.6, m.pair))),
+        blades: [
+            joint(hand, blade(1.0).slerp(aimed, m.armed)),
+            joint(left_hand, blade(-1.0).slerp(point(m.stance.left_around, m.stance.left_up), m.armed)),
+        ]
+        .map(|blade| blade.with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair)))),
     }
 }
 
@@ -366,15 +444,15 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, ease: f32) {
     }
 }
 
-fn animate(
+pub fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Children)>,
+    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Arms, &Children)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Hero>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, mut hero, mut root, mut edge, fighter, vitals, children) in &mut heroes {
+    for (body, mut hero, mut root, mut edge, fighter, vitals, arms, children) in &mut heroes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - hero.feet.y;
         // Voxel steps are smoothed, so they shake neither the hero nor the camera.
@@ -415,6 +493,8 @@ fn animate(
         if rolled > 0.6 {
             hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
+        let pair = (arms.weapon == Weapon::Daggers) as i32 as f32;
+        hero.pair += (pair - hero.pair).clamp(-dt * 3.2, dt * 3.2);
         take_stance(&mut hero, fighter, ease(9.0));
         // Holding a charge back takes the whole body.
         let strain = if fighter.winding_up() { fighter.charge } else { 0.0 };
@@ -435,6 +515,7 @@ fn animate(
             way,
             stance: Stance { low: hero.stance.low + strain * 0.35, around: hero.stance.around + tremble, up: hero.stance.up + tremble * 0.6, ..hero.stance },
             armed: hero.armed,
+            pair: hero.pair,
             flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
         });
 
@@ -453,9 +534,17 @@ fn animate(
             root.translation += (along - Vec3::Y * lowest(&pose, turn)) * UNIT;
             root.rotation *= turn;
         }
-        edge.at = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 20.0) * UNIT);
-        edge.inner = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 14.0) * UNIT);
-        edge.cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
+        let along = |held: &Transform, far: f32| root.transform_point((held.translation + held.rotation * Vec3::Y * far) * UNIT);
+        let cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
+        let [right, left] = &pose.blades;
+        edge.second = None;
+        if arms.weapon == Weapon::Daggers {
+            (edge.at, edge.inner) = (along(right, DAGGER), along(right, 2.5));
+            edge.second = Some((along(left, DAGGER), along(left, 2.5), cuts && fighter.swing != Some(Attack::Slash)));
+            edge.cuts = cuts && fighter.swing != Some(Attack::BackSlash);
+        } else {
+            (edge.at, edge.inner, edge.cuts) = (along(&pose.staff, 20.0), along(&pose.staff, 14.0), cuts);
+        }
 
         for child in children.iter() {
             let Ok((limb, mut drawn)) = limbs.get_mut(child) else { continue };
@@ -470,6 +559,8 @@ fn animate(
                 Limb::Scarf => pose.cloak,
                 Limb::Head => pose.head,
                 Limb::Staff => pose.staff,
+                Limb::RightBlade => pose.blades[0],
+                Limb::LeftBlade => pose.blades[1],
             };
             drawn.translation *= UNIT;
         }

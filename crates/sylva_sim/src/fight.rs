@@ -38,6 +38,21 @@ const PUSHED: f32 = 1.1;
 const CHILL: f32 = 2.2;
 const HOLD: f32 = 1.5;
 const CHILLED_PACE: f32 = 0.5;
+/// A blade in the back hurts this much more.
+pub const FROM_BEHIND: f32 = 2.0;
+/// Share of it that a bloom seed gives back.
+const DRINKS: f32 = 0.4;
+/// Cuts of a thorn seed bleed: health lost each second, and for how long.
+const BLEEDS: f32 = 5.0;
+const BLEEDING: f32 = 3.0;
+/// How far a dash goes at least and at most, and how far behind its target it ends.
+const DASH: (f32, f32) = (4.0, 7.5);
+const PAST: f32 = 1.7;
+/// Where a cut brings its owner, in metres from the target, and how fast at most.
+const CLOSE: f32 = 1.35;
+const LEAP: f32 = 27.0;
+/// Weapons are swapped this close to the root that keeps them.
+pub const REST_REACH: f32 = 2.4;
 /// How long it takes to come back from death.
 pub const ARRIVAL: f32 = 1.6;
 
@@ -63,7 +78,15 @@ pub struct Fighter {
     /// Seconds left of being slowed, and of being held in place.
     pub chill: f32,
     pub held: f32,
+    /// Seconds left of bleeding, and who caused it.
+    pub bleeds: f32,
+    cut_by: Option<Entity>,
+    /// Metres the next dash will cross, and where it began.
+    dash: f32,
+    dash_from: Vec3,
     pushed: f32,
+    /// The last attack was a dash: the next cut is for whoever it went through.
+    passed: bool,
     /// Light attacks made in this chain, and how long it can go on.
     step: u8,
     chain: f32,
@@ -89,7 +112,12 @@ impl Fighter {
             released: false,
             chill: 0.0,
             held: 0.0,
+            bleeds: 0.0,
+            cut_by: None,
+            dash: 0.0,
+            dash_from: Vec3::ZERO,
             pushed: 0.0,
+            passed: false,
             step: 0,
             chain: 0.0,
             wants_blow: None,
@@ -117,7 +145,15 @@ impl Fighter {
 
     pub(crate) fn can_be_hurt_by(&self, side: Side, body: &Body, vitals: &Vitals) -> bool {
         let dodging = body.roll > ROLL_TIME * (1.0 - DODGE);
-        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging
+        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing()
+    }
+
+    /// Too fast to be touched, or to be stopped by anyone in the way.
+    pub fn dashing(&self) -> bool {
+        // From just before it leaves until just after it lands.
+        let blow = Attack::Dash.blow();
+        let landed = blow.windup + blow.strike;
+        self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
     }
 
     pub fn striking(&self) -> bool {
@@ -191,6 +227,8 @@ pub struct Struck {
     pub attack: Attack,
     pub seeds: Seeds,
     pub deadly: bool,
+    /// A dagger in the back.
+    pub behind: bool,
 }
 
 /// A blow about to land on someone.
@@ -204,15 +242,27 @@ pub(crate) struct Wound {
     pub girth: f32,
 }
 
+/// Whether a blow that goes `towards` someone comes from where they do not look.
+fn from_behind(body: &Body, towards: Vec2) -> bool {
+    body.forward().dot(towards) > 0.45
+}
+
 impl Wound {
     /// Health a bloom seed gives back to the attacker.
-    pub fn heals(&self) -> f32 {
-        if self.seeds.has(Seed::Bloom) { self.damage * 0.25 } else { 0.0 }
+    /// Daggers only drink from the back, but deeper.
+    pub fn heals(&self, news: &Struck) -> f32 {
+        let share = match self.attack.is_dagger() {
+            true if news.behind => DRINKS * FROM_BEHIND,
+            true => 0.0,
+            false => 0.25,
+        };
+        if self.seeds.has(Seed::Bloom) { self.damage * share } else { 0.0 }
     }
 
     pub fn land(&self, victim: Entity, body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals) -> Struck {
         let (blow, towards) = (self.attack.blow(), self.towards);
-        vitals.health = (vitals.health - self.damage).max(0.0);
+        let behind = self.attack.is_dagger() && from_behind(body, towards);
+        vitals.health = (vitals.health - self.damage * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
         vitals.calm = 0.0;
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
@@ -233,13 +283,16 @@ impl Wound {
                 body.shove = Vec2::ZERO;
             }
         }
+        if self.seeds.has(Seed::Thorn) && self.attack.is_dagger() {
+            (fighter.bleeds, fighter.cut_by) = (BLEEDING, Some(self.by));
+        }
         if fighter.side == Side::Heroes {
             fighter.mercy = MERCY;
             body.roll = 0.0;
         }
         body.freeze = blow.freeze;
         let at = body.at + Vec3::Y * 1.1 - Vec3::new(towards.x, 0.0, towards.y) * self.girth;
-        Struck { by: self.by, victim, at, towards, attack: self.attack, seeds: self.seeds, deadly }
+        Struck { by: self.by, victim, at, towards, attack: self.attack, seeds: self.seeds, deadly, behind }
     }
 }
 
@@ -309,6 +362,14 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
         if fighter.swing.is_some() {
             fighter.since += slowed;
         }
+        if intent.swap {
+            intent.swap = false;
+            let near = body.at.distance(place.0.rest) < REST_REACH;
+            if near && fighter.swing.is_none() && let Some(other) = arms.other {
+                arms.other = Some(std::mem::replace(&mut arms.weapon, other));
+                (fighter.step, fighter.wants_blow) = (0, None);
+            }
+        }
         if fighter.held > 0.0 {
             fighter.swing = None;
             body.driven = Some(Vec2::ZERO);
@@ -370,7 +431,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             let here = body.at.xz();
             let foes = || standing.iter().filter(|(_, side, _)| *side != fighter.side).map(|(foe, _, at)| (*foe, *at - here));
             let looks = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk));
-            let aim = looks.map_or(body.yaw, heading);
+            let crossed = fighter.target.filter(|_| fighter.passed && !heavy && fighter.chain > 0.0);
+            let crossed = foes().find(|(foe, gap)| Some(*foe) == crossed && gap.length() < 4.5);
+            let aim = crossed.map(|(_, gap)| heading(gap)).unwrap_or(looks.map_or(body.yaw, heading));
             let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < 1.9 && angle_between(heading(gap), aim) < 1.4);
             if fighter.chain == 0.0 {
                 fighter.step = 0;
@@ -379,7 +442,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             let blow = attack.blow();
             // Turns to the enemy closest to where the attack is aimed.
             let (reach, half) = match blow.shape {
-                Shape::Arc { reach, half } => (reach + 1.8, half),
+                _ if attack == Attack::Dash => (DASH.1, 0.6),
+                Shape::Arc { reach, half } => (reach + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
                 Shape::Shot { range, .. } => (range + 1.0, 0.4),
                 Shape::Roots { long, .. } => (long, 0.4),
             };
@@ -394,6 +458,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             fighter.since = 0.0;
             fighter.charge = 0.0;
             fighter.released = false;
+            fighter.passed = attack == Attack::Dash;
             fighter.struck.clear();
             fighter.wants_blow = None;
             fighter.chain = blow.windup + blow.strike + blow.recover + 0.35;
@@ -404,6 +469,25 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             }
         }
 
+        if fighter.swing == Some(Attack::Dash) {
+            let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| *at - body.at.xz());
+            if fighter.since < Attack::Dash.blow().windup {
+                let free = DASH.0 + (DASH.1 - DASH.0) * fighter.charge;
+                fighter.dash = prey.map_or(free, |gap| (gap.length() + PAST).clamp(DASH.0, DASH.1));
+                fighter.dash_from = body.at;
+                if let Some(gap) = prey {
+                    fighter.aim = heading(gap);
+                }
+            } else if !fighter.striking()
+                && let Some(gap) = prey
+            {
+                // Turns round at once, blade ready for their back.
+                body.yaw = turn_towards(body.yaw, heading(gap), 22.0 * dt);
+            }
+        }
+
+        // Blades close the last steps by themselves, and stop short of walking into someone.
+        let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| at.distance(body.at.xz()));
         body.driven = fighter.swing.map(|attack| {
             let blow = attack.blow();
             // Casting does not stop the feet.
@@ -414,14 +498,20 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
                 // A hero aims until the last moment, and freely while charging.
                 let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * 0.6;
                 let charging = fighter.charge > 0.0 && fighter.target.is_none();
-                if follows && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
+                let homes = attack == Attack::Dash && fighter.target.is_some();
+                if follows && !homes && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
                     fighter.aim = heading(face);
                 }
                 let quick = if fighter.side == Side::Foes { 7.0 } else { 20.0 };
                 body.yaw = turn_towards(body.yaw, fighter.aim, quick * dt);
                 glide(&body, 10.0)
             } else if fighter.since < blow.windup + blow.strike {
-                if blow.glide > 0.0 { glide(&body, 10.0) } else { body.forward() * blow.lunge }
+                match () {
+                    _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike,
+                    _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / (blow.windup + blow.strike - fighter.since).max(dt)).clamp(0.0, LEAP),
+                    _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge,
+                    _ => glide(&body, 10.0),
+                }
             } else {
                 glide(&body, 14.0)
             }
@@ -444,14 +534,17 @@ pub fn strike(
         }
         let seeds = arms.get(by).map_or(Seeds::default(), |arms| arms.seeds);
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone()));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge));
         } else if !fighter.released {
             magic::cast(&mut commands, by, &body, &fighter, seeds, attack);
+        }
+        if attack == Attack::Dash && !fighter.released && seeds.has(Seed::Frost) {
+            magic::freeze_path(&mut commands, by, fighter.side, seeds, fighter.dash_from, body.forward(), fighter.dash);
         }
         fighter.released = true;
     }
 
-    for (by, side, from, yaw, forward, attack, seeds, reach, half, already) in blows {
+    for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge) in blows {
         let blow = attack.blow();
         let (mut landed, mut healed) = (Vec::new(), 0.0);
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
@@ -468,8 +561,16 @@ pub fn strike(
             landed.push(victim);
             let towards = (gap.xz().normalize_or(forward) + forward).normalize_or(forward);
             let wound = Wound { by, attack, seeds, damage: blow.damage, towards, girth };
-            news.write(wound.land(victim, &mut body, &mut fighter, &mut vitals));
-            healed += wound.heals();
+            let mut wound = wound;
+            if attack == Attack::Dash {
+                // Charged, it also cuts deeper.
+                wound.damage *= 1.0 + charge;
+                // It goes through people: what counts is the way it came.
+                wound.towards = forward;
+            }
+            let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
+            news.write(told);
+            healed += wound.heals(&told);
         }
         if !landed.is_empty()
             && let Ok((_, mut body, _, mut fighter, mut vitals)) = everyone.get_mut(by)
@@ -477,6 +578,25 @@ pub fn strike(
             body.freeze = blow.freeze;
             fighter.struck.extend(landed);
             vitals.heal(healed);
+        }
+    }
+}
+
+/// Cuts that go on hurting. They may be the last ones.
+pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<Struck>) {
+    let dt = time.delta_secs();
+    for (victim, body, _, mut fighter, mut vitals) in &mut everyone {
+        if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 {
+            continue;
+        }
+        fighter.bleeds -= dt;
+        vitals.health = (vitals.health - BLEEDS * dt).max(0.0);
+        vitals.calm = 0.0;
+        if vitals.is_down() {
+            let mut seeds = Seeds::default();
+            seeds.toggle(Seed::Thorn);
+            let by = fighter.cut_by.unwrap_or(victim);
+            news.write(Struck { by, victim, at: body.at + Vec3::Y, towards: -body.forward(), attack: Attack::Slash, seeds, deadly: true, behind: false });
         }
     }
 }

@@ -70,6 +70,8 @@ pub struct Clearing {
     pub spawn: Vec3,
     pub bridge: Vec3,
     pub heart_tree: Vec3,
+    /// A root of the heart-tree that keeps the weapon one does not carry.
+    pub rest: Vec3,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
 }
@@ -93,6 +95,7 @@ impl Clearing {
             spawn: vec3(0.0, ground(0.0, 0.0), 0.0),
             bridge: vec3(bridge_x, 0.45, bridge_z),
             heart_tree: vec3(tree_x, ground(tree_x, tree_z), tree_z),
+            rest: Vec3::ZERO,
             lairs: Vec::new(),
         };
         for side in [-1.0, 1.0] {
@@ -102,6 +105,9 @@ impl Clearing {
             });
         }
         clearing.plant(&mut Rng::new(seed as u32 + 5));
+        // At the edge of the glade, just before the elder takes notice.
+        clearing.rest = clearing.free_spot(vec2(terrain.path_x(-28.0) + 2.3, -28.0), 0.8);
+        clearing.solids.push(Circle { at: vec2(clearing.rest.x, clearing.rest.z), radius: 0.35 });
         clearing.lairs = [
             (Dweller::Hollow, 9.5, -8.0),
             (Dweller::Boulder, -10.5, -7.0),

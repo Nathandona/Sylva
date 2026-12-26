@@ -598,4 +598,146 @@ mod tests {
         (0..60 * 6).for_each(|_| app.update());
         assert_eq!(lost(&app, foe), 0.0);
     }
+
+    fn with_daggers(kind: Dweller, gap: f32) -> (App, Entity, Entity) {
+        let (mut app, hero, foe) = against(kind, gap);
+        calm_down(&mut app, foe);
+        app.world_mut().get_mut::<Arms>(hero).unwrap().weapon = Weapon::Daggers;
+        (app, hero, foe)
+    }
+
+    fn sow(app: &mut App, hero: Entity, seed: Seed) {
+        app.world_mut().get_mut::<Arms>(hero).unwrap().seeds.toggle(seed);
+    }
+
+    /// Turns the enemy so that it looks at the hero, or away.
+    fn turn(app: &mut App, foe: Entity, at_hero: bool) {
+        app.world_mut().get_mut::<Body>(foe).unwrap().yaw = if at_hero { std::f32::consts::PI } else { 0.0 };
+    }
+
+    fn press(app: &mut App, hero: Entity, heavy: bool, ticks: usize) {
+        wish(app, hero, |i| (i.attack, i.heavy, i.face) = (!heavy, heavy, Some(Vec2::NEG_Y)));
+        (0..ticks).for_each(|_| app.update());
+    }
+
+    #[test]
+    fn daggers_hurt_twice_as_much_from_behind() {
+        let hurt = |at_hero: bool| {
+            let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+            turn(&mut app, foe, at_hero);
+            press(&mut app, hero, false, 25);
+            lost(&app, foe)
+        };
+        assert_eq!((hurt(true), hurt(false)), (7.0, 14.0));
+    }
+
+    #[test]
+    fn a_dash_goes_through_untouched_and_ends_in_their_back() {
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 3.0);
+        turn(&mut app, foe, true);
+        // The claw comes down while the hero passes.
+        wish(&mut app, foe, |i| i.attack = true);
+        (0..32).for_each(|_| app.update());
+        press(&mut app, hero, true, 34);
+        let at = |app: &App, who| app.world().get::<Body>(who).unwrap().at;
+        assert!(at(&app, hero).z < at(&app, foe).z - 0.8, "did not get past");
+        assert_eq!(lost(&app, hero), 0.0);
+        assert_eq!(lost(&app, foe), 14.0);
+        // The next cut finds their back, even with the camera still looking the way it went.
+        wish(&mut app, hero, |i| (i.attack, i.face, i.look) = (true, None, Some(Vec2::NEG_Y)));
+        (0..25).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 28.0);
+    }
+
+    #[test]
+    fn seeds_act_their_own_way_on_daggers() {
+        // Frost: the path of a dash holds whoever was crossed.
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 3.0);
+        sow(&mut app, hero, Seed::Frost);
+        press(&mut app, hero, true, 40);
+        assert!(app.world().get::<Fighter>(foe).unwrap().held > 0.0);
+
+        // Thorn: a cut goes on hurting.
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+        turn(&mut app, foe, true);
+        sow(&mut app, hero, Seed::Thorn);
+        press(&mut app, hero, false, 25);
+        let first = lost(&app, foe);
+        (0..240).for_each(|_| app.update());
+        assert!((14.0..23.0).contains(&lost(&app, foe)) && lost(&app, foe) > first, "{first} then {}", lost(&app, foe));
+
+        // Bloom: only a blade in the back heals.
+        for (at_hero, heals) in [(true, false), (false, true)] {
+            let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+            turn(&mut app, foe, at_hero);
+            sow(&mut app, hero, Seed::Bloom);
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 50.0;
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 0.0;
+            press(&mut app, hero, false, 25);
+            assert_eq!(vitals(&app, hero).health > 50.0, heals);
+        }
+    }
+
+    #[test]
+    fn who_bleeds_to_death_still_leaves_a_seed() {
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+        sow(&mut app, hero, Seed::Thorn);
+        turn(&mut app, foe, true);
+        app.world_mut().get_mut::<Vitals>(foe).unwrap().health = 9.0;
+        press(&mut app, hero, false, 90);
+        assert!(vitals(&app, foe).is_down());
+        assert_eq!(app.world_mut().query::<&crate::loot::Fallen>().iter(app.world()).count(), 1);
+    }
+
+    #[test]
+    fn weapons_are_swapped_at_the_heart_tree_only() {
+        let (mut app, hero, foe) = duel(12.0);
+        calm_down(&mut app, foe);
+        app.world_mut().entity_mut(hero).insert(Arms::hero());
+        let swap = |app: &mut App| {
+            wish(app, hero, |i| i.swap = true);
+            app.update();
+            app.world().get::<Arms>(hero).unwrap().weapon
+        };
+        assert_eq!(swap(&mut app), Weapon::Staff);
+        let rest = app.world().resource::<Place>().0.rest;
+        app.world_mut().get_mut::<Body>(hero).unwrap().at = rest + Vec3::Z * 1.2;
+        assert_eq!(swap(&mut app), Weapon::Daggers);
+        assert_eq!(swap(&mut app), Weapon::Staff);
+    }
+
+    /// Someone who strikes between blows and dashes through them should win too.
+    #[test]
+    fn a_careful_assassin_can_beat_everyone() {
+        for which in 0..Clearing::new(7).lairs.len() {
+            let (mut app, hero, foe, kind) = at_lair(which, 5.5);
+            app.world_mut().get_mut::<Arms>(hero).unwrap().weapon = Weapon::Daggers;
+            let mut won = None;
+            for tick in 0..60 * 150 {
+                let at = |app: &App, who| app.world().get::<Body>(who).unwrap().at;
+                let gap = at(&app, foe) - at(&app, hero);
+                let ahead = Vec2::new(gap.x, gap.z).normalize_or_zero();
+                let blow = app.world().get::<Fighter>(foe).unwrap();
+                let left = blow.swing.map(|a| a.blow().windup - blow.since);
+                // Straight ahead of the elder there is a gap between its roots, a few steps away.
+                let quake = blow.swing == Some(Attack::Quake) && blow.since < 2.7;
+                let danger = !quake && left.is_some_and(|left| (0.0..0.2).contains(&left));
+                let ready = vitals(&app, hero).stamina > 50.0;
+                wish(&mut app, hero, |intent| {
+                    intent.face = Some(ahead);
+                    intent.walk = if quake { if gap.length() < 3.4 { -ahead } else { Vec2::ZERO } } else { ahead };
+                    intent.run = gap.length() > 4.0;
+                    intent.heavy = danger && gap.length() < 6.0;
+                    intent.attack = !danger && !quake && ready && gap.length() < 2.6 && tick % 10 == 0;
+                });
+                app.update();
+                if vitals(&app, hero).is_down() || vitals(&app, foe).is_down() {
+                    won = Some((vitals(&app, foe).is_down(), tick / 60, lost(&app, hero), lost(&app, foe)));
+                    break;
+                }
+            }
+            println!("daggers, {kind:?} of lair {which}: {won:?}");
+            assert!(won.is_some_and(|(won, ..)| won), "{kind:?} of lair {which}: {won:?}");
+        }
+    }
 }

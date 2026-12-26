@@ -4,11 +4,14 @@
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
 
 use bevy_ecs::prelude::*;
+use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weapon {
     /// The mage's.
     Staff,
+    /// The assassin's: a pair.
+    Daggers,
     /// The hollow's.
     Claws,
     /// The thistle's.
@@ -52,11 +55,18 @@ pub struct Arms {
     /// Seeds planted in it, among those found.
     pub seeds: Seeds,
     pub found: Seeds,
+    /// Left at the heart-tree, where the two can be swapped.
+    pub other: Option<Weapon>,
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { weapon, seeds: Seeds::default(), found: Seeds::default() }
+        Self { weapon, seeds: Seeds::default(), found: Seeds::default(), other: None }
+    }
+
+    /// What a hero sets out with.
+    pub fn hero() -> Self {
+        Self { other: Some(Weapon::Daggers), ..Self::new(Weapon::Staff) }
     }
 }
 
@@ -70,6 +80,12 @@ pub enum Attack {
     Push,
     /// Roots that run through the ground. Longer when charged.
     Roots,
+    /// Two quick cuts, one from each side, then both blades at once.
+    Slash,
+    BackSlash,
+    CrossCut,
+    /// Straight through the enemy, untouchable, to come out behind them. Further when charged.
+    Dash,
     /// The hollow's swipe.
     Claw,
     /// One thorn, slow enough to be seen coming.
@@ -125,6 +141,8 @@ impl Weapon {
             (Weapon::Stone, _) => Attack::Tumble,
             (Weapon::Elder, false) => Attack::GreatClaw,
             (Weapon::Elder, true) => Attack::Quake,
+            (Weapon::Daggers, true) => Attack::Dash,
+            (Weapon::Daggers, false) => [Attack::Slash, Attack::BackSlash, Attack::CrossCut][step as usize % 3],
             (Weapon::Staff, true) => Attack::Roots,
             (Weapon::Staff, false) if close => Attack::Push,
             (Weapon::Staff, false) => [Attack::Bolt, Attack::SecondBolt, Attack::GreatBolt][step as usize % 3],
@@ -157,6 +175,18 @@ impl Attack {
                 windup: 0.34, strike: 0.10, recover: 0.42, shape: Shape::Roots { short: 5.0, long: 9.0, speed: 17.0 }, damage: 20.0,
                 shove: 5.0, lunge: 0.0, glide: 0.3, stamina: 28.0, freeze: 0.09, staggers: true, breaks: true, charge: 0.9,
             },
+            Attack::Slash | Attack::BackSlash => &Blow {
+                windup: 0.09, strike: 0.10, recover: 0.17, shape: Shape::Arc { reach: 1.7, half: 1.2 }, damage: 7.0,
+                shove: 0.6, lunge: 6.0, glide: 0.5, stamina: 5.0, freeze: 0.035, staggers: false, breaks: false, charge: 0.0,
+            },
+            Attack::CrossCut => &Blow {
+                windup: 0.17, strike: 0.11, recover: 0.30, shape: Shape::Arc { reach: 1.9, half: 1.3 }, damage: 14.0,
+                shove: 3.5, lunge: 9.0, glide: 0.3, stamina: 8.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Dash => &Blow {
+                windup: 0.16, strike: 0.17, recover: 0.28, shape: Shape::Arc { reach: 0.9, half: PI }, damage: 14.0,
+                shove: 0.0, lunge: 24.0, glide: 0.3, stamina: 24.0, freeze: 0.05, staggers: false, breaks: false, charge: 0.6,
+            },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,
                 shove: 7.0, lunge: 5.5, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
@@ -178,6 +208,10 @@ impl Attack {
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
             },
         }
+    }
+
+    pub fn is_dagger(self) -> bool {
+        matches!(self, Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Dash)
     }
 
     /// Whether the weapon itself touches the enemy.

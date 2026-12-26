@@ -32,6 +32,9 @@ In order. Each step should be playable before the next one starts.
 - [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 20 more health, up to 160
 - [ ] Playtest them (character of each at the top of `foe.rs`, attacks in `arms.rs`)
 - [x] Seeds and health are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
+- [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
+- [x] A root before the heart-tree keeps the other weapon and swaps it (F)
+- [ ] Playtest the daggers (numbers in `arms.rs` and at the top of `fight.rs`)
 - [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
 
 ### 4. Endless world
@@ -63,12 +66,13 @@ Decided on 2026-12-26 unless marked as open.
 - **The weapon is the class, and nobody is stuck.** Pick up a staff and you are a mage. Each weapon has its own mastery that grows with use.
 - **Seeds change how a weapon behaves**, up to three at a time. The same seed acts differently on each weapon. Finding them is what makes adventures differ.
 - **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows. Reset at a heart-tree. Only once changing seeds is fun by itself.
+- **Weapons are swapped at heart-trees only**, never in a fight, so choosing one matters and heart-trees are worth coming back to.
 - **Healing is a seed (Bloom) for now.** The healer class comes with co-op.
 
 | Weapon | Class | What sets it apart | When |
 |---|---|---|---|
 | Staff | Mage | Controls space from medium range | now |
-| Daggers | Assassin | Dashes, strikes from behind | second |
+| Daggers | Assassin | Dashes, strikes from behind | now |
 | Sword and shield | Knight | Blocks and parries | later |
 | Dual swords | Blade dancer | Faster the longer it hits without being hit | later |
 | Bow | Hunter | Long range, charged shots, weak spots | later |
@@ -81,9 +85,9 @@ Decided on 2026-12-26 unless marked as open.
 | Bloom | Hits heal, roots leave a healing patch | Strike from behind heals | Perfect parry heals |
 | Ember | Shots explode | Kills set off a blast | Charge leaves fire |
 
-Open: carry two weapons and swap at any time, or only at heart-trees? On death, drop the seeds that are not planted?
+Open: on death, drop the seeds that are not planted?
 
-Order: mage, sound, two more enemies and a boss, loot and saving, daggers, endless world and sea of clouds, other weapons one at a time, co-op with the healer.
+Order: endless world and sea of clouds, other weapons one at a time, co-op with the healer. Sound when Nathan asks for it.
 
 ## Ideas
 - **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.

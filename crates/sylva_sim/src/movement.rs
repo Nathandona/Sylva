@@ -1,4 +1,4 @@
-use crate::{Body, Gait, Intent, Place, fight::Vitals};
+use crate::{Body, Gait, Intent, Place, fight::{Fighter, Vitals}};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3Swizzles};
 use bevy_time::Time;
@@ -38,14 +38,15 @@ pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &m
     }
 }
 
-/// People do not stand inside each other. A roll slips past.
-pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals)>) {
+/// People do not stand inside each other. A roll or a dash slips past.
+pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>)>) {
     let mut pairs = bodies.iter_combinations_mut();
-    while let Some([(mut a, gait_a, alive_a), (mut b, gait_b, alive_b)]) = pairs.fetch_next() {
+    while let Some([(mut a, gait_a, alive_a, does_a), (mut b, gait_b, alive_b, does_b)]) = pairs.fetch_next() {
         let gap = b.at.xz() - a.at.xz();
         let room = gait_a.radius + gait_b.radius;
         let apart = gap.length_squared() >= room * room || (a.at.y - b.at.y).abs() > 1.5;
-        if apart || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
+        let dashes = [does_a, does_b].into_iter().flatten().any(Fighter::dashing);
+        if apart || dashes || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
             continue;
         }
         let push = gap.normalize_or(Vec2::X) * (room - gap.length()) * 0.5;
