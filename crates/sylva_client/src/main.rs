@@ -1,0 +1,58 @@
+mod camera;
+mod capture;
+mod hero;
+mod look;
+mod meshing;
+mod scene;
+
+use bevy::{prelude::*, window::PresentMode};
+use std::path::PathBuf;
+
+/// Where biomes and shaders live: next to the game once shipped, in the repository before.
+pub fn assets_dir() -> PathBuf {
+    let shipped = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("assets")));
+    shipped
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")))
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let folder = match args.next().as_deref() {
+        Some("--capture") => Some(PathBuf::from(args.next().unwrap_or("captures".into()))),
+        Some(other) => {
+            eprintln!("unknown option {other}. Usage: sylva [--capture <folder>]");
+            std::process::exit(2);
+        }
+        None => None,
+    };
+
+    let plugins = DefaultPlugins.set(AssetPlugin {
+        file_path: assets_dir().to_string_lossy().into_owned(),
+        ..default()
+    });
+    let mut app = App::new();
+    if folder.is_some() {
+        app.add_plugins(capture::headless(plugins));
+    } else {
+        app.add_plugins(plugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Sylva".into(),
+                present_mode: PresentMode::AutoVsync,
+                ..default()
+            }),
+            ..default()
+        }));
+    }
+    app.add_plugins((
+        sylva_sim::SimPlugin,
+        look::LookPlugin,
+        scene::ScenePlugin,
+        camera::CameraPlugin,
+        hero::HeroPlugin,
+    ));
+    if let Some(folder) = folder {
+        capture::install(&mut app, folder);
+    }
+    app.run();
+}

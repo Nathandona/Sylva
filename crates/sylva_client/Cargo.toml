@@ -1,0 +1,42 @@
+[package]
+name = "sylva_client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sylva"
+path = "src/main.rs"
+
+[dependencies]
+sylva_worldgen = { path = "../sylva_worldgen" }
+sylva_sim = { path = "../sylva_sim" }
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
+
+# Only what the game uses. Audio and gamepads need the alsa and libudev headers,
+# so they stay out until we have sounds.
+[dependencies.bevy]
+version = "=0.20.1"
+default-features = false
+features = [
+    "std",
+    "multi_threaded",
+    "default_app",
+    "bevy_winit",
+    "wayland",
+    "x11",
+    "bevy_window",
+    "bevy_image",
+    "bevy_mesh",
+    "bevy_shader",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_light",
+    "bevy_material",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "png",
+]

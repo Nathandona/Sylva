@@ -1,0 +1,299 @@
+//! The biome's look: colours read from a file, handed to every shader, reloaded on save.
+
+use bevy::{
+    light::NotShadowCaster,
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin},
+    prelude::*,
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
+    shader::ShaderRef,
+};
+use serde::Deserialize;
+use std::{fs, path::PathBuf, time::SystemTime};
+
+const BIOME: &str = "biomes/old_forest.ron";
+pub const MAX_GLOWS: usize = 8;
+/// Render layer seen by the sun but not by the camera.
+pub const SUN_ONLY: usize = 1;
+
+pub struct LookPlugin;
+
+impl Plugin for LookPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            MaterialPlugin::<InkMaterial>::default(),
+            MaterialPlugin::<SkyMaterial>::default(),
+        ))
+        .insert_resource(BiomeFile::load().unwrap_or_else(|e| panic!("{e}")))
+        .init_resource::<Glows>()
+        .add_systems(PreStartup, setup)
+        .add_systems(Update, (reload, apply).chain());
+    }
+}
+
+#[derive(Deserialize)]
+struct Biome {
+    light_ink: String,
+    shadow_ink: String,
+    light_strength: f32,
+    shadow_strength: f32,
+    far_ink: String,
+    mist: String,
+    far_tint: (f32, f32),
+    mist_fade: (f32, f32),
+    mist_height: (f32, f32),
+    sky_top: String,
+    sky_low: String,
+    sun: String,
+    sun_direction: (f32, f32, f32),
+    glow: String,
+    palette: Palette,
+}
+
+macro_rules! palette {
+    ($($name:ident),* $(,)?) => {
+        /// One colour per `sylva_worldgen::Mat`, in the same order.
+        #[derive(Deserialize)]
+        struct Palette { $($name: String),* }
+
+        impl Palette {
+            fn colors(&self) -> Vec<(&'static str, &str)> {
+                vec![$((stringify!($name), self.$name.as_str())),*]
+            }
+        }
+    };
+}
+
+palette!(
+    moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
+    rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
+);
+
+#[derive(Clone, Default, ShaderType, Debug)]
+pub struct LookUniform {
+    light_ink: Vec4,
+    shadow_ink: Vec4,
+    far_ink: Vec4,
+    mist: Vec4,
+    sky_top: Vec4,
+    sky_low: Vec4,
+    sun: Vec4,
+    sun_direction: Vec4,
+    glow: Vec4,
+    distances: Vec4,
+    mist_height: Vec4,
+    glows: [Vec4; MAX_GLOWS],
+    palette: [Vec4; 24],
+}
+
+fn color(name: &str, hex: &str) -> Result<Vec4, String> {
+    let color = Srgba::hex(hex).map_err(|e| format!("{BIOME}: {name} is not a colour ({hex}): {e}"))?;
+    Ok(LinearRgba::from(color).to_vec4())
+}
+
+impl Biome {
+    fn uniform(&self) -> Result<LookUniform, String> {
+        let mut palette = [Vec4::ZERO; 24];
+        for (slot, (name, hex)) in palette[1..].iter_mut().zip(self.palette.colors()) {
+            *slot = color(name, hex)?;
+        }
+        let (x, y, z) = self.sun_direction;
+        Ok(LookUniform {
+            light_ink: color("light_ink", &self.light_ink)?.with_w(self.light_strength),
+            shadow_ink: color("shadow_ink", &self.shadow_ink)?.with_w(self.shadow_strength),
+            far_ink: color("far_ink", &self.far_ink)?,
+            mist: color("mist", &self.mist)?,
+            sky_top: color("sky_top", &self.sky_top)?,
+            sky_low: color("sky_low", &self.sky_low)?,
+            sun: color("sun", &self.sun)?,
+            sun_direction: Vec3::new(x, y, z).normalize().extend(0.0),
+            glow: color("glow", &self.glow)?,
+            distances: Vec4::new(self.far_tint.0, self.far_tint.1, self.mist_fade.0, self.mist_fade.1),
+            mist_height: Vec4::new(self.mist_height.0, self.mist_height.1, 0.0, 0.0),
+            glows: [Vec4::ZERO; MAX_GLOWS],
+            palette,
+        })
+    }
+}
+
+#[derive(Resource)]
+struct BiomeFile {
+    look: LookUniform,
+    saved: SystemTime,
+}
+
+impl BiomeFile {
+    fn path() -> PathBuf {
+        crate::assets_dir().join(BIOME)
+    }
+
+    fn saved() -> SystemTime {
+        fs::metadata(Self::path()).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
+    }
+
+    fn load() -> Result<Self, String> {
+        let saved = Self::saved();
+        let text = fs::read_to_string(Self::path()).map_err(|e| format!("{BIOME}: {e}"))?;
+        let biome: Biome = ron::from_str(&text).map_err(|e| format!("{BIOME}: {e}"))?;
+        Ok(Self { look: biome.uniform()?, saved })
+    }
+}
+
+/// Lights in the world: position, and reach in metres.
+#[derive(Resource, Default)]
+pub struct Glows(pub Vec<Vec4>);
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
+pub struct InkMaterial {
+    #[uniform(0)]
+    look: LookUniform,
+}
+
+impl Material for InkMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/ink.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "shaders/ink.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
+pub struct SkyMaterial {
+    #[uniform(0)]
+    look: LookUniform,
+}
+
+impl Material for SkyMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/sky.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // We look at the dome from the inside.
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// The one material everything in the world shares.
+#[derive(Resource)]
+pub struct Ink(pub Handle<InkMaterial>);
+
+/// Follows the camera, so the sky is always equally far.
+#[derive(Component)]
+pub struct Sky;
+
+#[derive(Component)]
+struct Sun;
+
+fn setup(
+    mut commands: Commands,
+    mut inks: ResMut<Assets<InkMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    commands.insert_resource(Ink(inks.add(InkMaterial::default())));
+    commands.spawn((
+        Sky,
+        Mesh3d(meshes.add(Sphere::new(1500.0).mesh().uv(32, 18))),
+        MeshMaterial3d(skies.add(SkyMaterial::default())),
+        NotShadowCaster,
+        bevy::camera::visibility::NoFrustumCulling,
+    ));
+    commands.spawn((
+        Sun,
+        DirectionalLight { shadow_maps_enabled: true, ..default() },
+        bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            first_cascade_far_bound: 16.0,
+            maximum_distance: 70.0,
+            ..default()
+        }
+        .build(),
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, SUN_ONLY]),
+        Transform::default(),
+    ));
+}
+
+/// Checks twice a second whether the biome file was saved. A mistake in it is reported
+/// and the last good look stays on screen.
+fn reload(time: Res<Time<Real>>, mut wait: Local<f32>, mut file: ResMut<BiomeFile>) {
+    *wait += time.delta_secs();
+    if *wait < 0.5 {
+        return;
+    }
+    *wait = 0.0;
+    let saved = BiomeFile::saved();
+    if saved == file.saved {
+        return;
+    }
+    match BiomeFile::load() {
+        Ok(new) => *file = new,
+        Err(error) => {
+            error!("{error}");
+            file.bypass_change_detection().saved = saved;
+        }
+    }
+}
+
+fn apply(
+    file: Res<BiomeFile>,
+    glows: Res<Glows>,
+    mut inks: ResMut<Assets<InkMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>,
+    mut sun: Single<&mut Transform, With<Sun>>,
+) {
+    if !file.is_changed() && !glows.is_changed() {
+        return;
+    }
+    let mut look = file.look.clone();
+    for (slot, glow) in look.glows.iter_mut().zip(&glows.0) {
+        *slot = *glow;
+    }
+    sun.look_to(-look.sun_direction.truncate(), Vec3::Y);
+    for (_, material) in inks.iter_mut() {
+        material.look = look.clone();
+    }
+    for (_, material) in skies.iter_mut() {
+        material.look = look.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sylva_worldgen::Mat;
+
+    #[test]
+    fn biome_file_matches_the_materials() {
+        BiomeFile::load().map(|_| ()).unwrap();
+        let text = fs::read_to_string(BiomeFile::path()).unwrap();
+        let biome: Biome = ron::from_str(&text).unwrap();
+        let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
+        assert_eq!(names.len(), Mat::Flower as usize);
+        for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::Flower, "flower")] {
+            assert_eq!(names[mat as usize - 1], name);
+        }
+        // The shader names these two by number.
+        assert_eq!((Mat::Water as u8, Mat::Glow as u8), (13, 18));
+    }
+}

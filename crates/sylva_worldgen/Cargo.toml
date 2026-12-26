@@ -1,0 +1,9 @@
+[package]
+name = "sylva_worldgen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+glam = "0.33"

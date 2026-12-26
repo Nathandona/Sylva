@@ -1,0 +1,15 @@
+[package]
+name = "sylva_sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sylva_worldgen = { path = "../sylva_worldgen" }
+
+# No rendering, windowing or input here: a co-op server must be able to run this crate alone.
+bevy_app = "0.20.1"
+bevy_ecs = "0.20.1"
+bevy_math = "0.20.1"
+bevy_time = "0.20.1"
