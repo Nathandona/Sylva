@@ -6,11 +6,11 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
     Place, Player, SimSystems,
-    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
+    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
     loot::{Chest, HEALTH_LIMIT, Luck, SPARED},
     region::Region,
-    wear::Wear,
+    wear::{Charm, Piece, Wear},
 };
 
 /// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
@@ -76,12 +76,33 @@ const DOES: [(Does, Knack); 5] =
     [(Does::Winter, Knack::Winter), (Does::Reaper, Knack::Reaper), (Does::Spring, Knack::Spring), (Does::Harvest, Knack::Harvest), (Does::Breath, Knack::Breath)];
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+enum Trait {
+    Swift,
+    Heavy,
+    Light,
+    Keen,
+}
+
+const TRAITS: [(Trait, Temper); 4] = [(Trait::Swift, Temper::Swift), (Trait::Heavy, Temper::Heavy), (Trait::Light, Temper::Light), (Trait::Keen, Temper::Keen)];
+
+/// A piece of clothing, by its names in `Wear` and `Charm`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Cloth {
+    wear: String,
+    gain: u32,
+    charm: Option<String>,
+    worn: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 struct Tool {
     kind: Held,
     made: Made,
     power: u32,
     slots: usize,
     does: Option<Does>,
+    #[serde(default)]
+    temper: Option<(Trait, u32)>,
 }
 
 impl Tool {
@@ -96,6 +117,7 @@ impl Tool {
             power: gear.power,
             slots: gear.slots,
             does: gear.knack.and_then(|knack| DOES.iter().find(|(_, other)| *other == knack)).map(|(does, _)| *does),
+            temper: gear.temper.and_then(|(temper, much)| TRAITS.iter().find(|(_, other)| *other == temper).map(|(name, _)| (*name, much))),
         }
     }
 
@@ -110,6 +132,10 @@ impl Tool {
             power: self.power.clamp(1, POWER_LIMIT),
             slots: self.slots.clamp(1, SLOTS_LIMIT),
             knack: self.does.and_then(|does| DOES.iter().find(|(other, _)| *other == does)).map(|(_, knack)| *knack),
+            temper: self.temper.and_then(|(name, much)| {
+                let temper = TRAITS.iter().find(|(other, _)| *other == name)?.1;
+                Some((temper, much.clamp(temper.range().0, temper.range().1)))
+            }),
         }
     }
 }
@@ -137,16 +163,17 @@ struct Save {
     /// A heart-seed that waits to be planted, and what grows in the heart-tree.
     heart: bool,
     region: Option<Name>,
-    /// Clothes found, and those that are worn, by their names in `Wear`.
+    /// Clothes from before they had numbers, and those of now.
+    #[serde(skip_serializing)]
     clothes: Vec<String>,
-    worn: Vec<String>,
+    wardrobe: Vec<Cloth>,
     /// Enemies and stalkers beaten since the last weapon.
     awaited: (u32, u32),
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), worn: Vec::new(), awaited: (0, SPARED) }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED) }
     }
 }
 
@@ -163,8 +190,12 @@ impl Save {
             opened: Vec::new(),
             heart: arms.heart,
             region: None,
-            clothes: Wear::ALL.into_iter().filter(|wear| arms.outfit.has(*wear)).map(|wear| format!("{wear:?}")).collect(),
-            worn: Wear::ALL.into_iter().filter(|wear| arms.outfit.wears(*wear)).map(|wear| format!("{wear:?}")).collect(),
+            clothes: Vec::new(),
+            wardrobe: Wear::ALL
+                .into_iter()
+                .filter_map(|wear| arms.outfit.piece(wear))
+                .map(|piece| Cloth { wear: format!("{:?}", piece.wear), gain: piece.gain, charm: piece.charm.map(|charm| format!("{charm:?}")), worn: arms.outfit.wears(piece.wear) })
+                .collect(),
             awaited: (0, SPARED),
         }
     }
@@ -182,12 +213,19 @@ impl Save {
         arms.rested = self.rested.map(Tool::gear);
         arms.heart = self.heart;
         for wear in Wear::ALL {
-            let is_in = |names: &[String]| names.contains(&format!("{wear:?}"));
-            if is_in(&self.clothes) {
-                arms.outfit.find(wear);
-                if arms.outfit.wears(wear) != is_in(&self.worn) {
-                    arms.outfit.change(wear);
+            let name = format!("{wear:?}");
+            let (piece, worn) = match self.wardrobe.iter().find(|cloth| cloth.wear == name) {
+                Some(cloth) => {
+                    let (least, most) = wear.range();
+                    let charm = Charm::ALL.into_iter().find(|charm| cloth.charm.as_deref() == Some(&format!("{charm:?}")));
+                    (Piece { wear, gain: cloth.gain.clamp(least, most), charm }, cloth.worn)
                 }
+                None if self.clothes.contains(&name) => (Piece::plain(wear), false),
+                None => continue,
+            };
+            arms.outfit.find(piece);
+            if arms.outfit.wears(wear) != worn {
+                arms.outfit.change(wear);
             }
         }
         // Everyone has at least a worn one of each.
@@ -337,11 +375,11 @@ mod tests {
         arms.seeds.toggle(Seed::Bloom);
         vitals.health_most = 140.0;
         // One worn, one that waits, and one place left bare.
-        [Wear::SilkHat, Wear::BarkHat, Wear::SilkBoots].into_iter().for_each(|wear| { arms.outfit.find(wear); });
+        [Wear::SilkHat, Wear::BarkHat, Wear::SilkBoots].into_iter().for_each(|wear| { arms.outfit.find(Piece { charm: Some(Charm::Dew), ..Piece::plain(wear) }); });
         arms.outfit.change(Wear::BarkHat);
         arms.outfit.change(Wear::SilkBoots);
         let outfit = arms.outfit;
-        arms.gear = Gear { kind: Weapon::Daggers, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
+        arms.gear = Gear { kind: Weapon::Daggers, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring), temper: Some((Temper::Keen, 33)) };
         arms.bag = vec![Gear { power: 12, ..Gear::worn(Weapon::Staff) }];
         let gear = arms.gear;
         let save = Save::of(&arms, &vitals);
@@ -378,10 +416,11 @@ mod tests {
     #[test]
     fn nobody_gets_more_than_the_game_gives() {
         let (mut arms, mut vitals) = hero();
-        let cheat = Tool { kind: Held::Staff, made: Made::Rare, power: 900, slots: 40, does: None };
+        let cheat = Tool { kind: Held::Staff, made: Made::Rare, power: 900, slots: 40, does: None, temper: Some((Trait::Swift, 900)) };
         Save { health_most: 9000.0, found: vec![Name::Frost], planted: vec![Name::Thorn], hand: Some(cheat), bag: vec![cheat; 99], ..default() }.give(&mut arms, &mut vitals);
         assert_eq!(vitals.health_most, HEALTH_LIMIT);
         assert!(arms.found.has(Seed::Frost) && !arms.seeds.has(Seed::Thorn));
+        assert_eq!(arms.gear.temper, Some((Temper::Swift, Temper::Swift.range().1)));
         assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, BAG + 1));
         assert!(arms.other().is_some());
     }
@@ -444,7 +483,7 @@ mod tests {
         let world = third.world_mut();
         let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
         [Seed::Ember, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.found.toggle(seed));
-        [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].into_iter().for_each(|wear| { arms.outfit.find(wear); });
+        [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].into_iter().for_each(|wear| { arms.outfit.find(Piece::plain(wear)); });
         third.update();
         let mut fourth = game();
         assert_eq!(open(&mut fourth), [true, true, true]);

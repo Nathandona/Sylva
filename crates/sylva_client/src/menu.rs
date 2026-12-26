@@ -66,6 +66,7 @@ pub struct Menu {
     settled: bool,
     /// Found, and not looked at yet.
     pub fresh: Vec<Gear>,
+    pub fresh_clothes: Vec<Wear>,
     /// The bag was just opened, and goes to what is new in it.
     seeks: bool,
     /// Reached for it.
@@ -332,7 +333,11 @@ fn cell(out: &mut Sheet<Act>, at: Vec2, size: Vec2, rim: Mat, act: Act) {
 }
 
 fn rim(gear: &Gear) -> Mat {
-    match gear.rank {
+    rank_rim(gear.rank)
+}
+
+fn rank_rim(rank: Rank) -> Mat {
+    match rank {
         Rank::Worn => Mat::Earth,
         Rank::Fine => Mat::ClothLight,
         Rank::Rare => Mat::Ochre,
@@ -356,7 +361,8 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
     let x = left + 70.0;
     out.text(x, top - 8.0, 1.0, Mat::BarkDark, "In your hands");
     out.text(x, top - 21.0, 1.0, Mat::Ink, words::gear(&arms.gear));
-    out.text(x, top - 34.0, 1.0, Mat::BarkDark, format!("Power {}", arms.gear.power));
+    let temper = arms.gear.temper.map_or(String::new(), |temper| format!(", {}", words::temper_short(temper)));
+    out.text(x, top - 34.0, 1.0, Mat::BarkDark, format!("Power {}{temper}", arms.gear.power));
     knots(out, x + 8.0, top - 54.0, &arms.gear, &arms.planted().collect::<Vec<_>>());
     out.text(x + 62.0, top - 57.0, 1.0, Mat::BarkDark, "seeds");
 
@@ -417,11 +423,19 @@ fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<usize>, 
     };
     out.text(x, y - 36.0, 1.0, if gap > 0 { Mat::Ink } else { Mat::BarkDark }, than);
     out.text(x, y - 50.0, 1.0, Mat::BarkDark, format!("{}, holds {}", words::rank(gear.rank), if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) }));
-    let mut y = y - 84.0;
+    let mut y = y - 78.0;
+    if let Some(temper) = gear.temper {
+        y = out.wrapped(x, y, wide, Mat::Ink, &words::temper(temper)) - 3.0;
+    }
     if let Some(knack) = gear.knack {
-        y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 6.0;
+        y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 3.0;
     }
     let Some(place) = place else { return };
+    // The other side of the choice.
+    if let Some(temper) = arms.gear.temper {
+        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Yours: {}.", words::temper_short(temper)));
+    }
+    y -= 6.0;
     let help = if seen.may_take { "Click or press Enter to take it." } else { "Not in the middle of a fight." };
     y = out.wrapped(x, y, wide, Mat::BarkDark, help);
     if arms.may_toss(place) {
@@ -454,7 +468,8 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
     out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time."));
 }
 
-/// A row for hats, one for cloaks, one for boots. On the right, what the chosen one gives and takes.
+/// A row for hats, one for cloaks, one for boots, each with the best one found and its number. On
+/// the right, what the chosen one gives and takes, and how good it could be.
 fn wardrobe(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, left: f32, top: f32) {
     let outfit = &seen.arms.outfit;
     let mut column = [0; 3];
@@ -462,11 +477,21 @@ fn wardrobe(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, left: f32, top: f32)
         let row = wear.spot() as usize;
         let at = Vec2::new(left + 26.0 + column[row] as f32 * 56.0, top - 28.0 - row as f32 * 62.0);
         column[row] += 1;
-        let found = outfit.has(wear);
-        cell(out, at, Vec2::new(52.0, 56.0), if outfit.wears(wear) { Mat::Ochre } else { Mat::Earth }, if found { Act::Wear(wear) } else { Act::Look });
-        out.add(at.x, at.y + if outfit.wears(wear) { 4.0 } else { 0.0 }, 11.0, if found { What::Folded(wear, 38.0) } else { What::Unworn(wear, 38.0) });
+        let size = Vec2::new(52.0, 56.0);
+        let Some(piece) = outfit.piece(wear) else {
+            cell(out, at, size, Mat::Earth, Act::Look);
+            out.add(at.x, at.y, 11.0, What::Unworn(wear, 38.0));
+            continue;
+        };
+        cell(out, at, size, rank_rim(words::piece_rank(&piece)), Act::Wear(wear));
+        out.add(at.x, at.y + 4.0, 11.0, What::Folded(piece, 38.0));
+        let much = words::much(wear, piece.gain);
+        out.add(at.x + 22.0 - letters::width(&much) as f32, at.y - 23.0, 15.0, What::Text(much, 1.0, Mat::Ink));
         if outfit.wears(wear) {
-            out.add(at.x - letters::width("Worn") as f32 / 2.0, at.y - 23.0, 15.0, What::Text("Worn".into(), 1.0, Mat::Ink));
+            out.add(at.x - 22.0, at.y - 23.0, 15.0, What::Text("On".into(), 1.0, Mat::Ink));
+        }
+        if menu.fresh_clothes.contains(&wear) {
+            out.add(at.x - 22.0, at.y + 17.0, 15.0, What::Text("New".into(), 1.0, Mat::Ink));
         }
     }
     let (x, wide) = (left + 244.0, WIDE - 44.0 - 244.0);
@@ -474,26 +499,31 @@ fn wardrobe(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, left: f32, top: f32)
     let y = top - 13.0;
     let Some(wear) = menu.focus.checked_sub(1).and_then(|i| Wear::ALL.get(i).copied()) else {
         let y = out.wrapped(x, y, wide, Mat::Ink, "Every piece gives you something, and costs you something.") - 6.0;
+        let y = out.wrapped(x, y, wide, Mat::Ink, "No two are the same. The best you find of each kind stays here.") - 6.0;
         out.wrapped(x, y, wide, Mat::BarkDark, "Wear what you want with any weapon, and mix the pieces.");
         return;
     };
-    if !outfit.has(wear) {
+    out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
+    let Some(piece) = outfit.piece(wear) else {
         out.add(x + wide - 24.0, y - 18.0, 18.0, What::Unworn(wear, 44.0));
-        out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
         out.wrapped(x, y - 56.0, wide, Mat::BarkDark, words::where_worn(wear));
         return;
-    }
-    out.add(x + wide - 24.0, y - 18.0, 20.0, What::Wear(wear, 44.0));
-    out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
-    out.text(x, y - 13.0, 1.0, Mat::BarkDark, if outfit.wears(wear) { "Worn" } else { "Not worn" });
+    };
+    out.add(x + wide - 24.0, y - 18.0, 20.0, What::Wear(piece, 44.0));
+    let much = words::much(wear, piece.gain);
+    out.text(x, y - 21.0, 2.0, Mat::Ink, much.as_str());
+    let most = wear.range().1;
+    out.text(x, y - 34.0, 1.0, Mat::BarkDark, if piece.gain == most { "The best there is".into() } else { format!("Best: {}", words::much(wear, most)) });
     let mut y = y - 50.0;
-    let [gives, costs] = words::trade(wear);
-    for (name, says) in [("You gain", gives), ("You lose", costs)] {
-        out.text(x, y, 1.0, Mat::BarkDark, name);
-        y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &says) - 3.0;
+    let [gives, costs] = words::trade(&piece);
+    y = out.wrapped(x, y, wide, Mat::Ink, &gives) - 3.0;
+    if let Some(charm) = piece.charm {
+        y = out.wrapped(x, y, wide, Mat::Ink, &words::charm(charm)) - 3.0;
     }
-    if let Some(other) = outfit.at(wear.spot()).filter(|other| *other != wear) {
-        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Takes the place of your {}.", words::wear(other).to_lowercase())) - 3.0;
+    out.text(x, y, 1.0, Mat::BarkDark, "The cost");
+    y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &costs) - 5.0;
+    if let Some(other) = outfit.at(wear.spot()).filter(|other| other.wear != wear) {
+        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Replaces your {}.", words::wear(other.wear).to_lowercase()));
     }
     let does = format!("Click to {} {} {}.", if outfit.wears(wear) { "take" } else { "put" }, words::it(wear), if outfit.wears(wear) { "off" } else { "on" });
     out.wrapped(x, y, wide, Mat::BarkDark, if seen.may_take { &does } else { "Not in the middle of a fight." });
@@ -735,6 +765,12 @@ fn draw(
             menu.fresh.retain(|other| *other != gear);
         }
     }
+    if menu.page == Some(Page::Clothes)
+        && let Some(wear) = menu.focus.checked_sub(1).and_then(|i| Wear::ALL.get(i))
+        && menu.fresh_clothes.contains(wear)
+    {
+        menu.fresh_clothes.retain(|other| other != wear);
+    }
     if let Some(page) = menu.page {
         let mut new = sheet(&menu, page, &seen);
         // A weapon may have left the bag.
@@ -845,10 +881,21 @@ mod tests {
         GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5)).collect();
-        Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(wear); });
         let bare = Arms::hero();
+        let mut dressed = Vec::new();
+        for i in 0..24 {
+            let mut arms = arms.clone();
+            arms.gear = luck.find(1.0);
+            arms.bag = (0..BAG).map(|_| luck.find(0.7)).collect();
+            Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(luck.sew(wear, 0.8)); });
+            if i % 2 == 0 {
+                [Wear::BarkHat, Wear::BarkCloak, Wear::BarkBoots].into_iter().for_each(|wear| arms.outfit.change(wear));
+            }
+            dressed.push(arms);
+        }
+        dressed.extend([arms, bare]);
         for page in [Page::Bag, Page::Clothes, Page::Tree, Page::Grow, Page::Pause, Page::Settings, Page::Keys] {
-            for (focus, arms) in (0..18).flat_map(|focus| [(focus, &arms), (focus, &bare)]) {
+            for (focus, arms) in (0..18).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let menu = Menu { page: Some(page), focus, sure: (focus > 9).then_some(Seed::Frost), ..default() };
                 let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
                 for (at, what) in &sheet.things {

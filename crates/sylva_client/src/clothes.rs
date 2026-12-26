@@ -4,8 +4,8 @@
 use crate::wanderer::{CLOAK_LENGTH, RIM, hat_height, part, solid};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
-use sylva_sim::wear::{Spot, Wear};
-use sylva_worldgen::{Assembly, Mat, noise::hash};
+use sylva_sim::wear::{Charm, Piece, Spot, Wear};
+use sylva_worldgen::{Assembly, Mat, VoxelModel, noise::hash};
 
 /// How far below the rim the model of a hat begins, in voxels.
 const BELOW: f32 = 12.0;
@@ -103,8 +103,39 @@ fn weave(wear: Option<Wear>, r: f32, angle: f32, y: f32, p: IVec3) -> Option<Mat
     }
 }
 
+/// The light in a rare piece shows what its charm does.
+fn light(charm: Charm) -> Mat {
+    match charm {
+        Charm::Bramble => Mat::Sprout,
+        Charm::Dew => Mat::Ice,
+        Charm::Wind => Mat::Glow,
+        Charm::Warmth => Mat::Flame,
+        Charm::Shell => Mat::Petal,
+    }
+}
+
+/// Light has soaked into the trim of a rare piece.
+fn charmed(mut shape: Assembly, piece: Option<Piece>) -> Assembly {
+    let Some((wear, charm)) = piece.and_then(|piece| Some((piece.wear, piece.charm?))) else { return shape };
+    let trim = match wear {
+        Wear::BarkHat | Wear::BarkCloak | Wear::BarkBoots => Mat::MossDark,
+        Wear::LotusHat => Mat::Petal,
+        Wear::RimeCloak => Mat::ClothLight,
+        _ => Mat::Ochre,
+    };
+    for part in &mut shape.parts {
+        let model = &part.model;
+        part.model = VoxelModel::from_fn(model.size, |p| {
+            let mat = *Mat::ALL.get((model.get(p) as usize).checked_sub(1)?)?;
+            Some(if mat == trim { light(charm) } else { mat })
+        });
+    }
+    shape
+}
+
 /// A hat, where it sits on the head, and the sapling that lives on it.
-pub fn hat(wear: Option<Wear>) -> Assembly {
+pub fn hat(piece: Option<Piece>) -> Assembly {
+    let wear = piece.map(|piece| piece.wear);
     let mut out = Assembly::default();
     let tilt = Quat::from_rotation_x(-0.03) * Quat::from_rotation_z(-0.06);
     let hat = solid(37, 28, 37, |p| {
@@ -134,12 +165,13 @@ pub fn hat(wear: Option<Wear>) -> Assembly {
         let middle = size as f32 + 0.5;
         out.push(part(cloud, [middle, 1.0, middle], [x, foot + y, z], tilt).swaying(0.008));
     }
-    out
+    charmed(out, piece)
 }
 
 /// A long cloak under a cape. `cloth.rs` makes them flow. They are cut around the same surface,
 /// whatever they are made of (`wanderer::cloak_surface`). The lining is always red.
-pub fn cloak(wear: Option<Wear>) -> Assembly {
+pub fn cloak(piece: Option<Piece>) -> Assembly {
+    let wear = piece.map(|piece| piece.wear);
     let mut out = Assembly::default();
     let cloth = |length: i32, extra: f32, cape: bool| {
         solid(33, length, 31, move |p| {
@@ -225,11 +257,12 @@ pub fn cloak(wear: Option<Wear>) -> Assembly {
     };
     out.push(part(cloth(long, 0.0, false), [16.5, long as f32 - 1.0, 13.5], [0.0; 3], Quat::IDENTITY));
     out.push(part(cloth(short, extra, true), [16.5, short as f32 - 1.0, 13.5], [0.0, 0.4, 0.0], Quat::IDENTITY));
-    out
+    charmed(out, piece)
 }
 
 /// The shin and its boot.
-pub fn shin(wear: Option<Wear>) -> Assembly {
+pub fn shin(piece: Option<Piece>) -> Assembly {
+    let wear = piece.map(|piece| piece.wear);
     let model = solid(9, 11, 11, |p| {
         // From the middle of the leg, and from the toes.
         let (x, y, z) = ((p.x - 4).abs(), p.y - 1, p.z - 1);
@@ -275,16 +308,16 @@ pub fn shin(wear: Option<Wear>) -> Assembly {
     });
     let mut out = Assembly::default();
     out.push(part(model, [4.5, 8.5, 6.0], [0.0; 3], Quat::IDENTITY));
-    out
+    charmed(out, piece)
 }
 
 /// A piece by itself, around its middle, about a metre large.
-pub fn shown(wear: Wear) -> Assembly {
-    let (pieces, size): (Vec<(Assembly, Transform)>, f32) = match wear.spot() {
-        Spot::Hat => (vec![(hat(Some(wear)), Transform::from_xyz(0.0, -0.45, 0.0))], 0.72),
-        Spot::Cloak => (vec![(cloak(Some(wear)), Transform::from_xyz(0.0, CLOAK_LENGTH * 0.02, 0.0))], 0.85),
+pub fn shown(piece: Piece) -> Assembly {
+    let (pieces, size): (Vec<(Assembly, Transform)>, f32) = match piece.wear.spot() {
+        Spot::Hat => (vec![(hat(Some(piece)), Transform::from_xyz(0.0, -0.45, 0.0))], 0.72),
+        Spot::Cloak => (vec![(cloak(Some(piece)), Transform::from_xyz(0.0, CLOAK_LENGTH * 0.02, 0.0))], 0.85),
         Spot::Boots => {
-            let boot = |x: f32, turn: f32| (shin(Some(wear)), Transform::from_xyz(x, 0.16, 0.0).with_rotation(Quat::from_rotation_y(turn)));
+            let boot = |x: f32, turn: f32| (shin(Some(piece)), Transform::from_xyz(x, 0.16, 0.0).with_rotation(Quat::from_rotation_y(turn)));
             (vec![boot(-0.16, 2.2), boot(0.16, 2.5)], 1.45)
         }
     };

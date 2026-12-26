@@ -101,6 +101,33 @@ impl Knack {
     pub const ALL: [Knack; 5] = [Knack::Winter, Knack::Reaper, Knack::Spring, Knack::Harvest, Knack::Breath];
 }
 
+/// What sets a weapon apart from others of its power.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Temper {
+    /// Attacks are faster.
+    Swift,
+    /// Heavy attacks hurt more.
+    Heavy,
+    /// Attacks cost less stamina.
+    Light,
+    /// The third hit in a row hurts more.
+    Keen,
+}
+
+impl Temper {
+    pub const ALL: [Temper; 4] = [Temper::Swift, Temper::Heavy, Temper::Light, Temper::Keen];
+
+    /// The least and the most it can be, in percent.
+    pub fn range(self) -> (u32, u32) {
+        match self {
+            Temper::Swift => (5, 20),
+            Temper::Heavy => (10, 35),
+            Temper::Light => (10, 35),
+            Temper::Keen => (15, 50),
+        }
+    }
+}
+
 /// Power of a weapon that hurts exactly as much as `Attack::blow` says, and the most there is.
 pub const PLAIN: u32 = 10;
 pub const POWER_LIMIT: u32 = 20;
@@ -115,11 +142,32 @@ pub struct Gear {
     /// How many seeds it holds.
     pub slots: usize,
     pub knack: Option<Knack>,
+    /// How much, in percent. Every weapon that is found has one.
+    pub temper: Option<(Temper, u32)>,
 }
 
 impl Gear {
     pub fn worn(kind: Weapon) -> Self {
-        Self { kind, rank: Rank::Worn, power: PLAIN, slots: 1, knack: None }
+        Self { kind, rank: Rank::Worn, power: PLAIN, slots: 1, knack: None, temper: None }
+    }
+
+    fn tempered(&self, temper: Temper) -> f32 {
+        self.temper.filter(|(kind, _)| *kind == temper).map_or(0.0, |(_, much)| much as f32 / 100.0)
+    }
+
+    /// How fast its attacks are.
+    pub fn speed(&self) -> f32 {
+        1.0 + self.tempered(Temper::Swift)
+    }
+
+    /// Share of the usual stamina that its attacks cost.
+    pub fn effort(&self) -> f32 {
+        (1.0 - self.tempered(Temper::Light)) * if self.knack == Some(Knack::Breath) { 0.5 } else { 1.0 }
+    }
+
+    /// How hard one of its attacks hits, besides its power.
+    pub fn hits(&self, heavy: bool, last: bool) -> f32 {
+        1.0 + if heavy { self.tempered(Temper::Heavy) } else if last { self.tempered(Temper::Keen) } else { 0.0 }
     }
 }
 

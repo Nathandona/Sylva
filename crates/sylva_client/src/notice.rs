@@ -16,7 +16,7 @@ use sylva_sim::{
     arms::{Arms, Gear, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::{Planted, Region},
-    wear::Wear,
+    wear::Piece,
 };
 use sylva_worldgen::Mat;
 
@@ -33,7 +33,7 @@ pub enum Notice {
     Seed(Seed),
     Gear(Gear),
     Fruit,
-    Wear(Wear),
+    Wear(Piece),
     HeartSeed,
     /// What the region was just planted with.
     Grown(Seed),
@@ -82,7 +82,10 @@ fn listen(
                 Notice::Gear(gear)
             }
             Gift::HeartFruit => Notice::Fruit,
-            Gift::Wear(wear) => Notice::Wear(wear),
+            Gift::Wear(piece) => {
+                menu.fresh_clothes.push(piece.wear);
+                Notice::Wear(piece)
+            }
             Gift::HeartSeed => Notice::HeartSeed,
         });
     }
@@ -125,7 +128,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Gear(gear) => {
             out.add(-WIDE / 2.0 + 38.0, if gear.kind == sylva_sim::arms::Weapon::Staff { -4.0 } else { 0.0 }, 20.0, What::Gear(gear, 42.0));
             let seeds = if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) };
-            let text = gear.knack.map_or(String::new(), |knack| format!(" {}", words::knack(knack)));
+            let text = gear.knack.map(words::knack).map(String::from).or(gear.temper.map(words::temper)).map_or(String::new(), |text| format!(" {text}"));
             let than = match gear.power as i32 - arms.gear.power as i32 {
                 gap @ 1.. if gear.kind == arms.weapon() => format!(" ({gap} more than yours)"),
                 _ => String::new(),
@@ -136,10 +139,14 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
             ("Heart-fruit".into(), "You have more health, for good.".into(), String::new())
         }
-        Notice::Wear(wear) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 20.0, What::Wear(wear, 42.0));
+        Notice::Wear(piece) => {
+            let wear = piece.wear;
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 20.0, What::Wear(piece, 42.0));
             let help = if arms.outfit.wears(wear) { format!("You wear {}.", words::it(wear)) } else { format!("{bag}, then Clothes.") };
-            (words::wear(wear).into(), words::trade(wear).join(" "), help)
+            let [gives, costs] = words::trade(&piece);
+            // The charm is what is new about it: the cost is in the bag.
+            let text = piece.charm.map_or(format!("{gives} {costs}"), |charm| format!("{gives} {}", words::charm(charm)));
+            (format!("{} ({})", words::wear(wear), words::rank(words::piece_rank(&piece)).to_lowercase()), text, help)
         }
         Notice::HeartSeed => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::HeartSeed(44.0));
@@ -220,10 +227,14 @@ mod tests {
         let mut arms = Arms::hero();
         let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full];
         for kind in [Weapon::Staff, Weapon::Daggers] {
-            all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind })));
+            all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
         all.extend(Seed::ALL.map(Notice::Seed));
-        all.extend(Wear::ALL.map(Notice::Wear));
+        let mut luck = sylva_sim::loot::Luck::new(3);
+        for wear in sylva_sim::wear::Wear::ALL {
+            all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));
+        }
+        all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3))));
         for kind in [Weapon::Staff, Weapon::Daggers] {
             arms.gear.kind = kind;
             for notice in &all {

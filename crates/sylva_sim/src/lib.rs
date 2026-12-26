@@ -34,7 +34,7 @@ impl Plugin for SimPlugin {
             .add_systems(Startup, (foe::settle, loot::settle))
             .add_systems(
                 FixedUpdate,
-                (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
+                (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );

@@ -1,9 +1,9 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
-    arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Weapon},
+    arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Temper, Weapon},
     loot::Gift,
-    wear::{self, Wear},
+    wear::{self, Charm, Piece, Wear},
 };
 use sylva_worldgen::Mat;
 
@@ -66,20 +66,21 @@ pub fn it(wear: Wear) -> &'static str {
 }
 
 /// What it gives, then what it costs.
-pub fn trade(wear: Wear) -> [String; 2] {
+pub fn trade(piece: &Piece) -> [String; 2] {
     let thin = format!("Blows hurt you {} more.", percent(1.0 + wear::THIN));
-    match wear {
-        Wear::SilkHat => [format!("Your stamina comes back {} faster.", percent(wear::FRESH)), thin],
-        Wear::SilkCloak => [format!("Heavy attacks cost {} less stamina.", percent(wear::EASY)), thin],
-        Wear::SilkBoots => ["Attacking does not slow your steps.".into(), thin],
-        Wear::LeatherHat => [format!("Right after a roll, your attack hurts {} more.", percent(wear::OPENS)), format!("Your other attacks hurt {} less.", percent(wear::BLUNT))],
-        Wear::LeatherCloak => [format!("Rolling costs {} less stamina.", percent(wear::NIMBLE)), "Your wounds take twice as long to start closing.".into()],
-        Wear::LeatherBoots => [format!("You roll {} further.", percent(wear::FAR)), "Blows throw you twice as far.".into()],
-        Wear::BarkHat => ["Blows do not interrupt your attacks.".into(), format!("Your stamina comes back {} slower.", percent(wear::STIFLED))],
-        Wear::BarkCloak => [format!("Blows hurt you {} less.", percent(wear::THICK)), format!("You walk and run {} slower.", percent(wear::HEAVY))],
-        Wear::BarkBoots => ["Blows do not push you, and you do not slide on ice.".into(), format!("You roll {} less far.", percent(wear::SHORT))],
-        Wear::LotusHat => [format!("Everything that heals you gives {} more.", percent(wear::DRINKS_DEEP)), "Your wounds never close by themselves.".into()],
-        Wear::RimeCloak => ["Whoever strikes you up close freezes for a moment.".into(), thin],
+    let much = much(piece.wear, piece.gain);
+    match piece.wear {
+        Wear::SilkHat => [format!("Your stamina comes back {much} faster."), thin],
+        Wear::SilkCloak => [format!("Heavy attacks cost {much} less stamina."), thin],
+        Wear::SilkBoots => [format!("Attacking slows your steps {much} less."), thin],
+        Wear::LeatherHat => [format!("Right after a roll, your attack hurts {much} more."), format!("Your other attacks hurt {} less.", percent(wear::BLUNT))],
+        Wear::LeatherCloak => [format!("Rolling costs {much} less stamina."), "Your wounds take twice as long to start closing.".into()],
+        Wear::LeatherBoots => [format!("You roll {much} further."), "Blows throw you twice as far.".into()],
+        Wear::BarkHat => [format!("Blows do not interrupt your attacks, and hurt {much} less meanwhile."), format!("Your stamina comes back {} slower.", percent(wear::STIFLED))],
+        Wear::BarkCloak => [format!("Blows hurt you {much} less."), format!("You walk and run {} slower.", percent(wear::HEAVY))],
+        Wear::BarkBoots => [format!("Blows push you {much} less, and you do not slide on ice."), format!("You roll {} less far.", percent(wear::SHORT))],
+        Wear::LotusHat => [format!("Everything that heals you gives {much} more."), "Your wounds never close by themselves.".into()],
+        Wear::RimeCloak => [format!("Whoever strikes you up close freezes for {}.", much.replace(" s", " seconds")), thin],
     }
 }
 
@@ -148,11 +149,59 @@ pub fn knack(knack: Knack) -> &'static str {
     }
 }
 
+/// What sets this weapon apart from others of its power.
+pub fn temper((temper, much): (Temper, u32)) -> String {
+    match temper {
+        Temper::Swift => format!("Attacks are {much}% faster."),
+        Temper::Heavy => format!("Heavy attacks hurt {much}% more."),
+        Temper::Light => format!("Attacks cost {much}% less stamina."),
+        Temper::Keen => format!("The third hit in a row hurts {much}% more."),
+    }
+}
+
+/// The same, to stand beside a number.
+pub fn temper_short((temper, much): (Temper, u32)) -> String {
+    match temper {
+        Temper::Swift => format!("{much}% faster"),
+        Temper::Heavy => format!("{much}% heavier"),
+        Temper::Light => format!("{much}% lighter"),
+        Temper::Keen => format!("{much}% keener"),
+    }
+}
+
+pub fn charm(charm: Charm) -> String {
+    match charm {
+        Charm::Bramble => "Whoever strikes you up close bleeds.".into(),
+        Charm::Dew => "Every enemy you beat gives you stamina back.".into(),
+        Charm::Wind => format!("You walk and run {} faster.", percent(wear::WIND)),
+        Charm::Warmth => "Cold lets go of you twice as fast.".into(),
+        Charm::Shell => format!("In full health, the first blow hurts {} less.", percent(wear::SHELL)),
+    }
+}
+
+/// How rare a piece is.
+pub fn piece_rank(piece: &Piece) -> Rank {
+    if piece.charm.is_some() { Rank::Rare } else { Rank::Fine }
+}
+
+/// The number that tells a piece from others of its kind.
+pub fn much(wear: Wear, gain: u32) -> String {
+    if wear == Wear::RimeCloak { format!("{:.1} s", gain as f32 / 100.0) } else { format!("{gain}%") }
+}
+
 pub fn rank(rank: Rank) -> &'static str {
     match rank {
         Rank::Worn => "Common",
         Rank::Fine => "Fine",
         Rank::Rare => "Rare",
+    }
+}
+
+fn rarity(rank: Rank) -> Mat {
+    match rank {
+        Rank::Worn => Mat::Flower,
+        Rank::Fine => Mat::Ice,
+        Rank::Rare => Mat::Flame,
     }
 }
 
@@ -162,13 +211,8 @@ pub fn light(gift: Gift) -> Mat {
         Gift::Seed(seed) => crate::magic::shade(seed),
         Gift::HeartFruit => Mat::Flame,
         Gift::HeartSeed => Mat::Sprout,
-        // Each one is found once, so all are rare. Those of a planted region have its colour.
-        Gift::Wear(wear) => wear.grows_with().map_or(Mat::Flame, crate::magic::shade),
-        Gift::Gear(gear) => match gear.rank {
-            Rank::Worn => Mat::Flower,
-            Rank::Fine => Mat::Ice,
-            Rank::Rare => Mat::Flame,
-        },
+        Gift::Wear(piece) => rarity(piece_rank(&piece)),
+        Gift::Gear(gear) => rarity(gear.rank),
     }
 }
 
@@ -179,8 +223,14 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
         Gift::Seed(kind) => format!("{} seed", seed(kind)),
         Gift::HeartFruit => "Heart-fruit".into(),
         Gift::HeartSeed => "Heart-seed".into(),
-        Gift::Wear(kind) if arms.outfit.has(kind) => format!("{} (heals you)", wear(kind)),
-        Gift::Wear(kind) => wear(kind).into(),
+        Gift::Wear(piece) => {
+            let name = format!("{} {}", wear(piece.wear), much(piece.wear, piece.gain));
+            match arms.outfit.piece(piece.wear) {
+                Some(own) if own.beats(&piece) => format!("{name} (yours is better)"),
+                Some(own) => format!("{name} (yours: {})", much(own.wear, own.gain)),
+                None => format!("{name} ({})", rank(piece_rank(&piece)).to_lowercase()),
+            }
+        }
         Gift::Gear(found) => format!("{} ({})", gear(&found), rank(found.rank).to_lowercase()),
     }
 }

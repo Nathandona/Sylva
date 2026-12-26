@@ -15,6 +15,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Seed},
+    loot::Luck,
     wear::Wear,
     region::{GROWS, LOTUS_REACH, Lotus, Planted, Region},
 };
@@ -61,12 +62,22 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Region>, Query<&mut Arms, With<Play
         }
     };
     let clothes = name == "armor";
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
     move |mut region, mut heroes| {
         region.planted = seed;
         for mut arms in &mut heroes {
             arms.heart = seed.is_none() && !clothes;
             if clothes {
-                Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(wear); });
+                // One of everything, some of it rare, and weapons of the kind in hand to compare.
+                let mut luck = Luck::new(now);
+                Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(luck.sew(wear, 0.5)); });
+                let kind = arms.weapon();
+                let found: Vec<_> = (0..40).map(|_| luck.find(0.5)).filter(|gear| gear.kind == kind).take(6).collect();
+                for gear in found {
+                    if arms.has_room(kind) {
+                        arms.bag.push(gear);
+                    }
+                }
             }
             // Both can be planted, whatever was found.
             for seed in GROWS {

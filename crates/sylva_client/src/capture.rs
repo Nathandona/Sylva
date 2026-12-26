@@ -26,11 +26,11 @@ use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_worldgen::Dweller;
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, BAG, Gear, Knack, Rank, Seed, Weapon},
+    arms::{Arms, BAG, Gear, Knack, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift, Luck},
-    wear::{Outfit, Wear},
+    wear::{Charm, Outfit, Piece, Wear},
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -176,7 +176,7 @@ fn act(
         let magic = magic || big || matches!(*name, "dash" | "emberdash");
         let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades");
         let rare = name.starts_with("rare");
-        let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter) } } else { Gear { slots: 3, ..Gear::worn(kind) } };
+        let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
         (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
         let gap = if magic || matches!(*name, "spit" | "tumble") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
@@ -202,14 +202,15 @@ fn act(
                 }
                 "clothes" => {
                     for (i, wear) in Wear::ALL.into_iter().enumerate() {
-                        commands.spawn(Fallen::new(Gift::Wear(wear), on_ground(start + Vec3::new((i % 4) as f32 * 1.1 - 1.6, 0.0, -1.7 - (i / 4) as f32 * 1.4))));
+                        let piece = Piece { charm: (i % 2 == 0).then_some(Charm::ALL[i / 2 % 5]), ..Piece::plain(wear) };
+                        commands.spawn(Fallen::new(Gift::Wear(piece), on_ground(start + Vec3::new((i % 4) as f32 * 1.1 - 1.6, 0.0, -1.7 - (i / 4) as f32 * 1.4))));
                     }
                 }
                 "heart" => drop(commands.spawn(Fallen::new(Gift::HeartSeed, on_ground(start - Vec3::Z * 1.6)))),
                 "gear" => {
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
                         for (row, kind) in [Weapon::Daggers, Weapon::Staff].into_iter().enumerate() {
-                            let gift = Gift::Gear(Gear { kind, rank, power: 12, slots: 1, knack: (rank == Rank::Rare).then_some(Knack::Reaper) });
+                            let gift = Gift::Gear(Gear { kind, rank, power: 12, slots: 1, knack: (rank == Rank::Rare).then_some(Knack::Reaper), temper: None });
                             commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 1.1 - 1.1, 0.0, -1.7 - row as f32 * 1.6))));
                         }
                     }
@@ -428,13 +429,16 @@ fn run(
             _ => &[],
         };
         arms.outfit = Outfit::default();
-        worn.iter().for_each(|wear| { arms.outfit.find(*wear); });
-        let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
+        // Seen from behind, rare ones. On the board, some of each.
+        let mut luck = Luck::new(12);
+        let rare = if view.name.ends_with("-back") { 1.0 } else if view.name == "16-clothes" { 0.5 } else { 0.0 };
+        worn.iter().for_each(|wear| { arms.outfit.find(luck.sew(*wear, rare)); });
+        let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring), temper: Some((Temper::Heavy, 27)) };
         match view.name {
             // A bag with something in it, and all seeds but one.
             "12-weapon" => {
                 let mut luck = Luck::new(3);
-                arms.gear = Gear { rank: Rank::Fine, power: 12, slots: 2, ..Gear::worn(Weapon::Staff) };
+                arms.gear = Gear { rank: Rank::Fine, power: 12, slots: 2, temper: Some((Temper::Swift, 9)), ..Gear::worn(Weapon::Staff) };
                 arms.bag = vec![rare];
                 arms.bag.extend((3..BAG).map(|_| luck.find(0.3)));
                 Seed::ALL.into_iter().filter(|seed| *seed != Seed::Bloom && !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
@@ -446,8 +450,11 @@ fn run(
                 menu.focus = 6;
                 menu.fresh = arms.bag[3..].to_vec();
             }
-            "16-clothes" => menu.focus = 3,
-            "17-notice-wear" => notices.0 = [Notice::Wear(Wear::BarkBoots)].into(),
+            "16-clothes" => {
+                menu.focus = 3;
+                menu.fresh_clothes = vec![Wear::LotusHat, Wear::SilkBoots];
+            }
+            "17-notice-wear" => notices.0 = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
             "13-seed" => menu.focus = 5,
             "13-tree" => menu.focus = 6,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,

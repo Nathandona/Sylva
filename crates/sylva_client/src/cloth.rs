@@ -19,7 +19,7 @@ use bevy::{
     prelude::*,
 };
 use std::f32::consts::{PI, TAU};
-use sylva_sim::{arms::Arms, wear::{Spot, Wear}};
+use sylva_sim::{arms::Arms, wear::{Piece, Spot}};
 
 const COLUMNS: usize = 7;
 const ROWS: usize = 7;
@@ -42,7 +42,7 @@ pub struct Cloak {
     joints: Vec<Entity>,
     left_over: f32,
     /// The one that is drawn, and what it is drawn on.
-    wears: Option<Wear>,
+    wears: Option<Piece>,
     sheet: Entity,
 }
 

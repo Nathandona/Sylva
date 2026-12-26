@@ -5,7 +5,7 @@
 
 use crate::clothes;
 use bevy::prelude::*;
-use sylva_sim::{arms::{Gear, Knack, Rank, Weapon}, wear::Wear};
+use sylva_sim::{arms::{Gear, Knack, Rank, Weapon}, wear::Piece};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 /// The length poses are measured in.
@@ -183,7 +183,7 @@ pub fn hat_height(r: f32) -> f32 {
 }
 
 /// Face and hair, under a hat.
-pub fn head(hat: Option<Wear>) -> Assembly {
+pub fn head(hat: Option<Piece>) -> Assembly {
     let mut out = Assembly::default();
     let rim = RIM;
     let skull = solid(13, 13, 13, |p| {

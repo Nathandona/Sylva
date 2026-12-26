@@ -249,8 +249,7 @@ mod tests {
         app.world_mut().get_mut::<Arms>(hero).unwrap().heart = false;
         app.world_mut().resource_mut::<Region>().planted = Some(Seed::Bloom);
         assert_eq!(beat(&mut app), 0, "it is planted");
-        beat(&mut app);
-        let hats = |app: &mut App| app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| fallen.gift == Gift::Wear(Wear::LotusHat)).count();
+        let hats = |app: &mut App| app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == Wear::LotusHat)).count();
         assert_eq!(hats(&mut app), 1, "what only a planted region gives, once");
     }
 

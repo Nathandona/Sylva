@@ -57,7 +57,8 @@ In order. Each step should be playable before the next one starts.
 - [x] First numbers for the three styles, at the top of `wear.rs`
 - [x] Three pieces, hat, cloak and boots, each one seen on the hero (`clothes.rs`). The sapling stays on every hat: it is the emblem of the game
 - [x] A page of the bag for them, with what they give and cost in plain words, and what they take the place of
-- [x] One in each chest. Otherwise half of the weapons that would be left are clothes instead, as long as one is missing, so there are no more drops than before
+- [x] One in each chest. Otherwise half of the weapons that would be left are clothes instead, half of those of a kind that is missing, so there are no more drops than before
+- [x] Every piece and every weapon found is different, and the boards compare them
 - [ ] Playtest each style (`cargo run -- --try armor` gives every piece and saves nothing), then settle the numbers
 - [ ] Balance again with a fresh save: armor makes the game easier, so enemies have to answer (several at once, answers to a repeated attack)
 - [ ] Playtest
@@ -68,7 +69,7 @@ In order. Each step should be playable before the next one starts.
 - [ ] Regions: each knows its biome, its distance from the start and its state (wild, or planted with a seed), all saved
 - [ ] Biome map from noise (temperature, humidity, height) with soft borders
 - [ ] Second biome: sea of clouds, with its own enemies, guardian and seeds
-- [ ] Enemies stronger with distance
+- [ ] Enemies stronger with distance, and finds with higher numbers
 - [ ] Heart-trees as distant landmarks and fast travel
 - [ ] Map and compass
 - [ ] Day, night and weather
@@ -120,14 +121,15 @@ Decided on 2026-12-26 unless marked as open.
 | Ember | Shots and roots explode | Third cut and kills set off a blast | Charge leaves fire |
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
-- **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each piece gives one thing and costs one thing, so none is simply the best. A piece is found once and stays, like a seed, and is changed anywhere 4 seconds after the last blow. No power numbers and no ranks. Without any, the hero wears a traveller's clothes, which do nothing.
+- **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each piece gives one thing and costs one thing, so none is simply the best. Without any, the hero wears a traveller's clothes, which do nothing. Clothes are changed anywhere 4 seconds after the last blow.
+- **No two finds are the same, and there is always a better one to look for.** A piece has a number for what it gives (`Wear::range`), its cost is always the same, and a rare one has a charm too: bramble, dew, wind, warmth or shell. Every weapon found has a temper with a number (swift, heavy, light or keen) besides its power, slots and trait. Rare things roll in the better half. The hero keeps one piece of each kind: a worse one only heals, a better one or one with another charm takes its place and the old one is put on the ground. With the endless world, far regions will give higher numbers. There is never a single best item, only the best for a build.
 
 | | Hat | Cloak | Boots |
 |---|---|---|---|
-| Silk, to cast (each: blows hurt 15% more) | Stamina back 50% faster | Heavy attacks cost 40% less stamina | Attacking does not slow the steps |
-| Leather, to roll | 50% more damage right after a roll, 15% less otherwise | Rolls cost half, wounds close later | Rolls 30% further, thrown twice as far |
-| Bark, to stand | Attacks are not interrupted, stamina back 30% slower | Blows hurt 25% less, 12% slower | Not pushed, no sliding on ice, rolls 25% shorter |
-| Planted region | Lotus (Bloom): healing gives 50% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes, blows hurt 15% more | |
+| Silk, to cast (each: blows hurt 15% more) | Stamina back 25 to 60% faster | Heavy attacks cost 20 to 50% less stamina | Attacking slows the steps 40 to 100% less |
+| Leather, to roll | 25 to 65% more damage right after a roll, 15% less otherwise | Rolls cost 25 to 60% less, wounds close later | Rolls 15 to 40% further, thrown twice as far |
+| Bark, to stand | Attacks are not interrupted, blows hurt 5 to 25% less meanwhile, stamina back 30% slower | Blows hurt 10 to 30% less, 12% slower | Pushed 40 to 100% less, no sliding on ice, rolls 25% shorter |
+| Planted region | Lotus (Bloom): healing gives 25 to 60% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | |
 
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).

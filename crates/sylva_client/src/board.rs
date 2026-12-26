@@ -14,7 +14,7 @@ use crate::{
     wanderer::shown,
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
-use sylva_sim::{arms::{Gear, Seed}, wear::Wear};
+use sylva_sim::{arms::{Gear, Seed}, wear::{Piece, Wear}};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct BoardPlugin;
@@ -60,8 +60,8 @@ pub enum What {
     /// The same at a slant, and still: to fill a cell of the bag.
     Item(Gear, f32),
     /// Something to wear, that turns, still in its cell, or only its outline.
-    Wear(Wear, f32),
-    Folded(Wear, f32),
+    Wear(Piece, f32),
+    Folded(Piece, f32),
     Unworn(Wear, f32),
     /// The wood itself, around its middle.
     Wood(Vec2),
@@ -240,18 +240,18 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 place.scale = Vec3::splat(high / 21.0);
                 cut(format!("shade {seed:?}"), &|| outline(seed_shape(*seed, 1.0)))
             }
-            What::Wear(wear, high) => {
+            What::Wear(piece, high) => {
                 place.scale = Vec3::splat(*high);
                 turns = Some(Turns(Quat::from_rotation_x(0.2)));
-                cut(format!("wear {wear:?}"), &|| clothes::shown(*wear))
+                cut(format!("wear {:?} {:?}", piece.wear, piece.charm), &|| clothes::shown(*piece))
             }
-            What::Folded(wear, high) => {
+            What::Folded(piece, high) => {
                 place.scale = Vec3::new(1.0, 1.0, 0.2) * *high;
-                cut(format!("wear {wear:?}"), &|| clothes::shown(*wear))
+                cut(format!("wear {:?} {:?}", piece.wear, piece.charm), &|| clothes::shown(*piece))
             }
             What::Unworn(wear, high) => {
                 place.scale = Vec3::new(1.0, 1.0, 0.05) * *high;
-                cut(format!("unworn {wear:?}"), &|| outline(clothes::shown(*wear)))
+                cut(format!("unworn {wear:?}"), &|| outline(clothes::shown(Piece::plain(*wear))))
             }
             What::Item(gear, high) => {
                 let staff = gear.kind == sylva_sim::arms::Weapon::Staff;

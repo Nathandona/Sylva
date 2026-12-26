@@ -18,9 +18,10 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
-    arms::{Arms, Rank, Seed},
+    arms::{Arms, Gear, Rank, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::Region,
+    wear::Piece,
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -93,7 +94,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, s
             Gift::HeartFruit => shapes.fruit.clone(),
             Gift::HeartSeed => shapes.heart.clone(),
             Gift::Gear(gear) => meshes.add(mesh_of(&shown(&gear))),
-            Gift::Wear(wear) => meshes.add(mesh_of(&clothes::shown(wear))),
+            Gift::Wear(piece) => meshes.add(mesh_of(&clothes::shown(piece))),
         };
         if let Some((_, ring)) = shapes.rings.iter().find(|(mat, _)| *mat == light(fallen.gift)) {
             commands.spawn((Ring(entity), Mesh3d(ring.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
@@ -102,7 +103,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, s
             Mesh3d(mesh),
             MeshMaterial3d(ink.0.clone()),
             Transform::from_translation(fallen.at).with_scale(Vec3::ZERO),
-            Shines(if matches!(fallen.gift, Gift::Gear(gear) if gear.rank == Rank::Rare) { 3.8 } else { 2.6 }),
+            Shines(if matches!(fallen.gift, Gift::Gear(Gear { rank: Rank::Rare, .. }) | Gift::Wear(Piece { charm: Some(_), .. })) { 3.8 } else { 2.6 }),
         ));
     }
 }
@@ -137,12 +138,10 @@ fn circle(
 /// How often threads of light rise from it, one tick out of so many, and how high.
 fn beam(gift: Gift) -> Option<(i32, f32)> {
     match gift {
-        Gift::Gear(gear) => match gear.rank {
-            Rank::Worn => None,
-            Rank::Fine => Some((3, 0.7)),
-            Rank::Rare => Some((1, 1.9)),
-        },
-        Gift::HeartFruit | Gift::Wear(_) => Some((1, 1.9)),
+        Gift::Gear(Gear { rank: Rank::Worn, .. }) => None,
+        Gift::Gear(Gear { rank: Rank::Fine, .. }) | Gift::Wear(Piece { charm: None, .. }) => Some((3, 0.7)),
+        Gift::Gear(_) | Gift::Wear(_) => Some((1, 1.9)),
+        Gift::HeartFruit => Some((1, 1.9)),
         Gift::HeartSeed => Some((1, 3.2)),
         Gift::Seed(_) => Some((3, 0.9)),
     }

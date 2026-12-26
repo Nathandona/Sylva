@@ -1,5 +1,6 @@
 //! Clothes. Each piece gives one thing and takes another, and anyone can wear any of them, so none
-//! is simply the best. A piece is found once and stays, like a seed.
+//! is simply the best. The best one
+//! found of each kind stays, like a seed, and another one can always be better.
 //!
 //! To add a piece: a `Wear`, its line in `Wear::spot`, its rule below, its words in `words.rs` and
 //! its shape in `clothes.rs` (client).
@@ -29,35 +30,76 @@ pub enum Wear {
     BarkBoots,
 }
 
-/// Each piece of silk, and the rime cloak, make blows hurt this much more. The bark cloak leaves this
-/// share of them.
+/// Each piece of silk, and the rime cloak, make blows hurt this much more.
 pub const THIN: f32 = 0.15;
-pub const THICK: f32 = 0.75;
-/// How fast stamina comes back with a silk hat, and with a bark one.
-pub const FRESH: f32 = 1.5;
+/// How fast stamina comes back with a bark hat.
 pub const STIFLED: f32 = 0.7;
-/// Share of the stamina that heavy attacks cost with a silk cloak.
-pub const EASY: f32 = 0.6;
-/// Silk boots keep at least this share of walking speed while attacking.
-pub const LIGHT_FOOTED: f32 = 1.0;
 /// Leather hat: the first attack this soon after a roll hurts more, the others hurt less.
 pub const OPENING: f32 = 1.2;
-pub const OPENS: f32 = 1.5;
 pub const BLUNT: f32 = 0.85;
-/// Share of the stamina that a roll costs with a leather cloak, and seconds until wounds close.
-pub const NIMBLE: f32 = 0.5;
+/// Seconds until wounds close, and with a leather cloak.
 pub const CLOSES: f32 = 6.0;
 pub const CLOSES_LATE: f32 = 12.0;
-/// How far a roll goes with leather boots, and with bark ones. Leather ones are thrown further.
-pub const FAR: f32 = 1.3;
+/// Bark boots shorten a roll. Leather ones are thrown further.
 pub const SHORT: f32 = 0.75;
 pub const THROWN: f32 = 2.0;
 /// Walking and running speed under a bark cloak.
 pub const HEAVY: f32 = 0.88;
-/// All healing with a lotus hat.
-pub const DRINKS_DEEP: f32 = 1.5;
-/// How long the rime cloak holds whoever strikes it up close.
-pub const RIME_HOLDS: f32 = 1.0;
+
+/// What a rare piece does besides, whatever it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Charm {
+    /// Whoever strikes its owner up close bleeds.
+    Bramble,
+    /// Each kill gives stamina back.
+    Dew,
+    /// Its owner walks and runs faster.
+    Wind,
+    /// Cold lets go sooner.
+    Warmth,
+    /// The first blow taken in full health hurts less.
+    Shell,
+}
+
+impl Charm {
+    pub const ALL: [Charm; 5] = [Charm::Bramble, Charm::Dew, Charm::Wind, Charm::Warmth, Charm::Shell];
+}
+
+pub const DEW: f32 = 35.0;
+pub const WIND: f32 = 1.08;
+pub const SHELL: f32 = 0.5;
+
+/// One piece, as found. No two are quite the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub wear: Wear,
+    /// How much it gives, within `Wear::range`. What it costs is always the same.
+    pub gain: u32,
+    pub charm: Option<Charm>,
+}
+
+impl Piece {
+    /// Neither good nor bad.
+    pub fn plain(wear: Wear) -> Self {
+        let (least, most) = wear.range();
+        Self { wear, gain: (least + most) / 2, charm: None }
+    }
+
+    /// Nothing in the other one is better.
+    pub fn beats(&self, other: &Piece) -> bool {
+        self.gain >= other.gain && (other.charm.is_none() || other.charm == self.charm)
+    }
+}
+
+/// What came of finding a piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Find {
+    New,
+    /// It took the place of this one, which was not better in every way.
+    Swap(Piece),
+    /// The one already owned is as good or better.
+    Worse,
+}
 
 impl Wear {
     pub const ALL: [Wear; 11] = [
@@ -70,6 +112,23 @@ impl Wear {
             Wear::SilkHat | Wear::LeatherHat | Wear::BarkHat | Wear::LotusHat => Spot::Hat,
             Wear::SilkCloak | Wear::LeatherCloak | Wear::BarkCloak | Wear::RimeCloak => Spot::Cloak,
             Wear::SilkBoots | Wear::LeatherBoots | Wear::BarkBoots => Spot::Boots,
+        }
+    }
+
+    /// The least and the most a piece can give, in percent. For the rime cloak, hundredths of a second.
+    pub fn range(self) -> (u32, u32) {
+        match self {
+            Wear::SilkHat => (25, 60),
+            Wear::SilkCloak => (20, 50),
+            Wear::SilkBoots => (40, 100),
+            Wear::LeatherHat => (25, 65),
+            Wear::LeatherCloak => (25, 60),
+            Wear::LeatherBoots => (15, 40),
+            Wear::BarkHat => (5, 25),
+            Wear::BarkCloak => (10, 30),
+            Wear::BarkBoots => (40, 100),
+            Wear::LotusHat => (25, 60),
+            Wear::RimeCloak => (80, 160),
         }
     }
 
@@ -87,30 +146,44 @@ impl Wear {
 /// neither help nor hinder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outfit {
-    found: [bool; Wear::ALL.len()],
+    /// The best of each kind: finding another one never fills a bag.
+    found: [Option<Piece>; Wear::ALL.len()],
     worn: [Option<Wear>; 3],
 }
 
 impl Outfit {
-    pub fn has(&self, wear: Wear) -> bool {
+    pub fn piece(&self, wear: Wear) -> Option<Piece> {
         self.found[wear as usize]
     }
 
-    pub fn at(&self, spot: Spot) -> Option<Wear> {
-        self.worn[spot as usize]
+    pub fn has(&self, wear: Wear) -> bool {
+        self.piece(wear).is_some()
+    }
+
+    pub fn at(&self, spot: Spot) -> Option<Piece> {
+        self.worn[spot as usize].and_then(|wear| self.piece(wear))
     }
 
     pub fn wears(&self, wear: Wear) -> bool {
-        self.at(wear.spot()) == Some(wear)
+        self.worn[wear.spot() as usize] == Some(wear)
     }
 
-    /// Says whether it is new. It is put on at once if nothing else is worn there.
-    pub fn find(&mut self, wear: Wear) -> bool {
-        let new = !std::mem::replace(&mut self.found[wear as usize], true);
-        if new {
-            self.worn[wear.spot() as usize].get_or_insert(wear);
+    /// Takes a piece, unless the same one is owned already, as good or better. A new kind is put on
+    /// at once if nothing else is worn there.
+    pub fn find(&mut self, piece: Piece) -> Find {
+        match self.piece(piece.wear) {
+            Some(old) if old.beats(&piece) => Find::Worse,
+            old => {
+                self.found[piece.wear as usize] = Some(piece);
+                match old {
+                    Some(old) => Find::Swap(old),
+                    None => {
+                        self.worn[piece.wear.spot() as usize].get_or_insert(piece.wear);
+                        Find::New
+                    }
+                }
+            }
         }
-        new
     }
 
     /// Puts on what was found, or takes it off.
@@ -120,45 +193,61 @@ impl Outfit {
         }
     }
 
-    fn pick(&self, wear: Wear, worn: f32) -> f32 {
-        if self.wears(wear) { worn } else { 1.0 }
+    pub fn charmed(&self, charm: Charm) -> bool {
+        [Spot::Hat, Spot::Cloak, Spot::Boots].into_iter().filter_map(|spot| self.at(spot)).any(|piece| piece.charm == Some(charm))
     }
 
-    /// Share of a blow that is felt.
-    pub fn feels(&self) -> f32 {
+    /// How much a piece gives, as a share. Nothing if it is not worn.
+    fn gain(&self, wear: Wear) -> f32 {
+        self.piece(wear).filter(|_| self.wears(wear)).map_or(0.0, |piece| piece.gain as f32 / 100.0)
+    }
+
+    fn cost(&self, wear: Wear, share: f32) -> f32 {
+        if self.wears(wear) { share } else { 1.0 }
+    }
+
+    /// Share of a blow that is felt, in full health or not, in the middle of an attack or not.
+    pub fn feels(&self, whole: bool, attacks: bool) -> f32 {
         let thin = [Wear::SilkHat, Wear::SilkCloak, Wear::SilkBoots, Wear::RimeCloak].into_iter().filter(|wear| self.wears(*wear)).count();
-        (1.0 + THIN * thin as f32) * self.pick(Wear::BarkCloak, THICK)
+        let shell = if whole && self.charmed(Charm::Shell) { SHELL } else { 1.0 };
+        let steady = if attacks { 1.0 - self.gain(Wear::BarkHat) } else { 1.0 };
+        (1.0 + THIN * thin as f32) * (1.0 - self.gain(Wear::BarkCloak)) * steady * shell
     }
 
     pub fn thrown(&self) -> f32 {
-        if self.wears(Wear::BarkBoots) { 0.0 } else { self.pick(Wear::LeatherBoots, THROWN) }
+        self.cost(Wear::LeatherBoots, THROWN) * (1.0 - self.gain(Wear::BarkBoots))
     }
 
     /// How fast stamina comes back.
     pub fn breath(&self) -> f32 {
-        self.pick(Wear::SilkHat, FRESH) * self.pick(Wear::BarkHat, STIFLED)
+        (1.0 + self.gain(Wear::SilkHat)) * self.cost(Wear::BarkHat, STIFLED)
     }
 
     /// Share of the usual stamina that an attack costs.
     pub fn effort(&self, heavy: bool) -> f32 {
-        if heavy { self.pick(Wear::SilkCloak, EASY) } else { 1.0 }
+        if heavy { 1.0 - self.gain(Wear::SilkCloak) } else { 1.0 }
     }
 
     pub fn rolls_for(&self) -> f32 {
-        self.pick(Wear::LeatherCloak, NIMBLE)
+        1.0 - self.gain(Wear::LeatherCloak)
     }
 
     pub fn rolls(&self) -> f32 {
-        self.pick(Wear::LeatherBoots, FAR) * self.pick(Wear::BarkBoots, SHORT)
+        (1.0 + self.gain(Wear::LeatherBoots)) * self.cost(Wear::BarkBoots, SHORT)
     }
 
     pub fn pace(&self) -> f32 {
-        self.pick(Wear::BarkCloak, HEAVY)
+        self.cost(Wear::BarkCloak, HEAVY) * if self.charmed(Charm::Wind) { WIND } else { 1.0 }
+    }
+
+    /// Share of walking speed kept in an attack that leaves `glide` of it.
+    pub fn glides(&self, glide: f32) -> f32 {
+        glide + (1.0 - glide) * self.gain(Wear::SilkBoots)
     }
 
     /// How hard an attack hits, `opening` when a roll was just made.
     pub fn hits(&self, opening: bool) -> f32 {
-        self.pick(Wear::LeatherHat, if opening { OPENS } else { BLUNT })
+        if opening { 1.0 + self.gain(Wear::LeatherHat) } else { self.cost(Wear::LeatherHat, BLUNT) }
     }
 
     /// Seconds of peace before wounds close by themselves, if they do.
@@ -167,7 +256,12 @@ impl Outfit {
     }
 
     pub fn drinks(&self) -> f32 {
-        self.pick(Wear::LotusHat, DRINKS_DEEP)
+        1.0 + self.gain(Wear::LotusHat)
+    }
+
+    /// How long whoever strikes up close is held.
+    pub fn freezes(&self) -> f32 {
+        self.gain(Wear::RimeCloak)
     }
 }
 
@@ -180,7 +274,7 @@ mod tests {
         let mut outfit = Outfit::default();
         outfit.change(Wear::SilkHat);
         assert_eq!(outfit, Outfit::default(), "not found yet");
-        assert!(outfit.find(Wear::SilkHat) && outfit.find(Wear::BarkHat) && !outfit.find(Wear::BarkHat));
+        assert_eq!((outfit.find(Piece::plain(Wear::SilkHat)), outfit.find(Piece::plain(Wear::BarkHat))), (Find::New, Find::New));
         assert!(outfit.wears(Wear::SilkHat), "what is found does not replace what is worn");
         outfit.change(Wear::BarkHat);
         assert!(outfit.wears(Wear::BarkHat) && !outfit.wears(Wear::SilkHat));
@@ -189,10 +283,22 @@ mod tests {
         Wear::ALL.into_iter().enumerate().for_each(|(i, wear)| assert_eq!(wear as usize, i));
     }
 
+    #[test]
+    fn the_better_piece_stays() {
+        let (mut outfit, own) = (Outfit::default(), Piece { gain: 40, ..Piece::plain(Wear::SilkHat) });
+        outfit.find(own);
+        assert_eq!(outfit.find(Piece { gain: 39, ..own }), Find::Worse);
+        assert_eq!(outfit.find(own), Find::Worse);
+        // Weaker, but with a charm: both can be wanted, so none is lost.
+        let charmed = Piece { gain: 35, charm: Some(Charm::Wind), ..own };
+        assert_eq!((outfit.find(charmed), outfit.find(own)), (Find::Swap(own), Find::Swap(charmed)));
+        assert!(outfit.wears(Wear::SilkHat));
+    }
+
     use crate::{
         Body, Intent, Place, Player, SimPlugin,
-        arms::{Arms, Attack, Weapon},
-        fight::{Fighter, Side, Vitals},
+        arms::{Arms, Attack, Gear, Temper, Weapon},
+        fight::{Fighter, Side, Struck, Vitals},
         foe::{Brain, foe},
     };
     use bevy_app::App;
@@ -213,7 +319,7 @@ mod tests {
             .add_plugins((TimePlugin, SimPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         let mut arms = Arms::new(Weapon::Staff);
-        clothes.iter().for_each(|wear| { arms.outfit.find(*wear); });
+        clothes.iter().for_each(|wear| { arms.outfit.find(Piece::plain(*wear)); });
         let hero = app.world_mut().spawn((Player(0), arms, Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
         let foe = app.world_mut().spawn(foe(Dweller::Hollow, home, 3)).remove::<Brain>().id();
         app.update();
@@ -243,10 +349,46 @@ mod tests {
         let (bare, casts, held) = swiped(&[]);
         assert!(!casts && held == 0.0);
         let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} instead of {b}");
-        near(swiped(&[Wear::BarkCloak]).0, bare * THICK);
+        near(swiped(&[Wear::BarkCloak]).0, bare * 0.8);
         near(swiped(&[Wear::SilkHat, Wear::SilkBoots]).0, bare * (1.0 + 2.0 * THIN));
         assert!(swiped(&[Wear::BarkHat]).1, "bark keeps the spell going");
-        near(swiped(&[Wear::RimeCloak]).2, RIME_HOLDS);
+        near(swiped(&[Wear::RimeCloak]).2, 1.2);
+    }
+
+    #[test]
+    fn charms_answer_blows() {
+        let strike = |charm: Option<Charm>, deadly: bool| {
+            let (mut app, hero, foe) = scene(&[]);
+            app.world_mut().get_mut::<Arms>(hero).unwrap().outfit.find(Piece { charm, ..Piece::plain(Wear::LeatherCloak) });
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().stamina = 10.0;
+            let hit = |by, victim| Struck { by, victim, at: Vec3::ZERO, towards: Vec2::Y, attack: Attack::Claw, seeds: Default::default(), deadly, behind: false };
+            app.world_mut().write_message(if deadly { hit(hero, foe) } else { hit(foe, hero) });
+            app.update();
+            (app.world().get::<Vitals>(hero).unwrap().stamina, app.world().get::<Fighter>(foe).unwrap().bleeds)
+        };
+        assert!(strike(None, false).1 == 0.0 && strike(Some(Charm::Bramble), false).1 > 0.0);
+        assert!(strike(None, true).0 < 20.0 && strike(Some(Charm::Dew), true).0 > 10.0 + DEW - 1.0);
+        let mut outfit = Outfit::default();
+        outfit.find(Piece { charm: Some(Charm::Shell), ..Piece::plain(Wear::LeatherHat) });
+        assert_eq!((outfit.feels(true, false), outfit.feels(false, false)), (SHELL, 1.0));
+    }
+
+    #[test]
+    fn a_swift_weapon_is_faster_and_a_dash_lands_about_as_far() {
+        let dash = |temper| {
+            let (mut app, hero, foe) = scene(&[]);
+            app.world_mut().entity_mut(foe).despawn();
+            app.world_mut().get_mut::<Arms>(hero).unwrap().gear = Gear { temper, ..Gear::worn(Weapon::Daggers) };
+            let from = app.world().get::<Body>(hero).unwrap().at;
+            *app.world_mut().get_mut::<Intent>(hero).unwrap() = Intent { heavy: true, look: Some(Vec2::Y), ..Default::default() };
+            app.update();
+            let ticks = (0..120).take_while(|_| { app.update(); app.world().get::<Fighter>(hero).unwrap().swing.is_some() }).count();
+            (ticks as f32, app.world().get::<Body>(hero).unwrap().at.distance(from))
+        };
+        let (usual, swift) = (dash(None), dash(Some((Temper::Swift, 20))));
+        assert!((usual.0 / swift.0 - 1.2).abs() < 0.08, "{} and {} ticks", usual.0, swift.0);
+        // One step of the simulation is 0.47 m at that speed, and the slide afterwards is a little longer.
+        assert!((usual.1 - swift.1).abs() < 0.75, "{} and {} m", usual.1, swift.1);
     }
 
     #[test]
