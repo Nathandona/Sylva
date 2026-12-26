@@ -5,14 +5,56 @@
 - Decided: Rust + Bevy, no digging, solo first with co-op kept possible, blue-green landscape art direction with a light Chinese touch.
 - Concept images are in `~/Pictures/sylva-directions`. They predate the Chinese direction.
 
-## Milestones
-1. **Clearing** (now): walk around one place that looks right.
-2. Combat: one weapon, one enemy, dodge, loot.
-3. World: streamed terrain, distance detail that follows the player, second biome.
-4. Loop: town, dungeon, boss, saves.
+## To do
+In order. Each step should be playable before the next one starts.
+
+### 1. Clearing (now)
+- [x] Forest clearing, stream, bridge, heart-tree
+- [x] Walk, run, jump, roll, third-person camera
+- [ ] Playtest and tune the camera, movement and roll
+
+### 2. First fight
+- [ ] One weapon with a light and a heavy attack
+- [ ] One enemy that chases, warns before it hits, and can die
+- [ ] Health, stamina, damage, a roll that avoids hits, target lock
+- [ ] Impact: short freeze, knockback, particles, camera shake
+- [ ] Death and return to a safe place
+- [ ] Health bar and basic sounds
+- [ ] Gamepad
+
+### 3. Reasons to continue
+- [ ] Loot on the ground, inventory, equipment that shows on the hero
+- [ ] Levels and a few skills
+- [ ] 3 or 4 enemies that fight differently, and one boss
+- [ ] Save and load
+- [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
+
+### 4. Endless world
+- [ ] Terrain that loads around the player and unloads behind
+- [ ] Tree and rock detail that follows the player
+- [ ] Biome map from noise (temperature, humidity, height) with soft borders
+- [ ] Second biome: sea of clouds
+- [ ] Heart-trees as distant landmarks and fast travel
+- [ ] Map and compass
+- [ ] Day, night and weather
+
+### 5. Full loop
+- [ ] Village with people, a shop and crafting
+- [ ] Quests, camps and small discoveries between landmarks
+- [ ] Dungeon with a boss
+- [ ] Glider and climbing
+- [ ] Red canyon, frozen pines, mushroom hollow
+- [ ] Music and ambient sound for each biome
+- [ ] Choose the hook (living forest, regions losing their colour) and tell the story through it
+
+### 6. Share it
+- [ ] Hero customisation and a first few minutes that teach the game
+- [ ] Builds for Windows and Linux, and testers other than Nathan
+- [ ] Co-op
+- [ ] Steam page and trailer
 
 ## Ideas
-- **Sea of clouds** biome (asked for by Nathan, candidate for the second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.
+- **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.
 
 ## Known limits
 - The world stops 58 m from the middle of the clearing.
