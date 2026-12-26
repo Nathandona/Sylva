@@ -25,7 +25,7 @@ In order. Each step should be playable before the next one starts.
 
 ### 3. Seeds and weapons worth finding (now)
 - [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 20 more health, up to 160
-- [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
+- [x] Seeds in chests and on the stalker. One found again gives health: hollows carry Bloom, thistles Thorn, boulders Frost
 - [x] Seeds, health and the weapon in hand are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
 - [x] A root of the heart-tree keeps weapons of the other kinds, and shows them (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
@@ -40,11 +40,11 @@ In order. Each step should be playable before the next one starts.
 - [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
 - [x] Tips that teach the keys one at a time, when they are of use (`tips.rs`). They can be shown again from the settings
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
-- [ ] When the clearing stops being a test zone: Ember leaves the first chest for an enemy or a place of its own, and the root moves back
+- [ ] When the clearing stops being a test zone: the first chest and the root move away from the spawn, and new seeds come from guardians
 
 ### 4. Test the hook: plant a seed in the world
 - [ ] Concept images of the clearing planted with Frost and with Bloom
-- [ ] After the elder, choose a seed to plant in the heart-tree. It leaves the weapon
+- [ ] The elder leaves a heart-seed the first time. Plant it in the heart-tree and choose which seed it becomes, among those found
 - [ ] The clearing changes around the hero: colours, one or two plants, one rule. Frost and Bloom only
 - [ ] Playtest, then keep it as the heart of the game or drop it
 
@@ -107,14 +107,14 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
-- **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. A seed not found yet comes within three enemies of its kind, then only one in eight: once there are more guardians, new seeds should come from them alone. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
+- **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. A weapon can be dropped: it stays on the ground until the game is closed, and any hero can take it. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
 - **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
 
-Hook, suggested and not decided: seeds change the world as they change a weapon. Beating a guardian leaves its heart-tree empty, and the seed planted there decides what the region becomes. Regions not yet planted are wild: stranger and more dangerous, never grey. Step 4 tests it before anything is built on it.
+Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
 
 Open: on death, drop the seeds that are not planted?
 

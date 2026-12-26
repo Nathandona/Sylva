@@ -31,10 +31,10 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
 /// Where to look for a seed that was not found yet.
 pub fn clue(seed: Seed) -> &'static str {
     match seed {
-        Seed::Frost => "Not found yet. Look for a rock that rolls.",
-        Seed::Thorn => "Not found yet. Look for a plant that spits.",
-        Seed::Bloom => "Not found yet. Look for a stump that walks.",
-        Seed::Ember => "Not found yet. Look in a chest.",
+        Seed::Frost => "Not found yet. Look in a chest beside the stream.",
+        Seed::Thorn => "Not found yet. Look in a chest right of the heart-tree.",
+        Seed::Bloom => "Not found yet. Look for a stump that burns inside.",
+        Seed::Ember => "Not found yet. Look in the chest where you set out.",
     }
 }
 

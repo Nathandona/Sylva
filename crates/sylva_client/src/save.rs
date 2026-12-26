@@ -382,12 +382,13 @@ mod tests {
         let world = first.world_mut();
         world.query::<&mut Chest>().iter_mut(world).for_each(|mut chest| chest.open = true);
         first.update();
-        // The first one still holds a seed that was not taken.
-        assert_eq!(open(&mut game()), [false, true, true]);
+        // Each still holds a seed that was not taken.
+        assert_eq!(open(&mut game()), [false, false, false]);
         let mut third = game();
         third.world_mut().resource_mut::<Luck>().resume((12, 3));
         let world = third.world_mut();
-        world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Ember);
+        let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
+        [Seed::Ember, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.found.toggle(seed));
         third.update();
         let mut fourth = game();
         assert_eq!(open(&mut fourth), [true, true, true]);
