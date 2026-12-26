@@ -8,10 +8,10 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
+use std::f32::consts::TAU;
 
 /// How sharply a shot follows its target, in radians per second.
 const FOLLOWS: f32 = 3.5;
-const ROOT_SPEED: f32 = 17.0;
 const ROOT_WIDTH: f32 = 0.7;
 /// How long roots stay out, and how long they stay in bloom.
 const ROOTS_LAST: f32 = 1.4;
@@ -20,11 +20,12 @@ const BLOOM_HEALS: f32 = 5.0;
 /// Angle between the three parts of what a thorn seed splits, and the share of the blow each keeps.
 const SPLIT: f32 = 0.3;
 const SPLIT_SHARE: f32 = 0.45;
+const QUAKE_LINES: usize = 8;
 
 #[derive(Component, Debug)]
 pub struct Shot {
     by: Entity,
-    side: Side,
+    pub side: Side,
     pub attack: Attack,
     pub seeds: Seeds,
     damage: f32,
@@ -39,9 +40,11 @@ pub struct Shot {
 #[derive(Component, Debug)]
 pub struct Roots {
     by: Entity,
-    side: Side,
+    pub side: Side,
+    pub attack: Attack,
     pub seeds: Seeds,
     damage: f32,
+    speed: f32,
     charge: f32,
     pub from: Vec3,
     pub way: Vec2,
@@ -61,6 +64,7 @@ impl Roots {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Fizzled {
     pub at: Vec3,
+    pub side: Side,
     pub seeds: Seeds,
 }
 
@@ -69,13 +73,18 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     let blow = attack.blow();
     let (angles, share): (&[f32], f32) =
         if seeds.has(Seed::Thorn) { (&[-SPLIT, 0.0, SPLIT], SPLIT_SHARE) } else { (&[0.0], 1.0) };
+    // The elder wakes the ground all around, with gaps to stand in.
+    let around: Vec<f32> = (0..QUAKE_LINES).map(|i| (i as f32 - 0.5) * TAU / QUAKE_LINES as f32).collect();
+    let (angles, share) = if attack == Attack::Quake { (&around[..], 1.0) } else { (angles, share) };
+    // Foes do not guide their shots, so stepping aside is enough.
+    let target = fighter.target.filter(|_| fighter.side == Side::Heroes);
     let forward = body.forward();
     for angle in angles {
         let way = Vec2::from_angle(*angle).rotate(forward);
         match blow.shape {
             Shape::Arc { .. } => {}
             Shape::Shot { range, .. } => {
-                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * 1.5;
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if attack == Attack::Spit { 0.9 } else { 1.5 };
                 commands.spawn(Shot {
                     by,
                     side: fighter.side,
@@ -85,14 +94,16 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     at,
                     before: at,
                     way: Vec3::new(way.x, 0.0, way.y),
-                    target: fighter.target,
+                    target,
                     left: range,
                 });
             }
-            Shape::Roots { short, long } => {
+            Shape::Roots { short, long, speed } => {
                 commands.spawn(Roots {
                     by,
                     side: fighter.side,
+                    attack,
+                    speed,
                     seeds,
                     damage: blow.damage * (1.0 + (CHARGED * fighter.charge)) * share,
                     charge: fighter.charge,
@@ -168,7 +179,7 @@ pub fn fly(
             || place.0.solids.iter().any(|solid| solid.at.distance(at.xz()) < solid.radius);
         if hit || blocked || shot.left <= 0.0 {
             if !hit {
-                fizzled.write(Fizzled { at, seeds: shot.seeds });
+                fizzled.write(Fizzled { at, side: shot.side, seeds: shot.seeds });
             }
             commands.entity(entity).despawn();
         }
@@ -186,7 +197,7 @@ pub fn spread(
     let dt = time.delta_secs();
     for (entity, mut line) in &mut roots {
         line.age += dt;
-        line.reached = (line.reached + ROOT_SPEED * dt).min(line.length);
+        line.reached = (line.reached + line.speed * dt).min(line.length);
         if line.age > line.lasts() {
             commands.entity(entity).despawn();
             continue;
@@ -203,16 +214,16 @@ pub fn spread(
                 vitals.heal(BLOOM_HEALS * dt);
             }
             // They hurt while they come out, not once they stand there.
-            let growing = line.age < line.length / ROOT_SPEED + 0.1;
+            let growing = line.age < line.length / line.speed + 0.1;
             if !growing || line.struck.contains(&someone) || !fighter.can_be_hurt_by(line.side, &body, &vitals) {
                 continue;
             }
             line.struck.push(someone);
-            let wound = Wound { by: line.by, attack: Attack::Roots, seeds: line.seeds, damage: line.damage, towards: line.way, girth };
+            let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, damage: line.damage, towards: line.way, girth };
             news.write(wound.land(someone, &mut body, &mut fighter, &mut vitals));
             healed += wound.heals();
             // Thrown in the air, unless ice holds them down.
-            if !line.seeds.has(Seed::Frost) {
+            if !line.seeds.has(Seed::Frost) && !fighter.tough {
                 body.velocity.y = 5.5 + 3.0 * line.charge;
                 body.grounded = false;
             }

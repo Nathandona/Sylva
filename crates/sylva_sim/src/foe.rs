@@ -2,19 +2,40 @@
 
 use crate::{
     Body, Gait, Intent, Place, Player,
-    arms::{Arms, Weapon},
+    arms::{Arms, Attack, Weapon},
     fight::{Fighter, Side, Vitals},
     movement::heading,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
+use sylva_worldgen::Dweller;
 
-const NOTICES: f32 = 8.5;
 const GIVES_UP: f32 = 17.0;
-/// How far from home it will hunt.
+/// How far from home they hunt.
 const LEASH: f32 = 26.0;
-const STRIKES_FROM: f32 = 2.1;
+/// Seconds between two quakes of the elder.
+const QUAKE_REST: f32 = 6.0;
+
+/// The character of each kind. Distances in metres, times in seconds.
+struct Ways {
+    notices: f32,
+    /// Strikes when its prey is between these two.
+    strikes: (f32, f32),
+    /// Where it stays between two attacks, and for how long: at least, and at most that much more.
+    keeps: f32,
+    waits: (f32, f32),
+    strolls: bool,
+}
+
+fn ways(kind: Dweller) -> Ways {
+    match kind {
+        Dweller::Hollow => Ways { notices: 8.5, strikes: (0.0, 2.1), keeps: 2.9, waits: (0.6, 0.9), strolls: true },
+        Dweller::Thistle => Ways { notices: 11.0, strikes: (4.0, 10.5), keeps: 7.5, waits: (0.8, 1.1), strolls: false },
+        Dweller::Boulder => Ways { notices: 6.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: false },
+        Dweller::Elder => Ways { notices: 9.0, strikes: (0.0, 3.4), keeps: 4.2, waits: (0.5, 0.6), strolls: false },
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mood {
@@ -24,9 +45,8 @@ pub enum Mood {
     Circle(f32),
 }
 
-/// A dead stump that walks.
 #[derive(Component, Clone, Copy, Debug)]
-pub struct Hollow;
+pub struct Foe(pub Dweller);
 
 #[derive(Component, Debug)]
 pub struct Brain {
@@ -34,12 +54,13 @@ pub struct Brain {
     home: Vec3,
     stroll: Vec2,
     wait: f32,
+    quake: f32,
     dice: u32,
 }
 
 impl Brain {
     pub fn new(home: Vec3, dice: u32) -> Self {
-        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, dice: dice | 1 }
+        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, quake: 0.0, dice: dice | 1 }
     }
 
     /// The same throws in the same order every time, so a fight can be replayed.
@@ -51,21 +72,27 @@ impl Brain {
     }
 }
 
-pub fn hollow(home: Vec3, dice: u32) -> impl Bundle {
+pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
+    let (gait, weapon, health, returns) = match kind {
+        Dweller::Hollow => (Gait { walk: 2.3, run: 5.2, turn: 6.0, radius: 0.48 }, Weapon::Claws, 72.0, 25.0),
+        Dweller::Thistle => (Gait { walk: 2.4, run: 4.4, turn: 8.0, radius: 0.42 }, Weapon::Thorns, 42.0, 25.0),
+        Dweller::Boulder => (Gait { walk: 1.6, run: 3.0, turn: 5.0, radius: 0.6 }, Weapon::Stone, 90.0, 25.0),
+        Dweller::Elder => (Gait { walk: 2.2, run: 4.6, turn: 4.0, radius: 0.9 }, Weapon::Elder, 420.0, 180.0),
+    };
     (
-        Hollow,
+        Foe(kind),
         Brain::new(home, dice),
         Body::new(home),
-        Gait { walk: 2.3, run: 5.2, turn: 6.0, radius: 0.48 },
-        Arms::new(Weapon::Claws),
-        Fighter::new(Side::Foes),
-        Vitals::foe(home),
+        gait,
+        Arms::new(weapon),
+        Fighter::new(Side::Foes).tough(kind == Dweller::Elder),
+        Vitals::foe(home, health, returns),
     )
 }
 
 pub fn settle(mut commands: Commands, place: Res<Place>) {
-    for (i, home) in place.0.lairs.iter().enumerate() {
-        let foe = commands.spawn(hollow(*home, 7919 * (i as u32 + 1))).id();
+    for (i, (kind, home)) in place.0.lairs.iter().enumerate() {
+        let foe = commands.spawn(foe(*kind, *home, 7919 * (i as u32 + 1))).id();
         let towards = (place.0.spawn - *home).xz();
         commands.entity(foe).insert(Body { yaw: heading(towards), ..Body::new(*home) });
     }
@@ -74,10 +101,12 @@ pub fn settle(mut commands: Commands, place: Res<Place>) {
 pub fn think(
     time: Res<Time>,
     heroes: Query<(&Body, &Vitals), (With<Player>, Without<Brain>)>,
-    mut foes: Query<(&mut Brain, &mut Intent, &Body, &Fighter, &Vitals)>,
+    mut foes: Query<(&Foe, &mut Brain, &mut Intent, &Body, &Fighter, &Vitals)>,
 ) {
     let dt = time.delta_secs();
-    for (mut brain, mut intent, body, fighter, vitals) in &mut foes {
+    for (Foe(kind), mut brain, mut intent, body, fighter, vitals) in &mut foes {
+        let ways = ways(*kind);
+        brain.quake -= dt;
         if vitals.is_down() {
             brain.mood = Mood::Rest;
             continue;
@@ -102,13 +131,16 @@ pub fn think(
         match brain.mood {
             Mood::Rest => {
                 let hurt = vitals.calm < 1.0;
-                if !strayed && (far < NOTICES || (hurt && far < GIVES_UP)) {
+                if !strayed && (far < ways.notices || (hurt && far < GIVES_UP)) {
                     brain.mood = Mood::Hunt;
                     continue;
                 }
                 let back = brain.home.xz() - here;
-                if back.length() > 5.0 {
+                if back.length() > if ways.strolls { 5.0 } else { 0.6 } {
                     intent.walk = back.normalize();
+                    continue;
+                }
+                if !ways.strolls {
                     continue;
                 }
                 brain.wait -= dt;
@@ -122,12 +154,25 @@ pub fn think(
             }
             Mood::Hunt => {
                 intent.face = Some(ahead);
-                if fighter.swing.is_some() {
-                    brain.mood = Mood::Circle(0.6 + brain.roll() * 0.9);
-                } else if far > STRIKES_FROM {
+                if let Some(attack) = fighter.swing {
+                    let calm = if fighter.is_angry(vitals) { 0.4 } else { 1.0 };
+                    let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm;
+                    brain.mood = Mood::Circle(pause);
+                    if attack == Attack::Quake {
+                        brain.quake = QUAKE_REST * calm;
+                    }
+                } else if *kind == Dweller::Elder && brain.quake < 0.0 && far < 9.0 {
+                    intent.heavy = true;
+                } else if far > ways.strikes.1 {
                     intent.walk = ahead;
-                    intent.run = far > 4.0;
+                    intent.run = far > ways.strikes.1 + 1.9;
+                } else if far < ways.strikes.0 && brain.wait > 0.0 {
+                    // Makes room first, but not for ever: cornered, it spits anyway.
+                    brain.wait -= dt;
+                    intent.walk = -ahead;
+                    intent.run = true;
                 } else {
+                    brain.wait = 1.5;
                     intent.attack = true;
                 }
             }
@@ -137,7 +182,7 @@ pub fn think(
                     continue;
                 }
                 let way = if brain.dice & 64 == 0 { 1.0 } else { -1.0 };
-                let apart = (2.9 - far).clamp(-1.0, 1.0);
+                let apart = (ways.keeps - far).clamp(-1.0, 1.0);
                 intent.walk = (ahead.perp() * way * 0.7 - ahead * apart).clamp_length_max(1.0);
                 brain.mood = if left > dt { Mood::Circle(left - dt) } else { Mood::Hunt };
             }
@@ -151,17 +196,21 @@ mod tests {
         Body, Intent, Place, Player, SimPlugin,
         arms::{Arms, Attack, Seed, Weapon},
         fight::{Fighter, Side, Struck, Vitals},
-        foe::{Brain, hollow},
+        foe::{Brain, foe},
     };
     use bevy_app::App;
     use bevy_ecs::prelude::*;
     use bevy_math::{Vec2, Vec3};
     use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
-    use sylva_worldgen::Clearing;
+    use sylva_worldgen::{Clearing, Dweller};
 
     /// A hero and one hollow, `gap` metres in front of them.
     fn duel(gap: f32) -> (App, Entity, Entity) {
+        against(Dweller::Hollow, gap)
+    }
+
+    fn against(kind: Dweller, gap: f32) -> (App, Entity, Entity) {
         let mut app = App::new();
         let mut world = Clearing::new(7);
         world.lairs.clear();
@@ -174,7 +223,7 @@ mod tests {
             .world_mut()
             .spawn((Player(0), Arms::new(Weapon::Staff), Body::new(spawn), Fighter::new(Side::Heroes), Vitals::hero(spawn)))
             .id();
-        let foe = app.world_mut().spawn(hollow(home, 3)).id();
+        let foe = app.world_mut().spawn(foe(kind, home, 3)).id();
         app.update();
         (app, hero, foe)
     }
@@ -263,6 +312,7 @@ mod tests {
     fn with_seed(seed: Seed, gap: f32) -> (App, Entity, Entity) {
         let (mut app, hero, foe) = duel(gap);
         calm_down(&mut app, foe);
+        app.world_mut().get_mut::<Arms>(hero).unwrap().found.toggle(seed);
         wish(&mut app, hero, |i| i.plant = Some(seed));
         app.update();
         (app, hero, foe)
@@ -372,5 +422,146 @@ mod tests {
         }
         assert!(vitals(&app, foe).is_down());
         assert_eq!(app.world().resource::<Time<Fixed>>().timestep(), Duration::from_secs_f64(1.0 / 60.0));
+    }
+
+    fn until_hurt(app: &mut App, hero: Entity, seconds: usize) -> bool {
+        (0..60 * seconds).any(|_| {
+            app.update();
+            lost(app, hero) > 0.0
+        })
+    }
+
+    #[test]
+    fn a_thistle_hurts_from_afar_and_misses_who_moves() {
+        let (mut app, hero, thistle) = against(Dweller::Thistle, 8.0);
+        assert!(until_hurt(&mut app, hero, 6));
+        let away = app.world().get::<Body>(thistle).unwrap().at.distance(app.world().get::<Body>(hero).unwrap().at);
+        assert!(away > 4.0);
+
+        let (mut app, hero, _) = against(Dweller::Thistle, 8.0);
+        for i in 0..60 * 6 {
+            let way = if i / 90 % 2 == 0 { Vec2::X } else { Vec2::NEG_X };
+            wish(&mut app, hero, |i| i.walk = way);
+            app.update();
+        }
+        assert!(lost(&app, hero) <= 12.0, "hit for {}", lost(&app, hero));
+    }
+
+    #[test]
+    fn a_boulder_rolls_over_who_stands_still() {
+        let (mut app, hero, _) = against(Dweller::Boulder, 5.5);
+        assert!(until_hurt(&mut app, hero, 5));
+        assert_eq!(lost(&app, hero), 24.0);
+    }
+
+    #[test]
+    fn a_tree_stops_a_boulder() {
+        let (mut app, hero, boulder) = against(Dweller::Boulder, 5.5);
+        let between = app.world().get::<Body>(hero).unwrap().at - Vec3::Z * 2.0;
+        app.world_mut().resource_mut::<Place>().0.solids.push(sylva_worldgen::Circle { at: Vec2::new(between.x, between.z), radius: 0.6 });
+        let stunned = (0..60 * 4).any(|_| {
+            app.update();
+            app.world().get::<Fighter>(boulder).unwrap().flinch > 1.0
+        });
+        assert!(stunned);
+        assert_eq!(lost(&app, hero), 0.0);
+    }
+
+    #[test]
+    fn the_elder_quakes_and_does_not_give_way_twice() {
+        let (mut app, hero, elder) = against(Dweller::Elder, 6.0);
+        let mut quaked = false;
+        for _ in 0..60 * 3 {
+            app.update();
+            quaked |= app.world().get::<Fighter>(elder).unwrap().swing == Some(Attack::Quake);
+        }
+        assert!(quaked);
+        let mut flinches = 0;
+        for i in 0..60 * 5 {
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 100.0;
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().stamina = 100.0;
+            wish(&mut app, hero, |w| w.heavy = i % 30 == 0);
+            let before = app.world().get::<Fighter>(elder).unwrap().flinch;
+            app.update();
+            flinches += (app.world().get::<Fighter>(elder).unwrap().flinch > before) as i32;
+        }
+        assert!(flinches <= 1, "flinched {flinches} times");
+    }
+
+    #[test]
+    fn enemies_leave_the_seed_they_carry() {
+        let (mut app, hero, thistle) = against(Dweller::Thistle, 5.0);
+        calm_down(&mut app, thistle);
+        app.world_mut().get_mut::<Vitals>(thistle).unwrap().health = 1.0;
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..90).for_each(|_| app.update());
+        assert!(vitals(&app, thistle).is_down());
+        assert!(!app.world().get::<Arms>(hero).unwrap().found.has(Seed::Thorn));
+        for _ in 0..60 * 3 {
+            wish(&mut app, hero, |i| i.walk = Vec2::NEG_Y);
+            app.update();
+        }
+        let arms = app.world().get::<Arms>(hero).unwrap();
+        // Planted at once the first time.
+        assert!(arms.found.has(Seed::Thorn) && arms.seeds.has(Seed::Thorn));
+    }
+
+    /// The real clearing, with its trees and rocks, and a hero a few steps from one lair.
+    fn at_lair(which: usize, gap: f32) -> (App, Entity, Entity, Dweller) {
+        let mut app = App::new();
+        let mut world = Clearing::new(7);
+        let (kind, home) = world.lairs[which];
+        world.lairs.clear();
+        let towards = (world.spawn - home).with_y(0.0).normalize();
+        let at = home + towards * gap;
+        let at = at.with_y(world.terrain.surface(at.x, at.z));
+        app.insert_resource(Place(world))
+            .add_plugins((TimePlugin, SimPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        let hero = app
+            .world_mut()
+            .spawn((Player(0), Arms::new(Weapon::Staff), Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at)))
+            .id();
+        let foe = app.world_mut().spawn(foe(kind, home, 3)).id();
+        app.update();
+        (app, hero, foe, kind)
+    }
+
+    #[test]
+    fn everyone_can_leave_their_lair_and_strike() {
+        for which in 0..Clearing::new(7).lairs.len() {
+            let (mut app, hero, _, kind) = at_lair(which, 5.5);
+            assert!(until_hurt(&mut app, hero, 20), "the {kind:?} of lair {which} never reaches its prey");
+        }
+    }
+
+    /// Someone who shoots, and rolls away from most blows, should win with some wounds.
+    #[test]
+    fn a_careful_mage_can_beat_everyone() {
+        for which in 0..Clearing::new(7).lairs.len() {
+            let (mut app, hero, foe, kind) = at_lair(which, 5.5);
+            let mut won = None;
+            for tick in 0..60 * 150 {
+                let body = |app: &App, who| app.world().get::<Body>(who).unwrap().at;
+                let gap = body(&app, foe) - body(&app, hero);
+                let ahead = Vec2::new(gap.x, gap.z).normalize_or_zero();
+                let blow = app.world().get::<Fighter>(foe).unwrap();
+                let left = blow.swing.map(|a| a.blow().windup - blow.since);
+                let danger = left.is_some_and(|left| (0.0..0.12).contains(&left)) && gap.length() < 9.0;
+                wish(&mut app, hero, |intent| {
+                    intent.face = Some(ahead);
+                    intent.walk = if danger { ahead.perp() } else if gap.length() < 5.0 { -ahead } else { Vec2::ZERO };
+                    intent.roll = danger;
+                    intent.attack = !danger && tick % 20 == 0;
+                });
+                app.update();
+                if vitals(&app, hero).is_down() || vitals(&app, foe).is_down() {
+                    won = Some((vitals(&app, foe).is_down(), tick / 60, lost(&app, hero), lost(&app, foe)));
+                    break;
+                }
+            }
+            println!("{kind:?} of lair {which}: {won:?}");
+            assert!(won.is_some_and(|(won, ..)| won), "{kind:?} of lair {which}: {won:?}");
+        }
     }
 }

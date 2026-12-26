@@ -1,7 +1,9 @@
+mod boulder;
 mod camera;
 mod capture;
 mod cloth;
 mod effects;
+mod gifts;
 mod hero;
 mod hollow;
 mod hud;
@@ -10,6 +12,7 @@ mod magic;
 mod meshing;
 mod scene;
 mod shatter;
+mod thistle;
 mod wanderer;
 
 use bevy::{prelude::*, window::PresentMode};
@@ -61,7 +64,7 @@ fn main() {
         scene::ScenePlugin,
         camera::CameraPlugin,
         hero::HeroPlugin,
-        hollow::HollowPlugin,
+        (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         magic::MagicPlugin,
         hud::HudPlugin,

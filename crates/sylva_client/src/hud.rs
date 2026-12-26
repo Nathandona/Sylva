@@ -11,8 +11,9 @@ use sylva_sim::{
     Body, Player, SimSystems,
     arms::{Arms, Seed, Seeds},
     fight::{Fighter, Side, Vitals},
+    foe::Foe,
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
 pub struct HudPlugin;
 
@@ -164,8 +165,8 @@ fn frame() -> Mesh {
 }
 
 /// Told apart by shape as well as colour: a crystal, a burr, a flower.
-fn seed_shape(kind: Seed) -> Mesh {
-    carved([7, 7, 7], [3.5; 3], VOXEL, move |p| {
+pub fn seed_shape(kind: Seed, voxel: f32) -> Mesh {
+    carved([7, 7, 7], [3.5; 3], voxel, move |p| {
         let q = (p - 3).as_vec3().abs();
         let flat = Vec2::new(q.x, q.y);
         match kind {
@@ -220,7 +221,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
             _ => None,
         }
     }));
-    let sockets = Seed::ALL.map(|kind| meshes.add(seed_shape(kind)));
+    let sockets = Seed::ALL.map(|kind| meshes.add(seed_shape(kind, VOXEL)));
     commands.entity(*camera).with_children(|camera| {
         camera.spawn((Bars::default(), Transform::default(), Visibility::default())).with_children(|bars| {
             bars.spawn(drawn(whole));
@@ -293,7 +294,9 @@ fn own_bars(
         bars.changed = 2.5;
     }
     for (Planted(kind), mut drawn) in &mut planted {
-        let size = drawn.scale.x + (arms.seeds.has(*kind) as i32 as f32 - drawn.scale.x) * ease(14.0);
+        // One that waits outside the staff is small.
+        let wanted = if arms.seeds.has(*kind) { 1.0 } else if arms.found.has(*kind) { 0.45 } else { 0.0 };
+        let size = drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0);
         drawn.scale = Vec3::splat(size.max(0.001));
         drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.25, (time.elapsed_secs() * 1.3).sin() * 0.6, 0.0);
     }
@@ -381,19 +384,27 @@ fn dress_foes(mut commands: Commands, new: Query<(Entity, &Fighter), Added<Fight
     }
 }
 
-const ABOVE: f32 = 2.25;
+/// Height of an enemy's bar above its feet, and how much larger it is.
+fn above(kind: Dweller) -> (f32, f32) {
+    match kind {
+        Dweller::Hollow => (2.25, 1.0),
+        Dweller::Thistle => (1.75, 1.0),
+        Dweller::Boulder => (1.65, 1.0),
+        Dweller::Elder => (4.9, 2.2),
+    }
+}
 
 fn foe_bars(
     mut commands: Commands,
     time: Res<Time>,
     lock: Res<Lock>,
     orbit: Res<Orbit>,
-    foes: Query<(&Transform, &Vitals), With<Body>>,
+    foes: Query<(&Transform, &Vitals, &Foe), With<Body>>,
     mut bars: Query<(Entity, &mut FoeBar, &mut Transform, &mut Visibility), Without<Body>>,
 ) {
     let facing = Quat::from_rotation_y(orbit.yaw);
     for (entity, mut bar, mut drawn, mut shown) in &mut bars {
-        let Ok((foe, vitals)) = foes.get(bar.foe) else {
+        let Ok((foe, vitals, kind)) = foes.get(bar.foe) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -408,31 +419,34 @@ fn foe_bars(
         } else if vitals.calm > 0.35 {
             bar.value += (left - bar.value) * (1.0 - (-9.0 * time.delta_secs()).exp());
         }
+        let (high, large) = above(kind.0);
         let from_left = Vec3::X * FOE_WIDTH as f32 / -2.0;
         let (shift, scale) = match bar.layer {
             Layer::Frame => (Vec3::ZERO, Vec3::ONE),
             Layer::Lost => (from_left, Vec3::new(bar.value.max(0.001), 1.0, 1.0)),
             Layer::Fill => (from_left + Vec3::Z * 0.6, Vec3::new(bar.value.max(0.001), 1.0, 1.0)),
         };
-        *drawn = Transform::from_translation(foe.translation + Vec3::Y * ABOVE + facing * shift * FOE_VOXEL)
+        *drawn = Transform::from_translation(foe.translation + Vec3::Y * high + facing * shift * FOE_VOXEL * large)
             .with_rotation(facing)
-            .with_scale(scale);
+            .with_scale(scale * large);
     }
 }
 
 fn mark(
     time: Res<Time>,
     lock: Res<Lock>,
-    foes: Query<&Transform, (With<Body>, Without<Mark>)>,
+    foes: Query<(&Transform, &Foe), (With<Body>, Without<Mark>)>,
     mut mark: Single<(&mut Transform, &mut Visibility), With<Mark>>,
 ) {
     let (drawn, shown) = &mut *mark;
-    let Some(foe) = lock.0.and_then(|foe| foes.get(foe).ok()) else {
+    let Some((foe, kind)) = lock.0.and_then(|foe| foes.get(foe).ok()) else {
         **shown = Visibility::Hidden;
         return;
     };
     let t = time.elapsed_secs();
+    let (high, large) = above(kind.0);
     **shown = Visibility::Inherited;
-    **drawn = Transform::from_translation(foe.translation + Vec3::Y * (ABOVE + 0.14 + (t * 3.5).sin() * 0.03))
-        .with_rotation(Quat::from_rotation_y(t * 1.5));
+    **drawn = Transform::from_translation(foe.translation + Vec3::Y * (high + 0.14 * large + (t * 3.5).sin() * 0.03))
+        .with_rotation(Quat::from_rotation_y(t * 1.5))
+        .with_scale(Vec3::splat(large.sqrt()));
 }

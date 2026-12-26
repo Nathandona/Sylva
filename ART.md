@@ -18,8 +18,19 @@ Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, rou
 ## The wanderer
 A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to the nose, eyes in the shadow of a hat of bark plates and leaves, a staff that grew around a glowing seed. A living sapling, bent by the wind, grows from the hat. The sapling is the game's emblem.
 
-## The hollow
-The first enemy: a dead stump that walks on its roots, with arms too long for it. Its mask is pale wood with one cinnabar stroke, and an ember burns where its heart was. The ember swells before it strikes: that is the warning, so nothing else may do the same.
+## Enemies
+The forest's own things, woken up. At rest they pass for scenery. Whatever burns red on them swells before they strike, and what they throw is ember red too.
+
+**The hollow** is a dead stump that walks on its roots, with arms too long for it. Its mask is pale wood with one cinnabar stroke, and an ember burns where its heart was. The ember swells before it strikes: that is the warning, so nothing that is not a threat may do the same.
+
+**The thistle** is a bulb of dark scales and pale spines on three roots, with a chip of the same mask. It hops, keeps its distance, and its red tuft swells before it spits a thorn.
+
+**The boulder** is a mossy rock like those around it, until its cracks light up. It rolls in a straight line, tears up the ground, and reels when a tree stops it.
+
+**The elder** is the oldest hollow, almost twice as large, crowned with branches that still bear ochre leaves. It guards the heart-tree. Both arms raised means that roots are about to run out all around it, and once badly hurt it smokes with embers.
+
+## What they leave
+A seed floats over the heap, in the shape it has in the staff's sockets, with a light and sparks of its own colour. The elder leaves a heart-fruit, a golden gourd. Taking one winds its sparks around the hero.
 
 ## Magic
 Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom. Planted seeds circle the crook.

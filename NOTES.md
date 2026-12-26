@@ -13,7 +13,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Walk, run, jump, roll, third-person camera
 - [x] Playtest and tune the camera, movement and roll
 
-### 2. First fight (now)
+### 2. First fight
 - [x] One weapon with a light and a heavy attack
 - [x] One enemy that chases, warns before it hits, and can die
 - [x] Health, stamina, damage, a roll that avoids hits, target lock
@@ -25,11 +25,12 @@ In order. Each step should be playable before the next one starts.
 - [ ] Basic sounds
 - [ ] Gamepad
 
-### 3. Reasons to continue
-- [ ] Seeds dropped by enemies (keys 1 to 3 plant them for free until then)
+### 3. Reasons to continue (now)
+- [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
 - [ ] Loot on the ground, inventory, equipment that shows on the hero
 - [ ] Levels and a few skills
-- [ ] 3 or 4 enemies that fight differently, and one boss
+- [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 25 more health
+- [ ] Playtest them (character of each at the top of `foe.rs`, attacks in `arms.rs`)
 - [ ] Save and load
 - [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
 

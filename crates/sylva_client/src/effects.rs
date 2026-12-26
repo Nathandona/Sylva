@@ -7,8 +7,9 @@ use sylva_sim::{
     Player, SimSystems,
     arms::{Seed, Seeds},
     fight::{Fighter, Side, Struck},
+    foe::Foe,
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
 pub struct EffectsPlugin;
 
@@ -80,24 +81,26 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 fn burst(
     mut commands: Commands,
     mut news: MessageReader<Struck>,
-    fighters: Query<(&Fighter, Option<&Player>)>,
+    fighters: Query<(&Fighter, Option<&Player>, Option<&Foe>)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
     mut orbit: ResMut<Orbit>,
     mut count: Local<i32>,
 ) {
     for hit in news.read() {
-        let Ok((victim, wounded)) = fighters.get(hit.victim) else { continue };
-        let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player)| player == Some(&Player(0)));
+        let Ok((victim, wounded, kind)) = fighters.get(hit.victim) else { continue };
+        let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player, _)| player == Some(&Player(0)));
         let strong = hit.attack.blow().breaks || hit.deadly;
         if wounded == Some(&Player(0)) {
             orbit.shake = 1.0;
         } else if struck_by_me {
             orbit.shake = orbit.shake.max(if strong { 0.8 } else if hit.attack.blow().staggers { 0.35 } else { 0.12 });
         }
-        let mats = match victim.side {
-            Side::Foes => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
-            Side::Heroes => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
+        let mats = match kind.map(|foe| foe.0) {
+            Some(Dweller::Thistle) => [Mat::LeafMid, Mat::LeafDark, Mat::Flower, Mat::LeafLight],
+            Some(Dweller::Boulder) => [Mat::Rock, Mat::RockDark, Mat::Moss, Mat::Ember],
+            Some(_) => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
+            None => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
         };
         let towards = Vec3::new(hit.towards.x, 0.0, hit.towards.y);
         let mut throw = |mat: Mat, speed: Vec3, weight: f32, life: f32, size: Vec3, turn: Quat| {

@@ -11,8 +11,8 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, SimSystems,
-    arms::{Arms, Attack, Seed},
-    fight::Fighter,
+    arms::{Arms, Attack, Seed, Seeds},
+    fight::{Fighter, Side},
     magic::{Fizzled, Roots, Shot},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -34,10 +34,12 @@ const SPACING: f32 = 0.42;
 struct Shapes {
     root: Vec<Handle<Mesh>>,
     ice: Vec<Handle<Mesh>>,
+    burnt: Vec<Handle<Mesh>>,
     flower: Handle<Mesh>,
 }
 
-fn spike(salt: i32, icy: bool) -> Assembly {
+/// `tip` is what glows at its end: the colour of who called it.
+fn spike(salt: i32, icy: bool, tip: Mat) -> Assembly {
     let model = VoxelModel::from_fn(IVec3::new(9, 22, 9), |p| {
         let y = p.y as f32 / 22.0;
         // Roots twist, ice is straight.
@@ -47,7 +49,7 @@ fn spike(salt: i32, icy: bool) -> Assembly {
         let r = if icy { at.abs().element_sum() * 0.8 } else { at.length() };
         (r < wide).then(|| match hash(p.x, p.y / 4, p.z + salt) {
             _ if icy => if hash(p.x, p.y / 6, salt) > 0.6 { Mat::Flower } else { Mat::Ice },
-            _ if y > 0.82 => Mat::Sprout,
+            _ if y > 0.82 => tip,
             v if v > 0.75 => Mat::Moss,
             v if v < 0.3 => Mat::Bark,
             _ => Mat::BarkDark,
@@ -77,8 +79,9 @@ fn flower() -> Assembly {
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.insert_resource(Shapes {
-        root: (0..3).map(|i| meshes.add(mesh_of(&spike(i, false)))).collect(),
-        ice: (0..3).map(|i| meshes.add(mesh_of(&spike(i, true)))).collect(),
+        root: (0..3).map(|i| meshes.add(mesh_of(&spike(i, false, Mat::Sprout)))).collect(),
+        ice: (0..3).map(|i| meshes.add(mesh_of(&spike(i, true, Mat::Ice)))).collect(),
+        burnt: (0..3).map(|i| meshes.add(mesh_of(&spike(i, false, Mat::Ember)))).collect(),
         flower: meshes.add(mesh_of(&flower())),
     });
 }
@@ -90,7 +93,7 @@ struct Mote {
     owner: Entity,
 }
 
-fn shade(seed: Seed) -> Mat {
+pub fn shade(seed: Seed) -> Mat {
     match seed {
         Seed::Frost => Mat::Ice,
         Seed::Thorn => Mat::Sprout,
@@ -136,13 +139,18 @@ fn dress_staff(
 
 /// A light, bright or not, that magic throws around it. Reach in metres.
 #[derive(Component)]
-struct Shines(f32);
+pub struct Shines(pub f32);
+
+/// Threats burn red, whatever they throw.
+fn light_of(side: Side, seeds: Seeds) -> Vec<Mat> {
+    if side == Side::Foes { vec![Mat::Ember, Mat::Cinnabar] } else { shades(seeds) }
+}
 
 fn dress_shots(mut commands: Commands, new: Query<(Entity, &Shot), Added<Shot>>, chips: Res<Chips>, ink: Res<Ink>) {
     for (entity, shot) in &new {
         let great = shot.attack == Attack::GreatBolt;
-        let size = if great { 0.24 } else { 0.14 } * if shot.seeds.has(Seed::Thorn) { 0.8 } else { 1.0 };
-        let shades = shades(shot.seeds);
+        let size = if great { 0.24 } else if shot.side == Side::Foes { 0.19 } else { 0.14 } * if shot.seeds.has(Seed::Thorn) { 0.8 } else { 1.0 };
+        let shades = light_of(shot.side, shot.seeds);
         commands
             .entity(entity)
             .insert((Transform::from_translation(shot.at), Visibility::default(), Shines(if great { 4.5 } else { 3.0 })))
@@ -180,7 +188,7 @@ fn move_shots(
         let last = drawn.translation;
         drawn.translation = shot.before.lerp(shot.at, fixed.overstep_fraction());
         drawn.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, shot.way) * Quat::from_rotation_z(time.elapsed_secs() * 14.0);
-        let shades = shades(shot.seeds);
+        let shades = light_of(shot.side, shot.seeds);
         let size = if shot.attack == Attack::GreatBolt { 0.13 } else { 0.08 };
         for i in 0..2 {
             *count = (*count + 1) % 100_000;
@@ -238,7 +246,8 @@ fn sprout(
                     Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(0.001)),
                 ));
             };
-            let kinds = if icy { &shapes.ice } else { &shapes.root };
+            let foe = line.side == Side::Foes;
+            let kinds = if foe { &shapes.burnt } else if icy { &shapes.ice } else { &shapes.root };
             let stays = if icy { 1.5 } else { 0.75 } + dice(6) * 0.35;
             spawn(&kinds[done as usize % 3], ground - Vec3::Y * 0.08, turn, size, stays, false);
             if done % 2 == 0 {
@@ -257,7 +266,7 @@ fn sprout(
             // Earth thrown up.
             for k in 0..5 {
                 let speed = Vec3::new(dice(20 + k) - 0.5, 0.9 + dice(30 + k), dice(40 + k) - 0.5) * 3.2;
-                let mat = [Mat::Earth, Mat::Moss, if icy { Mat::Ice } else { Mat::Sprout }][k as usize % 3];
+                let mat = [Mat::Earth, Mat::Moss, if foe { Mat::Ember } else if icy { Mat::Ice } else { Mat::Sprout }][k as usize % 3];
                 let (mut chip, at, plain) = spark(ground + Vec3::Y * 0.1, speed, 12.0, 0.55, 0.05 + dice(50 + k) * 0.06);
                 chip.floor = ground.y;
                 commands.spawn((chip, at, plain, chips.of(mat), MeshMaterial3d(ink.0.clone())));
@@ -294,7 +303,7 @@ fn grow(mut commands: Commands, time: Res<Time>, mut spikes: Query<(Entity, &mut
 
 fn fizzle(mut commands: Commands, mut news: MessageReader<Fizzled>, chips: Res<Chips>, ink: Res<Ink>) {
     for end in news.read() {
-        let shades = shades(end.seeds);
+        let shades = light_of(end.side, end.seeds);
         for i in 0..10 {
             let dice = |salt: i32| hash(i, salt, (end.at.x * 50.0) as i32) - 0.5;
             let speed = Vec3::new(dice(1), dice(2), dice(3)) * 4.0;

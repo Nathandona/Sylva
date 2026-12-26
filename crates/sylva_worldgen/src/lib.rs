@@ -8,6 +8,6 @@ pub mod props;
 pub mod terrain;
 pub mod voxel;
 
-pub use clearing::{Circle, Clearing, Kind, Placement};
+pub use clearing::{Circle, Clearing, Dweller, Kind, Placement};
 pub use terrain::Terrain;
 pub use voxel::{Assembly, Mat, Part, VoxelModel};

@@ -1,14 +1,16 @@
-//! The hollow: a dead stump on roots, with a mask and an ember where its heart was.
+//! The hollow: a dead stump on roots, with a mask and an ember where its heart was. The elder is
+//! the oldest of them, with a crown of branches that still bear leaves.
 
-use crate::{effects::Edge, hero::ramp, look::Ink, meshing::mesh_of, shatter::Crumbs};
-use bevy::prelude::*;
+use crate::{effects::{Chip, Chips, Edge}, hero::ramp, look::Ink, meshing::mesh_of, shatter::Crumbs};
+use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, SimSystems,
-    fight::{FLINCH, Fighter},
-    foe::Hollow,
+    fight::{FLINCH, Fighter, Vitals},
+    foe::Foe,
+    arms::Attack,
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
 pub struct HollowPlugin;
 
@@ -18,7 +20,9 @@ impl Plugin for HollowPlugin {
     }
 }
 
-const VOXEL: f32 = 0.05;
+/// How much larger the elder is.
+const ELDER: f32 = 1.9;
+pub const VOXEL: f32 = 0.05;
 /// Heights from the feet, in metres.
 const HIPS: f32 = 0.55;
 const SHOULDERS: f32 = 0.86;
@@ -28,6 +32,8 @@ const FOREARM: f32 = 0.72;
 #[derive(Component, Clone, Copy, Debug)]
 enum Limb {
     Trunk,
+    /// The elder's only.
+    Crown,
     Mask,
     Ember,
     LeftLeg,
@@ -47,21 +53,28 @@ struct Drawn {
     /// How much of an attack shows, and its angles: around, up, twist, lean.
     armed: f32,
     swing: Vec4,
+    size: f32,
+    /// Embers that rise off an angry elder.
+    smoke: f32,
+}
+
+pub fn joint(at: Vec3, turn: Quat) -> Transform {
+    Transform::from_translation(at).with_rotation(turn)
 }
 
 #[derive(Resource)]
 struct Shapes(Vec<(Limb, Handle<Mesh>, Crumbs)>);
 
-fn piece(size: [i32; 3], pivot: [f32; 3], rotation: Quat, f: impl FnMut(IVec3) -> Option<Mat>) -> Part {
+pub fn piece(size: [i32; 3], pivot: [f32; 3], rotation: Quat, f: impl FnMut(IVec3) -> Option<Mat>) -> Part {
     Part::new(VoxelModel::from_fn(size.into(), f), pivot.into(), Vec3::ZERO, rotation, VOXEL)
 }
 
-fn moved(mut part: Part, x: f32, y: f32, z: f32) -> Part {
+pub fn moved(mut part: Part, x: f32, y: f32, z: f32) -> Part {
     part.transform.translation += bevy::math::Vec3A::new(x, y, z);
     part
 }
 
-fn one(part: Part) -> Assembly {
+pub fn one(part: Part) -> Assembly {
     let mut out = Assembly::default();
     out.push(part);
     out
@@ -110,6 +123,33 @@ fn trunk() -> Assembly {
             (main || twig).then(|| bark(p, 5))
         });
         out.push(moved(branch, side * 0.25, 0.8, 0.12));
+    }
+    out
+}
+
+/// Antlers of old wood, with a few tufts of ochre leaves and moss hanging down.
+fn crown() -> Assembly {
+    let mut out = Assembly::default();
+    for i in 0..6 {
+        let side = if i % 2 == 0 { 1.0f32 } else { -1.0 };
+        let lean = 0.3 + (i / 2) as f32 * 0.42;
+        let long = 22 - (i / 2) * 4 + (hash(i, 1, 13) * 4.0) as i32;
+        let turn = Quat::from_rotation_y((hash(i, 2, 13) - 0.5) * 1.6) * Quat::from_rotation_z(-side * lean);
+        let bend = move |y: f32| (y * 0.28 + i as f32).sin() * 1.4;
+        let branch = piece([13, long, 5], [6.5, 0.0, 2.5], turn, |p| {
+            let (x, y, z) = (p.x as f32 - 6.0 - bend(p.y as f32), p.y as f32, p.z as f32 - 2.0);
+            let main = x.hypot(z) < 2.1 - y * 0.06;
+            let twig = [8.0, 13.0].iter().any(|from| y > *from && y < from + 6.0 && (x.abs() - (y - from) * 0.75).abs() < 0.8 && z.abs() < 0.6);
+            (main || twig).then(|| bark(p, 15 + i))
+        });
+        out.push(moved(branch, side * 0.1, 0.0, 0.0));
+        let tip = turn * Vec3::Y * long as f32 * VOXEL + Vec3::X * side * 0.1;
+        let leaves = piece([13, 9, 13], [6.5, 4.5, 6.5], Quat::from_rotation_y(i as f32), |p| {
+            let q = (p.as_vec3() - Vec3::new(6.0, 4.0, 6.0)) / Vec3::new(6.4, 4.2, 6.4);
+            let torn = hash(p.x / 2, p.y / 2, p.z / 2 + i);
+            (q.length() < 1.0 - torn * 0.45).then(|| if torn > 0.5 || p.y < 3 { Mat::LeafDark } else { Mat::Ochre })
+        });
+        out.push(moved(leaves, tip.x, tip.y, tip.z));
     }
     out
 }
@@ -179,24 +219,29 @@ fn claw() -> Assembly {
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     use Limb::*;
     let shapes = [
-        (Trunk, trunk()), (Mask, mask()), (Ember, ember()), (LeftLeg, leg()), (RightLeg, leg()),
+        (Trunk, trunk()), (Crown, crown()), (Mask, mask()), (Ember, ember()), (LeftLeg, leg()), (RightLeg, leg()),
         (LeftArm, arm()), (RightArm, arm()), (LeftClaw, claw()), (RightClaw, claw()),
     ];
     commands.insert_resource(Shapes(shapes.map(|(limb, shape)| (limb, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).into()));
 }
 
-fn dress(mut commands: Commands, new: Query<(Entity, &Body), Added<Hollow>>, shapes: Res<Shapes>, ink: Res<Ink>) {
-    for (foe, body) in &new {
+fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, shapes: Res<Shapes>, ink: Res<Ink>) {
+    for (foe, Foe(kind), body) in &new {
+        let size = match kind {
+            Dweller::Hollow => 1.0,
+            Dweller::Elder => ELDER,
+            _ => continue,
+        };
         commands
             .entity(foe)
             .insert((
-                Drawn { height: body.at.y, ..default() },
+                Drawn { height: body.at.y, size, ..default() },
                 Edge::default(),
                 Transform::from_translation(body.at),
                 Visibility::default(),
             ))
             .with_children(|foe| {
-                for (limb, mesh, crumbs) in &shapes.0 {
+                for (limb, mesh, crumbs) in shapes.0.iter().filter(|(limb, ..)| *kind == Dweller::Elder || !matches!(limb, Limb::Crown)) {
                     foe.spawn((*limb, crumbs.clone(), Mesh3d(mesh.clone()), MeshMaterial3d(ink.0.clone()), Transform::default()));
                 }
             });
@@ -211,12 +256,15 @@ fn aim(around: f32, up: f32) -> Quat {
 fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut foes: Query<(&Body, &Fighter, &mut Drawn, &mut Edge, &mut Transform, &Children)>,
+    mut commands: Commands,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    mut foes: Query<(&Body, &Fighter, &Vitals, &mut Drawn, &mut Edge, &mut Transform, &Children)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Drawn>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, fighter, mut drawn, mut edge, mut root, children) in &mut foes {
+    for (body, fighter, vitals, mut drawn, mut edge, mut root, children) in &mut foes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - drawn.height;
         drawn.height += gap * if gap.abs() < 1.0 { ease(16.0) } else { 1.0 };
@@ -224,7 +272,7 @@ fn animate(
         let flat = body.velocity.xz();
         drawn.pace += (flat.length() - drawn.pace) * ease(8.0);
         let ahead = if flat.dot(body.forward()) < -0.2 { -1.0 } else { 1.0 };
-        drawn.stride = (drawn.stride + ahead * (0.35 + drawn.pace * 0.26) * TAU * dt * drawn.pace.min(1.0)).rem_euclid(TAU);
+        drawn.stride = (drawn.stride + ahead * (0.35 + drawn.pace * 0.26) / drawn.size * TAU * dt * drawn.pace.min(1.0)).rem_euclid(TAU);
         let moving = ramp(0.0, 1.5, drawn.pace) * (1.0 - drawn.armed * 0.8);
         let running = ramp(2.4, 4.8, drawn.pace);
         let (sin, cos) = drawn.stride.sin_cos();
@@ -232,15 +280,21 @@ fn animate(
         let breath = (t * 1.6).sin();
 
         // The whole body says when the blow comes: it rears up, waits, and lets go.
-        let ready = Vec4::new(-0.75, 1.0, -0.75, 0.3);
-        let through = Vec4::new(1.0, -0.55, 0.85, -0.5);
+        let both = fighter.swing == Some(Attack::Quake) || (fighter.swing.is_none() && drawn.swing.z == 0.0);
+        let (ready, through) = if both {
+            // Both arms up to the sky, then into the ground.
+            (Vec4::new(0.25, 1.3, 0.0, 0.4), Vec4::new(0.1, -1.05, 0.0, -0.75))
+        } else {
+            (Vec4::new(-0.75, 1.0, -0.75, 0.3), Vec4::new(1.0, -0.55, 0.85, -0.5))
+        };
+        let angry = fighter.is_angry(vitals) && !vitals.is_down();
         let mut heat = 0.0;
         if let Some(attack) = fighter.swing {
             let blow = attack.blow();
             if fighter.since < blow.windup {
                 let t = fighter.since / blow.windup;
                 drawn.armed = drawn.armed.max(ramp(0.0, 0.65, t));
-                drawn.swing = ready + Vec4::new(0.0, 0.12, -0.12, 0.06) * ramp(0.6, 1.0, t);
+                drawn.swing = ready + Vec4::new(0.0, 0.12, if both { 0.0 } else { -0.12 }, 0.06) * ramp(0.6, 1.0, t);
                 heat = t;
             } else {
                 let t = ((fighter.since - blow.windup) / blow.strike).min(1.0);
@@ -253,6 +307,7 @@ fn animate(
             drawn.armed -= drawn.armed * ease(8.0);
         }
         let armed = drawn.armed;
+        let heat = if angry { heat.max(0.45) } else { heat };
         let mix = |rest: f32, blow: f32| rest + (blow - rest) * armed;
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
 
@@ -268,7 +323,8 @@ fn animate(
         let swing = sin * 0.45 * moving;
         let trailing = -PI / 2.0 - running * 0.6;
         let arm_turns = [
-            upper * aim(-0.25, trailing - swing + armed * 0.5) * Quat::from_rotation_z(-0.22),
+            (upper * aim(-0.25, trailing - swing + armed * 0.5) * Quat::from_rotation_z(-0.22))
+                .slerp(aim(-drawn.swing.x, drawn.swing.y), if both { armed } else { 0.0 }),
             (upper * aim(0.25, trailing + swing) * Quat::from_rotation_z(0.22)).slerp(aim(drawn.swing.x, drawn.swing.y), armed),
         ];
         let bend = 0.45 + running * 0.4;
@@ -282,11 +338,26 @@ fn animate(
         root.translation = at.with_y(drawn.height);
         root.rotation = Quat::from_rotation_y(body.yaw);
         let squash = flinch * 0.12;
-        root.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0 + squash);
+        root.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0 + squash) * drawn.size;
 
         edge.at = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * (FOREARM + 0.05));
         edge.inner = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * FOREARM * 0.6);
-        edge.cuts = fighter.striking();
+        edge.cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
+
+        drawn.smoke += if angry { dt } else { 0.0 };
+        if drawn.smoke > 0.07 {
+            drawn.smoke = 0.0;
+            let dice = |salt: i32| hash((t * 100.0) as i32, salt, 61);
+            let from = root.transform_point(Vec3::new(dice(1) - 0.5, 0.9 + dice(2) * 0.8, dice(3) - 0.5));
+            let size = Vec3::splat(0.05 + dice(4) * 0.07);
+            commands.spawn((
+                Chip { speed: Vec3::new(dice(5) - 0.5, 1.4 + dice(6), dice(7) - 0.5), weight: 0.2, life: 1.3, size, floor: f32::MIN, ..default() },
+                chips.of(Mat::Ember),
+                MeshMaterial3d(ink.0.clone()),
+                Transform::from_translation(from).with_scale(size),
+                NotShadowCaster,
+            ));
+        }
 
         let leg = |side: f32| {
             let lift = (cos * -side).max(0.0) * 0.35;
@@ -295,9 +366,9 @@ fn animate(
         };
         for child in children.iter() {
             let Ok((limb, mut place)) = limbs.get_mut(child) else { continue };
-            let joint = |at: Vec3, turn: Quat| Transform::from_translation(at).with_rotation(turn);
             *place = match limb {
                 Limb::Trunk => joint(hips, upper),
+                Limb::Crown => joint(on_trunk(0.0, 0.95, 0.08), upper * Quat::from_rotation_z((t * 0.9).sin() * 0.03 - twist * 0.1)),
                 Limb::Mask => {
                     // Tilts to the side, as if listening.
                     let tilt = Quat::from_rotation_z(0.12 + (t * 0.7).sin() * 0.08 + heat * 0.2) * Quat::from_rotation_x(0.1 - heat * 0.2);

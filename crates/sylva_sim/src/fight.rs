@@ -1,7 +1,7 @@
 //! Attacks, wounds, death. Every attack warns, strikes, then leaves its owner open.
 
 use crate::{
-    Body, Gait, Intent, Place, Player,
+    Body, Gait, Intent, Place,
     arms::{Arms, Attack, Seed, Seeds, Shape},
     magic,
     movement::{ROLL_TIME, heading, turn_towards},
@@ -20,6 +20,9 @@ pub enum Side {
 pub const FLINCH: f32 = 0.36;
 /// A foe that was just made to flinch holds firm for a while, so it cannot be locked in place.
 const FIRM: f32 = 1.3;
+const TOUGH_FIRM: f32 = 6.0;
+/// A boulder that hits a tree is stunned for this long.
+const STUNNED: f32 = 1.8;
 /// No second wound this soon after one, for heroes.
 const MERCY: f32 = 0.6;
 /// Share of a roll during which nothing touches the hero.
@@ -27,6 +30,7 @@ const DODGE: f32 = 0.65;
 /// A press made this early still counts.
 const EARLY: f32 = 0.25;
 const TIRED: f32 = 5.0;
+const ANGER: f32 = 1.3;
 const WALK: f32 = 4.2;
 /// After pushing an enemy back, casts even at close range for this long.
 const PUSHED: f32 = 1.1;
@@ -45,6 +49,8 @@ pub struct Fighter {
     pub since: f32,
     /// Seconds left of a flinch.
     pub flinch: f32,
+    /// Rarely flinches, is never thrown or held, and gets faster when badly hurt.
+    pub tough: bool,
     firm: f32,
     mercy: f32,
     struck: Vec<Entity>,
@@ -73,6 +79,7 @@ impl Fighter {
             swing: None,
             since: 0.0,
             flinch: 0.0,
+            tough: false,
             firm: 0.0,
             mercy: 0.0,
             struck: Vec::new(),
@@ -91,13 +98,21 @@ impl Fighter {
         }
     }
 
+    pub fn tough(self, tough: bool) -> Self {
+        Self { tough, ..self }
+    }
+
     pub fn winding_up(&self) -> bool {
         self.swing.is_some_and(|a| self.since < a.blow().windup)
     }
 
     /// The weapon has come round to the front, where it can touch someone.
     fn reaches(&self) -> bool {
-        self.striking() && self.swing.is_some_and(|a| self.since >= a.blow().windup + a.blow().strike * 0.4)
+        self.striking() && self.swing.is_some_and(|a| self.since >= a.blow().windup + (a.blow().strike * 0.4).min(0.06))
+    }
+
+    pub fn is_angry(&self, vitals: &Vitals) -> bool {
+        self.tough && vitals.health < vitals.health_most * 0.5
     }
 
     pub(crate) fn can_be_hurt_by(&self, side: Side, body: &Body, vitals: &Vitals) -> bool {
@@ -147,8 +162,8 @@ impl Vitals {
         Self::new(100.0, spawn, 2.4)
     }
 
-    pub fn foe(home: Vec3) -> Self {
-        Self::new(72.0, home, 25.0)
+    pub fn foe(home: Vec3, health: f32, returns_after: f32) -> Self {
+        Self::new(health, home, returns_after)
     }
 
     pub fn is_down(&self) -> bool {
@@ -201,18 +216,19 @@ impl Wound {
         vitals.calm = 0.0;
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
-        let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0);
-        if deadly || blow.breaks || (blow.staggers && !stands_firm) {
+        let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble));
+        let breaks = blow.breaks && !(fighter.tough && fighter.firm > 0.0);
+        if deadly || breaks || (blow.staggers && !stands_firm) {
             fighter.flinch = FLINCH;
             fighter.swing = None;
-            fighter.firm = FLINCH + FIRM;
-            body.shove = towards * blow.shove;
+            fighter.firm = if fighter.tough { TOUGH_FIRM } else { FLINCH + FIRM };
+            body.shove = towards * blow.shove * if fighter.tough { 0.2 } else { 1.0 };
         } else {
-            body.shove = towards * blow.shove * if stands_firm { 0.3 } else { 1.0 };
+            body.shove = towards * blow.shove * if fighter.tough { 0.05 } else if stands_firm { 0.3 } else { 1.0 };
         }
         if self.seeds.has(Seed::Frost) {
             fighter.chill = CHILL;
-            if self.attack == Attack::Roots {
+            if self.attack == Attack::Roots && !fighter.tough {
                 fighter.held = HOLD;
                 body.shove = Vec2::ZERO;
             }
@@ -234,7 +250,7 @@ fn angle_between(a: f32, b: f32) -> f32 {
     ((a - b + PI).rem_euclid(TAU) - PI).abs()
 }
 
-pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<&mut Arms>) {
+pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, &Gait)>, place: Res<Place>) {
     let dt = time.delta_secs();
     let standing: Vec<(Entity, Side, Vec2)> = everyone
         .iter()
@@ -243,9 +259,11 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<&mut Arms>) 
         .collect();
 
     for (entity, mut body, mut intent, mut fighter, mut vitals) in &mut everyone {
-        let Ok(mut arms) = arms.get_mut(entity) else { continue };
+        let Ok((mut arms, gait)) = arms.get_mut(entity) else { continue };
         if let Some(seed) = intent.plant.take() {
-            arms.seeds.toggle(seed);
+            if arms.found.has(seed) {
+                arms.seeds.toggle(seed);
+            }
         }
         if body.freeze > 0.0 {
             continue;
@@ -256,7 +274,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<&mut Arms>) 
         }
         // Cold slows everything, the attack included.
         body.pace = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
-        let slowed = dt * (0.5 + 0.5 * body.pace);
+        let slowed = dt * (0.5 + 0.5 * body.pace) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
         vitals.calm += dt;
         vitals.arriving = (vitals.arriving - dt).max(0.0);
@@ -303,6 +321,16 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<&mut Arms>) 
                 fighter.since = blow.windup - 0.0001;
                 fighter.charge = (fighter.charge + dt / blow.charge).min(1.0);
                 vitals.rested = 0.0;
+            }
+        }
+        // A tree ends a boulder's roll, and leaves it dazed.
+        if fighter.swing == Some(Attack::Tumble) && fighter.striking() {
+            let ahead = body.at.xz() + body.forward() * 0.2;
+            if place.0.solids.iter().any(|solid| solid.at.distance(ahead) < solid.radius + gait.radius) {
+                fighter.swing = None;
+                fighter.flinch = STUNNED;
+                fighter.firm = 0.0;
+                body.shove = body.forward() * -5.0;
             }
         }
         // How far into the swing: a chain or a roll may start before it is quite over.
@@ -454,8 +482,8 @@ pub fn strike(
 }
 
 /// The dead come back: heroes soon and where they set out, foes later and at home.
-pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyone, heroes: Query<(), With<Player>>) {
-    for (entity, mut body, _, mut fighter, mut vitals) in &mut everyone {
+pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyone) {
+    for (_, mut body, _, mut fighter, mut vitals) in &mut everyone {
         if !vitals.is_down() {
             continue;
         }
@@ -465,8 +493,8 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
         }
         let home = vitals.returns_to;
         *body = Body::new(home.with_y(place.0.floor(home.x, home.z, home.y)));
-        *fighter = Fighter::new(fighter.side);
-        *vitals = if heroes.contains(entity) { Vitals::hero(home) } else { Vitals::foe(home) };
+        *fighter = Fighter { tough: fighter.tough, ..Fighter::new(fighter.side) };
+        *vitals = Vitals::new(vitals.health_most, home, vitals.returns_after);
         vitals.arriving = ARRIVAL;
     }
 }

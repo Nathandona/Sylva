@@ -6,13 +6,13 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 
 ## Commands
 - Play: `cargo run`
-- Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame)
+- Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
 - Tests: `cargo test --workspace`
 
 ## Structure
 - `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
-- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think.
+- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave.
 - `crates/sylva_client`: rendering, camera, animation, input.
 - `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 

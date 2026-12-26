@@ -5,6 +5,7 @@
 pub mod arms;
 pub mod fight;
 pub mod foe;
+pub mod loot;
 pub mod magic;
 pub mod movement;
 
@@ -23,10 +24,11 @@ impl Plugin for SimPlugin {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
             .add_message::<magic::Fizzled>()
+            .add_message::<loot::Picked>()
             .add_systems(Startup, foe::settle)
             .add_systems(
                 FixedUpdate,
-                (foe::think, fight::act, fight::strike, magic::fly, magic::spread, fight::fall_and_return, movement::keep_apart, movement::step)
+                (foe::think, fight::act, fight::strike, magic::fly, magic::spread, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );

@@ -16,11 +16,12 @@ use bevy::{
 };
 use std::f32::consts::PI;
 use std::{any::TypeId, path::PathBuf, time::Duration};
+use sylva_worldgen::Dweller;
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Seed},
     fight::Vitals,
-    foe::{Brain, Hollow, hollow},
+    foe::{Brain, Foe, foe},
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -44,6 +45,9 @@ const VIEWS: &[View] = &[
     View { name: "4-face", at: Vec2::new(0.0, -4.0), yaw: 2.7, pitch: -0.12, distance: 3.2, walk: Vec2::new(0.0, 0.0) },
     View { name: "5-fight", at: Vec2::new(7.7, -6.0), yaw: 0.35, pitch: -0.12, distance: 4.4, walk: Vec2::ZERO },
     View { name: "6-stream", at: Vec2::new(4.5, -12.6), yaw: -1.0, pitch: -0.3, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "7-thistle", at: Vec2::new(-4.0, -22.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
+    View { name: "8-boulder", at: Vec2::new(-9.4, -4.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
+    View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
 ];
 
 #[derive(Resource)]
@@ -97,14 +101,14 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift"];
 
 fn act(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &Arms), With<Player>>,
-    mut foes: Query<(Entity, &mut Body), (With<Hollow>, Without<Player>)>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
+    mut foes: Query<(Entity, &mut Body), (With<Foe>, Without<Player>)>,
     acts: Res<Acts>,
     place: Res<Place>,
     mut exit: MessageWriter<AppExit>,
@@ -127,13 +131,23 @@ fn act(
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom");
-        let gap = if magic { 4.5 } else { 1.9 };
+        let big = matches!(*name, "greatclaw" | "quake");
+        let magic = magic || big;
+        let gap = if magic || matches!(*name, "spit" | "tumble") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
-                "claw" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() })),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "gift" => {
+                    let kind = match *name {
+                        "claw" => Dweller::Hollow,
+                        "spit" => Dweller::Thistle,
+                        "greatclaw" | "quake" => Dweller::Elder,
+                        _ => Dweller::Boulder,
+                    };
+                    commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
+                }
                 _ => {}
             }
         }
@@ -141,19 +155,23 @@ fn act(
             foe.at = on_ground(start - Vec3::Z * gap);
             foe.yaw = PI;
         }
-        *orbit = Orbit { yaw, pitch: -0.12, distance: if magic { 5.5 } else { 3.6 }, ..default() };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
         return;
     }
     let since = frame - ready;
+    let warm = 24;
     intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom") {
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
         intent.walk = Vec2::ZERO;
+    }
+    // Goes to take what the boulder left.
+    if *name == "gift" && (warm + 104..warm + 140).contains(&since) {
+        intent.walk = Vec2::NEG_Y;
     }
     if *name == "strafe" {
         (intent.walk, intent.face) = (Vec2::X, Some(Vec2::NEG_Y));
     }
     intent.run = matches!(*name, "run" | "jump");
-    let warm = 24;
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
@@ -164,6 +182,9 @@ fn act(
         "bloom" => Some(Seed::Bloom),
         _ => None,
     };
+    if since == 0 && *name != "gift" {
+        Seed::ALL.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
+    }
     if since < 8 {
         intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
     }
@@ -172,17 +193,17 @@ fn act(
     intent.heavy |= wanted.is_some() && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 60;
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
-    intent.heavy |= matches!(*name, "heavy" | "kill") && since == warm;
-    if *name == "kill" && since == 0 {
+    intent.heavy |= matches!(*name, "heavy" | "kill" | "gift") && since == warm;
+    if matches!(*name, "kill" | "gift") && since == 0 {
         for (foe, body) in &foes {
-            let mut weak = Vitals::foe(body.at);
+            let mut weak = Vitals::foe(body.at, 72.0, 25.0);
             weak.health = 5.0;
             commands.entity(foe).insert(weak);
         }
     }
-    if *name == "claw" && since == warm - 1 {
+    if matches!(*name, "claw" | "spit" | "tumble" | "greatclaw" | "quake") && since == warm - 1 {
         for (foe, _) in &foes {
-            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: *name != "quake", heavy: *name == "quake", ..default() });
         }
     }
     if *name == "death" && since == warm {
@@ -191,14 +212,15 @@ fn act(
     let every = match *name {
         "roll" | "jump" | "combo" | "push" => 4,
         "heavy" | "frost" | "thorn" | "bloom" => 6,
-        "claw" => 6,
+        "claw" | "spit" => 6,
+        "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
         "kill" => 8,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -221,7 +243,7 @@ fn run(
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
-    foes: Query<(Entity, &Body), (With<Hollow>, Without<Player>)>,
+    foes: Query<(Entity, &Body, &Foe), Without<Player>>,
     mut lock: ResMut<Lock>,
     meshes: Query<&Mesh3d>,
     shapes: Res<Assets<Mesh>>,
@@ -230,13 +252,27 @@ fn run(
     let frame = capture.frame;
     capture.frame += 1;
     let Some(view) = VIEWS.get(capture.view) else {
-        // Last view stays up while we count frames.
-        if frame == 20 {
-            capture.started = time.elapsed_secs_f64();
-        } else if frame == 20 + MEASURE {
-            let each = (time.elapsed_secs_f64() - capture.started) / MEASURE as f64;
-            println!("{:.1} ms per frame at {}x{}", each * 1000.0, SIZE.x, SIZE.y);
-            exit.write(AppExit::Success);
+        // Last view stays up while we count frames: calm first, then in the elder's quake, which
+        // is the heaviest moment there is.
+        let counted = |started: f64| (time.elapsed_secs_f64() - started) / MEASURE as f64 * 1000.0;
+        match frame {
+            20 => capture.started = time.elapsed_secs_f64(),
+            f if f == 20 + MEASURE => {
+                println!("{:.1} ms per frame at {}x{}", counted(capture.started), SIZE.x, SIZE.y);
+                for (foe, _, _) in foes.iter().filter(|(_, _, foe)| foe.0 == Dweller::Elder) {
+                    commands.entity(foe).insert(Intent { face: Some(Vec2::Y), heavy: true, ..default() });
+                }
+            }
+            f if f == 100 + MEASURE => capture.started = time.elapsed_secs_f64(),
+            f if f == 100 + MEASURE + 40 => {
+                let path = capture.folder.join("quake.png");
+                commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
+            }
+            f if f == 100 + MEASURE * 2 => {
+                println!("{:.1} ms per frame in a quake", counted(capture.started));
+                exit.write(AppExit::Success);
+            }
+            _ => {}
         }
         return;
     };
@@ -254,7 +290,7 @@ fn run(
     lock.0 = None;
     if view.name == "5-fight" {
         (vitals.health, vitals.stamina) = (62.0, 45.0);
-        lock.0 = foes.iter().min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at))).map(|(foe, _)| foe);
+        lock.0 = foes.iter().min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at))).map(|(foe, ..)| foe);
     }
     intent.walk = view.walk;
     // The first view also waits for shaders to compile.

@@ -49,6 +49,19 @@ pub struct Circle {
     pub radius: f32,
 }
 
+/// Enemies pass for things of the forest until someone comes close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dweller {
+    /// A dead stump. Hunts, and strikes with its claws.
+    Hollow,
+    /// Spits thorns, and runs from who comes near.
+    Thistle,
+    /// Rolls over whoever wakes it.
+    Boulder,
+    /// The oldest stump. Guards the heart-tree.
+    Elder,
+}
+
 /// The first playable place: a clearing in the old forest, a stream, and the heart-tree.
 pub struct Clearing {
     pub terrain: Terrain,
@@ -58,7 +71,7 @@ pub struct Clearing {
     pub bridge: Vec3,
     pub heart_tree: Vec3,
     /// Where enemies live.
-    pub lairs: Vec<Vec3>,
+    pub lairs: Vec<(Dweller, Vec3)>,
 }
 
 /// How far the player may walk from the middle, until the world streams in.
@@ -89,7 +102,17 @@ impl Clearing {
             });
         }
         clearing.plant(&mut Rng::new(seed as u32 + 5));
-        clearing.lairs = [(9.5, -8.0), (-5.0, -27.0), (4.0, -38.0)].map(|(x, z)| clearing.free_spot(vec2(x, z), 0.8)).into();
+        clearing.lairs = [
+            (Dweller::Hollow, 9.5, -8.0),
+            (Dweller::Boulder, -10.5, -7.0),
+            (Dweller::Thistle, -5.0, -25.0),
+            (Dweller::Hollow, -9.0, -29.0),
+            (Dweller::Boulder, 13.0, -26.0),
+            (Dweller::Thistle, 15.0, -30.0),
+            (Dweller::Elder, 2.0, -39.0),
+        ]
+        .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
+        .into();
         clearing
     }
 

@@ -11,6 +11,12 @@ pub enum Weapon {
     Staff,
     /// The hollow's.
     Claws,
+    /// The thistle's.
+    Thorns,
+    /// The boulder's: all of itself.
+    Stone,
+    /// The elder's.
+    Elder,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,12 +49,14 @@ impl Seeds {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Arms {
     pub weapon: Weapon,
+    /// Seeds planted in it, among those found.
     pub seeds: Seeds,
+    pub found: Seeds,
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { weapon, seeds: Seeds::default() }
+        Self { weapon, seeds: Seeds::default(), found: Seeds::default() }
     }
 }
 
@@ -64,6 +72,13 @@ pub enum Attack {
     Roots,
     /// The hollow's swipe.
     Claw,
+    /// One thorn, slow enough to be seen coming.
+    Spit,
+    /// A long roll, straight ahead. Trees stop it.
+    Tumble,
+    /// The elder's swipe, and the roots it wakes all around.
+    GreatClaw,
+    Quake,
 }
 
 /// What an attack does once it is let go.
@@ -74,7 +89,7 @@ pub enum Shape {
     /// Flies `range` metres.
     Shot { range: f32, speed: f32 },
     /// Runs `short` metres through the ground, or `long` when charged.
-    Roots { short: f32, long: f32 },
+    Roots { short: f32, long: f32, speed: f32 },
 }
 
 /// Times in seconds, speeds in metres per second.
@@ -106,6 +121,10 @@ impl Weapon {
     pub fn attack(self, heavy: bool, step: u8, close: bool) -> Attack {
         match (self, heavy) {
             (Weapon::Claws, _) => Attack::Claw,
+            (Weapon::Thorns, _) => Attack::Spit,
+            (Weapon::Stone, _) => Attack::Tumble,
+            (Weapon::Elder, false) => Attack::GreatClaw,
+            (Weapon::Elder, true) => Attack::Quake,
             (Weapon::Staff, true) => Attack::Roots,
             (Weapon::Staff, false) if close => Attack::Push,
             (Weapon::Staff, false) => [Attack::Bolt, Attack::SecondBolt, Attack::GreatBolt][step as usize % 3],
@@ -135,12 +154,28 @@ impl Attack {
                 shove: 13.0, lunge: 1.5, glide: 0.0, stamina: 10.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
             },
             Attack::Roots => &Blow {
-                windup: 0.34, strike: 0.10, recover: 0.42, shape: Shape::Roots { short: 5.0, long: 9.0 }, damage: 20.0,
+                windup: 0.34, strike: 0.10, recover: 0.42, shape: Shape::Roots { short: 5.0, long: 9.0, speed: 17.0 }, damage: 20.0,
                 shove: 5.0, lunge: 0.0, glide: 0.3, stamina: 28.0, freeze: 0.09, staggers: true, breaks: true, charge: 0.9,
             },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,
                 shove: 7.0, lunge: 5.5, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Spit => &Blow {
+                windup: 0.75, strike: 0.10, recover: 0.70, shape: Shape::Shot { range: 15.0, speed: 10.0 }, damage: 12.0,
+                shove: 4.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Tumble => &Blow {
+                windup: 0.90, strike: 1.10, recover: 1.30, shape: Shape::Arc { reach: 0.8, half: 1.4 }, damage: 24.0,
+                shove: 11.0, lunge: 10.5, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::GreatClaw => &Blow {
+                windup: 0.90, strike: 0.16, recover: 0.85, shape: Shape::Arc { reach: 3.5, half: 1.2 }, damage: 26.0,
+                shove: 11.0, lunge: 5.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Quake => &Blow {
+                windup: 1.25, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 12.0, long: 12.0, speed: 9.0 }, damage: 20.0,
+                shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
             },
         }
     }
