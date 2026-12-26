@@ -30,6 +30,7 @@ use sylva_sim::{
     fight::Vitals,
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift, Luck},
+    wear::{Outfit, Wear},
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -69,6 +70,16 @@ const VIEWS: &[View] = &[
     View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-clothes", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-silk", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-silk-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-leather", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-leather-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-bark", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-bark-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-grown", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-grown-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
@@ -130,7 +141,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes"];
 
 fn act(
     mut commands: Commands,
@@ -189,6 +200,11 @@ fn act(
                         commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 0.9 - 1.0, 0.0, -3.2))));
                     }
                 }
+                "clothes" => {
+                    for (i, wear) in Wear::ALL.into_iter().enumerate() {
+                        commands.spawn(Fallen::new(Gift::Wear(wear), on_ground(start + Vec3::new((i % 4) as f32 * 1.1 - 1.6, 0.0, -1.7 - (i / 4) as f32 * 1.4))));
+                    }
+                }
                 "heart" => drop(commands.spawn(Fallen::new(Gift::HeartSeed, on_ground(start - Vec3::Z * 1.6)))),
                 "gear" => {
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
@@ -221,7 +237,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantbloom") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantbloom" | "clothes") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
@@ -398,9 +414,21 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
+            "16-clothes" => Some(Page::Clothes),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
+        let worn = match view.name.trim_end_matches("-back") {
+            "16-silk" => &[Wear::SilkHat, Wear::SilkCloak, Wear::SilkBoots][..],
+            "16-leather" => &[Wear::LeatherHat, Wear::LeatherCloak, Wear::LeatherBoots],
+            "16-bark" => &[Wear::BarkHat, Wear::BarkCloak, Wear::BarkBoots],
+            "16-grown" => &[Wear::LotusHat, Wear::RimeCloak],
+            // One missing, one worn of another kind.
+            "16-clothes" => &[Wear::SilkHat, Wear::BarkCloak, Wear::LeatherBoots, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::SilkCloak, Wear::SilkBoots, Wear::BarkBoots],
+            _ => &[],
+        };
+        arms.outfit = Outfit::default();
+        worn.iter().for_each(|wear| { arms.outfit.find(*wear); });
         let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
         match view.name {
             // A bag with something in it, and all seeds but one.
@@ -418,6 +446,8 @@ fn run(
                 menu.focus = 6;
                 menu.fresh = arms.bag[3..].to_vec();
             }
+            "16-clothes" => menu.focus = 3,
+            "17-notice-wear" => notices.0 = [Notice::Wear(Wear::BarkBoots)].into(),
             "13-seed" => menu.focus = 5,
             "13-tree" => menu.focus = 6,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,

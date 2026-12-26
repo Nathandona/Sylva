@@ -18,6 +18,8 @@ Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, rou
 ## The wanderer
 A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to the nose, eyes in the shadow of a hat of bark plates and leaves, a staff that grew around a glowing seed. A living sapling, bent by the wind, grows from the hat. The sapling is the game's emblem.
 
+**Clothes** change the outline first, then the material: silk is pale and veiled, leather is short with a turned-up brim and a feather, bark is a helmet and scales with moss. The lotus hat opens petals around the sapling and the rime cloak ends in icicles. Whatever is worn, the sapling, the red scarf and some red on the back stay, so that the hero is always the same traveller and is found at once in the green.
+
 ## Enemies
 The forest's own things, woken up. At rest they pass for scenery. Whatever burns red on them swells before they strike, and what they throw is ember red too.
 

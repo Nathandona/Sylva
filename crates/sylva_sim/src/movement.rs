@@ -75,10 +75,10 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: 
     }
 
     let current = body.velocity.xz();
-    let on_ice = body.grounded && world.on_ice(body.at.x, body.at.z, body.at.y);
+    let on_ice = body.grounded && !body.rooted && world.on_ice(body.at.x, body.at.z, body.at.y);
     let speed = if body.roll > 0.0 {
         let (dive, rise) = ROLL_SPEED;
-        body.forward() * (rise + (dive - rise) * body.roll / ROLL_TIME)
+        body.forward() * (rise + (dive - rise) * body.roll / ROLL_TIME) * body.rolls
     } else if let Some(driven) = body.driven {
         // Nobody stops at once on ice. Only an attack that leaps does as it wants.
         if on_ice && driven.length() < current.length() { current.lerp(driven, 1.0 - (-ICE_GRIP * dt).exp()) } else { driven }

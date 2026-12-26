@@ -15,6 +15,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Seed},
+    wear::Wear,
     region::{GROWS, LOTUS_REACH, Lotus, Planted, Region},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash, props};
@@ -53,16 +54,20 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Region>, Query<&mut Arms, With<Play
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "bloom" => Some(Seed::Bloom),
-        "wild" => None,
+        "wild" | "armor" => None,
         other => {
-            eprintln!("unknown region {other}. Choose wild, frost or bloom");
+            eprintln!("unknown region {other}. Choose wild, frost, bloom or armor");
             std::process::exit(2);
         }
     };
+    let clothes = name == "armor";
     move |mut region, mut heroes| {
         region.planted = seed;
         for mut arms in &mut heroes {
-            arms.heart = seed.is_none();
+            arms.heart = seed.is_none() && !clothes;
+            if clothes {
+                Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(wear); });
+            }
             // Both can be planted, whatever was found.
             for seed in GROWS {
                 if !arms.found.has(seed) {

@@ -2,10 +2,11 @@
 
 use crate::{
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Seeds, Weapon},
+    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::{Fighter, Struck, Vitals},
     foe::Foe,
     region::{Region, TREE_REACH},
+    wear::Wear,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
@@ -30,6 +31,8 @@ pub enum Gift {
     Gear(Gear),
     /// Planted in a heart-tree, it changes the region.
     HeartSeed,
+    /// Something to wear.
+    Wear(Wear),
 }
 
 #[derive(Component, Debug)]
@@ -159,6 +162,11 @@ impl Luck {
         std::mem::take(&mut self.ripe) || known && found
     }
 
+    /// Half of what is found is something to wear, as long as a piece is missing.
+    fn tailor(&mut self, missing: &[Wear]) -> Option<Wear> {
+        (self.roll() < 0.5).then(|| missing.get(self.below(missing.len())).copied()).flatten()
+    }
+
     /// The next enemy leaves its seed, even a new one. For tests and films.
     pub fn ripe() -> Self {
         Self { ripe: true, ..Self::default() }
@@ -180,9 +188,13 @@ pub struct Chest {
 }
 
 impl Chest {
-    /// It was opened in an earlier game. A seed that was left there can still be taken.
-    pub fn was_opened(&mut self, found: Seeds) {
-        self.holds.retain(|gift| matches!(gift, Gift::Seed(seed) if !found.has(*seed)));
+    /// It was opened in an earlier game. What can only be found once, and was left, can still be taken.
+    pub fn was_opened(&mut self, arms: &Arms) {
+        self.holds.retain(|gift| match gift {
+            Gift::Seed(seed) => !arms.found.has(*seed),
+            Gift::Wear(wear) => !arms.outfit.has(*wear),
+            _ => false,
+        });
         self.open = self.holds.is_empty();
     }
 }
@@ -191,7 +203,8 @@ pub fn settle(mut commands: Commands, place: Res<Place>, mut luck: ResMut<Luck>)
     for (i, (at, yaw)) in place.0.chests.iter().enumerate() {
         // Bloom, the last of them, is left by the stalker.
         let seed = [Seed::Ember, Seed::Frost, Seed::Thorn].get(i).map(|seed| Gift::Seed(*seed));
-        let holds = seed.into_iter().chain([Gift::Gear(luck.find(if i == 0 { 1.0 } else { 0.5 }))]).collect();
+        let wear = [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].get(i).map(|wear| Gift::Wear(*wear));
+        let holds = seed.into_iter().chain(wear).chain([Gift::Gear(luck.find(if i == 0 { 1.0 } else { 0.5 }))]).collect();
         commands.spawn(Chest { at: *at, yaw: *yaw, holds, open: false });
     }
 }
@@ -207,10 +220,10 @@ pub fn handle(
 ) {
     for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
-        if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && !intent.reach_out {
+        if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && intent.wear.is_none() && !intent.reach_out {
             continue;
         }
-        let (plant, hold, toss) = (intent.plant.take(), intent.hold.take(), intent.toss.take());
+        let (plant, hold, toss, wear) = (intent.plant.take(), intent.hold.take(), intent.toss.take(), intent.wear.take());
         let reaches = std::mem::take(&mut intent.reach_out);
         if vitals.is_down() || vitals.arriving > 0.0 {
             continue;
@@ -222,6 +235,9 @@ pub fn handle(
         let free = fighter.swing.is_none();
         if let Some(which) = hold.filter(|which| free && arms.bag.get(*which).is_some_and(|gear| at_root || gear.kind == arms.weapon() && vitals.calm >= SETTLED)) {
             arms.hold(which);
+        }
+        if let Some(wear) = wear.filter(|_| free && (at_root || vitals.calm >= SETTLED)) {
+            arms.outfit.change(wear);
         }
         if let Some(which) = toss.filter(|which| arms.may_toss(*which)) {
             // In front of the hero, each one a little further round.
@@ -286,7 +302,17 @@ pub fn leave(
             let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 1.4;
             commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));
         }
-        // Whether there is a weapon, and the chance that it is rare.
+        // What some hero misses and nobody left on the ground.
+        let missing = |wear: &Wear| heroes.iter().any(|arms| !arms.outfit.has(*wear)) && !fallen.iter().any(|fallen| fallen.gift == Gift::Wear(*wear));
+        // A planted region has something of its own.
+        if *kind == Dweller::Elder
+            && region.planted.is_some()
+            && let Some(wear) = Wear::ALL.into_iter().find(|wear| wear.grows_with() == region.planted && missing(wear))
+        {
+            let behind = Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()) * 1.4;
+            commands.spawn(Fallen::new(Gift::Wear(wear), body.at + behind));
+        }
+        // Whether there is a weapon or something to wear, and the chance that a weapon is rare.
         let (left, rare) = match kind {
             Dweller::Elder => (true, 1.0),
             Dweller::Stalker => (luck.yields(), 0.4),
@@ -294,7 +320,9 @@ pub fn leave(
         };
         if left {
             let beside = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.2;
-            commands.spawn(Fallen::new(Gift::Gear(luck.find(rare)), body.at + beside));
+            let missing: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none() && missing(wear)).collect();
+            let gift = luck.tailor(&missing).map_or_else(|| Gift::Gear(luck.find(rare)), Gift::Wear);
+            commands.spawn(Fallen::new(gift, body.at + beside));
         }
     }
 }
@@ -344,6 +372,13 @@ pub fn pick(
                     arms.bag.push(gear);
                     !fallen.dropped
                 }
+                Gift::Wear(wear) => {
+                    let new = arms.outfit.find(wear);
+                    if !new {
+                        vitals.heal(SAVOUR);
+                    }
+                    new
+                }
                 Gift::HeartSeed => !std::mem::replace(&mut arms.heart, true),
                 Gift::HeartFruit => {
                     let new = vitals.health_most < HEALTH_LIMIT;
@@ -380,12 +415,13 @@ mod tests {
     #[test]
     fn an_opened_chest_keeps_only_the_seed_that_is_missing() {
         let gear = Gift::Gear(Luck::default().find(1.0));
-        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), gear], open: false };
-        let mut found = Seeds::default();
-        chest.was_opened(found);
+        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Wear::SilkHat), gear], open: false };
+        let mut arms = Arms::hero();
+        arms.outfit.find(Wear::SilkHat);
+        chest.was_opened(&arms);
         assert_eq!((chest.open, chest.holds.as_slice()), (false, &[Gift::Seed(Seed::Ember)][..]));
-        found.toggle(Seed::Ember);
-        chest.was_opened(found);
+        arms.found.toggle(Seed::Ember);
+        chest.was_opened(&arms);
         assert!(chest.open && chest.holds.is_empty());
     }
 }

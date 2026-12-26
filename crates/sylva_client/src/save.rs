@@ -10,6 +10,7 @@ use sylva_sim::{
     fight::Vitals,
     loot::{Chest, HEALTH_LIMIT, Luck, SPARED},
     region::Region,
+    wear::Wear,
 };
 
 /// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
@@ -136,13 +137,16 @@ struct Save {
     /// A heart-seed that waits to be planted, and what grows in the heart-tree.
     heart: bool,
     region: Option<Name>,
+    /// Clothes found, and those that are worn, by their names in `Wear`.
+    clothes: Vec<String>,
+    worn: Vec<String>,
     /// Enemies and stalkers beaten since the last weapon.
     awaited: (u32, u32),
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, awaited: (0, SPARED) }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), worn: Vec::new(), awaited: (0, SPARED) }
     }
 }
 
@@ -159,6 +163,8 @@ impl Save {
             opened: Vec::new(),
             heart: arms.heart,
             region: None,
+            clothes: Wear::ALL.into_iter().filter(|wear| arms.outfit.has(*wear)).map(|wear| format!("{wear:?}")).collect(),
+            worn: Wear::ALL.into_iter().filter(|wear| arms.outfit.wears(*wear)).map(|wear| format!("{wear:?}")).collect(),
             awaited: (0, SPARED),
         }
     }
@@ -175,6 +181,15 @@ impl Save {
         }
         arms.rested = self.rested.map(Tool::gear);
         arms.heart = self.heart;
+        for wear in Wear::ALL {
+            let is_in = |names: &[String]| names.contains(&format!("{wear:?}"));
+            if is_in(&self.clothes) {
+                arms.outfit.find(wear);
+                if arms.outfit.wears(wear) != is_in(&self.worn) {
+                    arms.outfit.change(wear);
+                }
+            }
+        }
         // Everyone has at least a worn one of each.
         for kind in [Weapon::Staff, Weapon::Daggers] {
             if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
@@ -263,7 +278,7 @@ pub fn load(
     save.give(&mut arms, &mut vitals);
     if let Some(place) = place {
         for mut chest in chests.iter_mut().filter(|chest| which(&place, chest).is_some_and(|which| save.opened.contains(&which))) {
-            chest.was_opened(arms.found);
+            chest.was_opened(&arms);
         }
     }
     if let Some(mut luck) = luck {
@@ -321,6 +336,11 @@ mod tests {
         arms.found.toggle(Seed::Bloom);
         arms.seeds.toggle(Seed::Bloom);
         vitals.health_most = 140.0;
+        // One worn, one that waits, and one place left bare.
+        [Wear::SilkHat, Wear::BarkHat, Wear::SilkBoots].into_iter().for_each(|wear| { arms.outfit.find(wear); });
+        arms.outfit.change(Wear::BarkHat);
+        arms.outfit.change(Wear::SilkBoots);
+        let outfit = arms.outfit;
         arms.gear = Gear { kind: Weapon::Daggers, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
         arms.bag = vec![Gear { power: 12, ..Gear::worn(Weapon::Staff) }];
         let gear = arms.gear;
@@ -330,7 +350,7 @@ mod tests {
         let (mut arms, mut vitals) = hero();
         read::<Save>(&file).give(&mut arms, &mut vitals);
         assert_eq!(Save::of(&arms, &vitals), save);
-        assert_eq!(vitals.health, 140.0);
+        assert_eq!((vitals.health, arms.outfit), (140.0, outfit));
         assert_eq!((arms.gear, arms.bag[0].power, arms.bag.len()), (gear, 12, 1));
         fs::remove_dir_all(folder).unwrap();
     }
@@ -416,7 +436,7 @@ mod tests {
         let world = first.world_mut();
         world.query::<&mut Chest>().iter_mut(world).for_each(|mut chest| chest.open = true);
         first.update();
-        // Each still holds a seed that was not taken.
+        // Each still holds a seed and a piece of clothing that were not taken.
         assert_eq!(open(&mut game()), [false, false, false]);
         let mut third = game();
         third.world_mut().resource_mut::<Luck>().resume((12, 3));
@@ -424,6 +444,7 @@ mod tests {
         let world = third.world_mut();
         let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
         [Seed::Ember, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.found.toggle(seed));
+        [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].into_iter().for_each(|wear| { arms.outfit.find(wear); });
         third.update();
         let mut fourth = game();
         assert_eq!(open(&mut fourth), [true, true, true]);

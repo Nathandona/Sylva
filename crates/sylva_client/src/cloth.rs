@@ -3,6 +3,7 @@
 //! outside the simulation.
 
 use crate::{
+    clothes,
     hero::Hero,
     look::{Ink, InkMaterial},
     meshing::mesh_of,
@@ -18,6 +19,7 @@ use bevy::{
     prelude::*,
 };
 use std::f32::consts::{PI, TAU};
+use sylva_sim::{arms::Arms, wear::{Spot, Wear}};
 
 const COLUMNS: usize = 7;
 const ROWS: usize = 7;
@@ -39,6 +41,9 @@ pub struct Cloak {
     speed: Vec<Vec3>,
     joints: Vec<Entity>,
     left_over: f32,
+    /// The one that is drawn, and what it is drawn on.
+    wears: Option<Wear>,
+    sheet: Entity,
 }
 
 fn index(row: usize, column: usize) -> usize {
@@ -49,6 +54,10 @@ fn index(row: usize, column: usize) -> usize {
 fn rest(row: usize, column: usize) -> Vec3 {
     let turn = -WRAP + (PI + 2.0 * WRAP) * column as f32 / (COLUMNS - 1) as f32;
     wanderer::cloak_surface(turn, SEAM + (CLOAK_LENGTH - SEAM) * row as f32 / (ROWS - 1) as f32)
+}
+
+fn net() -> Vec<Vec3> {
+    (0..ROWS * COLUMNS).map(|i| rest(i / COLUMNS, i % COLUMNS)).collect()
 }
 
 /// Ties each vertex to the four points of the net around it.
@@ -77,30 +86,58 @@ pub fn dress(
     mut poses: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
     for hero in &heroes {
-        let shape = wanderer::cloak();
+        let shape = clothes::cloak(None);
         let mut mesh = mesh_of(&shape);
         tie(&mut mesh);
-        let net: Vec<Vec3> = (0..ROWS * COLUMNS).map(|i| rest(i / COLUMNS, i % COLUMNS)).collect();
+        let net = net();
         let bind: Vec<Mat4> = net.iter().map(|p| Mat4::from_translation(-*p)).collect();
         // Each joint keeps the bits of cloth around it.
         let joints: Vec<Entity> = Crumbs::shared(&shape, &net)
             .into_iter()
             .map(|crumbs| commands.spawn((crumbs, Transform::default(), ChildOf(hero))).id())
             .collect();
-        commands.spawn((
+        let sheet = commands.spawn((
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d::<InkMaterial>(ink.0.clone()),
             SkinnedMesh { inverse_bindposes: poses.add(SkinnedMeshInverseBindposes::from(bind)), joints: joints.clone() },
             // Its box does not follow the cloth.
             NoFrustumCulling,
             ChildOf(hero),
-        ));
+        )).id();
         commands.entity(hero).insert(Cloak {
             at: vec![Vec3::INFINITY; net.len()],
             speed: vec![Vec3::ZERO; net.len()],
             joints,
             left_over: 0.0,
+            wears: None,
+            sheet,
         });
+    }
+}
+
+/// Another cloak on the same net.
+pub fn redress(
+    mut heroes: Query<(&Arms, &mut Cloak), Changed<Arms>>,
+    mut sheets: Query<&mut Mesh3d>,
+    mut joints: Query<&mut Crumbs>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (arms, mut cloak) in &mut heroes {
+        let wears = arms.outfit.at(Spot::Cloak);
+        if cloak.wears == wears {
+            continue;
+        }
+        let Ok(mut drawn) = sheets.get_mut(cloak.sheet) else { continue };
+        cloak.wears = wears;
+        let shape = clothes::cloak(wears);
+        let mut mesh = mesh_of(&shape);
+        tie(&mut mesh);
+        drawn.0 = meshes.add(mesh);
+        for (joint, crumbs) in cloak.joints.iter().zip(Crumbs::shared(&shape, &net())) {
+            if let Ok(mut old) = joints.get_mut(*joint) {
+                *old = crumbs;
+            }
+        }
     }
 }
 

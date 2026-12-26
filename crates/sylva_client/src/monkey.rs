@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::Arms, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::GROWS};
+use sylva_sim::{Body, Intent, Place, Player, arms::Arms, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::GROWS, wear::Wear};
 use sylva_worldgen::noise::hash;
 
 const TICKS: i32 = 60 * 60;
@@ -86,6 +86,7 @@ fn press(
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
     if tick == TICKS / 4 {
         arms.heart = true;
+        Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(wear); });
         GROWS.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
     }
     if arms.heart && tick % 400 == 60 {
@@ -95,6 +96,10 @@ fn press(
         **body = Body::new(place.0.heart_tree + Vec3::Z * 2.0);
         intent.grow = Some(GROWS[seed as usize % 2]);
         println!("monkey {seed}: plants {:?}", GROWS[seed as usize % 2]);
+    }
+    // Changes clothes all the time.
+    if dice(95) < 0.01 {
+        intent.wear = Wear::ALL.get((dice(96) * Wear::ALL.len() as f32) as usize).copied();
     }
     let mut news = 0;
     for (foe, _, mut vitals) in &mut foes {

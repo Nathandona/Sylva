@@ -1,6 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, shin, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
@@ -8,6 +8,7 @@ use sylva_sim::{
     arms::{Arms, Attack, Gear, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
     movement::ROLL_TIME,
+    wear::{Outfit, Spot},
 };
 
 pub struct HeroPlugin;
@@ -15,7 +16,7 @@ pub struct HeroPlugin;
 impl Plugin for HeroPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(Update, (cloth::dress, rearm, animate, cloth::flow).chain().after(SimSystems));
+            .add_systems(Update, (cloth::dress, cloth::redress, rearm, reclothe, animate, cloth::flow).chain().after(SimSystems));
     }
 }
 
@@ -50,6 +51,8 @@ pub struct Hero {
     pub pair: f32,
     /// The weapon as it is drawn.
     holds: Option<Gear>,
+    /// The clothes as they are drawn.
+    wears: Outfit,
 }
 
 /// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
@@ -180,12 +183,12 @@ fn spawn(
         (Limb::Torso, torso()),
         (Limb::LeftThigh, thigh()),
         (Limb::RightThigh, thigh()),
-        (Limb::LeftShin, shin()),
-        (Limb::RightShin, shin()),
+        (Limb::LeftShin, clothes::shin(None)),
+        (Limb::RightShin, clothes::shin(None)),
         (Limb::LeftArm, arm(0.45)),
         (Limb::RightArm, arm(0.0)),
         (Limb::Scarf, scarf()),
-        (Limb::Head, head()),
+        (Limb::Head, head(None)),
         (Limb::Staff, staff(&Gear::worn(Weapon::Staff))),
         (Limb::RightBlade, dagger(&Gear::worn(Weapon::Daggers))),
         (Limb::LeftBlade, dagger(&Gear::worn(Weapon::Daggers))),
@@ -194,7 +197,7 @@ fn spawn(
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default() },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
@@ -239,6 +242,31 @@ fn rearm(
             if held {
                 (mesh.0, *pieces) = (new.clone(), crumbs.clone());
             }
+        }
+    }
+}
+
+/// Changes the hat and the boots. The cloak is in `cloth.rs`.
+fn reclothe(
+    mut heroes: Query<(&Arms, &mut Hero, &Children), Changed<Arms>>,
+    mut limbs: Query<(&Limb, &mut Mesh3d, &mut Crumbs)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (arms, mut hero, children) in &mut heroes {
+        let worn = |outfit: &Outfit| (outfit.at(Spot::Hat), outfit.at(Spot::Boots));
+        let ((hat, boots), old) = (worn(&arms.outfit), worn(&hero.wears));
+        if (hat, boots) == old {
+            continue;
+        }
+        hero.wears = arms.outfit;
+        for child in children.iter() {
+            let Ok((limb, mut mesh, mut pieces)) = limbs.get_mut(child) else { continue };
+            let shape = match limb {
+                Limb::Head if hat != old.0 => head(hat),
+                Limb::LeftShin | Limb::RightShin if boots != old.1 => clothes::shin(boots),
+                _ => continue,
+            };
+            (mesh.0, *pieces) = (meshes.add(mesh_of(&shape)), Crumbs::of(&shape));
         }
     }
 }

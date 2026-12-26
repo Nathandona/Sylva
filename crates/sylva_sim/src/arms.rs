@@ -3,6 +3,7 @@
 //! To add a weapon: a `Weapon`, its line in `Weapon::attack`, and a `Blow` for each new `Attack`.
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
 
+use crate::wear::Outfit;
 use bevy_ecs::prelude::*;
 use std::f32::consts::PI;
 
@@ -37,7 +38,7 @@ pub enum Seed {
 }
 
 /// What planting a seed in the world adds to it.
-pub const DEEPER: f32 = 1.5;
+pub const DEEPER: f32 = 1.25;
 
 impl Seed {
     pub const ALL: [Seed; 4] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember];
@@ -139,13 +140,14 @@ pub struct Arms {
     pub found: Seeds,
     /// Carries a heart-seed, which waits to be planted in a heart-tree.
     pub heart: bool,
+    pub outfit: Outfit,
     /// When each was planted, compared to the others.
     planted: [u32; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, outfit: Outfit::default(), planted: default_order() }
     }
 
     /// What a hero sets out with.

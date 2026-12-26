@@ -6,6 +6,7 @@ mod capture;
 mod cast;
 mod chest;
 mod cloth;
+mod clothes;
 mod effects;
 mod gifts;
 mod grown;
@@ -58,7 +59,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try wild|frost|bloom | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try wild|frost|bloom|armor | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,

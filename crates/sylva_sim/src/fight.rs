@@ -5,6 +5,7 @@ use crate::{
     arms::{Arms, Attack, Knack, Seed, Seeds, Shape},
     magic,
     movement::{ROLL_TIME, heading, turn_towards},
+    wear::{LIGHT_FOOTED, OPENING, Outfit, RIME_HOLDS, Wear},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -106,6 +107,11 @@ pub struct Fighter {
     wants_blow: Option<bool>,
     wants_roll: bool,
     patience: f32,
+    /// What they wear, as of this tick.
+    wears: Outfit,
+    /// Seconds left in which an attack still follows a roll, and how hard the current one hits.
+    opening: f32,
+    pub(crate) force: f32,
 }
 
 impl Fighter {
@@ -136,6 +142,9 @@ impl Fighter {
             wants_blow: None,
             wants_roll: false,
             patience: 0.0,
+            wears: Outfit::default(),
+            opening: 0.0,
+            force: 1.0,
         }
     }
 
@@ -199,6 +208,8 @@ pub struct Vitals {
     pub down: f32,
     /// Seconds left of the return from death. Nothing can be done or suffered meanwhile.
     pub arriving: f32,
+    /// How much any healing gives, compared to the usual.
+    drinks: f32,
     returns_to: Vec3,
     returns_after: f32,
 }
@@ -214,6 +225,7 @@ impl Vitals {
             calm: 100.0,
             down: 0.0,
             arriving: 0.0,
+            drinks: 1.0,
             returns_to,
             returns_after,
         }
@@ -232,7 +244,7 @@ impl Vitals {
     }
 
     pub(crate) fn heal(&mut self, health: f32) {
-        self.health = (self.health + health).min(self.health_most);
+        self.health = (self.health + health * self.drinks).min(self.health_most);
     }
 
     fn spend(&mut self, effort: f32) {
@@ -305,11 +317,12 @@ impl Wound {
         let behind = self.attack.is_dagger() && from_behind(body, towards);
         let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
-        vitals.health = (vitals.health - self.damage * reaped * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
+        vitals.health = (vitals.health - self.damage * fighter.wears.feels() * reaped * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
         vitals.calm = 0.0;
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
-        let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble));
+        let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble))
+            || fighter.wears.wears(Wear::BarkHat) && fighter.swing.is_some();
         let breaks = blow.breaks && !(fighter.tough && fighter.firm > 0.0);
         if deadly || breaks || (blow.staggers && !stands_firm) {
             fighter.flinch = FLINCH;
@@ -319,6 +332,7 @@ impl Wound {
         } else {
             body.shove = towards * blow.shove * if fighter.tough { 0.05 } else if stands_firm { 0.3 } else { 1.0 };
         }
+        body.shove *= fighter.wears.thrown();
         if self.seeds.has(Seed::Frost) {
             let depth = self.seeds.depth(Seed::Frost);
             fighter.chill = if fighter.side == Side::Heroes { HERO_CHILL } else { CHILL * depth };
@@ -367,12 +381,15 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             continue;
         }
         let (intent, fighter) = (&mut *intent, &mut *fighter);
-        for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed] {
+        for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed, &mut fighter.opening] {
             *timer = (*timer - dt).max(0.0);
         }
         // Cold slows everything, the attack included.
-        body.pace = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
-        let slowed = dt * (0.5 + 0.5 * body.pace) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
+        let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
+        let wears = arms.outfit;
+        (fighter.wears, vitals.drinks) = (wears, wears.drinks());
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace(), wears.rolls(), wears.wears(Wear::BarkBoots));
+        let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
         vitals.calm += dt;
         vitals.arriving = (vitals.arriving - dt).max(0.0);
@@ -385,10 +402,11 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             continue;
         }
         if vitals.rested > 0.5 {
-            vitals.stamina = (vitals.stamina + 40.0 * dt).min(vitals.stamina_most);
+            vitals.stamina = (vitals.stamina + 40.0 * wears.breath() * dt).min(vitals.stamina_most);
         }
         // Wounds close once left in peace.
-        if vitals.calm > if fighter.side == Side::Heroes { 6.0 } else { 12.0 } {
+        let closes = if fighter.side == Side::Heroes { wears.closes() } else { Some(12.0) };
+        if closes.is_some_and(|closes| vitals.calm > closes) {
             vitals.health = (vitals.health + 7.0 * dt).min(vitals.health_most);
         }
 
@@ -455,7 +473,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         }
 
         if fighter.wants_roll && may_roll && body.can_roll() && vitals.stamina > TIRED {
-            vitals.spend(20.0);
+            vitals.spend(20.0 * wears.rolls_for());
+            fighter.opening = ROLL_TIME + OPENING;
             fighter.swing = None;
             fighter.wants_roll = false;
             intent.roll = true;
@@ -491,7 +510,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
             fighter.target = target.map(|(foe, ..)| foe);
             fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
-            vitals.spend(blow.stamina * if arms.gear.knack == Some(Knack::Breath) { 0.5 } else { 1.0 });
+            vitals.spend(blow.stamina * if arms.gear.knack == Some(Knack::Breath) { 0.5 } else { 1.0 } * wears.effort(heavy));
+            fighter.force = wears.hits(fighter.opening > 0.0);
+            fighter.opening = 0.0;
             fighter.swing = Some(attack);
             fighter.since = 0.0;
             fighter.charge = 0.0;
@@ -538,7 +559,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         body.driven = fighter.swing.map(|attack| {
             let blow = attack.blow();
             // Casting does not stop the feet.
-            let wanted = intent.walk.clamp_length_max(1.0) * WALK * blow.glide * body.pace;
+            let glide = if wears.wears(Wear::SilkBoots) { LIGHT_FOOTED } else { blow.glide };
+            let wanted = intent.walk.clamp_length_max(1.0) * WALK * glide * body.pace;
             let glide = |body: &Body, rate: f32| wanted + (body.velocity.xz() - wanted) * (-rate * dt).exp();
             if fighter.since < blow.windup {
                 // A foe follows its prey at first, then commits: that is the time to dodge.
@@ -584,7 +606,7 @@ pub fn strike(
         let Ok(arms) = arms.get(by) else { continue };
         let seeds = arms.seeds;
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge, arms.might(), arms.gear.knack));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack));
         } else if !fighter.released {
             magic::cast(&mut commands, by, &body, &fighter, arms, attack);
         }
@@ -596,7 +618,7 @@ pub fn strike(
 
     for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge, might, knack) in blows {
         let blow = attack.blow();
-        let (mut landed, mut healed) = (Vec::new(), 0.0);
+        let (mut landed, mut healed, mut frozen) = (Vec::new(), 0.0, false);
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let gap = body.at - from;
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
@@ -621,6 +643,7 @@ pub fn strike(
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            frozen |= fighter.wears.wears(Wear::RimeCloak);
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(magic::Blast::new(by, side, seeds, body.at, damage));
             }
@@ -631,6 +654,12 @@ pub fn strike(
             body.freeze = blow.freeze;
             fighter.struck.extend(landed);
             vitals.heal(healed);
+            if frozen {
+                fighter.chill = CHILL;
+                if !fighter.tough {
+                    fighter.held = RIME_HOLDS;
+                }
+            }
         }
     }
 }

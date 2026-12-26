@@ -2,6 +2,7 @@
 //! light, and bursts when picked up. The colour of the light says how rare it is.
 
 use crate::{
+    clothes,
     grown::heart_seed,
     effects::{Chip, Chips, streak},
     look::Ink,
@@ -92,6 +93,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, s
             Gift::HeartFruit => shapes.fruit.clone(),
             Gift::HeartSeed => shapes.heart.clone(),
             Gift::Gear(gear) => meshes.add(mesh_of(&shown(&gear))),
+            Gift::Wear(wear) => meshes.add(mesh_of(&clothes::shown(wear))),
         };
         if let Some((_, ring)) = shapes.rings.iter().find(|(mat, _)| *mat == light(fallen.gift)) {
             commands.spawn((Ring(entity), Mesh3d(ring.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
@@ -140,7 +142,7 @@ fn beam(gift: Gift) -> Option<(i32, f32)> {
             Rank::Fine => Some((3, 0.7)),
             Rank::Rare => Some((1, 1.9)),
         },
-        Gift::HeartFruit => Some((1, 1.9)),
+        Gift::HeartFruit | Gift::Wear(_) => Some((1, 1.9)),
         Gift::HeartSeed => Some((1, 3.2)),
         Gift::Seed(_) => Some((3, 0.9)),
     }
@@ -195,6 +197,9 @@ fn float(
             drawn.translation.y += 0.15;
             drawn.rotation *= Quat::from_rotation_z(-0.45);
             drawn.scale *= if gear.kind == sylva_sim::arms::Weapon::Staff { 0.7 } else { 1.0 };
+        }
+        if let Gift::Wear(_) = fallen.gift {
+            drawn.scale *= 0.75;
         }
         if sparks {
             *count = (*count + 1) % 100_000;

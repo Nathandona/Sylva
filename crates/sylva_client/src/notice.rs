@@ -16,6 +16,7 @@ use sylva_sim::{
     arms::{Arms, Gear, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::{Planted, Region},
+    wear::Wear,
 };
 use sylva_worldgen::Mat;
 
@@ -32,6 +33,7 @@ pub enum Notice {
     Seed(Seed),
     Gear(Gear),
     Fruit,
+    Wear(Wear),
     HeartSeed,
     /// What the region was just planted with.
     Grown(Seed),
@@ -80,6 +82,7 @@ fn listen(
                 Notice::Gear(gear)
             }
             Gift::HeartFruit => Notice::Fruit,
+            Gift::Wear(wear) => Notice::Wear(wear),
             Gift::HeartSeed => Notice::HeartSeed,
         });
     }
@@ -133,6 +136,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
             ("Heart-fruit".into(), "You have more health, for good.".into(), String::new())
         }
+        Notice::Wear(wear) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 20.0, What::Wear(wear, 42.0));
+            let help = if arms.outfit.wears(wear) { format!("You wear {}.", words::it(wear)) } else { format!("{bag}, then Clothes.") };
+            (words::wear(wear).into(), words::trade(wear).join(" "), help)
+        }
         Notice::HeartSeed => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::HeartSeed(44.0));
             ("Heart-seed".into(), "Plant it in the great tree with the round gate, and choose what this forest becomes.".into(), String::new())
@@ -140,7 +148,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Grown(seed) => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
             let name = words::seed(seed);
-            (format!("{name} grows in the heart-tree"), format!("Your {name} seed is stronger for good, in every weapon. Beware: the enemies here have changed too."), String::new())
+            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed)), String::new())
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
@@ -215,6 +223,7 @@ mod tests {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind })));
         }
         all.extend(Seed::ALL.map(Notice::Seed));
+        all.extend(Wear::ALL.map(Notice::Wear));
         for kind in [Weapon::Staff, Weapon::Daggers] {
             arms.gear.kind = kind;
             for notice in &all {

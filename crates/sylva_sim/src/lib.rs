@@ -9,6 +9,7 @@ pub mod loot;
 pub mod magic;
 pub mod movement;
 pub mod region;
+pub mod wear;
 
 use bevy_app::{App, FixedUpdate, Plugin, Startup};
 use bevy_ecs::prelude::*;
@@ -75,6 +76,8 @@ pub struct Intent {
     /// Hold a weapon of the bag, or put it down.
     pub hold: Option<usize>,
     pub toss: Option<usize>,
+    /// Clothes to put on, or to take off.
+    pub wear: Option<wear::Wear>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.
@@ -122,6 +125,9 @@ pub struct Body {
     pub freeze: f32,
     /// Share of the usual speed, less when cold.
     pub pace: f32,
+    /// How far a roll goes, compared to a usual one, and whether feet hold on ice: see `wear.rs`.
+    pub rolls: f32,
+    pub rooted: bool,
 }
 
 impl Body {
@@ -140,6 +146,8 @@ impl Body {
             shove: Vec2::ZERO,
             freeze: 0.0,
             pace: 1.0,
+            rolls: 1.0,
+            rooted: false,
         }
     }
 

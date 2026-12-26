@@ -20,6 +20,7 @@ use sylva_sim::{
     fight::Vitals,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
     region::{GROWS, Region},
+    wear::Wear,
 };
 use sylva_worldgen::Mat;
 
@@ -36,6 +37,8 @@ impl Plugin for MenuPlugin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Bag,
+    /// Hats, cloaks and boots.
+    Clothes,
     /// What the heart-tree keeps: weapons of the other kinds.
     Tree,
     /// What the heart-seed becomes.
@@ -97,6 +100,7 @@ enum Act {
     Quit,
     Hold(usize),
     Plant(Seed),
+    Wear(Wear),
     /// Picks what the heart-seed becomes, then plants it.
     Choose(Seed),
     Grow(Seed),
@@ -224,11 +228,21 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
             inventory(&mut out, menu, seen, tree, left, top - 18.0);
-            // The last button, so that the others keep their numbers.
+            // The last buttons, so that the others keep their numbers.
+            if !tree {
+                button(&mut out, Vec2::new(WIDE / 2.0 - if seen.at_root { 185.0 } else { 108.0 }, top + 5.0), Vec2::new(60.0, 17.0), "Clothes", Act::Go(Page::Clothes));
+            }
             if seen.at_root {
                 let (name, other) = if tree { ("Bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
                 button(&mut out, Vec2::new(WIDE / 2.0 - 115.0, top + 5.0), Vec2::new(72.0, 17.0), name, Act::Go(other));
             }
+        }
+        Page::Clothes => {
+            out.text(left, top, 2.0, Mat::Ink, "Clothes");
+            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
+            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            wardrobe(&mut out, menu, seen, left, top - 18.0);
+            button(&mut out, Vec2::new(WIDE / 2.0 - 108.0, top + 5.0), Vec2::new(60.0, 17.0), "Bag", Act::Go(Page::Bag));
         }
         Page::Grow => {
             out.text(left, top, 2.0, Mat::Ink, "What will this forest become?");
@@ -251,7 +265,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 let mut y = y - 52.0;
                 for (name, says) in words::region(seed) {
                     out.text(x, y, 1.0, Mat::BarkDark, name);
-                    y = out.wrapped(x, y - 11.0, wide, Mat::Ink, says) - 3.0;
+                    y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &says) - 3.0;
                 }
             }
             let low = -TALL / 2.0 + 27.0;
@@ -432,11 +446,57 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
         y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, kind)) - 6.0;
     }
     if arms.seeds.is_deep(seed) {
-        y = out.wrapped(x, y, wide, Mat::BarkDark, "Stronger: it grows in a heart-tree.") - 6.0;
+        out.text(x, y, 1.0, Mat::BarkDark, "Grows in a heart-tree");
+        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed)) - 6.0;
     }
     let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
     let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
     out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time."));
+}
+
+/// A row for hats, one for cloaks, one for boots. On the right, what the chosen one gives and takes.
+fn wardrobe(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, left: f32, top: f32) {
+    let outfit = &seen.arms.outfit;
+    let mut column = [0; 3];
+    for wear in Wear::ALL {
+        let row = wear.spot() as usize;
+        let at = Vec2::new(left + 26.0 + column[row] as f32 * 56.0, top - 28.0 - row as f32 * 62.0);
+        column[row] += 1;
+        let found = outfit.has(wear);
+        cell(out, at, Vec2::new(52.0, 56.0), if outfit.wears(wear) { Mat::Ochre } else { Mat::Earth }, if found { Act::Wear(wear) } else { Act::Look });
+        out.add(at.x, at.y + if outfit.wears(wear) { 4.0 } else { 0.0 }, 11.0, if found { What::Folded(wear, 38.0) } else { What::Unworn(wear, 38.0) });
+        if outfit.wears(wear) {
+            out.add(at.x - letters::width("Worn") as f32 / 2.0, at.y - 23.0, 15.0, What::Text("Worn".into(), 1.0, Mat::Ink));
+        }
+    }
+    let (x, wide) = (left + 244.0, WIDE - 44.0 - 244.0);
+    out.add(x - 12.0, top - 94.0, 6.5, What::Slab(Vec2::new(1.0, 184.0), Mat::Earth));
+    let y = top - 13.0;
+    let Some(wear) = menu.focus.checked_sub(1).and_then(|i| Wear::ALL.get(i).copied()) else {
+        let y = out.wrapped(x, y, wide, Mat::Ink, "Every piece gives you something, and costs you something.") - 6.0;
+        out.wrapped(x, y, wide, Mat::BarkDark, "Wear what you want with any weapon, and mix the pieces.");
+        return;
+    };
+    if !outfit.has(wear) {
+        out.add(x + wide - 24.0, y - 18.0, 18.0, What::Unworn(wear, 44.0));
+        out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
+        out.wrapped(x, y - 56.0, wide, Mat::BarkDark, words::where_worn(wear));
+        return;
+    }
+    out.add(x + wide - 24.0, y - 18.0, 20.0, What::Wear(wear, 44.0));
+    out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
+    out.text(x, y - 13.0, 1.0, Mat::BarkDark, if outfit.wears(wear) { "Worn" } else { "Not worn" });
+    let mut y = y - 50.0;
+    let [gives, costs] = words::trade(wear);
+    for (name, says) in [("You gain", gives), ("You lose", costs)] {
+        out.text(x, y, 1.0, Mat::BarkDark, name);
+        y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &says) - 3.0;
+    }
+    if let Some(other) = outfit.at(wear.spot()).filter(|other| *other != wear) {
+        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Takes the place of your {}.", words::wear(other).to_lowercase())) - 3.0;
+    }
+    let does = format!("Click to {} {} {}.", if outfit.wears(wear) { "take" } else { "put" }, words::it(wear), if outfit.wears(wear) { "off" } else { "on" });
+    out.wrapped(x, y, wide, Mat::BarkDark, if seen.may_take { &does } else { "Not in the middle of a fight." });
 }
 
 /// The closest button in a direction.
@@ -525,9 +585,10 @@ fn steer(
         Some(page) if escape => menu.go(match page {
             Page::Settings => Some(Page::Pause),
             Page::Keys => Some(Page::Settings),
+            Page::Clothes => Some(Page::Bag),
             _ => None,
         }),
-        Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
+        Some(Page::Bag | Page::Clothes | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(page) => {
             let ways = [(KeyCode::ArrowUp, Vec2::Y), (KeyCode::ArrowDown, Vec2::NEG_Y), (KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X)];
             let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
@@ -569,7 +630,7 @@ fn steer(
         }
     }
     moved.clear();
-    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Hold(_))));
+    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Hold(_) | Act::Wear(_))));
 
     match chosen {
         None | Some(Act::Look) => {}
@@ -577,6 +638,7 @@ fn steer(
             menu.go(Some(page));
             menu.focus = match page {
                 Page::Bag => HAND,
+                Page::Clothes => 1,
                 Page::Tree => HAND + 1 + Seed::ALL.len(),
                 _ => 0,
             };
@@ -590,6 +652,8 @@ fn steer(
         }
         Some(Act::Hold(_)) => {}
         Some(Act::Plant(seed)) => own(&mut heroes, |intent| intent.plant = Some(seed)),
+        // The board stays: there are three places to fill.
+        Some(Act::Wear(wear)) => own(&mut heroes, |intent| intent.wear = Some(wear)),
         // On to the button that plants it.
         Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + GROWS.len()),
         Some(Act::Grow(seed)) => {
@@ -763,7 +827,7 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some());
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.wear.is_some() || intent.grow.is_some());
     let waits = menu.is_open() && !asked;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
@@ -781,10 +845,12 @@ mod tests {
         GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5)).collect();
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Pause, Page::Settings, Page::Keys] {
-            for focus in 0..18 {
+        Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(wear); });
+        let bare = Arms::hero();
+        for page in [Page::Bag, Page::Clothes, Page::Tree, Page::Grow, Page::Pause, Page::Settings, Page::Keys] {
+            for (focus, arms) in (0..18).flat_map(|focus| [(focus, &arms), (focus, &bare)]) {
                 let menu = Menu { page: Some(page), focus, sure: (focus > 9).then_some(Seed::Frost), ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
                 for (at, what) in &sheet.things {
                     let (from, to) = match what {
                         What::Text(text, size, _) => (at.x, at.x + letters::width(text) as f32 * size),

@@ -45,17 +45,20 @@ In order. Each step should be playable before the next one starts.
 ### 4. Test the hook: plant a seed in the world
 - [x] Concept images of the clearing planted with Frost and with Bloom (`~/Pictures/sylva-directions/planted`)
 - [x] The elder leaves a heart-seed as long as the region is wild. F at the heart-tree plants it, and the player chooses Frost or Bloom, if found (`region.rs` in the simulation)
-- [x] What the player gains: that seed is stronger for good, in every weapon (half as much again, `DEEPER` in `arms.rs`)
+- [x] What the player gains: that seed is stronger for good, in every weapon (25% more, `DEEPER` in `arms.rs`, written on the boards)
 - [x] The clearing changes around the hero: a wave of colour (`old_forest_frost.ron`, `old_forest_bloom.ron`, `grown.rs`), ice crystals or great lotuses, and one rule each. Frost: the stream is ice, and everyone slides on it. Bloom: lotuses heal whoever stands in them, enemies too, until they are empty
 - [x] The price: with Frost, enemies slow whom they hit. With Bloom, a hit on a hero heals the enemies around
-- [ ] Weapons, then armor, that only a planted region gives (with step 5)
-- [ ] Playtest (`cargo run -- --try wild`, `frost` or `bloom`, nothing is saved), then keep it as the heart of the game or drop it
+- [x] Armor that only a planted region gives: the rime cloak and the lotus hat, left by the elder once something grows
+- [ ] Weapons that only a planted region gives
+- [x] Playtest: Nathan likes it, it stays as the heart of the game
+- [ ] With a second region: the same seed planted again adds less each time (for example 25%, then 15%, then 10%)
 
 ### 5. Armor
-- [ ] Settle the numbers of the three styles (see the plan for the classes), one at a time in the test zone
-- [ ] Three pieces, hat, cloak and boots, each one seen on the hero. The sapling stays on every hat: it is the emblem of the game
-- [ ] Places for them in the bag, what they do and cost in plain words, a comparison with what is worn
-- [ ] Found like weapons: seldom on ordinary enemies, more on elites, guardians and in chests
+- [x] First numbers for the three styles, at the top of `wear.rs`
+- [x] Three pieces, hat, cloak and boots, each one seen on the hero (`clothes.rs`). The sapling stays on every hat: it is the emblem of the game
+- [x] A page of the bag for them, with what they give and cost in plain words, and what they take the place of
+- [x] One in each chest. Otherwise half of the weapons that would be left are clothes instead, as long as one is missing, so there are no more drops than before
+- [ ] Playtest each style (`cargo run -- --try armor` gives every piece and saves nothing), then settle the numbers
 - [ ] Balance again with a fresh save: armor makes the game easier, so enemies have to answer (several at once, answers to a repeated attack)
 - [ ] Playtest
 
@@ -117,7 +120,15 @@ Decided on 2026-12-26 unless marked as open.
 | Ember | Shots and roots explode | Third cut and kills set off a blast | Charge leaves fire |
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
-- **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each one changes how the hero plays and has a real cost, so none is simply the best. No lists of small percentages. First ideas, numbers open: a robe (stamina comes back faster, more damage taken), leather (a longer roll and a stronger blow right after it, little protection), bark plate (blows do not interrupt, but slower and a shorter roll).
+- **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each piece gives one thing and costs one thing, so none is simply the best. A piece is found once and stays, like a seed, and is changed anywhere 4 seconds after the last blow. No power numbers and no ranks. Without any, the hero wears a traveller's clothes, which do nothing.
+
+| | Hat | Cloak | Boots |
+|---|---|---|---|
+| Silk, to cast (each: blows hurt 15% more) | Stamina back 50% faster | Heavy attacks cost 40% less stamina | Attacking does not slow the steps |
+| Leather, to roll | 50% more damage right after a roll, 15% less otherwise | Rolls cost half, wounds close later | Rolls 30% further, thrown twice as far |
+| Bark, to stand | Attacks are not interrupted, stamina back 30% slower | Blows hurt 25% less, 12% slower | Not pushed, no sliding on ice, rolls 25% shorter |
+| Planted region | Lotus (Bloom): healing gives 50% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes, blows hurt 15% more | |
+
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.

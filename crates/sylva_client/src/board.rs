@@ -3,6 +3,7 @@
 //! is always 360 points high, and a board is only built again when its sheet changes.
 
 use crate::{
+    clothes,
     effects::Chips,
     grown::heart_seed,
     hud::view_size,
@@ -13,7 +14,7 @@ use crate::{
     wanderer::shown,
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
-use sylva_sim::arms::{Gear, Seed};
+use sylva_sim::{arms::{Gear, Seed}, wear::Wear};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct BoardPlugin;
@@ -58,6 +59,10 @@ pub enum What {
     HeartSeed(f32),
     /// The same at a slant, and still: to fill a cell of the bag.
     Item(Gear, f32),
+    /// Something to wear, that turns, still in its cell, or only its outline.
+    Wear(Wear, f32),
+    Folded(Wear, f32),
+    Unworn(Wear, f32),
     /// The wood itself, around its middle.
     Wood(Vec2),
 }
@@ -184,6 +189,15 @@ fn wood(size: Vec2) -> Assembly {
     out
 }
 
+/// Only where something is, seen from the front.
+fn outline(mut shape: Assembly) -> Assembly {
+    for part in &mut shape.parts {
+        let model = &part.model;
+        part.model = VoxelModel::from_fn(model.size, |p| (p.z == model.size.z / 2 && (0..model.size.z).any(|z| model.get(p.with_z(z)) != 0)).then_some(Mat::Earth));
+    }
+    shape
+}
+
 /// Hangs the sheet under `root`, in place of what was there. Objects that are not in `old` pop in.
 #[allow(clippy::too_many_arguments)]
 pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Option<&Sheet<A>>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &Handle<HudMaterial>) {
@@ -224,14 +238,20 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
             }
             What::Shade(seed, high) => {
                 place.scale = Vec3::splat(high / 21.0);
-                cut(format!("shade {seed:?}"), &|| {
-                    let mut shape = seed_shape(*seed, 1.0);
-                    for part in &mut shape.parts {
-                        let model = &part.model;
-                        part.model = VoxelModel::from_fn(model.size, |p| (p.z == model.size.z / 2 && (0..model.size.z).any(|z| model.get(p.with_z(z)) != 0)).then_some(Mat::Earth));
-                    }
-                    shape
-                })
+                cut(format!("shade {seed:?}"), &|| outline(seed_shape(*seed, 1.0)))
+            }
+            What::Wear(wear, high) => {
+                place.scale = Vec3::splat(*high);
+                turns = Some(Turns(Quat::from_rotation_x(0.2)));
+                cut(format!("wear {wear:?}"), &|| clothes::shown(*wear))
+            }
+            What::Folded(wear, high) => {
+                place.scale = Vec3::new(1.0, 1.0, 0.2) * *high;
+                cut(format!("wear {wear:?}"), &|| clothes::shown(*wear))
+            }
+            What::Unworn(wear, high) => {
+                place.scale = Vec3::new(1.0, 1.0, 0.05) * *high;
+                cut(format!("unworn {wear:?}"), &|| outline(clothes::shown(*wear)))
             }
             What::Item(gear, high) => {
                 let staff = gear.kind == sylva_sim::arms::Weapon::Staff;
@@ -252,7 +272,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
         if let Some(turns) = turns {
             thing.insert(turns);
         }
-        if matches!(what, What::Item(..) | What::Gear(..) | What::Seed(..) | What::Kept(..)) {
+        if matches!(what, What::Item(..) | What::Gear(..) | What::Seed(..) | What::Kept(..) | What::Wear(..)) {
             if old.is_some_and(|old| !old.things.iter().any(|(was, other)| was == at && other == what)) {
                 thing.insert((Pops { size: place.scale, age: 0.0 }, place.with_scale(place.scale * 0.8)));
             }
