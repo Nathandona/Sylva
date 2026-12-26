@@ -38,7 +38,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
 - [x] Tips that teach the keys one at a time, when they are of use (`tips.rs`). They can be shown again from the settings
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
-- [ ] When the clearing stops being a test zone: chests stay open once opened (they fill up again at each start), Ember leaves the first chest for an enemy or a place of its own, and the root moves back
+- [ ] When the clearing stops being a test zone: Ember leaves the first chest for an enemy or a place of its own, and the root moves back
 
 ### 4. Test the hook: plant a seed in the world
 - [ ] Concept images of the clearing planted with Frost and with Bloom
@@ -105,6 +105,7 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
+- **Few drops, so that each one is news** (`Luck` in `loot.rs`). About one enemy in nine leaves a weapon, and never twenty in a row without. The elder always does. A seed not found yet comes within three enemies of its kind, then only one in eight. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. A weapon can be dropped: it stays on the ground until the game is closed, and any hero can take it. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.

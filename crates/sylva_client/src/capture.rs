@@ -263,6 +263,7 @@ fn act(
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
     intent.heavy |= matches!(*name, "heavy" | "kill" | "gift") && since == warm;
     if matches!(*name, "kill" | "gift") && since == 0 {
+        commands.insert_resource(Luck::ripe());
         for (foe, body) in &foes {
             let mut weak = Vitals::foe(body.at, 72.0, 25.0);
             weak.health = 5.0;

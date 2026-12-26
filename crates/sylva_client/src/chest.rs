@@ -90,6 +90,8 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink
     }
     let [body, lid] = [body(), lid()].map(|shape| meshes.add(mesh_of(&shape)));
     for (entity, chest) in &new {
+        // Opened in an earlier game: no light comes out of it again.
+        let ajar = if chest.open { 0.99 } else { 0.0 };
         commands
             .entity(entity)
             .insert((
@@ -99,7 +101,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink
                 Shines(0.0),
             ))
             .with_children(|chest| {
-                chest.spawn((Lid(0.0), Mesh3d(lid.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_xyz(0.0, 0.4, 0.35)));
+                chest.spawn((Lid(ajar), Mesh3d(lid.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_xyz(0.0, 0.4, 0.35)));
             });
     }
 }

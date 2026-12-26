@@ -497,6 +497,7 @@ mod tests {
     #[test]
     fn enemies_leave_the_seed_they_carry() {
         let (mut app, hero, thistle) = against(Dweller::Thistle, 5.0);
+        app.insert_resource(crate::loot::Luck::ripe());
         calm_down(&mut app, thistle);
         app.world_mut().get_mut::<Vitals>(thistle).unwrap().health = 1.0;
         wish(&mut app, hero, |i| i.attack = true);
@@ -687,6 +688,7 @@ mod tests {
     #[test]
     fn who_bleeds_to_death_still_leaves_a_seed() {
         let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+        app.insert_resource(crate::loot::Luck::ripe());
         sow(&mut app, hero, Seed::Thorn);
         turn(&mut app, foe, true);
         app.world_mut().get_mut::<Vitals>(foe).unwrap().health = 9.0;

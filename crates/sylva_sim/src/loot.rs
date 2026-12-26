@@ -2,7 +2,7 @@
 
 use crate::{
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
+    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Seeds, Weapon},
     fight::{Fighter, Struck, Vitals},
     foe::Foe,
 };
@@ -79,6 +79,8 @@ pub struct Luck {
     dice: u32,
     /// Enemies beaten since the last weapon found: the next one is always closer.
     dry: u32,
+    /// Enemies beaten without the seed they carry, for each seed nobody has yet.
+    missed: [u32; Seed::ALL.len()],
 }
 
 impl Default for Luck {
@@ -89,7 +91,7 @@ impl Default for Luck {
 
 impl Luck {
     pub fn new(dice: u32) -> Self {
-        Self { dice: dice | 1, dry: 0 }
+        Self { dice: dice | 1, dry: 0, missed: [0; Seed::ALL.len()] }
     }
 
     fn roll(&mut self) -> f32 {
@@ -114,11 +116,25 @@ impl Luck {
         }
     }
 
-    /// Whether an enemy leaves a weapon: a quarter of the time, and never five times without.
+    /// Whether an enemy leaves a weapon: about one in nine does, and never twenty in a row without.
     fn leaves(&mut self) -> bool {
-        let found = self.roll() < 0.25 + 0.19 * self.dry as f32;
+        let found = self.roll() < 0.03 + 0.012 * self.dry as f32 || self.dry >= 19;
         self.dry = if found { 0 } else { self.dry + 1 };
         found
+    }
+
+    /// Whether an enemy leaves the seed it carries. A new one comes within three enemies. One
+    /// that everybody has only heals, and is seldom left.
+    fn sheds(&mut self, seed: Seed, new: bool) -> bool {
+        let missed = self.missed[seed as usize];
+        let found = self.roll() < if new { 0.34 * (missed + 1) as f32 } else { 0.12 };
+        self.missed[seed as usize] = if found || !new { 0 } else { missed + 1 };
+        found
+    }
+
+    /// The next enemy of each kind leaves its seed. For tests and films.
+    pub fn ripe() -> Self {
+        Self { missed: [2; Seed::ALL.len()], ..Self::default() }
     }
 }
 
@@ -136,7 +152,14 @@ pub struct Chest {
     pub open: bool,
 }
 
-/// Chests are full again each time the game starts, for as long as the clearing is a test zone.
+impl Chest {
+    /// It was opened in an earlier game. A seed that was left there can still be taken.
+    pub fn was_opened(&mut self, found: Seeds) {
+        self.holds.retain(|gift| matches!(gift, Gift::Seed(seed) if !found.has(*seed)));
+        self.open = self.holds.is_empty();
+    }
+}
+
 pub fn settle(mut commands: Commands, place: Res<Place>, mut luck: ResMut<Luck>) {
     for (i, (at, yaw)) in place.0.chests.iter().enumerate() {
         // The first one, beside the spawn, has what is hard to test otherwise.
@@ -216,10 +239,13 @@ fn carried(kind: Dweller) -> Gift {
     }
 }
 
-pub fn leave(mut commands: Commands, mut news: MessageReader<Struck>, mut luck: ResMut<Luck>, foes: Query<(&Foe, &Body)>) {
+pub fn leave(mut commands: Commands, mut news: MessageReader<Struck>, mut luck: ResMut<Luck>, foes: Query<(&Foe, &Body)>, heroes: Query<&Arms, With<Player>>) {
     for hit in news.read().filter(|hit| hit.deadly) {
         let Ok((Foe(kind), body)) = foes.get(hit.victim) else { continue };
-        commands.spawn(Fallen::new(carried(*kind), body.at));
+        let gift = carried(*kind);
+        if !matches!(gift, Gift::Seed(seed) if !luck.sheds(seed, heroes.iter().any(|arms| !arms.found.has(seed)))) {
+            commands.spawn(Fallen::new(gift, body.at));
+        }
         let elder = *kind == Dweller::Elder;
         if elder || luck.leaves() {
             let beside = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.2;
@@ -285,5 +311,35 @@ pub fn pick(
         } else {
             fallen.at += gap.normalize() * step;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weapons_and_seeds_are_seldom_left() {
+        let mut luck = Luck::new(99);
+        let weapons = (0..9000).filter(|_| luck.leaves()).count();
+        assert!((800..1250).contains(&weapons), "{weapons} weapons");
+        let known = (0..1000).filter(|_| luck.sheds(Seed::Frost, false)).count();
+        assert!((80..160).contains(&known), "{known} seeds");
+        // One that is missing never takes more than three enemies.
+        for _ in 0..200 {
+            assert!((0..3).any(|_| luck.sheds(Seed::Thorn, true)));
+        }
+    }
+
+    #[test]
+    fn an_opened_chest_keeps_only_the_seed_that_is_missing() {
+        let gear = Gift::Gear(Luck::default().find(1.0));
+        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), gear], open: false };
+        let mut found = Seeds::default();
+        chest.was_opened(found);
+        assert_eq!((chest.open, chest.holds.as_slice()), (false, &[Gift::Seed(Seed::Ember)][..]));
+        found.toggle(Seed::Ember);
+        chest.was_opened(found);
+        assert!(chest.open && chest.holds.is_empty());
     }
 }

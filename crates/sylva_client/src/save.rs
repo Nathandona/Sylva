@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
-    Player, SimSystems,
+    Place, Player, SimSystems,
     arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
-    loot::HEALTH_LIMIT,
+    loot::{Chest, HEALTH_LIMIT},
 };
 
 pub struct SavePlugin;
@@ -116,11 +116,13 @@ struct Save {
     bag: Vec<Tool>,
     /// The one that waits at the root.
     rested: Option<Tool>,
+    /// Chests already opened, by their place in the clearing.
+    opened: Vec<usize>,
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new() }
     }
 }
 
@@ -135,6 +137,7 @@ impl Save {
             hand: Some(Tool::of(&arms.gear)),
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
+            opened: Vec::new(),
         }
     }
 
@@ -220,15 +223,32 @@ pub fn write(file: &Path, save: &impl Serialize) -> io::Result<()> {
     fs::rename(fresh, file)
 }
 
-fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>) {
-    let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
-    read::<Save>(&slot.file).give(&mut arms, &mut vitals);
-    slot.last = Some(Save::of(&arms, &vitals));
+fn which(place: &Place, chest: &Chest) -> Option<usize> {
+    place.0.chests.iter().position(|(at, _)| *at == chest.at)
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>) {
+fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>, mut chests: Query<&mut Chest>, place: Option<Res<Place>>) {
+    let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
+    let save = read::<Save>(&slot.file);
+    save.give(&mut arms, &mut vitals);
+    if let Some(place) = place {
+        for mut chest in chests.iter_mut().filter(|chest| which(&place, chest).is_some_and(|which| save.opened.contains(&which))) {
+            chest.was_opened(arms.found);
+        }
+    }
+    slot.last = Some(Save { opened: save.opened, ..Save::of(&arms, &vitals) });
+}
+
+fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>) {
     let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let now = Save::of(arms, vitals);
+    // Those opened before stay so, even if a seed waits in them again.
+    let mut opened = slot.last.as_ref().map_or(Vec::new(), |last| last.opened.clone());
+    if let Some(place) = place {
+        opened.extend(chests.iter().filter(|chest| chest.open).filter_map(|chest| which(&place, chest)));
+        opened.sort_unstable();
+        opened.dedup();
+    }
+    let now = Save { opened, ..Save::of(arms, vitals) };
     if slot.last.as_ref() == Some(&now) {
         return;
     }
@@ -330,6 +350,39 @@ mod tests {
         let world = second.world_mut();
         assert!(world.query::<&Arms>().single(world).unwrap().found.has(Seed::Thorn));
         assert_eq!(world.query::<&Vitals>().single(world).unwrap().health, 120.0);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn chests_stay_open() {
+        use sylva_sim::loot::{Luck, settle};
+        let folder = folder("chests");
+        let game = || {
+            let mut app = App::new();
+            app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
+                .insert_resource(Place(sylva_worldgen::clearing::Clearing::new(7)))
+                .init_resource::<Luck>()
+                .add_systems(Startup, (settle, |mut commands: Commands| drop(commands.spawn((Player(0), hero())))))
+                .add_systems(PostStartup, load)
+                .add_systems(Update, keep);
+            app.update();
+            app
+        };
+        let open = |app: &mut App| {
+            let world = app.world_mut();
+            world.query::<&Chest>().iter(world).map(|chest| chest.open).collect::<Vec<_>>()
+        };
+        let mut first = game();
+        let world = first.world_mut();
+        world.query::<&mut Chest>().iter_mut(world).for_each(|mut chest| chest.open = true);
+        first.update();
+        // The first one still holds a seed that was not taken.
+        assert_eq!(open(&mut game()), [false, true, true]);
+        let mut third = game();
+        let world = third.world_mut();
+        world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Ember);
+        third.update();
+        assert_eq!(open(&mut game()), [true, true, true]);
         fs::remove_dir_all(&folder).unwrap();
     }
 }
