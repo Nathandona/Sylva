@@ -1,0 +1,28 @@
+name: Bug
+description: Something does not work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you get? A screenshot helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and graphics card
+      placeholder: Fedora 44, Intel Iris Xe
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: main at 1a2b3c4
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal output
+      render: text
