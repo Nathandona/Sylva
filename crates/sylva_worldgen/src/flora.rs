@@ -256,27 +256,35 @@ pub fn tuft(seed: u32) -> Assembly {
 
 /// A hanging gourd light, the only thing in the forest that shares the hero's red.
 fn gourd(at: Vec3, drop: f32, size: f32) -> [Part; 2] {
-    let model = VoxelModel::from_fn(IVec3::new(9, 14, 9), |p| {
+    let model = VoxelModel::from_fn(IVec3::new(9, 15, 9), |p| {
         let (x, z) = (p.x as f32 - 4.0, p.z as f32 - 4.0);
         let y = p.y as f32;
         let belly = vec3(x, (y - 4.0) * 0.95, z).length() < 4.3;
-        let neck = vec3(x, y - 9.0, z).length() < 2.7;
-        let stem = p.y >= 11 && p.x == 4 && p.z == 4;
+        let neck = vec3(x, y - 10.0, z).length() < 2.5;
+        let stem = p.y >= 12 && p.x == 4 && p.z == 4;
         if stem {
             Some(Mat::LeafDark)
         } else if belly || neck {
-            let window = belly && (p.x + p.z) % 3 == 0 && (2..7).contains(&p.y);
-            Some(if window { Mat::Glow } else { Mat::Cinnabar })
+            // One opening on each side, cut like a leaf, and a cord around the waist.
+            let half = [0.0, 0.0, 0.5, 1.5, 1.5, 0.5, 0.5].get(p.y as usize).copied().unwrap_or(0.0);
+            let window = x.abs().min(z.abs()) < half && x.abs().max(z.abs()) > 2.0;
+            Some(if window {
+                Mat::Glow
+            } else if p.y == 8 {
+                Mat::CinnabarDark
+            } else {
+                Mat::Cinnabar
+            })
         } else {
             None
         }
     });
-    let cord = VoxelModel::from_fn(IVec3::new(1, (drop / 0.08) as i32, 1), |_| Some(Mat::LeafDark));
+    let cord = VoxelModel::from_fn(IVec3::new(1, (drop / 0.08) as i32, 1), |_| Some(Mat::BarkDark));
     let length = cord.size.y as f32;
     let hang = at - Vec3::Y * drop;
     [
         Part::new(cord, vec3(0.5, length, 0.5), at, Quat::IDENTITY, 0.08),
-        Part::new(model, vec3(4.5, 13.0, 4.5), hang, Quat::from_rotation_y(at.x), size).swaying(0.07),
+        Part::new(model, vec3(4.5, 14.0, 4.5), hang, Quat::from_rotation_y(at.x), size).swaying(0.07),
     ]
 }
 
@@ -334,7 +342,8 @@ pub fn heart_tree(seed: u32) -> HeartTree {
         let from = sway(t);
         let reach = rng.range(5.0, 9.0) * (1.35 - t * 0.6);
         let to = from + around(i as f32 * 2.4 + 0.6) * reach + Vec3::Y * rng.range(0.8, 2.6);
-        limb(&mut tree, &curve(from, to, Vec3::Y * -0.9, 6), |t| 0.62 - t * 0.42, bark, 0.15);
+        let branch = curve(from, to, Vec3::Y * -0.9, 6);
+        limb(&mut tree, &branch, |t| 0.62 - t * 0.42, bark, 0.15);
         let size = rng.range(3.4, 4.6) * (1.2 - t * 0.3);
         let pad = cloud(&mut rng, size, leaf, 0.3);
         tree.push(place(pad, to, &mut rng, 0.1));
@@ -342,8 +351,9 @@ pub fn heart_tree(seed: u32) -> HeartTree {
         let beside = to + around(rng.angle()) * size * 0.8 + Vec3::Y * rng.range(0.6, 1.5);
         tree.push(place(small, beside, &mut rng, 0.1));
         if i < 8 {
-            let drop = rng.range(1.4, 4.5);
-            let at = from.lerp(to, 0.8) - Vec3::Y * 0.3;
+            let drop = rng.range(2.4, 4.8);
+            // From the underside of the branch, before it enters the leaves.
+            let at = branch[4] - Vec3::Y * 0.2;
             tree.parts.extend(gourd(at, drop, 0.11));
             lights.push(at - Vec3::Y * (drop + 0.7));
         }

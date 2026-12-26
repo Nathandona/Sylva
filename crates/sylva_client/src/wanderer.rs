@@ -308,7 +308,7 @@ pub fn head() -> Assembly {
     out
 }
 
-/// Held at its origin. The crook grew around a glowing seed.
+/// Pale driftwood, to stand out against trunks. Held at its origin. The crook grew around a glowing seed.
 pub fn staff() -> Assembly {
     // Voxel y of the hand.
     let hand = 18.0;
@@ -326,11 +326,14 @@ pub fn staff() -> Assembly {
             return None;
         }
         Some(if straight && (at.y - hand).abs() < 4.0 {
-            if p.y % 3 == 0 { Mat::Earth } else { Mat::Path }
+            if p.y % 3 == 0 { Mat::ClothLight } else { Mat::Cloth }
+        } else if p.y > 41 {
+            // The seed's light has soaked into the wood around it.
+            Mat::Ochre
         } else if hash(p.x, p.y / 4, p.z) > 0.62 {
-            Mat::BarkDark
+            Mat::Earth
         } else {
-            Mat::Bark
+            Mat::Path
         })
     });
     let mut out = Assembly::default();
