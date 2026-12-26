@@ -7,6 +7,7 @@ use crate::{
     menu::{Menu, Page},
     notice::{Notice, Notices},
     settings::Settings,
+    stream::{Stream, Triangles},
     tips,
 };
 use bevy::{
@@ -47,6 +48,16 @@ struct View {
     distance: f32,
     walk: Vec2,
 }
+
+/// Views far from the start: the region, then as above, from its heart-tree.
+const AFAR: &[(IVec2, View)] = &[
+    (IVec2::new(1, 0), View { name: "20-east", at: Vec2::new(1.0, 9.0), yaw: 0.1, pitch: 0.02, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(1, 0), View { name: "21-road", at: Vec2::new(4.0, 60.0), yaw: 0.05, pitch: -0.05, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "22-clouds", at: Vec2::new(2.0, 12.0), yaw: 0.1, pitch: 0.04, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(-1, -1), View { name: "23-cloud-edge", at: Vec2::new(100.0, 8.0), yaw: -0.9, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "24-cloud-border", at: Vec2::new(-90.0, 150.0), yaw: 1.1, pitch: -0.06, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
+];
 
 /// The last view, in which frames are counted.
 const HEAVIEST: &str = "18-notice-gear";
@@ -167,7 +178,7 @@ fn act(
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
-        let start = if *name == "chest" { let (at, yaw) = place.0.chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "heart" || name.starts_with("plant") { place.0.heart_tree + Vec3::new(1.0, 0.0, 4.2) } else if *name == "swap" { place.0.rest + Vec3::Z * 1.7 } else { place.0.spawn + Vec3::Z * 3.0 };
+        let start = if *name == "chest" { let (at, yaw) = place.0.home().chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "heart" || name.starts_with("plant") { place.0.home().heart_tree + Vec3::new(1.0, 0.0, 4.2) } else if *name == "swap" { place.0.home().rest + Vec3::Z * 1.7 } else { place.0.home().spawn + Vec3::Z * 3.0 };
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
@@ -276,7 +287,7 @@ fn act(
     }
     intent.look = Some(Vec2::NEG_Y);
     if name.starts_with("plant") && since == warm {
-        arms.heart = true;
+        arms.hearts = 1;
         intent.grow = Some(if *name == "plantfrost" { Seed::Frost } else { Seed::Bloom });
     }
     intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
@@ -357,19 +368,24 @@ fn run(
     mut orbit: ResMut<Orbit>,
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
-    place: Res<Place>,
+    (place, stream): (Res<Place>, Res<Stream>),
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
     foes: Query<(Entity, &Body, &Foe), Without<Player>>,
     mut lock: ResMut<Lock>,
-    meshes: Query<&Mesh3d>,
+    meshes: Query<(&Mesh3d, Option<&Triangles>)>,
     shapes: Res<Assets<Mesh>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let frame = capture.frame;
     capture.frame += 1;
-    let view = VIEWS.iter().filter(|view| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name)).nth(capture.view);
+    // Nothing is judged before all of it stands.
+    if frame == 3 && !stream.is_ready() {
+        capture.frame = 3;
+        return;
+    }
+    let view = AFAR.iter().map(|(_, view)| view).chain(VIEWS).filter(|view| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name)).nth(capture.view);
     let Some(view) = view else {
         if !capture.only.is_empty() && !capture.only.iter().any(|name| name == HEAVIEST) {
             if frame == 20 {
@@ -403,10 +419,12 @@ fn run(
     };
     let (body, intent, vitals, arms) = &mut *hero;
     if frame == 0 {
+        let afar = AFAR.iter().find(|(_, other)| other.name == view.name).map(|(region, _)| place.0.terrain.heart(*region));
         let from = match view.name {
-            "10-rest" => place.0.rest.xz(),
-            "11-chest" => place.0.chests[0].0.xz(),
-            "17-plant" => place.0.heart_tree.xz(),
+            _ if afar.is_some() => afar.unwrap_or_default(),
+            "10-rest" => place.0.home().rest.xz(),
+            "11-chest" => place.0.home().chests[0].0.xz(),
+            "17-plant" => place.0.home().heart_tree.xz(),
             _ => Vec2::ZERO,
         };
         let at = from + view.at;
@@ -445,7 +463,7 @@ fn run(
                 let mut luck = Luck::new(3);
                 arms.gear = Gear { rank: Rank::Fine, power: 12, slots: 2, temper: Some((Temper::Swift, 9)), ..Gear::worn(Weapon::Staff) };
                 arms.bag = vec![rare];
-                arms.bag.extend((3..10).map(|_| luck.find(0.3)));
+                arms.bag.extend((3..10).map(|_| luck.find(0.3, 0)));
                 Seed::ALL.into_iter().filter(|seed| *seed != Seed::Bloom && !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
                 for seed in [Seed::Frost, Seed::Ember] {
                     if !arms.seeds.has(seed) {
@@ -493,7 +511,7 @@ fn run(
     // The first view also waits for shaders to compile.
     let settle = if capture.view == 0 { SETTLE * 6 } else { SETTLE };
     if frame == settle {
-        let triangles = |mesh: &Mesh3d| shapes.get(&mesh.0).and_then(Mesh::indices).map_or(0, |i| i.len() / 3);
+        let triangles = |(mesh, known): (&Mesh3d, Option<&Triangles>)| known.map_or_else(|| shapes.get(&mesh.0).and_then(Mesh::indices).map_or(0, |i| i.len() / 3), |known| known.0);
         let drawn = seen.get(TypeId::of::<Mesh3d>());
         println!(
             "{}: {} of {} objects in view, {} of {} thousand triangles",

@@ -5,13 +5,15 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
-    Place, Player, SimSystems,
+    Body, Place, Player, SimSystems,
     arms::{Arms, BAG, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
-    loot::{Chest, HEALTH_LIMIT, Luck, SPARED},
-    region::Region,
+    loot::{HEALTH_LIMIT, Luck, SPARED},
+    region::Regions,
     wear::{Charm, Piece, Wear},
+    wild::Lair,
 };
+use sylva_worldgen::{HOME, RegionId, Site};
 
 /// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
 pub struct SavePlugin {
@@ -30,6 +32,9 @@ impl Plugin for SavePlugin {
         }
     }
 }
+
+/// More than there are guardians within a year of walking.
+const HEARTS_LIMIT: u32 = 99;
 
 /// Names in the file, so that the order of `Seed` can change.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -158,10 +163,22 @@ struct Save {
     bag: Vec<Tool>,
     /// The one that waits at the root.
     rested: Option<Tool>,
-    /// Chests already opened, by their place in the clearing.
+    /// Heart-seeds that wait to be planted.
+    hearts: u32,
+    /// What grows in the heart-tree of each region, those already seen, those whose guardian was
+    /// beaten, and the chests opened, by their place in their region.
+    regions: Vec<((i32, i32), Name)>,
+    reached: Vec<(i32, i32)>,
+    tamed: Vec<(i32, i32)>,
+    chests: Vec<((i32, i32), usize)>,
+    /// The region the hero returns to.
+    rests_in: (i32, i32),
+    /// All there was when the world was one clearing.
+    #[serde(skip_serializing)]
     opened: Vec<usize>,
-    /// A heart-seed that waits to be planted, and what grows in the heart-tree.
+    #[serde(skip_serializing)]
     heart: bool,
+    #[serde(skip_serializing)]
     region: Option<Name>,
     /// Clothes from before they had numbers, and those of now.
     #[serde(skip_serializing)]
@@ -173,7 +190,7 @@ struct Save {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED) }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED) }
     }
 }
 
@@ -183,21 +200,52 @@ impl Save {
             health_most: vitals.health_most,
             found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name_of).collect(),
             planted: arms.planted().filter_map(name_of).collect(),
-            held: Held::Staff,
             hand: Some(Tool::of(&arms.gear)),
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
-            opened: Vec::new(),
-            heart: arms.heart,
-            region: None,
-            clothes: Vec::new(),
+            hearts: arms.hearts,
             wardrobe: {
                 let worn = arms.clothes().count() - arms.folded.len();
                 let cloth = |(i, piece): (usize, Piece)| Cloth { wear: format!("{:?}", piece.wear), gain: piece.gain, charm: piece.charm.map(|charm| format!("{charm:?}")), worn: i < worn };
                 arms.clothes().enumerate().map(cloth).collect()
             },
-            awaited: (0, SPARED),
+            ..default()
         }
+    }
+
+    /// From when the world was one clearing.
+    fn moved(mut self) -> Self {
+        self.hearts += self.heart as u32;
+        self.heart = false;
+        self.regions.extend(self.region.take().map(|name| ((0, 0), name)));
+        self.chests.extend(self.opened.drain(..).map(|which| ((0, 0), which)));
+        self
+    }
+
+    /// Adds what is known of the world to what is known of the hero.
+    fn with(mut self, regions: &Regions, luck: &Luck) -> Self {
+        let pair = |id: &RegionId| (id.x, id.y);
+        self.regions = regions.all_planted().filter_map(|(id, seed)| Some((pair(&id), name_of(seed)?))).collect();
+        self.regions.sort_unstable_by_key(|(id, _)| *id);
+        self.reached = regions.reached.iter().map(pair).collect();
+        self.reached.sort_unstable();
+        self.tamed = regions.tamed.iter().map(pair).collect();
+        self.tamed.sort_unstable();
+        self.chests = regions.opened.iter().map(|lair| (pair(&lair.region), lair.which)).collect();
+        self.chests.sort_unstable();
+        self.awaited = luck.awaited();
+        self
+    }
+
+    fn lay(&self, regions: &mut Regions, luck: &mut Luck) {
+        let id = |(x, z): &(i32, i32)| RegionId::new(*x, *z);
+        for (region, seed) in self.regions.iter().filter_map(|(region, name)| Some((id(region), seed_of(*name)?))) {
+            regions.plant(region, seed);
+        }
+        regions.reached.extend(self.reached.iter().map(id));
+        regions.tamed.extend(self.tamed.iter().map(id));
+        regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
+        luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
     }
 
     /// Whatever the file says, nobody gets more than the game can give.
@@ -211,7 +259,7 @@ impl Save {
             }
         }
         arms.rested = self.rested.map(Tool::gear);
-        arms.heart = self.heart;
+        arms.hearts = self.hearts.min(HEARTS_LIMIT);
         let known = |name: &str| Wear::ALL.into_iter().find(|wear| format!("{wear:?}") == name);
         for cloth in &self.wardrobe {
             let Some(wear) = known(&cloth.wear) else { continue };
@@ -300,49 +348,29 @@ pub fn write(file: &Path, save: &impl Serialize) -> io::Result<()> {
     fs::rename(fresh, file)
 }
 
-fn which(place: &Place, chest: &Chest) -> Option<usize> {
-    place.0.chests.iter().position(|(at, _)| *at == chest.at)
-}
-
-#[allow(clippy::too_many_arguments)]
 pub fn load(
     mut slot: ResMut<Slot>,
-    mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>,
-    mut chests: Query<&mut Chest>,
-    place: Option<Res<Place>>,
-    luck: Option<ResMut<Luck>>,
-    region: Option<ResMut<Region>>,
+    mut heroes: Query<(&Player, &mut Arms, &mut Vitals, &mut Body)>,
+    place: Res<Place>,
+    mut luck: ResMut<Luck>,
+    mut regions: ResMut<Regions>,
 ) {
-    let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
-    let save = read::<Save>(&slot.file);
+    let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
+    let save = read::<Save>(&slot.file).moved();
     save.give(&mut arms, &mut vitals);
-    if let Some(place) = place {
-        for mut chest in chests.iter_mut().filter(|chest| which(&place, chest).is_some_and(|which| save.opened.contains(&which))) {
-            chest.was_opened(&arms);
-        }
+    save.lay(&mut regions, &mut luck);
+    let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
+    if rests_in != HOME && regions.reached.contains(&rests_in) {
+        body.at = Site::new(place.0.terrain, rests_in).spawn;
+        vitals.return_to(body.at);
     }
-    if let Some(mut luck) = luck {
-        luck.resume(save.awaited);
-    }
-    if let Some(mut region) = region
-        && save.region.is_some()
-    {
-        region.planted = save.region.and_then(seed_of);
-    }
-    slot.last = Some(Save { region: save.region, opened: save.opened, awaited: (save.awaited.0, save.awaited.1.min(SPARED)), ..Save::of(&arms, &vitals) });
+    slot.last = Some(Save { rests_in: save.rests_in, ..Save::of(&arms, &vitals).with(&regions, &luck) });
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>, luck: Option<Res<Luck>>, region: Option<Res<Region>>) {
+fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>) {
     let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    // Those opened before stay so, even if a seed waits in them again.
-    let mut opened = slot.last.as_ref().map_or(Vec::new(), |last| last.opened.clone());
-    if let Some(place) = place {
-        opened.extend(chests.iter().filter(|chest| chest.open).filter_map(|chest| which(&place, chest)));
-        opened.sort_unstable();
-        opened.dedup();
-    }
-    let region = region.and_then(|region| region.planted).and_then(name_of);
-    let now = Save { region, opened, awaited: luck.map_or((0, SPARED), |luck| luck.awaited()), ..Save::of(arms, vitals) };
+    let rests_in = place.0.terrain.region(vitals.returns_to().xz());
+    let now = Save { rests_in: (rests_in.x, rests_in.y), ..Save::of(arms, vitals).with(&regions, &luck) };
     if slot.last.as_ref() == Some(&now) {
         return;
     }
@@ -427,70 +455,79 @@ mod tests {
         assert!(arms.other().is_some());
     }
 
+    /// The rules a save needs, without anybody playing.
+    fn game(folder: &Path) -> App {
+        let mut app = App::new();
+        app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
+            .insert_resource(Place(sylva_worldgen::World::new(7)))
+            .init_resource::<Luck>()
+            .init_resource::<Regions>()
+            .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
+            .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())
+            .add_systems(Update, keep);
+        app.update();
+        app
+    }
+
     #[test]
     fn a_second_game_starts_where_the_first_ended() {
         let folder = folder("games");
-        let game = || {
-            let mut app = App::new();
-            app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
-                .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero()))))
-                .add_systems(PostStartup, load)
-                .add_systems(Update, keep);
-            app.update();
-            app
-        };
-        let mut first = game();
+        let mut first = game(&folder);
         assert!(!folder.join("save.ron").exists(), "nothing to save yet");
         let world = first.world_mut();
         world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Thorn);
         world.query::<&mut Vitals>().single_mut(world).unwrap().health_most = 120.0;
         first.update();
 
-        let mut second = game();
+        let mut second = game(&folder);
         let world = second.world_mut();
         assert!(world.query::<&Arms>().single(world).unwrap().found.has(Seed::Thorn));
         assert_eq!(world.query::<&Vitals>().single(world).unwrap().health, 120.0);
+
+        // The next time, from another region.
+        let east = RegionId::new(1, 0);
+        let spawn = Site::new(world.resource::<Place>().0.terrain, east).spawn;
+        let mut regions = world.resource_mut::<Regions>();
+        regions.reached.insert(east);
+        regions.tamed.insert(east);
+        regions.plant(east, Seed::Frost);
+        world.query::<&mut Vitals>().single_mut(world).unwrap().return_to(spawn);
+        second.update();
+        let mut third = game(&folder);
+        let world = third.world_mut();
+        assert_eq!(world.query_filtered::<&Body, With<Player>>().single(world).unwrap().at, spawn);
+        let regions = world.resource::<Regions>();
+        assert_eq!((regions.planted(east), regions.planted(HOME)), (Some(Seed::Frost), None));
+        assert!(regions.tamed.contains(&east) && regions.reached.contains(&east));
         fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn chests_stay_open() {
-        use sylva_sim::loot::settle;
+        use sylva_sim::loot::Chest;
         let folder = folder("chests");
-        let game = || {
-            let mut app = App::new();
-            app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
-                .insert_resource(Place(sylva_worldgen::clearing::Clearing::new(7)))
-                .init_resource::<Luck>()
-                .init_resource::<Region>()
-                .add_systems(Startup, (settle, |mut commands: Commands| drop(commands.spawn((Player(0), hero())))))
-                .add_systems(PostStartup, load)
-                .add_systems(Update, keep);
-            app.update();
-            app
-        };
         let open = |app: &mut App| {
             let world = app.world_mut();
-            world.query::<&Chest>().iter(world).map(|chest| chest.open).collect::<Vec<_>>()
+            let mut chests: Vec<_> = world.query::<(&Chest, &Lair)>().iter(world).filter(|(_, lair)| lair.region == HOME).map(|(chest, lair)| (lair.which, chest.open)).collect();
+            chests.sort_unstable();
+            chests.into_iter().map(|(_, open)| open).collect::<Vec<_>>()
         };
-        let mut first = game();
-        let world = first.world_mut();
-        world.query::<&mut Chest>().iter_mut(world).for_each(|mut chest| chest.open = true);
-        first.update();
+        // As it was written when the world was one clearing.
+        fs::write(folder.join("save.ron"), "(health_most: 100.0, opened: [0, 1, 2], heart: true, region: Some(Bloom))").unwrap();
         // Each still holds a seed and a piece of clothing that were not taken.
-        assert_eq!(open(&mut game()), [false, false, false]);
-        let mut third = game();
-        third.world_mut().resource_mut::<Luck>().resume((12, 3));
-        third.world_mut().resource_mut::<Region>().planted = Some(Seed::Bloom);
-        let world = third.world_mut();
+        let mut first = game(&folder);
+        assert_eq!(open(&mut first), [false, false, false]);
+        first.world_mut().resource_mut::<Luck>().resume((12, 3));
+        let world = first.world_mut();
         let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
+        assert_eq!(arms.hearts, 1);
         [Seed::Ember, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.found.toggle(seed));
         [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].into_iter().for_each(|wear| { arms.receive(Piece::plain(wear)); });
-        third.update();
-        let mut fourth = game();
-        assert_eq!(open(&mut fourth), [true, true, true]);
-        assert_eq!(fourth.world().resource::<Luck>().awaited(), (12, 3));
-        assert_eq!(fourth.world().resource::<Region>().planted, Some(Seed::Bloom));
+        first.update();
+        let mut second = game(&folder);
+        assert_eq!(open(&mut second), [true, true, true]);
+        assert_eq!(second.world().resource::<Luck>().awaited(), (12, 3));
+        assert_eq!(second.world().resource::<Regions>().planted(HOME), Some(Seed::Bloom));
         fs::remove_dir_all(&folder).unwrap();
     }
 }

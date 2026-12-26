@@ -85,15 +85,15 @@ fn press(
     let (body, vitals, arms, intent) = &mut *hero;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
     if tick == TICKS / 4 {
-        arms.heart = true;
+        arms.hearts = 1;
         Wear::ALL.into_iter().for_each(|wear| { arms.receive(Piece::plain(wear)); });
         GROWS.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
     }
-    if arms.heart && tick % 400 == 60 {
-        **body = Body::new(place.0.heart_tree + Vec3::Z * 2.0);
+    if arms.hearts > 0 && tick % 400 == 60 {
+        **body = Body::new(place.0.home().heart_tree + Vec3::Z * 2.0);
     }
-    if arms.heart && tick > TICKS / 2 && !vitals.is_down() && vitals.arriving == 0.0 {
-        **body = Body::new(place.0.heart_tree + Vec3::Z * 2.0);
+    if arms.hearts > 0 && tick > TICKS / 2 && !vitals.is_down() && vitals.arriving == 0.0 {
+        **body = Body::new(place.0.home().heart_tree + Vec3::Z * 2.0);
         intent.grow = Some(GROWS[seed as usize % 2]);
         println!("monkey {seed}: plants {:?}", GROWS[seed as usize % 2]);
     }

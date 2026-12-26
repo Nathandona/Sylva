@@ -1,0 +1,214 @@
+//! The endless world, as much of it as is needed right now. What is kept here only saves time:
+//! all of it can be found again from the seed, except for what heroes planted.
+
+use crate::site::Site;
+use crate::terrain::{HOME, RegionId, Terrain, WATER_LEVEL};
+use crate::woods::{RANGE, Solid, TILE};
+use glam::{IVec2, Vec2, Vec3, ivec2, vec2};
+use std::{collections::HashMap, thread::JoinHandle};
+
+/// How much wider than its square a list of solids looks, so that one list is enough for anyone
+/// who stands in the square.
+const MARGIN: f32 = 2.5;
+/// A site is known as soon as its heart-tree is this close. It is laid out on another thread, which
+/// starts well before.
+const SITE_REACH: f32 = 420.0;
+const SITE_AHEAD: f32 = 520.0;
+
+pub struct World {
+    pub terrain: Terrain,
+    sites: HashMap<RegionId, Site>,
+    coming: HashMap<RegionId, JoinHandle<Site>>,
+    tiles: HashMap<IVec2, Vec<Solid>>,
+}
+
+fn tile_of(p: Vec2) -> IVec2 {
+    (p / TILE).floor().as_ivec2()
+}
+
+impl World {
+    /// The world around the first glade.
+    pub fn new(seed: i32) -> Self {
+        let terrain = Terrain { seed };
+        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new() };
+        let middle = tile_of(crate::terrain::CENTRE);
+        for z in -2..=2 {
+            for x in -2..=2 {
+                world.fill(middle + ivec2(x, z));
+            }
+        }
+        world
+    }
+
+    pub fn home(&self) -> &Site {
+        &self.sites[&HOME]
+    }
+
+    /// For tests that lay the first glade out in their own way. Call `settle` afterwards.
+    pub fn home_mut(&mut self) -> &mut Site {
+        self.sites.get_mut(&HOME).expect("the first site is always there")
+    }
+
+    pub fn sites(&self) -> impl Iterator<Item = &Site> {
+        self.sites.values()
+    }
+
+    pub fn site(&self, id: RegionId) -> Option<&Site> {
+        self.sites.get(&id)
+    }
+
+    /// The site of the region a point is in, or the closest one that is known.
+    pub fn around(&self, p: Vec3) -> &Site {
+        let p = vec2(p.x, p.z);
+        self.sites.get(&self.terrain.region(p)).unwrap_or_else(|| self.home())
+    }
+
+    /// Whether something is missing around one of these points. Asked at every tick.
+    pub fn lacks(&self, points: &[Vec2]) -> bool {
+        points.iter().any(|p| {
+            let middle = tile_of(*p);
+            (-1..=1).any(|z| (-1..=1).any(|x| !self.tiles.contains_key(&(middle + ivec2(x, z)))))
+        })
+    }
+
+    /// Learns what is around these points and forgets what is far from all of them.
+    pub fn follow(&mut self, points: &[Vec2]) {
+        let near = |p: Vec2, reach: f32| points.iter().any(|q| q.distance(p) < reach);
+        self.tiles.retain(|tile, _| near((tile.as_vec2() + 0.5) * TILE, TILE * 5.0));
+        self.sites.retain(|id, site| *id == HOME || near(vec2(site.heart_tree.x, site.heart_tree.z), SITE_REACH * 1.5));
+        for p in points {
+            let terrain = self.terrain;
+            for id in terrain.regions_near(*p, SITE_AHEAD) {
+                if !self.sites.contains_key(&id) {
+                    self.coming.entry(id).or_insert_with(|| std::thread::spawn(move || Site::new(terrain, id)));
+                }
+            }
+            // Taken at a given distance, not when it happens to be ready: every machine agrees.
+            for id in terrain.regions_near(*p, SITE_REACH) {
+                if let Some(site) = self.coming.remove(&id) {
+                    self.sites.insert(id, site.join().expect("a site can always be laid out"));
+                }
+            }
+            let middle = tile_of(*p);
+            for z in -1..=1 {
+                for x in -1..=1 {
+                    self.fill(middle + ivec2(x, z));
+                }
+            }
+        }
+    }
+
+    fn fill(&mut self, tile: IVec2) {
+        if self.tiles.contains_key(&tile) {
+            return;
+        }
+        let middle = (tile.as_vec2() + 0.5) * TILE;
+        let inside = |solid: &Solid| (solid.at - middle).abs().max_element() < TILE / 2.0 + solid.radius + MARGIN;
+        let trees = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile));
+        let range = (middle / RANGE).floor().as_ivec2();
+        let peaks = (-1..=1).flat_map(|z| (-1..=1).map(move |x| range + ivec2(x, z))).filter_map(|cell| self.terrain.peak(cell));
+        let own = self.sites.values().flat_map(|site| {
+            // The three peaks of the first site were set by hand.
+            let peaks = site.placements.iter().filter(|plant| plant.kind == crate::Kind::Peak).filter_map(|peak| peak.solid());
+            site.solids.iter().copied().chain(peaks)
+        });
+        let solids = trees.chain(peaks).filter_map(|plant| plant.solid()).chain(own).filter(inside).collect();
+        self.tiles.insert(tile, solids);
+    }
+
+    /// Everything solid that someone at this point could touch.
+    pub fn solids(&self, p: Vec2) -> &[Solid] {
+        self.tiles.get(&tile_of(p)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether something this wide would touch a trunk or a rock.
+    pub fn blocked(&self, p: Vec2, room: f32) -> bool {
+        self.solids(p).iter().any(|solid| solid.touches(p, room))
+    }
+
+    /// Frost takes a region: its water carries, and ice stands in the way.
+    pub fn freeze(&mut self, id: RegionId) {
+        if let Some(site) = self.sites.get_mut(&id).filter(|site| !site.frozen) {
+            site.freeze();
+            self.settle();
+        }
+    }
+
+    /// Looks at everything solid again.
+    pub fn settle(&mut self) {
+        let known: Vec<IVec2> = self.tiles.drain().map(|(tile, _)| tile).collect();
+        known.into_iter().for_each(|tile| self.fill(tile));
+    }
+
+    fn frozen(&self, x: f32, z: f32) -> bool {
+        self.sites.values().any(|site| site.frozen) && self.around(Vec3::new(x, 0.0, z)).frozen
+    }
+
+    /// Whether someone whose feet are at `feet` stands on frozen water.
+    pub fn on_ice(&self, x: f32, z: f32, feet: f32) -> bool {
+        (feet - WATER_LEVEL).abs() < 0.1 && self.terrain.surface(x, z) < WATER_LEVEL && self.frozen(x, z)
+    }
+
+    /// Height of the ground for someone whose feet are at `feet`.
+    pub fn floor(&self, x: f32, z: f32, feet: f32) -> f32 {
+        let mut ground = self.terrain.surface(x, z);
+        if ground < WATER_LEVEL && ground > WATER_LEVEL - 2.0 && self.frozen(x, z) {
+            ground = WATER_LEVEL;
+        }
+        self.home().deck(x, z, feet).map_or(ground, |deck| ground.max(deck))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_seed_grows_the_same_place() {
+        let far = [vec2(300.0, -700.0)];
+        let (mut a, mut b) = (World::new(7), World::new(7));
+        // Whatever way they came.
+        b.follow(&[vec2(-900.0, 40.0)]);
+        a.follow(&far);
+        b.follow(&far);
+        assert_eq!(a.home().placements.len(), b.home().placements.len());
+        for (p, q) in a.home().placements.iter().zip(&b.home().placements) {
+            assert_eq!((p.kind, p.variant, p.at), (q.kind, q.variant, q.at));
+        }
+        let at = |world: &World| world.solids(far[0]).iter().map(|solid| solid.at.to_array()).collect::<Vec<_>>();
+        assert_eq!(at(&a), at(&b));
+        let lairs = |world: &World| world.around(Vec3::new(300.0, 0.0, -700.0)).lairs.clone();
+        assert_eq!(lairs(&a), lairs(&b));
+    }
+
+    #[test]
+    fn the_path_to_the_heart_tree_is_open() {
+        let world = World::new(7);
+        let mut feet = world.home().spawn.y;
+        for i in 0..470 {
+            let z = -i as f32 * 0.1;
+            let x = world.terrain.path_x(z);
+            let floor = world.floor(x, z, feet);
+            assert!((floor - feet).abs() <= 0.5, "step of {} at z = {z}", floor - feet);
+            feet = floor;
+            assert!(!world.blocked(vec2(x, z), 0.4), "blocked at z = {z}");
+        }
+    }
+
+    /// Every region has what a region needs, on dry land that nothing covers.
+    #[test]
+    fn wild_sites_are_complete() {
+        let mut world = World::new(7);
+        for id in [ivec2(0, -1), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(1, 1)] {
+            let heart = world.terrain.heart(id);
+            world.follow(&[heart]);
+            let site = world.site(id).expect("a site that is close is known");
+            assert!(site.chests.len() >= 2 && site.lairs.len() > 14, "{id}: {} chests, {} enemies", site.chests.len(), site.lairs.len());
+            for at in site.lairs.iter().map(|(_, at)| *at).chain([site.spawn, site.rest]) {
+                let shape = world.terrain.shape(at.x, at.z);
+                assert!(at.y > WATER_LEVEL && (shape.clouds < 0.5 || at.y > crate::terrain::CLOUD_LEVEL), "{id}: something is under water or clouds at {at}");
+            }
+            assert!(!world.blocked(vec2(site.spawn.x, site.spawn.z), 0.3));
+        }
+    }
+}

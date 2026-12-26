@@ -1,0 +1,71 @@
+// The sea of clouds once bloom was planted in its heart-tree. See `old_forest_bloom.ron`.
+(
+    // The two inks: every lit face takes the first, every shadow the second.
+    light_ink: "#fff0c8",
+    shadow_ink: "#c0d0c8",
+    light_strength: 0.76,
+    shadow_strength: 0.8,
+
+    // Far things turn to azurite first, then fade into the mist.
+    far_ink: "#8fc2a8",
+    mist: "#fce7cf",
+    far_tint: (60.0, 330.0),
+    mist_fade: (180.0, 1100.0),
+    // Mist lies in the valley between these two heights.
+    mist_height: (6.0, 22.0),
+
+    sky_top: "#efb08c",
+    sky_low: "#fbe9cb",
+    sun: "#fffbe6",
+    // Where the light comes from (x, y, z).
+    sun_direction: (0.5, 0.85, 0.32),
+
+    glow: "#ff9db0",
+
+    growth: Some((
+        // Fallen petals, one by one.
+        cover: "#ffb9c6",
+        cover_share: 0.022,
+        cover_grain: 1.0,
+        tips: 0.5,
+        caps: false,
+        // Blossom in the trees, all pink near the heart-tree, then less and less.
+        crown: "#ffabbb",
+        crown_reach: 48.0,
+        frozen: false,
+    )),
+
+    palette: (
+        moss: "#b2d768",
+        moss_dark: "#86c373",
+        path: "#ecd0a0",
+        earth: "#a9805f",
+        bark: "#ad7d62",
+        bark_dark: "#865f5c",
+        leaf_light: "#a5d67e",
+        leaf_mid: "#5cba80",
+        leaf_dark: "#3e977c",
+        ochre: "#ecb653",
+        rock: "#c9cdb8",
+        rock_dark: "#92b1b8",
+        water: "#4db3ab",
+        grass: "#c0dc70",
+        bamboo: "#c9dc78",
+        cinnabar: "#f04a30",
+        cinnabar_dark: "#c43a34",
+        glow: "#ffd08a",
+        skin: "#f3c79c",
+        ink: "#38405a",
+        cloth: "#41719a",
+        flower: "#f6efda",
+        hair: "#5a3f45",
+        cloth_light: "#7fb0c4",
+        ember: "#ff5630",
+        sprout: "#d9f27c",
+        ice: "#c4f0f7",
+        petal: "#ffb7c4",
+        flame: "#ffa726",
+        gale: "#cfc4ff",
+        cloud: "#ffe9e4",
+    ),
+)

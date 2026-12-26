@@ -268,7 +268,7 @@ pub fn fly(
         }
         let at = shot.at;
         let blocked = place.0.floor(at.x, at.z, at.y + 0.3) > at.y - 0.05
-            || place.0.solids.iter().any(|solid| solid.at.distance(at.xz()) < solid.radius);
+            || place.0.blocked(at.xz(), 0.0);
         if hit || blocked || shot.left <= 0.0 {
             if !hit {
                 fizzled.write(Fizzled { at, side: shot.side, seeds: shot.seeds });

@@ -10,10 +10,23 @@ use bevy::{
 };
 use serde::Deserialize;
 use std::{fs, path::PathBuf, time::SystemTime};
-use sylva_sim::{Place, arms::Seed, region::Region};
+use crate::grown::{Air, Wave};
+use sylva_sim::{Place, arms::Seed, region::Regions};
+use sylva_worldgen::{Biome as Land, RegionId};
 
-/// Wild, then as frost and bloom make it.
-const BIOMES: [&str; 3] = ["biomes/old_forest.ron", "biomes/old_forest_frost.ron", "biomes/old_forest_bloom.ron"];
+/// Each biome as `Biome` lists them: wild, then as frost and bloom make it.
+const BIOMES: [&str; 6] = [
+    "biomes/old_forest.ron",
+    "biomes/old_forest_frost.ron",
+    "biomes/old_forest_bloom.ron",
+    "biomes/cloud_sea.ron",
+    "biomes/cloud_sea_frost.ron",
+    "biomes/cloud_sea_bloom.ron",
+];
+const STATES: usize = 3;
+/// Regions the shaders know about, the closest ones, and how far they look for them.
+const REGIONS: usize = 8;
+const REGIONS_REACH: f32 = 1100.0;
 pub const MAX_GLOWS: usize = 8;
 pub const MAX_FLASHES: usize = 3;
 /// Render layer seen by the sun but not by the camera.
@@ -31,7 +44,7 @@ impl Plugin for LookPlugin {
         .insert_resource(BiomeFile::load().unwrap_or_else(|e| panic!("{e}")))
         .init_resource::<Glows>()
         .add_systems(PreStartup, setup)
-        .add_systems(Update, (reload, apply).chain());
+        .add_systems(Update, (reload, apply.after(crate::grown::breathe)).chain());
     }
 }
 
@@ -71,7 +84,7 @@ struct Growth {
     /// Colour of some of the leaves around the heart-tree, and how far from it, in metres.
     crown: String,
     crown_reach: f32,
-    /// The stream is ice.
+    /// Water is ice.
     frozen: bool,
 }
 
@@ -92,7 +105,7 @@ macro_rules! palette {
 palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
-    hair, cloth_light, ember, sprout, ice, petal, flame,
+    hair, cloth_light, ember, sprout, ice, petal, flame, gale, cloud,
 );
 
 #[derive(Clone, Default, ShaderType, Debug)]
@@ -108,7 +121,6 @@ pub struct LookUniform {
     glow: Vec4,
     distances: Vec4,
     mist_height: Vec4,
-    glows: [Vec4; MAX_GLOWS],
     palette: [Vec4; 32],
     cover: Vec4,
     crown: Vec4,
@@ -139,7 +151,6 @@ impl Biome {
             glow: color("glow", &self.glow)?,
             distances: Vec4::new(self.far_tint.0, self.far_tint.1, self.mist_fade.0, self.mist_fade.1),
             mist_height: Vec4::new(self.mist_height.0, self.mist_height.1, 0.0, 0.0),
-            glows: [Vec4::ZERO; MAX_GLOWS],
             palette,
             cover: match &self.growth {
                 Some(growth) => color("cover", &growth.cover)?.with_w(growth.cover_share),
@@ -151,6 +162,34 @@ impl Biome {
             },
             growth: self.growth.as_ref().map_or(Vec4::ZERO, |growth| Vec4::new(growth.cover_grain, growth.tips, growth.caps as i32 as f32, growth.frozen as i32 as f32)),
         })
+    }
+}
+
+/// All looks, and which region wears which.
+#[derive(Clone, Default, ShaderType, Debug)]
+pub struct LandUniform {
+    /// The two looks that sky, light and mist are between.
+    now: LookUniform,
+    then: LookUniform,
+    /// How far from the first heart-tree everything belongs to its region.
+    inside: Vec4,
+    looks: [LookUniform; BIOMES.len()],
+    /// Where its heart-tree stands (x, z), its look when wild, and the one of what grows there: -1
+    /// for nothing, 100 more while the wave of a planting goes through it. The closest first.
+    regions: [Vec4; REGIONS],
+    glows: [Vec4; MAX_GLOWS],
+}
+
+/// Which look a region has, wild or not.
+pub fn look_of(biome: Land, planted: Option<Seed>) -> usize {
+    let first = match biome {
+        Land::OldForest => 0,
+        Land::CloudSea => STATES,
+    };
+    first + match planted {
+        Some(Seed::Frost) => 1,
+        Some(Seed::Bloom) => 2,
+        _ => 0,
     }
 }
 
@@ -180,7 +219,8 @@ impl BiomeFile {
             let biome: Biome = ron::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
             biome.uniform().map_err(|e| format!("{name}: {e}"))
         };
-        Ok(Self { looks: [read(BIOMES[0])?, read(BIOMES[1])?, read(BIOMES[2])?], saved })
+        let looks: Vec<LookUniform> = BIOMES.iter().map(|name| read(name)).collect::<Result<_, _>>()?;
+        Ok(Self { looks: looks.try_into().expect("one look for each file"), saved })
     }
 }
 
@@ -192,26 +232,23 @@ pub struct Glows(pub Vec<Vec4>);
 /// each of the thousands of things that share it (7 ms a frame), so these lights travel in the
 /// camera's fog settings, which Sylva has no other use for. `ink.wesl` unpacks them.
 ///
-/// `wave` travels with them: how far from the heart-tree a planted seed has changed the world, in
-/// metres, and how much the sky and the light have followed, 0 to 1.
-pub fn flashes(lights: [Vec4; MAX_FLASHES], wave: Vec2) -> DistanceFog {
+/// `air` travels with them: how far the wave of a planting has come, in metres, how much the sky and
+/// the light have followed, 0 to 1 (see `Air` in `grown.rs`).
+pub fn flashes(lights: [Vec4; MAX_FLASHES], air: Vec2) -> DistanceFog {
     let [a, b, c] = lights;
     let raw = |v: Vec4| Color::LinearRgba(LinearRgba::from_vec4(v));
     DistanceFog {
         color: raw(a),
         directional_light_color: raw(b),
         directional_light_exponent: c.w,
-        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: wave.extend(0.0) },
+        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: air.extend(0.0) },
     }
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 pub struct InkMaterial {
     #[uniform(0)]
-    look: LookUniform,
-    /// What the seed planted in the region turns it into.
-    #[uniform(1)]
-    next: LookUniform,
+    land: LandUniform,
 }
 
 impl Material for InkMaterial {
@@ -231,9 +268,7 @@ impl Material for InkMaterial {
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 pub struct SkyMaterial {
     #[uniform(0)]
-    look: LookUniform,
-    #[uniform(1)]
-    next: LookUniform,
+    land: LandUniform,
 }
 
 impl Material for SkyMaterial {
@@ -355,39 +390,62 @@ fn reload(time: Res<Time<Real>>, mut wait: Local<f32>, mut file: ResMut<BiomeFil
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply(
     file: Res<BiomeFile>,
     glows: Res<Glows>,
-    (place, region): (Res<Place>, Res<Region>),
+    (place, regions, wave, air): (Res<Place>, Res<Regions>, Res<Wave>, Res<Air>),
+    mut between: Local<(usize, usize)>,
+    camera: Single<&Transform, (With<Camera3d>, Without<Sun>)>,
+    mut around: Local<Vec<RegionId>>,
     mut inks: ResMut<Assets<InkMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut huds: ResMut<Assets<HudMaterial>>,
     mut sun: Single<&mut Transform, With<Sun>>,
 ) {
-    if !file.is_changed() && !glows.is_changed() && !region.is_changed() {
+    let terrain = place.0.terrain;
+    // Sent again only when the camera enters another region: it costs a few milliseconds.
+    let here = terrain.region(camera.translation.xz());
+    let moved = around.first() != Some(&here);
+    if !file.is_changed() && !glows.is_changed() && !regions.is_changed() && !moved && *between == air.between() {
         return;
     }
-    let mut look = file.looks[0].clone();
-    for (slot, glow) in look.glows.iter_mut().zip(&glows.0) {
+    *between = air.between();
+    if moved {
+        *around = terrain.regions_near(camera.translation.xz(), REGIONS_REACH);
+        around.sort_by_key(|id| *id != here);
+    }
+    let mut land = LandUniform {
+        now: file.looks[between.0].clone(),
+        then: file.looks[between.1].clone(),
+        looks: file.looks.clone(),
+        regions: [Vec4::NEG_ONE; REGIONS],
+        ..default()
+    };
+    let heart = terrain.heart(here);
+    // Half way to the next one, less the width of the border.
+    let next = around.iter().skip(1).map(|id| terrain.heart(*id).distance(heart)).fold(f32::MAX, f32::min);
+    land.inside.x = next / 2.0 - 16.0;
+    for (slot, id) in land.regions.iter_mut().zip(around.iter()) {
+        let (heart, biome, planted) = (terrain.heart(*id), terrain.biome(*id), regions.planted(*id));
+        let turning = if wave.is_in(*id) { 100.0 } else { 0.0 };
+        let grown = planted.map_or(-1.0, |seed| look_of(biome, Some(seed)) as f32 + turning);
+        *slot = Vec4::new(heart.x, heart.y, look_of(biome, None) as f32, grown);
+    }
+    for (slot, glow) in land.glows.iter_mut().zip(&glows.0) {
         *slot = *glow;
     }
-    // Where the change starts from.
-    let tree = place.0.heart_tree;
-    (look.mist_height.z, look.mist_height.w) = (tree.x, tree.z);
-    let next = match region.planted {
-        Some(Seed::Frost) => file.looks[1].clone(),
-        Some(Seed::Bloom) => file.looks[2].clone(),
-        _ => look.clone(),
-    };
-    sun.look_to(-look.sun_direction.truncate(), Vec3::Y);
+    sun.look_to(-land.looks[0].sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
-        (material.look, material.next) = (look.clone(), next.clone());
+        material.land = land.clone();
     }
     for (_, material) in skies.iter_mut() {
-        (material.look, material.next) = (look.clone(), next.clone());
+        material.land = land.clone();
     }
-    for (_, material) in huds.iter_mut() {
-        material.look = look.clone();
+    if file.is_changed() || huds.iter().any(|(_, material)| material.look.palette[1] == Vec4::ZERO) {
+        for (_, material) in huds.iter_mut() {
+            material.look = land.looks[0].clone();
+        }
     }
 }
 
@@ -408,6 +466,11 @@ mod tests {
             assert_eq!(names[mat as usize - 1], name);
         }
         // The shader names these by number.
-        assert_eq!((Mat::Water as u8, Mat::Glow as u8, Mat::Ember as u8), (13, 18, 25));
+        assert_eq!((Mat::Water as u8, Mat::Glow as u8, Mat::Ember as u8, Mat::Cloud as u8), (13, 18, 25, 31));
+        // Whatever people wear or carry looks the same in every biome.
+        let looks = BiomeFile::load().unwrap().looks;
+        for mat in [Mat::Skin, Mat::Ink, Mat::Cloth, Mat::Hair, Mat::Cinnabar, Mat::CinnabarDark, Mat::Ember] {
+            assert_eq!(looks[0].palette[mat as usize], looks[3].palette[mat as usize], "{mat:?}");
+        }
     }
 }

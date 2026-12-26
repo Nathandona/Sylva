@@ -1,38 +1,316 @@
-use crate::noise::{fbm, lerp, smoothstep, value};
+//! The ground, the regions and the roads between their heart-trees. All of it is a pure function
+//! of the seed and of the place: nothing to store, nothing to save, and the same for everyone.
+
+use crate::noise::{fbm, hash, lerp, smoothstep, value};
 use crate::voxel::Mat;
+use glam::{IVec2, Vec2, ivec2, vec2};
+use std::{cell::RefCell, f32::consts::{PI, TAU}, rc::Rc};
 
 /// Size of a ground voxel in metres.
 pub const VOXEL: f32 = 0.25;
 pub const WATER_LEVEL: f32 = -0.3;
+/// Top of the sea of clouds, and the bottom under it, which nobody ever reaches.
+pub const CLOUD_LEVEL: f32 = 16.0;
+const DEEP: f32 = -14.0;
 
-/// The ground is a pure function of position: nothing to store, nothing to save.
+/// Metres between two heart-trees, and how far each may stray from its place on that grid.
+pub const SPREAD: f32 = 440.0;
+const STRAY: f32 = 70.0;
+/// Around the first glade the land was laid by hand. It turns into the rest between these two.
+const HAND_LAID: (f32, f32) = (95.0, 175.0);
+pub const CENTRE: Vec2 = vec2(0.0, -24.0);
+/// Where the roads that do not leave from the first heart-tree begin.
+const SPAWN_END: Vec2 = vec2(0.0, 5.0);
+
+/// A region, by its place on the grid of heart-trees. The first one is `HOME`.
+pub type RegionId = IVec2;
+pub const HOME: RegionId = IVec2::ZERO;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Biome {
+    OldForest,
+    CloudSea,
+}
+
 #[derive(Clone, Copy)]
 pub struct Terrain {
     pub seed: i32,
 }
 
+/// A heart-tree and what the land around it is.
+#[derive(Clone, Copy, Debug)]
+struct Heart {
+    id: RegionId,
+    at: Vec2,
+    biome: Biome,
+    /// On which side of the closest river it stands.
+    side: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Road {
+    from: Vec2,
+    to: Vec2,
+    phase: f32,
+}
+
+impl Road {
+    /// How far a road bends from the straight line, `s` of the way along it.
+    fn bend(&self, s: f32) -> f32 {
+        (s * PI).sin() * (s * TAU * 1.2 + self.phase).sin() * 30.0
+    }
+
+    fn at(&self, s: f32) -> Vec2 {
+        self.from.lerp(self.to, s) + (self.to - self.from).normalize().perp() * self.bend(s)
+    }
+
+    fn distance(&self, p: Vec2) -> f32 {
+        let along = self.to - self.from;
+        let length = along.length();
+        let along = along / length;
+        let s = (p - self.from).dot(along) / length;
+        if s <= 0.0 {
+            return p.distance(self.from);
+        }
+        if s >= 1.0 {
+            return p.distance(self.to);
+        }
+        ((p - self.from).dot(along.perp()) - self.bend(s)).abs()
+    }
+}
+
+/// Heart-trees and roads that matter in one block of land, so that each point does not look for
+/// them again.
+struct Around {
+    key: (i32, IVec2),
+    hearts: Vec<Heart>,
+    roads: Vec<Road>,
+}
+
+const BLOCK: f32 = 64.0;
+
+thread_local! {
+    /// What was worked out last, by block. It only saves time: the answer is always the same.
+    static KNOWN: RefCell<[Option<Rc<Around>>; 32]> = const { RefCell::new([const { None }; 32]) };
+}
+
+/// The ground at one point.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    pub height: f32,
+    /// Metres to the middle of the closest river and road.
+    pub river: f32,
+    pub road: f32,
+    /// How much of the sea of clouds is here, 0 to 1.
+    pub clouds: f32,
+    /// 1 on a ledge, where the ground is bare.
+    pub bare: f32,
+}
+
 impl Terrain {
-    /// Where the path runs, as x for a given z.
+    /// Where the path of the first glade runs, as x for a given z.
     pub fn path_x(&self, z: f32) -> f32 {
         (z * 0.105).sin() * 2.6 * smoothstep(4.0, -8.0, z)
     }
 
-    /// Middle of the stream, as z for a given x.
+    /// Middle of the first stream, as z for a given x.
     pub fn stream_z(&self, x: f32) -> f32 {
         -15.0 + (x * 0.11).sin() * 3.0 + (x * 0.05).cos() - 1.0
     }
 
-    /// Smooth ground height in metres.
-    pub fn height(&self, x: f32, z: f32) -> f32 {
+    /// Where the heart-tree of a region stands.
+    pub fn heart(&self, id: RegionId) -> Vec2 {
+        if id == HOME {
+            return vec2(self.path_x(-46.0), -46.0);
+        }
+        let stray = vec2(hash(id.x, self.seed + 501, id.y), hash(id.x, self.seed + 502, id.y)) * 2.0 - 1.0;
+        id.as_vec2() * SPREAD + CENTRE + stray * STRAY
+    }
+
+    pub fn biome(&self, id: RegionId) -> Biome {
+        // The road that leaves from behind the first heart-tree always leads to the clouds.
+        if id == HOME {
+            return Biome::OldForest;
+        }
+        if id == ivec2(0, -1) {
+            return Biome::CloudSea;
+        }
+        let height = value(id.x as f32 * 0.7 + 3.0, id.y as f32 * 0.7, self.seed + 510);
+        if height > 0.62 { Biome::CloudSea } else { Biome::OldForest }
+    }
+
+    /// The region a point belongs to: the one whose heart-tree is closest.
+    pub fn region(&self, p: Vec2) -> RegionId {
+        self.around(p).hearts.iter().min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p))).map_or(HOME, |heart| heart.id)
+    }
+
+    /// How many regions away from the start this one is.
+    pub fn far(&self, id: RegionId) -> u32 {
+        id.abs().max_element() as u32
+    }
+
+    /// Regions whose heart-tree is less than `reach` metres away, the closest first.
+    pub fn regions_near(&self, p: Vec2, reach: f32) -> Vec<RegionId> {
+        let middle = ((p - CENTRE) / SPREAD).round().as_ivec2();
+        let wide = (reach / SPREAD).ceil() as i32 + 1;
+        let mut found: Vec<_> = (-wide..=wide)
+            .flat_map(|z| (-wide..=wide).map(move |x| middle + ivec2(x, z)))
+            .map(|id| (id, self.heart(id).distance(p)))
+            .filter(|(_, away)| *away < reach)
+            .collect();
+        found.sort_by(|a, b| a.1.total_cmp(&b.1));
+        found.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// The road from a region to the next one towards +x (`IVec2::X`) or +z (`IVec2::Y`).
+    fn road(&self, id: RegionId, way: IVec2) -> Road {
+        let next = id + way;
+        // The first glade has its own path. Only the road to -z leaves from its heart-tree.
+        let from = if id == HOME { SPAWN_END } else { self.heart(id) };
+        let to = if next == HOME && way == IVec2::X { SPAWN_END } else { self.heart(next) };
+        Road { from, to, phase: hash(id.x * 2 + way.x, self.seed + 520, id.y * 2 + way.y) * TAU }
+    }
+
+    /// Points along the four roads that leave a region, one every `step` metres or so, with the
+    /// distance walked.
+    pub fn along_roads(&self, id: RegionId, step: f32) -> Vec<(Vec2, f32)> {
+        let mut points = Vec::new();
+        for (road, back) in [(self.road(id, IVec2::X), false), (self.road(id, IVec2::Y), false), (self.road(id - IVec2::X, IVec2::X), true), (self.road(id - IVec2::Y, IVec2::Y), true)] {
+            let length = road.from.distance(road.to);
+            let count = (length / 2.0 / step) as i32;
+            points.extend((1..=count).map(|i| {
+                let s = i as f32 * step / length;
+                (road.at(if back { 1.0 - s } else { s }), i as f32 * step)
+            }));
+        }
+        points
+    }
+
+    fn around(&self, p: Vec2) -> Rc<Around> {
+        let block = (p / BLOCK).floor().as_ivec2();
+        let key = (self.seed, block);
+        let slot = (block.x.rem_euclid(8) + block.y.rem_euclid(4) * 8) as usize;
+        let known = KNOWN.with_borrow(|known| known[slot].clone().filter(|around| around.key == key));
+        known.unwrap_or_else(|| {
+            let around = Rc::new(self.look_around(key));
+            KNOWN.with_borrow_mut(|known| known[slot] = Some(around.clone()));
+            around
+        })
+    }
+
+    fn look_around(&self, key: (i32, IVec2)) -> Around {
+        let middle = (key.1.as_vec2() + 0.5) * BLOCK;
+        let cell = ((middle - CENTRE) / SPREAD).round().as_ivec2();
+        let cells = || (-1..=1).flat_map(|z| (-1..=1).map(move |x| cell + ivec2(x, z)));
+        let mut hearts: Vec<Heart> = cells()
+            .map(|id| {
+                let at = self.heart(id);
+                Heart { id, at, biome: self.biome(id), side: self.wild_river(at).0.signum() }
+            })
+            .collect();
+        hearts.sort_by(|a, b| a.at.distance(middle).total_cmp(&b.at.distance(middle)));
+        // Each road belongs to the region it leaves, so one row more is needed on two sides.
+        let roads = (-2..=1)
+            .flat_map(|z| (-2..=1).map(move |x| cell + ivec2(x, z)))
+            .flat_map(|id| [self.road(id, IVec2::X), self.road(id, IVec2::Y)])
+            .filter(|road| road.distance(middle) < BLOCK * 0.75 + 60.0)
+            .collect();
+        Around { key, hearts, roads }
+    }
+
+    /// Signed metres to the closest river of the wild, roughly, and how steep that measure is.
+    /// Rivers run where it is zero, so they never end.
+    fn wild_river(&self, p: Vec2) -> (f32, f32) {
+        let field = |p: Vec2| {
+            // Turned off the grid of the noise, and wandering, or rivers would run straight.
+            let p = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+            let p = p + (vec2(value(p.x * 0.011, p.y * 0.011, self.seed + 42), value(p.x * 0.011, p.y * 0.011, self.seed + 43)) - 0.5) * 90.0;
+            let n = value(p.x * 0.0046 + 9.0, p.y * 0.0046, self.seed + 40) * 0.8 + value(p.x * 0.013, p.y * 0.013 + 5.0, self.seed + 41) * 0.2;
+            (n - 0.5) * 260.0
+        };
+        let here = field(p);
+        let slope = vec2(field(p + Vec2::X * 3.0) - here, field(p + Vec2::Y * 3.0) - here).length() / 3.0;
+        (here, slope.max(0.25))
+    }
+
+    pub fn shape(&self, x: f32, z: f32) -> Shape {
+        let p = vec2(x, z);
+        let around = self.around(p);
+        let from_middle = p.distance(CENTRE);
+        let wild = smoothstep(HAND_LAID.0, HAND_LAID.1, from_middle);
+        let road = around.roads.iter().map(|road| road.distance(p)).fold(f32::MAX, f32::min);
+
+        // How much closer the clouds are than the forest.
+        let closest = |biome: Biome| around.hearts.iter().filter(|heart| heart.biome == biome).map(|heart| heart.at.distance(p)).fold(900.0, f32::min);
+        let ragged = (fbm(x * 0.012, z * 0.012, self.seed + 50) - 0.5) * 120.0 + (value(x * 0.0071 + z * 0.0033, z * 0.0071 - x * 0.0033, self.seed + 51) - 0.5) * 230.0;
+        let clouds = if wild > 0.0 { smoothstep(-90.0, 90.0, closest(Biome::OldForest) - closest(Biome::CloudSea) + ragged) * wild } else { 0.0 };
+
+        let heart = around.hearts[0];
+        let from_heart = heart.at.distance(p);
+
+        // The river: first the stream of the glade, then those of the wild.
+        let own = z - self.stream_z(x);
+        let river = if wild == 0.0 {
+            own.abs()
+        } else {
+            let (far, slope) = self.wild_river(p);
+            // Heart-trees keep dry feet: the river goes round.
+            let far = far + heart.side * 90.0 * (1.0 - smoothstep(20.0, 110.0, from_heart));
+            lerp(own, far, wild).abs() / lerp(1.0, slope, wild)
+        };
+
         let hills = fbm(x * 0.024 + 40.0, z * 0.024, self.seed) * 7.0 - 2.0;
         let bumps = value(x * 0.16, z * 0.16, self.seed + 9) * 0.7;
-        // The clearing and the heart-tree's glade are two calm places in rough ground.
-        let calm = smoothstep(15.0, 34.0, x.hypot(z + 9.0)).min(smoothstep(10.0, 24.0, x.hypot(z + 46.0)));
-        let valley = smoothstep(30.0, 90.0, x.hypot((z + 24.0) * 0.8)) * 11.0;
-        let path = smoothstep(2.6, 0.9, (x - self.path_x(z)).abs()) * smoothstep(-62.0, -50.0, z);
-        let ground = lerp(0.7 + bumps * 0.5, hills + bumps + 1.0, calm) + valley - path * 0.2;
-        let bank = 4.2 + (x.abs() - 22.0).max(0.0) * 0.5;
-        lerp(-0.7, ground, smoothstep(1.3, bank, (z - self.stream_z(x)).abs()))
+        let mut bare = 0.0;
+        let mut ground = 0.0;
+        if wild < 1.0 {
+            // The clearing and the heart-tree's glade are two calm places in rough ground.
+            let calm = smoothstep(15.0, 34.0, x.hypot(z + 9.0)).min(smoothstep(10.0, 24.0, x.hypot(z + 46.0)));
+            let valley = smoothstep(30.0, 90.0, x.hypot((z + 24.0) * 0.8)) * 11.0;
+            let path = smoothstep(2.6, 0.9, (x - self.path_x(z)).abs()) * smoothstep(-62.0, -50.0, z);
+            ground = lerp(0.7 + bumps * 0.5, hills + bumps + 1.0, calm) + valley - path * 0.2;
+        }
+        if wild > 0.0 {
+            let (land, ledge) = self.wild_ground(p, hills + bumps, road, from_heart, heart.at, clouds);
+            ground = lerp(ground, land, wild);
+            bare = ledge * wild;
+        }
+        let bank = lerp(4.2 + (x.abs() - 22.0).max(0.0) * 0.5, 24.0, wild);
+        let dry = smoothstep(lerp(1.3, 3.2, wild), bank, river).max(smoothstep(0.1, 0.5, clouds));
+        let mut height = lerp(-0.7, ground, dry);
+        if clouds > 0.55 {
+            // Land stands in the clouds like pieces of a broken plateau, with roads between them.
+            let n = fbm(x * 0.0125 + 7.0, z * 0.0125, self.seed + 60);
+            let edge = smoothstep(0.505, 0.53, n).max(smoothstep(5.2, 3.4, road)).max(smoothstep(33.0, 30.0, from_heart));
+            let gap = (1.0 - edge) * smoothstep(0.55, 0.75, clouds);
+            height = lerp(height, DEEP, gap);
+            let brink = smoothstep(0.555, 0.53, n) * smoothstep(3.0, 4.0, road) * smoothstep(28.0, 31.0, from_heart);
+            bare = bare.max(brink * smoothstep(0.6, 0.75, clouds)).max(gap);
+        }
+        Shape { height, river, road, clouds, bare }
+    }
+
+    /// Ground of the wild, and whether it is a bare ledge.
+    fn wild_ground(&self, p: Vec2, rough: f32, road: f32, from_heart: f32, heart: Vec2, clouds: f32) -> (f32, f32) {
+        // The slow swell of the land. Roads follow it, and so are never steep.
+        let swell = |p: Vec2| 11.0 + (value(p.x * 0.0062, p.y * 0.0062 + 31.0, self.seed + 70) - 0.5) * 24.0 + (value(p.x * 0.017, p.y * 0.017, self.seed + 71) - 0.5) * 6.0;
+        let base = swell(p) + smoothstep(0.0, 0.55, clouds) * 24.0;
+        let cliffs = fbm(p.x * 0.0105 + 60.0, p.y * 0.0105, self.seed + 72);
+        let mut land = base + rough + smoothstep(0.55, 0.585, cliffs) * 7.5 + smoothstep(0.66, 0.69, cliffs) * 6.0;
+        let ledge = |a: f32, b: f32| smoothstep(a - 0.004, a + 0.004, cliffs) * smoothstep(b + 0.012, b, cliffs);
+        let mut bare = ledge(0.55, 0.585).max(ledge(0.66, 0.69));
+        let open = smoothstep(2.0, 11.0, road);
+        land = lerp(base + 1.2 + rough * 0.12, land, open);
+        bare *= open;
+        // A calm glade around the heart-tree.
+        let calm = smoothstep(17.0, 42.0, from_heart);
+        let glade = swell(heart) + smoothstep(0.0, 0.55, clouds) * 24.0 + 1.5 + rough * 0.07;
+        (lerp(glade, land, calm).max(-0.6), bare * calm)
+    }
+
+    /// Smooth ground height in metres.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        self.shape(x, z).height
     }
 
     /// Top of the ground voxel under a point, which is what the player stands on.
@@ -45,18 +323,80 @@ impl Terrain {
         (self.height(x, z) / step).round() * step
     }
 
-    pub fn material(&self, x: f32, z: f32) -> Mat {
+    /// Height, rounded to `rise`, and material of the ground at a point.
+    pub fn column(&self, x: f32, z: f32, rise: f32) -> (f32, Mat) {
+        let shape = self.shape(x, z);
+        ((shape.height / rise).round() * rise, self.material(x, z, &shape))
+    }
+
+    fn material(&self, x: f32, z: f32, shape: &Shape) -> Mat {
         let ragged = value(x * 1.4, z * 1.4, self.seed + 20) * 1.3 - 0.65;
-        if (z - self.stream_z(x)).abs() < 2.3 + ragged {
+        let hand_laid = vec2(x, z).distance(CENTRE) < HAND_LAID.0;
+        if shape.river < if hand_laid { 2.3 } else { 4.6 } + ragged && shape.clouds < 0.3 {
             return Mat::Path;
         }
-        let on_path = (x - self.path_x(z)).abs() + ragged < 1.25;
-        if on_path && (-60.0..12.0).contains(&z) {
+        let on_path = hand_laid && (x - self.path_x(z)).abs() + ragged < 1.25 && (-60.0..12.0).contains(&z);
+        if on_path || shape.road + ragged < 1.5 {
             Mat::Path
+        } else if shape.bare > 0.35 + ragged * 0.3 {
+            if hash((x * 1.3) as i32, 3, (z * 1.3) as i32) > 0.6 { Mat::RockDark } else { Mat::Rock }
         } else if fbm(x * 0.12, z * 0.12, self.seed + 30) > 0.52 {
             Mat::MossDark
         } else {
             Mat::Moss
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashSet, VecDeque};
+
+    const LAND: Terrain = Terrain { seed: 7 };
+
+    /// Wherever the roads lead can be walked to, without a jump, and most of the land besides.
+    #[test]
+    fn every_neighbour_can_be_walked_to() {
+        // One step of 1 m, checked at every ground voxel on the way.
+        let walks = |a: IVec2, b: IVec2| {
+            let (a, b) = (a.as_vec2() + 0.5, b.as_vec2() + 0.5);
+            let mut feet = LAND.surface(a.x, a.y);
+            (1..=8).all(|i| {
+                let p = a.lerp(b, i as f32 / 8.0);
+                let next = LAND.surface(p.x, p.y);
+                let fits = next - feet <= 0.55 && next > CLOUD_LEVEL.min(WATER_LEVEL) - 1.0;
+                feet = next;
+                fits
+            })
+        };
+        let reach = 560;
+        let (mut seen, mut next) = (HashSet::from([IVec2::ZERO]), VecDeque::from([IVec2::ZERO]));
+        while let Some(at) = next.pop_front() {
+            for way in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                let to = at + way;
+                if to.abs().max_element() < reach && !seen.contains(&to) && walks(at, to) {
+                    seen.insert(to);
+                    next.push_back(to);
+                }
+            }
+        }
+        for id in [ivec2(0, -1), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1)] {
+            let heart = LAND.heart(id);
+            assert!(seen.contains(&heart.floor().as_ivec2()), "{:?} region {id} at {heart} is out of reach", LAND.biome(id));
+        }
+        let share = seen.len() as f32 / (4 * reach * reach) as f32;
+        assert!(share > 0.7, "only {share} of the land can be walked to");
+    }
+
+    #[test]
+    fn rivers_do_not_cross_glades() {
+        for id in [ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(2, 1), ivec2(-2, -1)] {
+            let heart = LAND.heart(id);
+            for i in 0..24 {
+                let p = heart + Vec2::from_angle(i as f32 / 24.0 * TAU) * 16.0;
+                assert!(LAND.surface(p.x, p.y) > WATER_LEVEL, "{id} is wet at {p}");
+            }
         }
     }
 }

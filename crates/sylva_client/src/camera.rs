@@ -244,7 +244,7 @@ pub fn follow(
     while distance < orbit.distance {
         let p = shoulder + back * (distance + 0.25);
         let buried = place.0.floor(p.x, p.z, p.y) + 0.3 > p.y;
-        let in_trunk = place.0.solids.iter().any(|s| s.at.distance(Vec2::new(p.x, p.z)) < s.radius * 0.8);
+        let in_trunk = place.0.blocked(p.xz(), -0.15);
         if buried || in_trunk {
             break;
         }

@@ -34,9 +34,13 @@ fn percent(share: f32) -> String {
     format!("{:.0}%", (share - 1.0).abs() * 100.0)
 }
 
+pub fn trees(count: usize) -> String {
+    if count == 1 { "one heart-tree".into() } else { format!("{count} heart-trees") }
+}
+
 /// What a seed gains once it grows in a heart-tree.
-pub fn deeper(seed: Seed) -> String {
-    let more = percent(DEEPER);
+pub fn deeper(seed: Seed, trees: usize) -> String {
+    let more = percent(DEEPER[trees.clamp(1, DEEPER.len() - 1)]);
     match seed {
         Seed::Frost => format!("Slows and holds {more} longer, in every weapon."),
         Seed::Bloom => format!("Heals {more} more, in every weapon."),
@@ -85,17 +89,18 @@ pub fn trade(piece: &Piece) -> [String; 2] {
 }
 
 /// What the region becomes if this is planted in its heart-tree.
-pub fn region(seed: Seed) -> [(&'static str, String); 3] {
+/// `trees` counts this one.
+pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {
     match seed {
         Seed::Frost => [
-            ("The forest", "The stream freezes. You can cross it anywhere, but everyone slides on it.".into()),
-            ("Your Frost seed", deeper(seed)),
-            ("The enemies", "Their hits slow you down. The elder leaves a rime cloak.".into()),
+            ("The land", "Water freezes. You can cross it anywhere, but everyone slides on it.".into()),
+            ("Your Frost seed", deeper(seed, trees)),
+            ("The enemies", "Their hits slow you down. The guardian leaves a rime cloak.".into()),
         ],
         _ => [
-            ("The forest", "Great lotuses open. They heal anyone who stands in them, enemies too.".into()),
-            ("Your Bloom seed", deeper(seed)),
-            ("The enemies", "When one hurts you, those around it heal. The elder leaves a lotus hat.".into()),
+            ("The land", "Great lotuses open. They heal anyone who stands in them, enemies too.".into()),
+            ("Your Bloom seed", deeper(seed, trees)),
+            ("The enemies", "When one hurts you, those around it heal. The guardian leaves a lotus hat.".into()),
         ],
     }
 }

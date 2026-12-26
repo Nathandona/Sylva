@@ -1,9 +1,8 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals, fog};
-import super::look::{Look, noise2, steps};
+import super::look::{Land, noise2, steps};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> next: Look;
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> land: Land;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -11,10 +10,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = max(dir.y, 0.0);
     // Follows what was planted (see `flashes` in `look.rs`).
     let turned = fog.bi.y;
-    let low = mix(look.sky_low.rgb, next.sky_low.rgb, turned);
-    let top = mix(look.sky_top.rgb, next.sky_top.rgb, turned);
-    let mist = mix(look.mist.rgb, next.mist.rgb, turned);
-    let sun_color = mix(look.sun.rgb, next.sun.rgb, turned);
+    let low = mix(land.now.sky_low.rgb, land.then.sky_low.rgb, turned);
+    let top = mix(land.now.sky_top.rgb, land.then.sky_top.rgb, turned);
+    let mist = mix(land.now.mist.rgb, land.then.mist.rgb, turned);
+    let sun_color = mix(land.now.sun.rgb, land.then.sun.rgb, turned);
     var color = mix(low, top, steps(pow(min(up * 1.45, 1.0), 0.8), 7.0, 0.3));
 
     // A pale sun, barely brighter than the silk around it.

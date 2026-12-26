@@ -1,13 +1,17 @@
 //! Seed in, world out. This crate knows nothing about Bevy, rendering or players,
 //! so the client and a future co-op server can both build the exact same world.
 
-pub mod clearing;
 pub mod flora;
 pub mod noise;
 pub mod props;
+pub mod site;
 pub mod terrain;
 pub mod voxel;
+pub mod woods;
+pub mod world;
 
-pub use clearing::{Circle, Clearing, Dweller, Kind, Placement};
-pub use terrain::Terrain;
+pub use site::{Dweller, Site};
+pub use terrain::{Biome, HOME, RegionId, Terrain};
 pub use voxel::{Assembly, Mat, Part, VoxelModel};
+pub use woods::{Kind, Placement, Solid};
+pub use world::World;

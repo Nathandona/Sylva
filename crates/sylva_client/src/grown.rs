@@ -6,7 +6,7 @@ use crate::{
     camera::Orbit,
     effects::{Chips, ring, spark, streak},
     hero::ramp,
-    look::Ink,
+    look::{Ink, look_of},
     magic::shade,
     meshing::mesh_of,
 };
@@ -17,41 +17,84 @@ use sylva_sim::{
     arms::{Arms, Seed},
     loot::Luck,
     wear::Wear,
-    region::{GROWS, LOTUS_REACH, Lotus, Planted, Region},
+    region::{GROWS, LOTUS_REACH, Lotus, Planted, Regions},
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash, props};
+use sylva_worldgen::{Assembly, HOME, Mat, RegionId, Part, VoxelModel, noise::hash, props};
 
 pub struct GrownPlugin;
 
 impl Plugin for GrownPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wave>().add_systems(Update, (follow, raise, open, call, lamps).chain().after(SimSystems));
+        app.init_resource::<Wave>().init_resource::<Air>().add_systems(Update, (follow, breathe, raise, open, call, lamps).chain().after(SimSystems));
     }
 }
 
-/// How long ago the seed was planted. Nothing in a wild region.
+/// The planting that is still spreading: where, and for how long.
 #[derive(Resource, Default)]
-pub struct Wave(Option<f32>);
+pub struct Wave(Option<(RegionId, f32)>);
 
 impl Wave {
+    pub fn is_in(&self, region: RegionId) -> bool {
+        self.0.is_some_and(|(id, _)| id == region)
+    }
+
     /// How far it has come, in metres.
     fn reach(&self) -> f32 {
         match self.0 {
-            None => 0.0,
             // By then only mountains are left, too far to be seen changing.
-            Some(age) if age > 7.0 => 1.0e6,
-            Some(age) => 0.5 + age * 7.0 + age * age * 4.0,
+            Some((_, age)) if age < 7.0 => 0.5 + age * 7.0 + age * age * 4.0,
+            _ => 1.0e6,
         }
-    }
-
-    /// For the camera (see `flashes` in `look.rs`).
-    pub fn told(&self) -> Vec2 {
-        Vec2::new(self.reach(), self.0.map_or(0.0, |age| ramp(0.3, 5.0, age)))
     }
 }
 
+/// Sky, light and mist, on their way from one look to another (see `look_of` in `look.rs`).
+#[derive(Resource, Default)]
+pub struct Air {
+    from: usize,
+    to: usize,
+    share: f32,
+    reach: f32,
+    begun: bool,
+}
+
+/// Seconds it takes the sky to change from one region to the next.
+const TURNS: f32 = 4.5;
+
+impl Air {
+    /// For the camera (see `flashes` in `look.rs`).
+    pub fn told(&self) -> Vec2 {
+        Vec2::new(self.reach, ramp(0.0, 1.0, self.share))
+    }
+
+    /// The looks it is between.
+    pub fn between(&self) -> (usize, usize) {
+        (self.from, self.to)
+    }
+
+    /// Leaves, snow or petals: what was planted here.
+    pub fn falls(&self) -> usize {
+        self.to % 3
+    }
+}
+
+pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>) {
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let region = place.0.terrain.region(body.at.xz());
+    let wanted = look_of(place.0.terrain.biome(region), regions.planted(region));
+    // Whoever travels far at once arrives under the sky of that place.
+    if std::mem::replace(&mut *last, body.at).distance(body.at) > 40.0 || !std::mem::replace(&mut air.begun, true) {
+        (air.from, air.to, air.share) = (wanted, wanted, 1.0);
+    }
+    air.share = (air.share + time.delta_secs() / TURNS).min(1.0);
+    if air.share == 1.0 && air.to != wanted {
+        (air.from, air.to, air.share) = (air.to, wanted, 0.0);
+    }
+    air.reach = wave.reach();
+}
+
 /// The region as it would be once planted, or a hero who carries a heart-seed to a wild one.
-pub fn try_out(name: &str) -> impl Fn(ResMut<Region>, Query<&mut Arms, With<Player>>) + use<> {
+pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, Query<&mut Arms, With<Player>>) + use<> {
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "bloom" => Some(Seed::Bloom),
@@ -63,20 +106,23 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Region>, Query<&mut Arms, With<Play
     };
     let (clothes, new) = (name == "armor", name == "new");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
-    move |mut region, mut heroes| {
+    move |mut regions, mut heroes| {
         // Somebody who has nothing yet, in a wild region: see `main.rs`.
         if new {
             return;
         }
-        region.planted = seed;
+        regions.forget(HOME);
+        if let Some(seed) = seed {
+            regions.plant(HOME, seed);
+        }
         for mut arms in &mut heroes {
-            arms.heart = seed.is_none() && !clothes;
+            arms.hearts = (seed.is_none() && !clothes) as u32;
             if clothes {
                 // One of everything, some of it rare, and weapons of the kind in hand to compare.
                 let mut luck = Luck::new(now);
                 Wear::ALL.into_iter().for_each(|wear| { arms.receive(luck.sew(wear, 0.5)); });
                 let kind = arms.weapon();
-                let found: Vec<_> = (0..40).map(|_| luck.find(0.5)).filter(|gear| gear.kind == kind).take(5).collect();
+                let found: Vec<_> = (0..40).map(|_| luck.find(0.5, 0)).filter(|gear| gear.kind == kind).take(5).collect();
                 for gear in found {
                     if arms.has_room(kind) {
                         arms.bag.push(gear);
@@ -119,11 +165,12 @@ pub fn heart_seed(voxel: f32) -> Assembly {
 
 /// The gourds of the heart-tree, which stay red as long as it is wild.
 #[derive(Component)]
-pub struct Gourds(pub Assembly);
+pub struct Gourds(pub Assembly, pub RegionId);
 
 /// Comes out of the ground once the wave has passed: when, how large, and how much of it is out.
 #[derive(Component)]
 struct Rises {
+    region: RegionId,
     size: f32,
     out: f32,
 }
@@ -139,8 +186,7 @@ struct Flower {
 fn follow(
     mut commands: Commands,
     time: Res<Time>,
-    region: Res<Region>,
-    place: Res<Place>,
+    (place, regions): (Res<Place>, Res<Regions>),
     mut wave: ResMut<Wave>,
     mut news: MessageReader<Planted>,
     bodies: Query<&Body>,
@@ -149,15 +195,12 @@ fn follow(
     mut orbit: ResMut<Orbit>,
     mut rings: Local<f32>,
 ) {
-    if let Some(age) = &mut wave.0 {
+    if let Some((_, age)) = &mut wave.0 {
         *age += time.delta_secs();
-    } else if region.planted.is_some() {
-        // From an earlier game: all of it is there already.
-        wave.0 = Some(100.0);
     }
-    let tree = place.0.heart_tree;
     for planted in news.read() {
-        (wave.0, *rings) = (Some(0.0), 0.0);
+        (wave.0, *rings) = (Some((planted.region, 0.0)), 0.0);
+        let tree = place.0.site(planted.region).map_or(Vec3::ZERO, |site| site.heart_tree);
         orbit.shake = 1.0;
         let shades = [shade(planted.seed), Mat::Flower];
         let from = bodies.get(planted.by).map_or(tree, |body| body.at) + Vec3::Y;
@@ -174,37 +217,52 @@ fn follow(
         }
     }
     // Rings along the ground, for the first moments.
-    if let (Some(age), Some(seed)) = (wave.0, region.planted)
+    if let Some((region, age)) = wave.0
         && age < 1.6
+        && let (Some(seed), Some(site)) = (regions.planted(region), place.0.site(region))
     {
         *rings += time.delta_secs();
         if *rings > 0.3 {
             *rings = 0.0;
-            ring(&mut commands, &chips, &ink, &[Mat::Flower, shade(seed)], tree + Vec3::Y * 0.3, Vec3::Y, 44, 13.0, 1.1, 0.9);
+            ring(&mut commands, &chips, &ink, &[Mat::Flower, shade(seed)], site.heart_tree + Vec3::Y * 0.3, Vec3::Y, 44, 13.0, 1.1, 0.9);
             orbit.shake = orbit.shake.max(0.35);
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn raise(
     mut commands: Commands,
-    region: Res<Region>,
+    regions: Res<Regions>,
     place: Res<Place>,
     lotuses: Query<(Entity, &Lotus), Added<Lotus>>,
+    grown: Query<(Entity, &Rises)>,
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut done: Local<bool>,
+    mut shapes: Local<Vec<Handle<Mesh>>>,
 ) {
-    if region.planted == Some(Seed::Frost) && !std::mem::replace(&mut *done, true) {
-        let shapes: Vec<_> = (0..3).map(|i| meshes.add(mesh_of(&props::crystals(i * 7 + 2)))).collect();
-        for (i, (at, size)) in place.0.crystals.iter().enumerate() {
-            let turn = Quat::from_rotation_y(hash(i as i32, 3, 5) * TAU);
-            commands.spawn((
-                Rises { size: *size, out: 0.0 },
-                Mesh3d(shapes[i % 3].clone()),
-                MeshMaterial3d(ink.0.clone()),
-                Transform::from_translation(*at).with_rotation(turn).with_scale(Vec3::splat(0.001)),
-            ));
+    if regions.is_changed() || place.is_changed() {
+        for (entity, rises) in &grown {
+            if place.0.site(rises.region).is_none() {
+                commands.entity(entity).despawn();
+            }
+        }
+        for site in place.0.sites().filter(|site| regions.planted(site.id) == Some(Seed::Frost)) {
+            if grown.iter().any(|(_, rises)| rises.region == site.id) {
+                continue;
+            }
+            if shapes.is_empty() {
+                *shapes = (0..3).map(|i| meshes.add(mesh_of(&props::crystals(i * 7 + 2)))).collect();
+            }
+            for (i, (at, size)) in site.crystals.iter().enumerate() {
+                let turn = Quat::from_rotation_y(hash(i as i32, 3, 5) * TAU);
+                commands.spawn((
+                    Rises { region: site.id, size: *size, out: 0.0 },
+                    Mesh3d(shapes[i % 3].clone()),
+                    MeshMaterial3d(ink.0.clone()),
+                    Transform::from_translation(*at).with_rotation(turn).with_scale(Vec3::splat(0.001)),
+                ));
+            }
         }
     }
     if lotuses.is_empty() {
@@ -213,7 +271,7 @@ fn raise(
     let shape = meshes.add(mesh_of(&props::lotus()));
     for (of, lotus) in &lotuses {
         commands.spawn((
-            Rises { size: 1.0, out: 0.0 },
+            Rises { region: lotus.region, size: 1.0, out: 0.0 },
             Flower { of, open: 0.0 },
             Mesh3d(shape.clone()),
             MeshMaterial3d(ink.0.clone()),
@@ -242,7 +300,8 @@ fn open(
     }
     let reach = wave.reach();
     for (mut rises, flower, mut drawn) in &mut things {
-        if drawn.translation.xz().distance(place.0.heart_tree.xz()) > reach {
+        let tree = place.0.terrain.heart(rises.region);
+        if wave.is_in(rises.region) && drawn.translation.xz().distance(tree) > reach {
             continue;
         }
         rises.out = (rises.out + dt / if flower.is_some() { 1.3 } else { 0.45 }).min(1.0);
@@ -272,8 +331,8 @@ fn open(
 }
 
 /// The tree calls whoever carries something to plant in it: light rises in the gate.
-fn call(mut commands: Commands, time: Res<Time>, region: Res<Region>, place: Res<Place>, heroes: Query<(&Player, &Arms)>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
-    let carries = heroes.iter().find(|(player, _)| **player == Player(0)).and_then(|(_, arms)| region.awaits(arms, &place));
+fn call(mut commands: Commands, time: Res<Time>, regions: Res<Regions>, place: Res<Place>, heroes: Query<(&Player, &Body, &Arms)>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
+    let carries = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| regions.awaits(arms, place.0.around(body.at)));
     let Some(tree) = carries else { return };
     *wait += time.delta_secs();
     if *wait < 0.07 {
@@ -290,10 +349,10 @@ fn call(mut commands: Commands, time: Res<Time>, region: Res<Region>, place: Res
 }
 
 /// The gourds burn with the light of the seed.
-fn lamps(region: Res<Region>, mut gourds: Query<(&Gourds, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
-    let Some(seed) = region.planted.filter(|_| region.is_changed()) else { return };
-    let (skin, waist, light) = if seed == Seed::Frost { (Mat::Ice, Mat::ClothLight, Mat::Flower) } else { (Mat::Petal, Mat::Flower, Mat::Glow) };
+fn lamps(regions: Res<Regions>, mut gourds: Query<(Ref<Gourds>, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
     for (gourds, mut mesh) in &mut gourds {
+        let Some(seed) = regions.planted(gourds.1).filter(|_| regions.is_changed() || gourds.is_added()) else { continue };
+        let (skin, waist, light) = if seed == Seed::Frost { (Mat::Ice, Mat::ClothLight, Mat::Flower) } else { (Mat::Petal, Mat::Flower, Mat::Glow) };
         let mut painted = gourds.0.clone();
         for part in &mut painted.parts {
             let model = &part.model;

@@ -4,16 +4,15 @@ import bevy_pbr::render::skinning;
 import bevy_pbr::render::mesh_view_bindings::{view, globals, fog};
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
-import super::look::{Look, hash3, noise2, steps};
+import super::look::{Land, hash3, noise2, steps};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
-// What the world becomes once a seed is planted in it.
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> next: Look;
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> land: Land;
 
 const WATER: u32 = 13u;
 const GLOW: u32 = 18u;
 // This one and those after it: ember, sprout, ice, petal, flame.
 const EMBER: u32 = 25u;
+const CLOUD: u32 = 31u;
 const GROUND_VOXEL: f32 = 0.25;
 const LEAF_LIGHT: u32 = 7u;
 const LEAF_DARK: u32 = 9u;
@@ -51,76 +50,116 @@ fn vertex(raw: Vertex) -> VertexOutput {
     return out;
 }
 
-// The wave that leaves the heart-tree when a seed is planted: how far it has come, and how much
-// the light has followed (see `flashes` in `look.rs`).
-fn turned(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+// Sky, light and mist slowly go from one look to another, as the hero walks from region to region
+// or a seed is planted (see `Air` in `grown.rs`).
+fn turned(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
     return mix(a, b, fog.bi.y);
 }
 
-fn from_tree(position: vec3<f32>) -> f32 {
-    return distance(position.xz, look.mist_height.zw);
+// How far regions reach into each other, in metres.
+const BORDER: f32 = 30.0;
+
+// The region a place is in. Around the border, blocks of both lie side by side.
+fn region_of(position: vec3<f32>) -> vec4<f32> {
+    var first = land.regions[0];
+    // Most of what is seen lies well inside the region one stands in.
+    if (distance(position.xz, first.xy) < land.inside.x) {
+        return first;
+    }
+    var second = first;
+    var best = distance(position.xz, first.xy);
+    var other = 1.0e9;
+    for (var i = 1u; i < 8u; i++) {
+        let region = land.regions[i];
+        if (region.z < 0.0) {
+            break;
+        }
+        let away = distance(position.xz, region.xy);
+        if (away < best) {
+            second = first;
+            other = best;
+            first = region;
+            best = away;
+        } else if (away < other) {
+            second = region;
+            other = away;
+        }
+    }
+    let gap = (other - best) / BORDER;
+    if (gap < 1.0 && (first.z != second.z || first.w != second.w)) {
+        let p = floor(position / 0.5) + 0.5;
+        if (noise2(p.xz * 0.09) * 0.6 + hash3(p) * 0.4 < 0.5 * (1.0 - gap)) {
+            return second;
+        }
+    }
+    return first;
 }
 
-fn reached(position: vec3<f32>) -> f32 {
+// The wave that leaves the heart-tree when a seed is planted: how much of it has come here.
+fn reached(position: vec3<f32>, region: vec4<f32>) -> f32 {
     // Long gone by.
-    if (fog.bi.x > 1.0e5) {
+    if (region.w < 100.0 || fog.bi.x > 1.0e5) {
         return 1.0;
     }
     let ragged = hash3(floor(position / GROUND_VOXEL) + 0.5) * 3.0;
-    return 1.0 - smoothstep(fog.bi.x - 1.5, fog.bi.x, from_tree(position) + ragged);
+    return 1.0 - smoothstep(fog.bi.x - 1.5, fog.bi.x, distance(position.xz, region.xy) + ragged);
 }
 
 // Colour of something where the seed has grown.
-fn grown(material: u32, position: vec3<f32>, normal: vec3<f32>, is_ground: bool, tip: f32) -> vec3<f32> {
-    var color = next.palette[material].rgb;
-    let near = 1.0 - smoothstep(next.crown.w * 0.35, next.crown.w, from_tree(position));
+fn grown(next: u32, away: f32, material: u32, position: vec3<f32>, normal: vec3<f32>, is_ground: bool, tip: f32) -> vec3<f32> {
+    let cover = land.looks[next].cover;
+    let crown = land.looks[next].crown;
+    let growth = land.looks[next].growth;
+    var color = land.looks[next].palette[material].rgb;
+    let near = 1.0 - smoothstep(crown.w * 0.35, crown.w, away);
     let voxel = floor((position - normal * 0.02) / GROUND_VOXEL);
     if (material >= LEAF_LIGHT && material <= LEAF_DARK && position.y > CANOPY) {
         // Seen from below most of the time, so it is brighter than its colour.
         if (near > 0.1 && noise2(position.xz * 0.33 + position.y * 0.21) > 1.0 - near * 0.62) {
-            let kind = select(next.crown.rgb, next.palette[FLOWER].rgb, noise2(position.zx * 0.21 + 9.0) > 0.62);
+            let kind = select(crown.rgb, land.looks[next].palette[FLOWER].rgb, noise2(position.zx * 0.21 + 9.0) > 0.62);
             color = kind * (1.05 + 0.2 * f32(material == LEAF_LIGHT));
         }
         // Snow lies on top, and hangs over the sides here and there.
-        if (next.growth.z > 0.0 && normal.y > -0.3) {
-            let hangs = from_tree(position) < 80.0 && hash3(floor(position / 0.4) + 0.5) > 0.6;
+        if (growth.z > 0.0 && normal.y > -0.3) {
+            let hangs = away < 80.0 && hash3(floor(position / 0.4) + 0.5) > 0.6;
             if (normal.y > 0.45 || hangs) {
-                color = next.cover.rgb;
+                color = cover.rgb;
             }
         }
     } else if (is_ground && normal.y > 0.5 && position.y > -0.2) {
-        let share = next.cover.w * (1.0 + near * 0.9);
+        let share = cover.w * (1.0 + near * 0.9);
         var pattern = 0.0;
-        if (next.growth.x > 0.5) {
+        if (growth.x > 0.5) {
             pattern = hash3(floor(vec3<f32>(position.x, 0.0, position.z) / 0.09) + 0.5);
         } else {
             pattern = noise2(voxel.xz * 0.13) * 0.8 + hash3(voxel) * 0.2;
         }
-        color = mix(color, next.cover.rgb, step(1.0 - share, pattern));
-    } else if ((material == ROCK || material == ROCK_DARK) && normal.y > 0.6 && next.growth.z > 0.0) {
-        color = next.cover.rgb;
-    } else if (material == GRASS && tip > 0.036 && noise2(position.xz * 0.6) < next.growth.y) {
-        color = next.cover.rgb;
+        color = mix(color, cover.rgb, step(1.0 - share, pattern));
+    } else if ((material == ROCK || material == ROCK_DARK) && normal.y > 0.6 && growth.z > 0.0) {
+        color = cover.rgb;
+    } else if (material == GRASS && tip > 0.036 && noise2(position.xz * 0.6) < growth.y) {
+        color = cover.rgb;
     }
     return color;
 }
 
 fn into_distance(color: vec3<f32>, position: vec3<f32>, away: f32) -> vec3<f32> {
-    let d = look.distances;
+    let d = turned(land.now.distances, land.then.distances);
     let tint = smoothstep(d.x, d.y, away);
     let grey = dot(color, vec3<f32>(0.3, 0.55, 0.15));
-    var c = mix(color, turned(look.far_ink.rgb, next.far_ink.rgb) * (0.55 + grey * 1.1), tint * 0.86);
+    var c = mix(color, turned(land.now.far_ink, land.then.far_ink).rgb * (0.55 + grey * 1.1), tint * 0.86);
 
     let fade = pow(clamp((away - d.z) / (d.w - d.z), 0.0, 1.0), 0.75);
     // Feet of the mountains vanish while their tops stay drawn.
     let wave = noise2(position.xz * 0.012) * 12.0;
-    let low = 1.0 - smoothstep(look.mist_height.x, look.mist_height.y + wave, position.y);
+    let edges = turned(land.now.mist_height, land.then.mist_height);
+    let low = 1.0 - smoothstep(edges.x, edges.y + wave, position.y);
     let valley = low * smoothstep(45.0, 230.0, away);
-    return mix(c, turned(look.mist.rgb, next.mist.rgb), clamp(1.0 - (1.0 - fade) * (1.0 - valley * 0.96), 0.0, 1.0));
+    return mix(c, turned(land.now.mist, land.then.mist).rgb, clamp(1.0 - (1.0 - fade) * (1.0 - valley * 0.96), 0.0, 1.0));
 }
 
 fn sky_seen_in(dir: vec3<f32>) -> vec3<f32> {
-    return mix(turned(look.sky_low.rgb, next.sky_low.rgb), turned(look.sky_top.rgb, next.sky_top.rgb), steps(clamp(dir.y * 1.4, 0.0, 1.0), 5.0, 0.3));
+    return mix(turned(land.now.sky_low, land.then.sky_low), turned(land.now.sky_top, land.then.sky_top), steps(clamp(dir.y * 1.4, 0.0, 1.0), 5.0, 0.3)).rgb;
 }
 
 @fragment
@@ -136,18 +175,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if (tone < 0.0) {
         tone = hash3(floor((position - normal * 0.02) / GROUND_VOXEL) + 0.5);
     }
-    var albedo = look.palette[material].rgb;
+    let region = region_of(position);
+    var albedo = land.looks[u32(region.z)].palette[material].rgb;
     var change = 0.0;
-    if (fog.bi.x > 0.0) {
-        change = reached(position);
-        albedo = mix(albedo, grown(material, position, normal, in.uv_b.x < 0.0, in.uv_b.y), change);
+    var next = 0u;
+    if (region.w >= 0.0) {
+        next = u32(region.w) % 100u;
+        change = reached(position, region);
+        albedo = mix(albedo, grown(next, distance(position.xz, region.xy), material, position, normal, in.uv_b.x < 0.0, in.uv_b.y), change);
         // The front of the wave shines.
-        albedo = mix(albedo, next.cover.rgb * 1.15, change * (1.0 - change) * 3.2);
+        albedo = mix(albedo, land.looks[next].cover.rgb * 1.15, change * (1.0 - change) * 3.2);
     }
     albedo *= 0.88 + tone * 0.24;
 
     let view_z = (view.view_from_world * vec4<f32>(position, 1.0)).z;
-    let facing = dot(normal, look.sun_direction.xyz);
+    let facing = dot(normal, land.now.sun_direction.xyz);
     var sunlit = 0.0;
     if (facing > 0.0) {
         sunlit = fetch_directional_shadow(0u, in.world_position, normal, view_z, in.position.xy);
@@ -155,22 +197,24 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Three flat values: full light, glancing light, shade.
     let light = sunlit * smoothstep(0.03, 0.09, facing) * (0.62 + 0.38 * smoothstep(0.42, 0.5, facing));
 
-    if (material == GLOW || material >= EMBER) {
+    if (material == GLOW || (material >= EMBER && material != CLOUD)) {
         return vec4<f32>(into_distance(albedo * 1.05, position, away), 1.0);
     }
 
     let open = 0.48 + 0.52 * in.uv.y;
     let from_sky = 0.8 + 0.3 * max(normal.y, 0.0) - 0.16 * max(-normal.y, 0.0);
-    var ink = turned(look.shadow_ink.rgb, next.shadow_ink.rgb) * look.shadow_ink.a * open * from_sky;
-    ink += turned(look.light_ink.rgb, next.light_ink.rgb) * look.light_ink.a * light * (0.75 + 0.25 * in.uv.y);
+    let shade = turned(land.now.shadow_ink, land.then.shadow_ink);
+    let sun = turned(land.now.light_ink, land.then.light_ink);
+    var ink = shade.rgb * shade.a * open * from_sky;
+    ink += sun.rgb * sun.a * light * (0.75 + 0.25 * in.uv.y);
 
     // Lamps of the biome, then the three lights of magic (see `flashes` in `look.rs`).
     for (var i = 0u; i < 11u; i++) {
         var lamp = vec4<f32>(fog.be, fog.directional_light_exponent);
-        var shine = look.glow.rgb;
+        var shine = land.now.glow.rgb;
         if (i < 8u) {
-            shine = turned(shine, next.glow.rgb);
-            lamp = look.glows[i];
+            shine = turned(land.now.glow, land.then.glow).rgb;
+            lamp = land.glows[i];
         } else if (i == 8u) {
             lamp = fog.base_color;
         } else if (i == 9u) {
@@ -189,16 +233,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let toward = -to_eye / away;
         let ripple = noise2(position.xz * vec2<f32>(0.9, 5.0) + vec2<f32>(globals.time * 0.55, 0.0));
         let mirrored = sky_seen_in(vec3<f32>(toward.x, -toward.y, toward.z));
-        let ice = change * next.growth.w;
+        let ice = change * land.looks[next].growth.w;
         color = mix(color, mirrored, (0.25 + 0.4 * pow(1.0 - clamp(-toward.y, 0.0, 1.0), 2.0)) * (1.0 - ice * 0.55) * (1.0 - change * 0.45));
-        color = mix(color, turned(look.mist.rgb, next.mist.rgb), smoothstep(0.74, 0.77, ripple) * 0.6 * (1.0 - ice));
+        color = mix(color, turned(land.now.mist, land.then.mist).rgb, smoothstep(0.74, 0.77, ripple) * 0.6 * (1.0 - ice));
         if (ice > 0.0) {
             // Cracks that wander, cut in small squares, and snow blown over it.
             let p = floor(position.xz / 0.0625) * 0.0625;
             let bent = p + noise2(p * 1.3) * 0.7;
             let crack = min(abs(noise2(bent * 0.55) - 0.5), abs(noise2(bent * 0.8 + 31.0) - 0.5) * 1.6);
             let snow = step(0.68, noise2(floor(position.xz / GROUND_VOXEL) * 0.16 + 5.0));
-            let white = next.cover.rgb * (0.72 + 0.28 * sunlit);
+            let white = land.looks[next].cover.rgb * (0.72 + 0.28 * sunlit);
             color = mix(color, white, max(1.0 - smoothstep(0.012, 0.02, crack), snow * 0.8) * ice * 0.85);
         }
         color *= mix(vec3<f32>(0.72, 0.8, 0.88), vec3<f32>(1.0), sunlit);

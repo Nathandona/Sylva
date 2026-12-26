@@ -1,6 +1,7 @@
 use crate::noise::{Rng, fbm, hash, smoothstep};
 use crate::voxel::{Assembly, Mat, Part, VoxelModel};
-use glam::{IVec3, Quat, Vec3, ivec3, vec3};
+use crate::woods::Solid;
+use glam::{Affine3A, IVec3, Quat, Vec2, Vec3, ivec3, vec2, vec3};
 
 /// Mossy boulder.
 pub fn boulder(seed: u32) -> Assembly {
@@ -147,40 +148,116 @@ pub fn bridge() -> Assembly {
     bridge
 }
 
-/// Limestone pillar for the horizon, with trees holding on to its ledges.
-pub fn peak(seed: u32) -> Assembly {
+/// What a peak is made from. The rules ask where its foot is, without building all of it.
+pub(crate) struct Pillar {
+    height: i32,
+    width: i32,
+    phase: f32,
+    salt: i32,
+}
+
+/// Size of a peak's voxels in metres, seen from afar.
+const PEAK_VOXEL: f32 = 2.0;
+
+pub(crate) fn pillar(seed: u32) -> Pillar {
     let mut rng = Rng::new(seed);
-    let s = seed as i32 * 7;
     let height = rng.range(34.0, 62.0) as i32;
     let width = rng.range(16.0, 26.0) as i32;
-    let size = IVec3::new(width, height + 5, width);
-    let (phase, half) = (rng.angle(), width as f32 / 2.0);
-    let model = VoxelModel::from_fn(size, |p| {
-        let t = p.y as f32 / height as f32;
-        let (x, z) = (p.x as f32 + 0.5 - half, p.z as f32 + 0.5 - half);
+    Pillar { height, width, phase: rng.angle(), salt: seed as i32 * 7 }
+}
+
+impl Pillar {
+    fn ledge(&self, layer: i32) -> f32 {
+        hash(3, layer, self.salt) * 0.2
+    }
+
+    pub(crate) fn foot(&self, at: Vec2, yaw: f32, scale: f32) -> Solid {
+        let half = self.width as f32 / 2.0 * PEAK_VOXEL * scale;
+        let drift = Quat::from_rotation_y(yaw) * Vec3::X * self.phase.sin() * half * 0.14;
+        Solid { at: at + vec2(drift.x, drift.z), radius: half * (0.86 + self.ledge(0)), lobes: (0.14, self.phase + yaw * 3.0) }
+    }
+}
+
+/// Limestone pillar, with trees holding on to its ledges. `fine` cuts each of its voxels in as
+/// many pieces, for those that stand close.
+pub fn peak(seed: u32, fine: i32) -> Assembly {
+    let pillar = pillar(seed);
+    let (height, s, phase, half) = (pillar.height, pillar.salt, pillar.phase, pillar.width as f32 / 2.0);
+    let size = IVec3::new(pillar.width, height + 5, pillar.width) * fine;
+    let model = VoxelModel::from_fn(size, |small| {
+        let p = small / fine;
+        let at = (small.as_vec3() + 0.5) / fine as f32;
+        let t = (at.y - 0.5).max(0.0) / height as f32;
+        let (x, z) = (at.x - half, at.z - half);
         let drift = (t * 3.0 + phase).sin() * half * 0.14;
-        let angle = z.atan2(x);
-        let ledge = hash(3, p.y / 6, s) * 0.2;
-        let profile = 0.86 - 0.3 * t - 0.45 * smoothstep(0.72, 1.0, t) + ledge;
-        let r = half * profile * (0.86 + 0.14 * (angle * 3.0 + phase + t * 2.0).sin());
+        let profile = 0.86 - 0.3 * t - 0.45 * smoothstep(0.72, 1.0, t) + pillar.ledge(p.y / 6);
+        // Seen from close by, the rock is split in tall blocks.
+        let split = if fine > 1 { 0.93 + 0.1 * hash(small.x / 5 + small.z / 7, small.y / 9, s) + 0.03 * hash(small.x / 2, small.y / 4, small.z / 2) } else { 1.0 };
+        let lobes = 0.86 + 0.14 * (z.atan2(x) * 3.0 + phase + t * 2.0).sin();
+        let r = half * profile * lobes * split;
         let d = (x - drift).hypot(z);
         let bush = hash(p.x / 3, p.y / 4 + s, p.z / 3);
+        let leaves = || if fine > 1 && hash(small.x / 2, small.y / 2, small.z / 2) > 0.55 { Mat::LeafLight } else { Mat::LeafMid };
         if t < 1.0 && d < r {
             let top = d > r * 0.55 && (p.y % 6) >= 4 && bush > 0.45 || t > 0.9;
             Some(if top {
-                Mat::LeafMid
+                leaves()
             } else if hash(p.x / 2, p.y / 5, p.z / 2 + s) > 0.6 {
                 Mat::RockDark
             } else {
                 Mat::Rock
             })
-        } else if d < r + 1.6 && bush > 0.62 && t > 0.25 && t < 1.05 {
-            Some(Mat::LeafMid)
+        } else if d < r + 1.6 && bush > 0.62 && t > 0.25 && t < 1.05 && (fine == 1 || hash(small.x / 2 + 9, small.y / 2, small.z / 2) > 0.2) {
+            Some(leaves())
         } else {
             None
         }
     });
     let mut peak = Assembly::default();
-    peak.push(Part::new(model, vec3(half, 0.0, half), Vec3::ZERO, Quat::IDENTITY, 2.0));
+    let half = half * fine as f32;
+    peak.push(Part::new(model, vec3(half, 0.0, half), Vec3::ZERO, Quat::IDENTITY, PEAK_VOXEL / fine as f32));
     peak
+}
+
+/// A piece of land that floats: grass and a pine on top, rock that ends in a point below, and on some
+/// a stream that falls into the clouds.
+pub fn isle(seed: u32) -> Assembly {
+    let mut rng = Rng::new(seed + 4000);
+    let salt = seed as i32 * 17;
+    let (half, deep) = (rng.range(8.0, 11.0), rng.range(13.0, 18.0));
+    let voxel = 0.7;
+    let size = IVec3::new((half * 2.0) as i32 + 4, deep as i32 + 3, (half * 2.0) as i32 + 4);
+    let centre = size.x as f32 / 2.0;
+    let model = VoxelModel::from_fn(size, |p| {
+        let (x, z) = (p.x as f32 + 0.5 - centre, p.z as f32 + 0.5 - centre);
+        let t = p.y as f32 / deep;
+        // Rock hangs in tall blocks, so it narrows by steps.
+        let block = hash(p.x / 2, salt, p.z / 2);
+        let wide = half * (0.12 + 0.88 * t.clamp(0.0, 1.0).powf(0.7)) * (0.86 + 0.14 * (z.atan2(x) * 3.0 + seed as f32).sin()) - block * 1.6;
+        if x.hypot(z) > wide || p.y as f32 > deep + (hash(p.x / 4, salt, p.z / 4) * 1.6).floor() {
+            return None;
+        }
+        Some(match p.y as f32 {
+            y if y >= deep - 0.5 => Mat::Moss,
+            y if y > deep - 2.5 && hash(p.x, p.y, p.z + salt) > 0.35 => Mat::MossDark,
+            _ if hash(p.x / 2, p.y / 4, p.z / 2 + salt) > 0.6 => Mat::RockDark,
+            _ => Mat::Rock,
+        })
+    });
+    let mut isle = Assembly::default();
+    isle.push(Part::new(model, vec3(centre, deep, centre), Vec3::ZERO, Quat::IDENTITY, voxel));
+    for i in 0..2 {
+        let at = Quat::from_rotation_y(rng.angle()) * vec3(half * voxel * 0.35 * i as f32, 0.6, 0.0);
+        let grown = Affine3A::from_scale_rotation_translation(Vec3::splat(1.5 - i as f32 * 0.6), Quat::from_rotation_y(rng.angle()), at);
+        crate::flora::pine(seed + i * 3, crate::flora::FAR).transformed(grown).for_each(|part| isle.push(part));
+    }
+    if seed % 2 == 1 {
+        let fall = VoxelModel::from_fn(IVec3::new(4, 90, 2), |p| {
+            // Wears out as it falls.
+            (p.y as f32 > 88.0 * hash(p.x, salt, p.z) - 30.0).then_some(if hash(p.x, p.y / 6, salt) > 0.7 { Mat::Ice } else { Mat::Water })
+        });
+        let edge = half * voxel * 0.74;
+        isle.push(Part::new(fall, vec3(2.0, 89.0, 1.0), vec3(0.0, 0.4, edge), Quat::IDENTITY, 0.45));
+    }
+    isle
 }

@@ -241,6 +241,19 @@ impl Vitals {
         Self::new(health, home, returns_after)
     }
 
+    /// Seconds until the dead come back.
+    pub(crate) fn returns_in(&self) -> f32 {
+        self.returns_after - self.down
+    }
+
+    pub fn returns_to(&self) -> Vec3 {
+        self.returns_to
+    }
+
+    pub fn return_to(&mut self, place: Vec3) {
+        self.returns_to = place;
+    }
+
     pub fn is_down(&self) -> bool {
         self.health <= 0.0
     }
@@ -447,7 +460,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         // A tree ends a boulder's roll, and leaves it dazed.
         if fighter.swing == Some(Attack::Tumble) && fighter.striking() {
             let ahead = body.at.xz() + body.forward() * 0.2;
-            if place.0.solids.iter().any(|solid| solid.at.distance(ahead) < solid.radius + gait.radius) {
+            if place.0.blocked(ahead, gait.radius) {
                 fighter.swing = None;
                 fighter.flinch = STUNNED;
                 fighter.firm = 0.0;

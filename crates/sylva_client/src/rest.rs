@@ -20,15 +20,15 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Weapon},
     loot::{Chest, Fallen, Near, REST_REACH, in_reach},
-    region::Region,
+    region::Regions,
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, RegionId, VoxelModel, noise::hash};
 
 pub struct RestPlugin;
 
 impl Plugin for RestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, grow).add_systems(Update, (show, swapped, hint).after(SimSystems));
+        app.add_systems(Startup, grow).add_systems(Update, (take_root, show, swapped, hint).after(SimSystems));
     }
 }
 
@@ -132,12 +132,27 @@ struct Hint(String);
 /// Height of the middle of a weapon.
 const HELD: f32 = 1.35;
 
-fn grow(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
-    let at = place.0.rest;
+fn grow(mut commands: Commands, place: Res<Place>, ink: Res<Ink>) {
     let ink = || MeshMaterial3d(ink.0.clone());
-    commands.spawn((Mesh3d(meshes.add(root())), ink(), Transform::from_translation(at)));
-    commands.spawn((Kept(None, 0.0), Mesh3d::default(), ink(), Transform::from_translation(at + Vec3::Y * HELD), Shines(0.0)));
+    commands.spawn((Kept(None, 0.0), Mesh3d::default(), ink(), Transform::from_translation(place.0.home().rest + Vec3::Y * HELD), Shines(0.0)));
     commands.spawn((Hint(String::new()), Mesh3d::default(), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+}
+
+/// The root of each heart-tree that is close.
+#[derive(Component)]
+struct Root(RegionId);
+
+fn take_root(mut commands: Commands, place: Res<Place>, roots: Query<(Entity, &Root)>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>, mut shape: Local<Option<Handle<Mesh>>>) {
+    if !place.is_changed() {
+        return;
+    }
+    for (entity, _) in roots.iter().filter(|(_, root)| place.0.site(root.0).is_none()) {
+        commands.entity(entity).despawn();
+    }
+    for site in place.0.sites().filter(|site| !roots.iter().any(|(_, root)| root.0 == site.id)) {
+        let shape = shape.get_or_insert_with(|| meshes.add(root())).clone();
+        commands.spawn((Root(site.id), Mesh3d(shape), MeshMaterial3d(ink.0.clone()), Transform::from_translation(site.rest)));
+    }
 }
 
 fn own<'a>(heroes: &'a Query<(&Player, &Body, &Arms)>) -> Option<(&'a Body, &'a Arms)> {
@@ -158,7 +173,7 @@ fn show(
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    let near = 1.0 - ramp(REST_REACH, REST_REACH + 2.5, body.at.distance(place.0.rest));
+    let near = 1.0 - ramp(REST_REACH, REST_REACH + 2.5, body.at.distance(place.0.around(body.at).rest));
     for (mut kept, mut mesh, mut drawn, mut shines) in &mut kept {
         let waits = arms.other().map(|which| arms.bag[which]);
         // The old one goes before the new one comes.
@@ -170,18 +185,18 @@ fn show(
                 mesh.0 = meshes.add(mesh_of(&shown(&gear)));
             }
         }
-        drawn.translation = place.0.rest + Vec3::Y * (HELD + (t * 1.6).sin() * 0.05 + near * 0.08);
+        drawn.translation = place.0.around(body.at).rest + Vec3::Y * (HELD + (t * 1.6).sin() * 0.05 + near * 0.08);
         drawn.rotation = Quat::from_rotation_y(t * 0.6);
         drawn.scale = Vec3::splat(kept.1.max(0.001));
         shines.0 = kept.1 * (2.2 + near * 1.4 + (t * 2.3).sin() * 0.2);
     }
     *wait += dt;
-    if *wait > 0.16 && body.at.distance(place.0.rest) < 25.0 {
+    if *wait > 0.16 && body.at.distance(place.0.around(body.at).rest) < 25.0 {
         *wait = 0.0;
         *count = (*count + 1) % 100_000;
         let dice = |salt: i32| hash(*count, salt, 87);
         let around = Vec2::from_angle(dice(1) * TAU) * (0.1 + dice(2) * 0.3);
-        let at = place.0.rest + Vec3::new(around.x, 0.15, around.y);
+        let at = place.0.around(body.at).rest + Vec3::new(around.x, 0.15, around.y);
         let mat = if *count % 2 == 0 { Mat::Glow } else { Mat::Sprout };
         spark(&mut commands, &chips, &ink, mat, at, Vec3::Y * (0.5 + dice(3) * 0.6), 0.0, 1.4, 0.035 + dice(4) * 0.02);
     }
@@ -199,11 +214,11 @@ fn swapped(
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
     let changed = last.replace(arms.weapon()).is_some_and(|last| last != arms.weapon());
-    if !changed || body.at.distance(place.0.rest) > REST_REACH + 1.0 {
+    if !changed || body.at.distance(place.0.around(body.at).rest) > REST_REACH + 1.0 {
         return;
     }
     let shades = shades(arms.seeds);
-    let above = place.0.rest + Vec3::Y * HELD;
+    let above = place.0.around(body.at).rest + Vec3::Y * HELD;
     ring(&mut commands, &chips, &ink, &[Mat::Flower, shades[0]], above, Vec3::Y, 18, 4.0, 0.4, 0.34);
     ring(&mut commands, &chips, &ink, &[shades[0], Mat::Flower], body.at + Vec3::Y * 0.2, Vec3::Y, 22, 4.5, 0.45, 0.3);
     for i in 0..46 {
@@ -226,7 +241,7 @@ fn hint(
     settings: Res<Settings>,
     labels: Res<Labels>,
     heroes: Query<(&Player, &Body, &Arms)>,
-    region: Res<Region>,
+    regions: Res<Regions>,
     chests: Query<(Entity, &Chest)>,
     fallen: Query<(Entity, &Fallen)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -236,11 +251,11 @@ fn hint(
     let facing = Quat::from_rotation_y(orbit.yaw);
     // Not under the hero's hat, whatever lies at their feet.
     let left = facing * Vec3::X * 0.35;
-    let reached = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter()).and_then(|near| match near {
+    let reached = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter()).and_then(|near| match near {
         Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| (chest.at + Vec3::Y * 1.15 - left, "Open".to_string(), Mat::BarkDark)),
         Near::Gift(gift) => fallen.get(gift).ok().map(|(_, fallen)| (fallen.at + Vec3::Y * 1.75 - left, words::sign(fallen.gift, arms), words::light(fallen.gift))),
         // On the right of the weapon, as seen from the camera.
-        Near::Root => arms.other().map(|_| (place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons".into(), Mat::BarkDark)),
+        Near::Root => arms.other().map(|_| (place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons".into(), Mat::BarkDark)),
         Near::Tree => Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Plant the heart-seed".into(), Mat::Sprout)),
     });
     let t = time.elapsed_secs();

@@ -13,10 +13,8 @@ struct Look {
     glow: vec4<f32>,
     // Azurite tint start and end, then mist start and end, in metres.
     distances: vec4<f32>,
-    // Low and high edge of the valley mist, then where the heart-tree stands (x, z).
+    // Low and high edge of the valley mist.
     mist_height: vec4<f32>,
-    // Position and reach of the gourd lights.
-    glows: array<vec4<f32>, 8>,
     palette: array<vec4<f32>, 32>,
     // What a planted seed lays on things, and on which share of the ground.
     cover: vec4<f32>,
@@ -24,6 +22,20 @@ struct Look {
     crown: vec4<f32>,
     // How loose the cover is, share of grass tips it takes, if it caps leaves, if water is ice.
     growth: vec4<f32>,
+}
+
+// Every look, and which region wears which (see `LandUniform` in `look.rs`).
+struct Land {
+    // The two looks that sky, light and mist are between. Read at every pixel, so they have a fixed
+    // place: looking them up by number is slow.
+    now: Look,
+    then: Look,
+    // How far from the first heart-tree everything belongs to its region.
+    inside: vec4<f32>,
+    looks: array<Look, 6>,
+    regions: array<vec4<f32>, 8>,
+    // Position and reach of the gourd lights.
+    glows: array<vec4<f32>, 8>,
 }
 
 fn hash3(p: vec3<f32>) -> f32 {

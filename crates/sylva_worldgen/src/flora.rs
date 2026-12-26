@@ -1,4 +1,5 @@
 use crate::noise::{Rng, hash};
+use crate::terrain::{Biome, RegionId};
 use crate::voxel::{Assembly, Mat, Part, VoxelModel};
 use glam::{IVec3, Quat, Vec3, vec3};
 use std::f32::consts::{PI, TAU};
@@ -15,6 +16,13 @@ pub struct Detail {
 
 pub const NEAR: Detail = Detail { bark: 0.14, leaf: 0.17, girth: 1.0 };
 pub const FAR: Detail = Detail { bark: 0.45, leaf: 0.55, girth: 1.0 };
+/// Heart-trees, which are larger, and how they look from the next hill.
+pub const HEART: Detail = Detail { bark: 0.18, leaf: 0.24, girth: 1.0 };
+pub const HEART_FAR: Detail = Detail { bark: 0.6, leaf: 0.8, girth: 1.0 };
+/// Beyond a hundred metres, where a tree is a shape in the mist.
+pub const DISTANT: Detail = Detail { bark: 0.9, leaf: 1.15, girth: 1.0 };
+/// The same for smaller trees.
+pub const DISTANT_SMALL: Detail = Detail { bark: 0.6, leaf: 0.7, girth: 1.0 };
 /// Never seen, only casts shadows.
 pub const SHADOW: Detail = Detail { bark: 0.5, leaf: 0.6, girth: 0.8 };
 
@@ -28,9 +36,15 @@ fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel
     for i in 0..steps {
         let (a, b) = (points[i], points[i + 1]);
         let t = i as f32 / steps as f32;
-        let r = (radius(t) / voxel).max(0.6);
+        // Thinner than a voxel: one voxel, or nothing at all when it is a twig.
+        let r = radius(t) / voxel;
+        if r < 0.3 {
+            continue;
+        }
+        let thin = r < 0.75;
+        let r = r.max(0.6);
         let length = ((a.distance(b) * 1.2) / voxel).ceil() as i32 + 1;
-        let width = (r * 2.0).ceil() as i32 + 2;
+        let width = if thin { 1 } else { (r * 2.0).ceil() as i32 + 2 };
         let centre = width as f32 / 2.0;
         let seed = i as i32 * 31 + (a.x * 13.0) as i32;
         // Segments overlap. Each is turned a little around its own axis, because two faces at
@@ -179,6 +193,32 @@ pub fn crooked(seed: u32, detail: Detail) -> Assembly {
     tree
 }
 
+/// A pine that grew on a cliff, bent by the wind, with flat pads of needles that reach out to one
+/// side.
+pub fn pine(seed: u32, detail: Detail) -> Assembly {
+    let mut rng = Rng::new(seed + 900);
+    let mut tree = Assembly::default();
+    let lean = around(rng.angle());
+    let height = rng.range(4.2, 6.8);
+    let knee = Vec3::Y * height * 0.45 - lean * rng.range(0.5, 1.1);
+    let top = Vec3::Y * height + lean * rng.range(1.8, 3.2);
+    let mut spine = curve(Vec3::Y * -0.6, knee, -lean * 0.35, 4);
+    spine.extend(curve(knee, top, Vec3::Y * 0.5, 5).into_iter().skip(1));
+    limb(&mut tree, &spine, |t| 0.42 - t * 0.26, detail.bark, 0.25);
+    for i in 0..6 {
+        let from = spine[3 + i];
+        let side = around(i as f32 * 2.4 + seed as f32) * 0.7 + lean * 0.9;
+        let to = from + side * rng.range(1.2, 2.3) * (1.2 - i as f32 * 0.08) + Vec3::Y * 0.25;
+        limb(&mut tree, &curve(from, to, Vec3::Y * -0.25, 2), |_| 0.12, detail.bark, 0.0);
+        let mut pad = cloud(&mut rng, 1.7 - i as f32 * 0.1, detail, 0.0);
+        pad.transform = pad.transform * glam::Affine3A::from_scale(vec3(1.0, 0.72, 1.0));
+        tree.push(place(pad, to, &mut rng, 0.08));
+    }
+    let crown = cloud(&mut rng, 1.5, detail, 0.0);
+    tree.push(place(crown, top, &mut rng, 0.08));
+    tree
+}
+
 fn rng_size(i: usize) -> f32 {
     1.85 - i as f32 * 0.14
 }
@@ -293,7 +333,9 @@ fn gourd(at: Vec3, drop: f32, size: f32) -> [Part; 2] {
 }
 
 pub struct HeartTree {
-    pub assembly: Assembly,
+    pub wood: Assembly,
+    /// Apart, because a planted seed changes their light.
+    pub gourds: Assembly,
     /// Gourd lights, in the tree's own space.
     pub lights: Vec<Vec3>,
 }
@@ -303,12 +345,15 @@ pub const GATE: (f32, f32) = (3.0, 2.7);
 
 /// The heart of this forest: a tree that grew around a full circle, like a moon gate,
 /// then twisted two trunks into one far above the canopy.
-pub fn heart_tree(seed: u32) -> HeartTree {
-    let mut rng = Rng::new(seed);
+pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
+    // Each has its own shape. The first one was chosen.
+    let salt = (region.x * 7 + region.y * 13).unsigned_abs();
+    let mut rng = Rng::new(11 + salt);
+    let mut gourds = Assembly::default();
+    let side = if salt % 2 == 0 { 1.0 } else { -1.0 };
     let mut tree = Assembly::default();
     let mut lights = Vec::new();
-    let bark = 0.18;
-    let leaf = Detail { leaf: 0.24, ..NEAR };
+    let (bark, leaf) = (detail.bark, detail);
     let (radius, centre) = GATE;
 
     for side in [-1.0, 1.0] {
@@ -330,7 +375,15 @@ pub fn heart_tree(seed: u32) -> HeartTree {
     }
 
     let foot = centre + radius + 0.7;
-    let sway = |t: f32| vec3((t * 3.4).sin() * 2.6, foot + t * 19.0, (t * 2.2).sin() * -1.2);
+    let over_clouds = biome == Biome::CloudSea;
+    let sway = |t: f32| {
+        if over_clouds {
+            // It leans out over the clouds, far to one side, like a pine on a cliff.
+            vec3(side * (t.powf(1.3) * 17.0 - (t * 3.0).sin() * 1.5), foot + (t * 2.0).sin() * 6.5 + t * 1.5, (t * 5.0).sin() * 1.6)
+        } else {
+            vec3((t * 3.4).sin() * 2.6 * side, foot + t * 19.0, (t * 2.2).sin() * -1.2)
+        }
+    };
     for strand in [0.0, PI] {
         let points: Vec<Vec3> = (0..=16)
             .map(|i| {
@@ -349,7 +402,11 @@ pub fn heart_tree(seed: u32) -> HeartTree {
         let branch = curve(from, to, Vec3::Y * -0.9, 6);
         limb(&mut tree, &branch, |t| 0.62 - t * 0.42, bark, 0.15);
         let size = rng.range(3.4, 4.6) * (1.2 - t * 0.3);
-        let pad = cloud(&mut rng, size, leaf, 0.3);
+        let warm = if over_clouds { 0.0 } else { 0.3 };
+        let mut pad = cloud(&mut rng, size, leaf, warm);
+        if over_clouds {
+            pad.transform = pad.transform * glam::Affine3A::from_scale(vec3(1.0, 0.7, 1.0));
+        }
         tree.push(place(pad, to, &mut rng, 0.1));
         let small = cloud(&mut rng, size * 0.6, leaf, 0.3);
         let beside = to + around(rng.angle()) * size * 0.8 + Vec3::Y * rng.range(0.6, 1.5);
@@ -358,13 +415,13 @@ pub fn heart_tree(seed: u32) -> HeartTree {
             let drop = rng.range(2.4, 4.8);
             // From the underside of the branch, before it enters the leaves.
             let at = branch[4] - Vec3::Y * 0.2;
-            tree.parts.extend(gourd(at, drop, 0.11));
+            gourds.parts.extend(gourd(at, drop, 0.11));
             lights.push(at - Vec3::Y * (drop + 0.7));
         }
     }
     let crown = cloud(&mut rng, 4.2, leaf, 0.3);
     tree.push(place(crown, sway(1.0) + Vec3::Y * 0.6, &mut rng, 0.05));
-    HeartTree { assembly: tree, lights }
+    HeartTree { wood: tree, gourds, lights }
 }
 
 /// Angle around the gate, from just off the ground (the path stays open) to the top.

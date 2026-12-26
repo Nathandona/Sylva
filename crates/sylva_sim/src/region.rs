@@ -9,10 +9,13 @@ use crate::{
     arms::{Arms, Seed},
     fight::{Struck, Vitals},
     foe::Foe,
+    wild::Lair,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
+use std::collections::{BTreeMap, HashSet};
+use sylva_worldgen::{RegionId, Site};
 
 /// Seeds that a heart-tree takes for now.
 pub const GROWS: [Seed; 2] = [Seed::Frost, Seed::Bloom];
@@ -29,16 +32,43 @@ const LOTUS_HEALS: f32 = 12.0;
 const LOTUS_HOLDS: f32 = 36.0;
 const LOTUS_FILLS: f32 = 25.0;
 
-/// The region everyone is in. Wild until something is planted.
+/// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
-pub struct Region {
-    pub planted: Option<Seed>,
+pub struct Regions {
+    planted: BTreeMap<(i32, i32), Seed>,
+    /// Those whose guardian was beaten, and those whose heart-tree was reached.
+    pub tamed: HashSet<RegionId>,
+    pub reached: HashSet<RegionId>,
+    pub opened: HashSet<Lair>,
 }
 
-impl Region {
-    /// The heart-tree, if this hero has something to plant there.
-    pub fn awaits(&self, arms: &Arms, place: &Place) -> Option<Vec3> {
-        (self.planted.is_none() && arms.heart).then_some(place.0.heart_tree)
+impl Regions {
+    /// What grows in the heart-tree of a region. Nothing if it is wild.
+    pub fn planted(&self, region: RegionId) -> Option<Seed> {
+        self.planted.get(&(region.x, region.y)).copied()
+    }
+
+    pub fn plant(&mut self, region: RegionId, seed: Seed) {
+        self.planted.insert((region.x, region.y), seed);
+    }
+
+    /// Wild again. Only for trying things out.
+    pub fn forget(&mut self, region: RegionId) {
+        self.planted.remove(&(region.x, region.y));
+    }
+
+    pub fn all_planted(&self) -> impl Iterator<Item = (RegionId, Seed)> + '_ {
+        self.planted.iter().map(|((x, y), seed)| (RegionId::new(*x, *y), *seed))
+    }
+
+    /// In how many heart-trees a seed grows.
+    pub fn trees(&self, seed: Seed) -> usize {
+        self.planted.values().filter(|other| **other == seed).count()
+    }
+
+    /// The heart-tree of a site, if this hero has something to plant there.
+    pub fn awaits(&self, arms: &Arms, site: &Site) -> Option<Vec3> {
+        (self.planted(site.id).is_none() && arms.hearts > 0).then_some(site.heart_tree)
     }
 }
 
@@ -46,12 +76,14 @@ impl Region {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Planted {
     pub by: Entity,
+    pub region: RegionId,
     pub seed: Seed,
 }
 
 /// Heals whoever stands in it, friend or foe, until it is empty. Then it closes for a while.
 #[derive(Component, Debug)]
 pub struct Lotus {
+    pub region: RegionId,
     pub at: Vec3,
     left: f32,
     pub open: bool,
@@ -64,56 +96,64 @@ impl Lotus {
     }
 }
 
-pub fn plant(place: Res<Place>, mut region: ResMut<Region>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals), With<Player>>, mut news: MessageWriter<Planted>) {
+pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals), With<Player>>, mut news: MessageWriter<Planted>) {
     for (by, body, mut intent, mut arms, vitals) in &mut heroes {
         if intent.grow.is_none() {
             continue;
         }
         let Some(seed) = intent.grow.take() else { continue };
-        let there = region.awaits(&arms, &place).is_some_and(|tree| tree.distance(body.at) < TREE_REACH);
+        let site = place.0.around(body.at);
+        let there = regions.awaits(&arms, site).is_some_and(|tree| tree.distance(body.at) < TREE_REACH);
         if there && !vitals.is_down() && GROWS.contains(&seed) && arms.found.has(seed) {
-            arms.heart = false;
-            region.planted = Some(seed);
-            news.write(Planted { by, seed });
+            arms.hearts -= 1;
+            regions.plant(site.id, seed);
+            news.write(Planted { by, region: site.id, seed });
         }
     }
 }
 
-/// Everything follows the region, whether it was just planted or comes from an earlier game.
+/// Everything follows its region, whether it was just planted or comes from an earlier game.
 pub fn adapt(
     mut commands: Commands,
-    region: Res<Region>,
+    regions: Res<Regions>,
     mut place: ResMut<Place>,
-    mut everyone: Query<(&mut Arms, Has<Foe>)>,
-    lotuses: Query<(), With<Lotus>>,
+    mut everyone: Query<(&mut Arms, &Body, Has<Foe>)>,
+    lotuses: Query<(Entity, &Lotus)>,
 ) {
-    let Some(seed) = region.planted else { return };
-    for (mut arms, foe) in everyone.iter_mut().filter(|(arms, _)| region.is_changed() || arms.is_added()) {
+    for (mut arms, body, foe) in everyone.iter_mut().filter(|(arms, ..)| regions.is_changed() || arms.is_added()) {
         if !foe {
             // Everyone gains from it, not only whoever planted it.
-            arms.seeds.deepen(seed);
-        } else if seed == Seed::Frost && !arms.seeds.has(seed) {
-            arms.seeds.toggle(seed);
+            Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.trees(seed)));
+        } else if regions.planted(place.0.terrain.region(body.at.xz())) == Some(Seed::Frost) && !arms.seeds.has(Seed::Frost) {
+            arms.seeds.toggle(Seed::Frost);
         }
     }
-    if !region.is_changed() {
+    if !regions.is_changed() && !place.is_changed() {
         return;
     }
-    match seed {
-        Seed::Frost => place.0.freeze(),
-        Seed::Bloom if lotuses.is_empty() => {
-            for at in &place.0.lotuses {
-                commands.spawn(Lotus { at: *at, left: LOTUS_HOLDS, open: true });
-            }
+    let known: Vec<(RegionId, Option<Seed>, bool)> = place.0.sites().map(|site| (site.id, regions.planted(site.id), site.frozen)).collect();
+    for (entity, lotus) in &lotuses {
+        if !known.iter().any(|(id, seed, _)| *id == lotus.region && *seed == Some(Seed::Bloom)) {
+            commands.entity(entity).despawn();
         }
-        _ => {}
+    }
+    for (id, seed, frozen) in known {
+        match seed {
+            Some(Seed::Frost) if !frozen => place.0.freeze(id),
+            Some(Seed::Bloom) if !lotuses.iter().any(|(_, lotus)| lotus.region == id) => {
+                for at in place.0.site(id).map_or(&[][..], |site| &site.lotuses) {
+                    commands.spawn(Lotus { region: id, at: *at, left: LOTUS_HOLDS, open: true });
+                }
+            }
+            _ => {}
+        }
     }
 }
 
 /// Where bloom grows, blood feeds the enemies around whoever drew it.
-pub fn mend(region: Res<Region>, mut news: MessageReader<Struck>, heroes: Query<(), With<Player>>, mut foes: Query<(&Body, &mut Vitals), With<Foe>>) {
+pub fn mend(regions: Res<Regions>, place: Res<Place>, mut news: MessageReader<Struck>, heroes: Query<(), With<Player>>, mut foes: Query<(&Body, &mut Vitals), With<Foe>>) {
     for hit in news.read() {
-        if region.planted != Some(Seed::Bloom) || !heroes.contains(hit.victim) || !foes.contains(hit.by) {
+        if !heroes.contains(hit.victim) || !foes.contains(hit.by) || regions.planted(place.0.terrain.region(hit.at.xz())) != Some(Seed::Bloom) {
             continue;
         }
         for (body, mut vitals) in &mut foes {
@@ -162,15 +202,15 @@ mod tests {
     use bevy_math::Vec2;
     use bevy_time::{TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
-    use sylva_worldgen::{Clearing, Dweller};
+    use sylva_worldgen::{Dweller, HOME, World};
 
     /// A hero in front of the heart-tree, and an enemy that does not think, 3 m further back.
     fn scene(kind: Dweller) -> (App, Entity, Entity) {
         let mut app = App::new();
-        let mut world = Clearing::new(7);
-        world.lairs.clear();
+        let mut world = World::new(7);
+        world.home_mut().lairs.clear();
         let on_ground = |p: Vec3| p.with_y(world.terrain.surface(p.x, p.z));
-        let (at, home) = (on_ground(world.heart_tree + Vec3::Z * 3.0), on_ground(world.heart_tree + Vec3::Z * 6.0));
+        let (at, home) = (on_ground(world.home().heart_tree + Vec3::Z * 3.0), on_ground(world.home().heart_tree + Vec3::Z * 6.0));
         app.insert_resource(Place(world))
             .add_plugins((TimePlugin, SimPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
@@ -183,13 +223,13 @@ mod tests {
     fn grow(app: &mut App, hero: Entity, seed: Seed) -> Option<Seed> {
         app.world_mut().get_mut::<Intent>(hero).unwrap().grow = Some(seed);
         app.update();
-        app.world().resource::<Region>().planted
+        app.world().resource::<Regions>().planted(HOME)
     }
 
     fn planted(kind: Dweller, seed: Seed) -> (App, Entity, Entity) {
         let (mut app, hero, foe) = scene(kind);
         let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
-        arms.heart = true;
+        arms.hearts = 1;
         arms.found.toggle(seed);
         assert_eq!(grow(&mut app, hero, seed), Some(seed));
         (app, hero, foe)
@@ -201,7 +241,7 @@ mod tests {
         let arms = |app: &mut App, f: &dyn Fn(&mut Arms)| f(&mut app.world_mut().get_mut::<Arms>(hero).unwrap());
         arms(&mut app, &|arms| arms.found.toggle(Seed::Frost));
         assert_eq!(grow(&mut app, hero, Seed::Frost), None, "nothing to plant");
-        arms(&mut app, &|arms| arms.heart = true);
+        arms(&mut app, &|arms| arms.hearts = 1);
         assert_eq!(grow(&mut app, hero, Seed::Bloom), None, "not found yet");
         let tree = app.world().get::<Body>(hero).unwrap().at;
         app.world_mut().get_mut::<Body>(hero).unwrap().at.z += 12.0;
@@ -209,11 +249,11 @@ mod tests {
         app.world_mut().get_mut::<Body>(hero).unwrap().at = tree;
         assert_eq!(grow(&mut app, hero, Seed::Frost), Some(Seed::Frost));
         let after = app.world().get::<Arms>(hero).unwrap().clone();
-        assert!(!after.heart && after.found.has(Seed::Frost), "the seed itself is kept");
-        assert_eq!((after.seeds.depth(Seed::Frost), after.seeds.depth(Seed::Bloom)), (DEEPER, 1.0));
+        assert!(after.hearts == 0 && after.found.has(Seed::Frost), "the seed itself is kept");
+        assert_eq!((after.seeds.depth(Seed::Frost), after.seeds.depth(Seed::Bloom)), (DEEPER[1], 1.0));
         // For good.
         arms(&mut app, &|arms| {
-            arms.heart = true;
+            arms.hearts = 1;
             arms.found.toggle(Seed::Bloom);
         });
         assert_eq!(grow(&mut app, hero, Seed::Bloom), Some(Seed::Frost));
@@ -244,10 +284,10 @@ mod tests {
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at;
         app.world_mut().get_mut::<Intent>(hero).unwrap().reach_out = true;
         (0..60).for_each(|_| app.update());
-        assert!(app.world().get::<Arms>(hero).unwrap().heart);
+        assert!(app.world().get::<Arms>(hero).unwrap().hearts > 0);
         assert_eq!(beat(&mut app), 0, "one is enough");
-        app.world_mut().get_mut::<Arms>(hero).unwrap().heart = false;
-        app.world_mut().resource_mut::<Region>().planted = Some(Seed::Bloom);
+        app.world_mut().get_mut::<Arms>(hero).unwrap().hearts = 0;
+        app.world_mut().resource_mut::<Regions>().plant(HOME, Seed::Bloom);
         assert_eq!(beat(&mut app), 0, "it is planted");
         let hats = |app: &mut App| app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == Wear::LotusHat)).count();
         assert_eq!(hats(&mut app), 1, "what only a planted region gives, once");
@@ -256,7 +296,7 @@ mod tests {
     #[test]
     fn frost_freezes_the_stream_and_the_blows_of_enemies() {
         let (mut app, hero, foe) = planted(Dweller::Hollow, Seed::Frost);
-        assert!(app.world().resource::<Place>().0.frozen);
+        assert!(app.world().resource::<Place>().0.home().frozen);
         let (at, prey) = (app.world().get::<Body>(foe).unwrap().at, app.world().get::<Body>(hero).unwrap().at);
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at + (prey - at).normalize() * 1.4;
         app.world_mut().get_mut::<Intent>(foe).unwrap().attack = true;

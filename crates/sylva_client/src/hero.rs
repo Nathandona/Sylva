@@ -178,7 +178,7 @@ fn spawn(
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let at = place.0.spawn;
+    let at = place.0.home().spawn;
     let limbs = [
         (Limb::Torso, torso()),
         (Limb::LeftThigh, thigh()),

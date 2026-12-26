@@ -67,5 +67,7 @@
         ice: "#c4f0f7",
         petal: "#ffb7c4",
         flame: "#ffa726",
+        gale: "#cfc4ff",
+        cloud: "#fbf3e2",
     ),
 )

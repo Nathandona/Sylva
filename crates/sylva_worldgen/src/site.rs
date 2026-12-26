@@ -1,0 +1,457 @@
+//! What stands around a heart-tree: chests, enemies, a root for weapons. The first site was laid
+//! by hand, the others follow the seed.
+
+use crate::flora::GATE;
+use crate::noise::{Rng, fbm, hash};
+use crate::props::{BRIDGE_HALF_LENGTH, BRIDGE_HALF_WIDTH, bridge_deck};
+use crate::terrain::{Biome, CENTRE, CLOUD_LEVEL, HOME, RegionId, Terrain, WATER_LEVEL};
+use crate::woods::{Kind, Placement, RANGE, Solid, TILE};
+use glam::{IVec2, Vec2, Vec3, vec2, vec3};
+
+/// Enemies pass for things of the forest until someone comes close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dweller {
+    /// A dead stump. Hunts, and strikes with its claws.
+    Hollow,
+    /// Spits thorns, and runs from who comes near.
+    Thistle,
+    /// Rolls over whoever wakes it.
+    Boulder,
+    /// The oldest stump. Guards the heart-tree.
+    Elder,
+    /// A rare hollow, larger and burning inside. Pounces from afar.
+    Stalker,
+}
+
+/// A heart-tree and what belongs to it.
+pub struct Site {
+    pub id: RegionId,
+    pub biome: Biome,
+    pub terrain: Terrain,
+    /// What was planted by hand. The rest grows in `woods.rs`.
+    pub placements: Vec<Placement>,
+    pub solids: Vec<Solid>,
+    /// Where heroes start, and where they arrive when they travel here.
+    pub spawn: Vec3,
+    pub bridge: Option<Vec3>,
+    pub heart_tree: Vec3,
+    /// A root of the heart-tree that keeps the weapon one does not carry.
+    pub rest: Vec3,
+    /// Chests, and where they face.
+    pub chests: Vec<(Vec3, f32)>,
+    /// Where enemies live.
+    pub lairs: Vec<(Dweller, Vec3)>,
+    /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
+    pub crystals: Vec<(Vec3, f32)>,
+    /// Where great lotuses open if it is planted with bloom.
+    pub lotuses: Vec<Vec3>,
+    pub frozen: bool,
+}
+
+/// Half of the first glade's grass: the wild takes over outside of it.
+pub(crate) const LAWN: (Vec2, Vec2) = (vec2(-28.0, -58.0), vec2(28.0, 14.0));
+/// Trees were set by hand up to here from its middle.
+pub(crate) const GROVE: f32 = 105.0;
+
+impl Dweller {
+    pub fn guards(self) -> bool {
+        self == Dweller::Elder
+    }
+
+    /// Rare, dangerous, and worth it.
+    pub fn hunts_alone(self) -> bool {
+        self == Dweller::Stalker
+    }
+}
+
+impl Biome {
+    /// Who lives there, who hunts alone, and who guards the heart-tree.
+    pub fn folk(self) -> &'static [Dweller] {
+        &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder]
+    }
+
+    pub fn hunter(self) -> Dweller {
+        Dweller::Stalker
+    }
+
+    pub fn guardian(self) -> Dweller {
+        Dweller::Elder
+    }
+}
+
+/// Where one gets to on foot from a heart-tree: nothing worth having waits on a rock in the clouds.
+struct Walked {
+    corner: Vec2,
+    cells: Vec<bool>,
+}
+
+impl Walked {
+    const CELL: f32 = 3.0;
+    const SIDE: i32 = 142;
+
+    fn from(terrain: &Terrain, heart: Vec2) -> Self {
+        let mut walked = Self { corner: heart - Self::SIDE as f32 / 2.0 * Self::CELL, cells: vec![false; (Self::SIDE * Self::SIDE) as usize] };
+        // The gate of the heart-tree is always open ground.
+        let start = IVec2::splat(Self::SIDE / 2);
+        walked.cells[Self::index(start)] = true;
+        let mut next = vec![(start, terrain.surface(heart.x, heart.y))];
+        while let Some((at, height)) = next.pop() {
+            for way in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                let to = at + way;
+                if to.min_element() < 0 || to.max_element() >= Self::SIDE || walked.cells[Self::index(to)] {
+                    continue;
+                }
+                let from = walked.corner + (at.as_vec2() + 0.5) * Self::CELL;
+                let mut feet = height;
+                let fits = (1..=4).all(|i| {
+                    let p = from + way.as_vec2() * Self::CELL * i as f32 / 4.0;
+                    let ground = terrain.surface(p.x, p.y);
+                    let fits = (ground - feet).abs() <= 1.1 && ground > WATER_LEVEL - 1.0;
+                    feet = ground;
+                    fits
+                });
+                if fits {
+                    walked.cells[Self::index(to)] = true;
+                    next.push((to, feet));
+                }
+            }
+        }
+        walked
+    }
+
+    fn index(at: IVec2) -> usize {
+        (at.y * Self::SIDE + at.x) as usize
+    }
+
+    fn reaches(&self, p: Vec2) -> bool {
+        let at = ((p - self.corner) / Self::CELL).floor().as_ivec2();
+        at.min_element() >= 0 && at.max_element() < Self::SIDE && self.cells[Self::index(at)]
+    }
+}
+
+impl Site {
+    pub fn new(terrain: Terrain, id: RegionId) -> Self {
+        if id == HOME { Self::home(terrain) } else { Self::wild(terrain, id) }
+    }
+
+    fn empty(terrain: Terrain, id: RegionId) -> Self {
+        let heart = terrain.heart(id);
+        let mut site = Self {
+            id,
+            biome: terrain.biome(id),
+            terrain,
+            placements: Vec::new(),
+            solids: Vec::new(),
+            spawn: Vec3::ZERO,
+            bridge: None,
+            heart_tree: vec3(heart.x, terrain.surface(heart.x, heart.y), heart.y),
+            rest: Vec3::ZERO,
+            chests: Vec::new(),
+            lairs: Vec::new(),
+            crystals: Vec::new(),
+            lotuses: Vec::new(),
+            frozen: false,
+        };
+        for side in [-1.0, 1.0] {
+            site.solids.push(Solid::round(heart + Vec2::X * side * (GATE.0 + 1.1), 1.45));
+        }
+        site
+    }
+
+    /// The same everywhere: a glade with its guardian, chests far from the roads with a stalker
+    /// close by, and packs, most of them near the roads.
+    fn wild(terrain: Terrain, id: RegionId) -> Self {
+        let mut site = Self::empty(terrain, id);
+        let heart = vec2(site.heart_tree.x, site.heart_tree.z);
+        let mut rng = Rng::new((hash(id.x, terrain.seed + 600, id.y) * 16_000_000.0) as u32 + 1);
+        let trees: Vec<Solid> = {
+            let tiles = (320.0 / TILE) as i32;
+            let middle = (heart / TILE).floor().as_ivec2();
+            (-tiles..=tiles).flat_map(|z| (-tiles..=tiles).map(move |x| middle + glam::ivec2(x, z)))
+                .filter(|tile| ((tile.as_vec2() + 0.5) * TILE).distance(heart) < 300.0)
+                .flat_map(|tile| terrain.trees(tile))
+                .filter_map(|tree| tree.solid())
+                .collect()
+        };
+        site.solids.extend(trees);
+        let around = (heart / RANGE).floor().as_ivec2();
+        let peaks: Vec<Solid> = (-2..=2).flat_map(|z| (-2..=2).map(move |x| around + glam::ivec2(x, z))).filter_map(|cell| terrain.peak(cell)?.solid()).collect();
+        let walked = Walked::from(&terrain, heart);
+        let good = |p: Vec2| {
+            if !walked.reaches(p) {
+                return false;
+            }
+            if peaks.iter().any(|peak| peak.touches(p, 4.0)) {
+                return false;
+            }
+            let shape = terrain.shape(p.x, p.y);
+            shape.bare < 0.15 && shape.river > 7.0 && shape.height > if shape.clouds > 0.5 { CLOUD_LEVEL + 1.0 } else { WATER_LEVEL + 0.3 }
+        };
+        site.rest = site.free_spot(heart + vec2(-4.4, 7.0), 0.8);
+        site.spawn = site.free_spot(heart + vec2(0.4, 11.0), 0.6);
+        let guards = site.free_spot(heart + vec2(1.5, -8.0), 1.6);
+        site.lairs.push((site.biome.guardian(), guards));
+        for i in 0..3 {
+            for _ in 0..40 {
+                let p = heart + Vec2::from_angle(rng.angle()) * rng.range(45.0, 165.0);
+                let road = terrain.shape(p.x, p.y).road;
+                if !good(p) || road < 14.0 || site.chests.iter().any(|(at, _)| vec2(at.x, at.z).distance(p) < 60.0) || terrain.region(p) != id {
+                    continue;
+                }
+                let at = site.free_spot(p, 1.0);
+                let around = site.free_spot(p + Vec2::from_angle(rng.angle()) * 4.5, 1.0);
+                site.chests.push((at, rng.angle()));
+                // The third one is only hidden.
+                if i < 2 {
+                    site.lairs.push((site.biome.hunter(), around));
+                }
+                break;
+            }
+        }
+        let mut camps: Vec<Vec2> = Vec::new();
+        for (p, walked) in terrain.along_roads(id, 34.0) {
+            if walked > 40.0 && rng.unit() < 0.45 {
+                camps.push(p + Vec2::from_angle(rng.angle()) * rng.range(7.0, 13.0));
+            }
+        }
+        for _ in 0..60 {
+            camps.push(heart + Vec2::from_angle(rng.angle()) * rng.range(50.0, 200.0));
+        }
+        let mut taken: Vec<Vec2> = Vec::new();
+        for camp in camps {
+            if taken.len() == 11 {
+                break;
+            }
+            if !good(camp) || terrain.region(camp) != id || taken.iter().any(|other| other.distance(camp) < 26.0) {
+                continue;
+            }
+            taken.push(camp);
+            for _ in 0..2 + rng.index(2) {
+                let who = site.biome.folk()[rng.index(site.biome.folk().len())];
+                let p = camp + Vec2::from_angle(rng.angle()) * rng.range(1.5, 4.5);
+                if good(p) {
+                    let at = site.free_spot(p, 0.8);
+                    site.lairs.push((who, at));
+                }
+            }
+        }
+        for i in 0..11 {
+            let p = heart + Vec2::from_angle(i as f32 * 2.4 + 0.5) * if i < 6 { rng.range(6.5, 9.5) } else { rng.range(14.0, 27.0) };
+            let size = if i < 6 { rng.range(0.9, 1.6) } else { rng.range(0.8, 1.1) };
+            // Never on the way through the gate.
+            if (p.x - heart.x).abs() > 3.0 && good(p) {
+                let at = site.free_spot(p, 0.6 * size);
+                site.crystals.push((at, size));
+            }
+        }
+        for i in 0..9 {
+            let p = heart + Vec2::from_angle(i as f32 * 2.4 + 1.6) * rng.range(8.0, 34.0);
+            if good(p) {
+                let at = site.free_spot(p, 1.0);
+                site.lotuses.push(at);
+            }
+        }
+        // Trees are in the woods already: only what was added here is this site's own.
+        site.solids.truncate(2);
+        site.solids.push(Solid::round(vec2(site.rest.x, site.rest.z), 0.35));
+        let chests: Vec<_> = site.chests.iter().map(|(at, _)| Solid::round(vec2(at.x, at.z), 0.5)).collect();
+        site.solids.extend(chests);
+        site
+    }
+
+    fn home(terrain: Terrain) -> Self {
+        let ground = |x: f32, z: f32| terrain.surface(x, z);
+        let bridge_x = terrain.path_x(-15.0);
+        let bridge_z = terrain.stream_z(bridge_x);
+        let mut clearing = Self::empty(terrain, HOME);
+        clearing.spawn = vec3(0.0, ground(0.0, 0.0), 0.0);
+        clearing.bridge = Some(vec3(bridge_x, 0.45, bridge_z));
+        let (tree_x, tree_z) = (clearing.heart_tree.x, clearing.heart_tree.z);
+        clearing.plant(&mut Rng::new(terrain.seed as u32 + 5));
+        // Beside the spawn while the clearing is a test zone. It belongs in front of the heart-tree.
+        clearing.rest = clearing.free_spot(vec2(2.6, -1.8), 0.8);
+        clearing.solids.push(Solid::round(vec2(clearing.rest.x, clearing.rest.z), 0.35));
+        // One beside the spawn, for tests, then one behind each half of the glade.
+        for (x, z, yaw) in [(-2.7, -1.6, -2.2f32), (-17.0, -18.0, -1.9), (17.5, -36.0, 2.4)] {
+            let at = clearing.free_spot(vec2(x, z), 1.0);
+            clearing.solids.push(Solid::round(vec2(at.x, at.z), 0.5));
+            clearing.chests.push((at, yaw));
+        }
+        clearing.lairs = [
+            (Dweller::Hollow, 9.5, -8.0),
+            (Dweller::Boulder, -10.5, -7.0),
+            (Dweller::Thistle, -5.0, -25.0),
+            (Dweller::Hollow, -9.0, -29.0),
+            (Dweller::Boulder, 13.0, -26.0),
+            (Dweller::Thistle, 15.0, -30.0),
+            (Dweller::Elder, 2.0, -39.0),
+            // Beside the second chest, well off the path: nobody meets it without wanting to.
+            (Dweller::Stalker, -15.0, -16.5),
+            // One more in each half of the glade, to make a pack with the two who live there.
+            (Dweller::Hollow, -10.5, -24.5),
+            (Dweller::Hollow, 16.5, -24.5),
+        ]
+        .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
+        .into();
+        // Around the feet of the heart-tree, a few on the way to it, and one near the spawn.
+        clearing.crystals = [
+            (tree_x - 6.4, tree_z + 1.0, 1.5),
+            (tree_x - 8.0, tree_z - 1.8, 1.1),
+            (tree_x + 6.5, tree_z + 1.2, 1.35),
+            (tree_x + 8.2, tree_z - 1.0, 1.6),
+            (tree_x - 5.2, tree_z + 4.2, 0.8),
+            (tree_x + 5.6, tree_z + 4.6, 0.9),
+            (7.5, -11.0, 1.0),
+            (-7.5, -12.0, 0.9),
+        ]
+        .map(|(x, z, size)| (clearing.free_spot(vec2(x, z), 0.6 * size), size))
+        .into();
+        clearing.lotuses = [(-4.6, -37.5), (8.0, -40.0), (-3.0, -31.0), (6.6, -31.5), (4.6, -8.0), (-5.6, -4.0), (5.5, terrain.stream_z(5.5)), (-9.0, terrain.stream_z(-9.0))]
+            .map(|(x, z)| clearing.free_spot(vec2(x, z), 1.0))
+            // Two of them float.
+            .map(|at| at.with_y(at.y.max(WATER_LEVEL)))
+            .into();
+        clearing
+    }
+
+    /// Frost takes this place: the stream carries, and ice stands in the way.
+    pub fn freeze(&mut self) {
+        if !std::mem::replace(&mut self.frozen, true) {
+            self.solids.extend(self.crystals.iter().map(|(at, size)| Solid::round(vec2(at.x, at.z), 0.55 * size)));
+        }
+    }
+
+    /// Closest place to `p`, roughly, with nothing solid within `room` metres.
+    fn free_spot(&self, mut p: Vec2, room: f32) -> Vec3 {
+        for _ in 0..20 {
+            let Some(solid) = self.solids.iter().find(|s| s.at.distance(p) < s.reach(p) + room) else { break };
+            p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.reach(p) + room + 0.1);
+        }
+        vec3(p.x, self.terrain.surface(p.x, p.y), p.y)
+    }
+
+    fn plant(&mut self, rng: &mut Rng) {
+        let mut trunks: Vec<(Vec2, f32)> = Vec::new();
+        self.scatter_trees(rng, &mut trunks, 150, 6.4, 0.0, Kind::Giant);
+        self.scatter_trees(rng, &mut trunks, 130, 3.6, -2.5, Kind::Crooked);
+        self.scatter_trees(rng, &mut trunks, 26, 4.0, -3.0, Kind::Bamboo);
+
+        for _ in 0..46 {
+            let p = vec2(rng.range(-26.0, 26.0), rng.range(-54.0, 8.0));
+            if self.off_path(p) > 2.2 && p.length() > 3.0 && !self.on_bridge(p, 1.5) {
+                let scale = rng.range(0.6, 1.5);
+                self.put(rng, Kind::Boulder, p, scale);
+                if scale > 0.8 {
+                    self.solids.push(Solid::round(p, 0.72 * scale));
+                }
+            }
+        }
+        for (x, z) in [(-5.2, -8.5), (6.8, -23.5)] {
+            self.put(rng, Kind::ScholarRock, vec2(x, z), 1.0);
+            self.solids.push(Solid::round(vec2(x, z), 0.8));
+        }
+        for _ in 0..620 {
+            let p = vec2(rng.range(-34.0, 34.0), rng.range(-62.0, 14.0));
+            let shade = fbm(p.x * 0.1 + 3.0, p.y * 0.1, 77);
+            let middle = p.distance(vec2(0.0, -8.0));
+            if self.plantable(p, 1.9) && shade + middle * 0.012 > 0.62 {
+                let scale = rng.range(0.7, 1.35);
+                self.put(rng, Kind::Fern, p, scale);
+            }
+        }
+        for _ in 0..6500 {
+            let p = vec2(rng.range(-28.0, 28.0), rng.range(-58.0, 14.0));
+            if self.plantable(p, 1.35) && fbm(p.x * 0.22, p.y * 0.22, 91) > 0.44 {
+                let scale = rng.range(0.7, 1.3);
+                self.put(rng, Kind::Tuft, p, scale);
+            }
+        }
+        // Roads out of the glade were drawn later: what stood in the way is gone.
+        let terrain = self.terrain;
+        let clear = |p: Vec2, room: f32| terrain.shape(p.x, p.y).road > room;
+        self.placements.retain(|plant| clear(vec2(plant.at.x, plant.at.z), if plant.kind == Kind::Tuft { 1.6 } else { 3.2 }));
+        self.solids.retain(|solid| solid.radius < 0.3 || solid.radius > 1.44 && solid.radius < 1.46 || clear(solid.at, 3.0));
+        // Three peaks stand at the end of the open view.
+        for (variant, x, z, scale) in [
+            (0, -80.0, -225.0, 1.0),
+            (3, -150.0, -290.0, 1.35),
+            (4, -84.0, -390.0, 1.75),
+        ] {
+            self.placements.push(Placement {
+                kind: Kind::Peak,
+                variant,
+                at: vec3(x, self.terrain.footing(vec2(x, z), 30.0), z),
+                yaw: rng.angle(),
+                scale,
+            });
+        }
+    }
+
+    fn scatter_trees(
+        &mut self,
+        rng: &mut Rng,
+        trunks: &mut Vec<(Vec2, f32)>,
+        count: usize,
+        spacing: f32,
+        closer: f32,
+        kind: Kind,
+    ) {
+        let mut planted = 0;
+        for _ in 0..count * 60 {
+            if planted == count {
+                break;
+            }
+            let p = CENTRE + Vec2::from_angle(rng.angle()) * rng.unit().sqrt() * GROVE;
+            let in_clearing = (p - vec2(1.0, -5.0)).length() < 17.5 + closer;
+            let in_glade = (p - vec2(self.heart_tree.x, self.heart_tree.z)).length() < 13.5 + closer;
+            let stream = (p.y - self.terrain.stream_z(p.x)).abs() < 3.4;
+            // Keep one long view open, over the stream and out to the peaks.
+            let view = p.y < -10.0 && (p.x + 7.0 - (p.y + 10.0) * 0.36).abs() < 7.5 + closer * 0.5;
+            let crowded = trunks.iter().any(|(q, s)| q.distance(p) < s.min(spacing));
+            if in_clearing || in_glade || stream || view || crowded || self.off_path(p) < 4.0 + closer * 0.5 {
+                continue;
+            }
+            planted += 1;
+            trunks.push((p, spacing));
+            let scale = rng.range(0.85, 1.2);
+            self.put(rng, kind, p, scale);
+            self.solids.extend(self.placements.last().and_then(Placement::solid));
+        }
+    }
+
+    fn put(&mut self, rng: &mut Rng, kind: Kind, p: Vec2, scale: f32) {
+        self.placements.push(Placement {
+            kind,
+            variant: rng.index(kind.variants() as usize) as u32,
+            at: vec3(p.x, self.terrain.surface(p.x, p.y), p.y),
+            yaw: rng.angle(),
+            scale,
+        });
+    }
+
+    fn off_path(&self, p: Vec2) -> f32 {
+        if (-60.0..12.0).contains(&p.y) {
+            (p.x - self.terrain.path_x(p.y)).abs()
+        } else {
+            f32::MAX
+        }
+    }
+
+    fn plantable(&self, p: Vec2, off_path: f32) -> bool {
+        self.off_path(p) > off_path
+            && self.terrain.surface(p.x, p.y) > WATER_LEVEL + 0.1
+            && !self.on_bridge(p, 0.3)
+    }
+
+    fn on_bridge(&self, p: Vec2, margin: f32) -> bool {
+        self.bridge.is_some_and(|bridge| (p.x - bridge.x).abs() < BRIDGE_HALF_WIDTH + margin && (p.y - bridge.z).abs() < BRIDGE_HALF_LENGTH + margin)
+    }
+
+    /// Height of the bridge's deck for someone whose feet are at `feet`: it counts only if they
+    /// are on it, not under it.
+    pub fn deck(&self, x: f32, z: f32, feet: f32) -> Option<f32> {
+        let bridge = self.bridge.filter(|_| self.on_bridge(vec2(x, z), 0.0))?;
+        let deck = bridge.y + bridge_deck(z - bridge.z);
+        (feet > deck - 0.6).then_some(deck)
+    }
+}

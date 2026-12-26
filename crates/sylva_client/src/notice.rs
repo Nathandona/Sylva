@@ -15,7 +15,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
-    region::{Planted, Region},
+    region::{Planted, Regions},
     wear::Piece,
 };
 use sylva_worldgen::Mat;
@@ -65,7 +65,7 @@ fn listen(
     mut news: MessageReader<Picked>,
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>),
-    (keys, settings, place, region): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Region>),
+    (keys, settings, place, regions): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Regions>),
     (mut planted, mut grown, time): (MessageReader<Planted>, Local<Option<(Seed, f32)>>, Res<Time>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
@@ -105,7 +105,7 @@ fn listen(
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.0.contains(&Notice::Full) {
         return;
     }
-    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter())
+    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter())
         && fallen.get(gift).is_ok_and(|(_, fallen)| !fallen.gift.fits(arms))
     {
         notices.0.push_back(Notice::Full);
@@ -155,7 +155,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Grown(seed) => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
             let name = words::seed(seed);
-            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed)), String::new())
+            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), String::new())
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
@@ -234,7 +234,7 @@ mod tests {
         for wear in sylva_sim::wear::Wear::ALL {
             all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));
         }
-        all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3))));
+        all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3, 9))));
         for kind in [Weapon::Staff, Weapon::Daggers] {
             arms.gear.kind = kind;
             for notice in &all {

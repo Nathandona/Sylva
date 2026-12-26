@@ -20,7 +20,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Rank, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
-    region::Region,
+    region::Regions,
     wear::Piece,
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -114,13 +114,13 @@ fn circle(
     mut commands: Commands,
     time: Res<Time>,
     place: Res<Place>,
-    region: Res<Region>,
+    regions: Res<Regions>,
     heroes: Query<(&Player, &Body, &Arms)>,
     chests: Query<(Entity, &Chest)>,
     gifts: Query<(Entity, &Fallen)>,
     mut rings: Query<(Entity, &Ring, &mut Transform)>,
 ) {
-    let near = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), gifts.iter()));
+    let near = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), gifts.iter()));
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, ring, mut drawn) in &mut rings {
         let Ok((gift, fallen)) = gifts.get(ring.0) else {

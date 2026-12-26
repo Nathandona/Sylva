@@ -1,10 +1,9 @@
 //! How enemies think. They write an `Intent`, exactly like a player.
 
 use crate::{
-    Body, Gait, Intent, Place, Player,
+    Body, Gait, Intent, Player,
     arms::{Arms, Attack, Weapon},
     fight::{Fighter, POUNCE, Side, Struck, Vitals},
-    movement::heading,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -105,14 +104,26 @@ impl Brain {
     }
 }
 
+/// What each kind strikes with, its health, and seconds until it comes back.
+fn nature(kind: Dweller) -> (Weapon, f32, f32) {
+    match kind {
+        Dweller::Hollow => (Weapon::Claws, 72.0, 25.0),
+        Dweller::Thistle => (Weapon::Thorns, 42.0, 25.0),
+        Dweller::Boulder => (Weapon::Stone, 90.0, 25.0),
+        Dweller::Elder => (Weapon::Elder, 420.0, 180.0),
+        Dweller::Stalker => (Weapon::Talons, 210.0, 120.0),
+    }
+}
+
 pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
-    let (gait, weapon, health, returns) = match kind {
-        Dweller::Hollow => (Gait { walk: 2.3, run: 5.2, turn: 6.0, radius: 0.48 }, Weapon::Claws, 72.0, 25.0),
-        Dweller::Thistle => (Gait { walk: 2.4, run: 4.4, turn: 8.0, radius: 0.42 }, Weapon::Thorns, 42.0, 25.0),
-        Dweller::Boulder => (Gait { walk: 1.6, run: 3.0, turn: 5.0, radius: 0.6 }, Weapon::Stone, 90.0, 25.0),
-        Dweller::Elder => (Gait { walk: 2.2, run: 4.6, turn: 4.0, radius: 0.9 }, Weapon::Elder, 420.0, 180.0),
-        Dweller::Stalker => (Gait { walk: 2.7, run: 5.8, turn: 6.5, radius: 0.62 }, Weapon::Talons, 210.0, 120.0),
+    let gait = match kind {
+        Dweller::Hollow => Gait { walk: 2.3, run: 5.2, turn: 6.0, radius: 0.48 },
+        Dweller::Thistle => Gait { walk: 2.4, run: 4.4, turn: 8.0, radius: 0.42 },
+        Dweller::Boulder => Gait { walk: 1.6, run: 3.0, turn: 5.0, radius: 0.6 },
+        Dweller::Elder => Gait { walk: 2.2, run: 4.6, turn: 4.0, radius: 0.9 },
+        Dweller::Stalker => Gait { walk: 2.7, run: 5.8, turn: 6.5, radius: 0.62 },
     };
+    let (weapon, health, returns) = nature(kind);
     (
         Foe(kind),
         Brain::new(home, dice),
@@ -124,12 +135,18 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
     )
 }
 
-pub fn settle(mut commands: Commands, place: Res<Place>) {
-    for (i, (kind, home)) in place.0.lairs.iter().enumerate() {
-        let foe = commands.spawn(foe(*kind, *home, 7919 * (i as u32 + 1))).id();
-        let towards = (place.0.spawn - *home).xz();
-        commands.entity(foe).insert(Body { yaw: heading(towards), ..Body::new(*home) });
+/// Further from the start, enemies stand and hit harder: this much more for each region on the way.
+const TOUGHER: f32 = 0.28;
+const FIERCER: u32 = 2;
+
+pub(crate) fn strengthen(entity: &mut EntityCommands, kind: Dweller, home: Vec3, far: u32) {
+    if far == 0 {
+        return;
     }
+    let (weapon, health, returns) = nature(kind);
+    let mut arms = Arms::new(weapon);
+    arms.gear.power += FIERCER * far;
+    entity.insert((arms, Vitals::foe(home, (health * (1.0 + TOUGHER * far as f32)).round(), returns)));
 }
 
 /// What an attack counts as, for whoever learns from it. Blasts and pushes teach nothing.
@@ -327,7 +344,7 @@ mod tests {
     use bevy_math::{Vec2, Vec3};
     use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
-    use sylva_worldgen::{Clearing, Dweller};
+    use sylva_worldgen::{Dweller, World};
 
     /// A hero and one hollow, `gap` metres in front of them.
     fn duel(gap: f32) -> (App, Entity, Entity) {
@@ -336,9 +353,9 @@ mod tests {
 
     fn against(kind: Dweller, gap: f32) -> (App, Entity, Entity) {
         let mut app = App::new();
-        let mut world = Clearing::new(7);
-        world.lairs.clear();
-        let spawn = world.spawn;
+        let mut world = World::new(7);
+        world.home_mut().lairs.clear();
+        let spawn = world.home().spawn;
         let home = spawn - Vec3::Z * gap;
         app.insert_resource(Place(world))
             .add_plugins((TimePlugin, SimPlugin))
@@ -527,7 +544,7 @@ mod tests {
         app.update();
         assert!(app.world().get::<Fighter>(hero).unwrap().swing.is_none());
         assert_eq!(vitals(&app, hero).health, 100.0);
-        assert!(app.world().get::<Body>(hero).unwrap().at.distance(app.world().resource::<Place>().0.spawn) < 0.5);
+        assert!(app.world().get::<Body>(hero).unwrap().at.distance(app.world().resource::<Place>().0.home().spawn) < 0.5);
     }
 
     #[test]
@@ -582,7 +599,9 @@ mod tests {
     fn a_tree_stops_a_boulder() {
         let (mut app, hero, boulder) = against(Dweller::Boulder, 5.5);
         let between = app.world().get::<Body>(hero).unwrap().at - Vec3::Z * 2.0;
-        app.world_mut().resource_mut::<Place>().0.solids.push(sylva_worldgen::Circle { at: Vec2::new(between.x, between.z), radius: 0.6 });
+        let world = &mut app.world_mut().resource_mut::<Place>().0;
+        world.home_mut().solids.push(sylva_worldgen::Solid::round(Vec2::new(between.x, between.z), 0.6));
+        world.settle();
         let stunned = (0..60 * 4).any(|_| {
             app.update();
             app.world().get::<Fighter>(boulder).unwrap().flinch > 1.0
@@ -637,10 +656,10 @@ mod tests {
     /// The real clearing, with its trees and rocks, and a hero a few steps from one lair.
     fn at_lair(which: usize, gap: f32) -> (App, Entity, Entity, Dweller) {
         let mut app = App::new();
-        let mut world = Clearing::new(7);
-        let (kind, home) = world.lairs[which];
-        world.lairs.clear();
-        let towards = (world.spawn - home).with_y(0.0).normalize();
+        let mut world = World::new(7);
+        let (kind, home) = world.home().lairs[which];
+        world.home_mut().lairs.clear();
+        let towards = (world.home().spawn - home).with_y(0.0).normalize();
         let at = home + towards * gap;
         let at = at.with_y(world.terrain.surface(at.x, at.z));
         app.insert_resource(Place(world))
@@ -657,7 +676,7 @@ mod tests {
 
     #[test]
     fn everyone_can_leave_their_lair_and_strike() {
-        for which in 0..Clearing::new(7).lairs.len() {
+        for which in 0..World::new(7).home().lairs.len() {
             let (mut app, hero, _, kind) = at_lair(which, 5.5);
             assert!(until_hurt(&mut app, hero, 20), "the {kind:?} of lair {which} never reaches its prey");
         }
@@ -709,7 +728,7 @@ mod tests {
     /// Someone who shoots, and rolls away from most blows, should win with some wounds.
     #[test]
     fn a_careful_mage_can_beat_everyone() {
-        for which in 0..Clearing::new(7).lairs.len() {
+        for which in 0..World::new(7).home().lairs.len() {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
             let mut won = None;
             for tick in 0..60 * 150 {
@@ -819,10 +838,10 @@ mod tests {
     #[test]
     fn a_careful_mage_can_beat_a_pack() {
         for side in [-1.0f32, 1.0] {
-            let mut world = Clearing::new(7);
-            let lairs: Vec<_> = world.lairs.iter().copied().filter(|(kind, at)| at.x * side > 4.0 && at.z < -20.0 && *kind != Dweller::Elder).collect();
+            let mut world = World::new(7);
+            let lairs: Vec<_> = world.home().lairs.iter().copied().filter(|(kind, at)| at.x * side > 4.0 && at.z < -20.0 && *kind != Dweller::Elder).collect();
             assert_eq!(lairs.len(), 3, "{lairs:?}");
-            world.lairs.clear();
+            world.home_mut().lairs.clear();
             let middle = lairs.iter().map(|(_, at)| *at).sum::<Vec3>() / 3.0;
             let at = middle + Vec3::new(-side * 9.0, 0.0, 0.0);
             let at = at.with_y(world.terrain.surface(at.x, at.z));
@@ -999,7 +1018,7 @@ mod tests {
             app.world().get::<Arms>(hero).unwrap().weapon()
         };
         assert_eq!(swap(&mut app), Weapon::Staff);
-        let rest = app.world().resource::<Place>().0.rest;
+        let rest = app.world().resource::<Place>().0.home().rest;
         app.world_mut().get_mut::<Body>(hero).unwrap().at = rest + Vec3::Z * 1.2;
         assert_eq!(swap(&mut app), Weapon::Daggers);
         assert_eq!(swap(&mut app), Weapon::Staff);
@@ -1008,7 +1027,7 @@ mod tests {
     /// Someone who strikes between blows and dashes through them should win too.
     #[test]
     fn a_careful_assassin_can_beat_everyone() {
-        for which in 0..Clearing::new(7).lairs.len() {
+        for which in 0..World::new(7).home().lairs.len() {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
             app.world_mut().get_mut::<Arms>(hero).unwrap().gear.kind = Weapon::Daggers;
             let mut won = None;
@@ -1125,11 +1144,11 @@ mod tests {
     fn a_chest_opens_once_and_fills_the_bag() {
         use crate::{arms::BAG, loot::{Chest, Fallen, Gift}};
         let mut app = App::new();
-        app.insert_resource(Place(Clearing::new(7)))
+        app.insert_resource(Place(World::new(7)))
             .add_plugins((TimePlugin, SimPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         app.update();
-        let (at, yaw) = app.world().resource::<Place>().0.chests[0];
+        let (at, yaw) = app.world().resource::<Place>().0.home().chests[0];
         let front = at + bevy_math::Quat::from_rotation_y(yaw) * Vec3::NEG_Z * 1.2;
         let hero = app.world_mut().spawn((Player(0), Arms::hero(), Body::new(front), Fighter::new(Side::Heroes), Vitals::hero(front))).id();
         // The chest, then what was in it, and once more for nothing.
@@ -1194,7 +1213,7 @@ mod tests {
     fn weapons_are_found_at_the_right_pace() {
         use crate::{arms::Rank, loot::Luck};
         let mut luck = Luck::new(99);
-        let found: Vec<_> = (0..2000).map(|_| luck.find(0.2)).collect();
+        let found: Vec<_> = (0..2000).map(|_| luck.find(0.2, 0)).collect();
         let rare = found.iter().filter(|gear| gear.rank == Rank::Rare).count();
         assert!((300..500).contains(&rare), "{rare} rare ones");
         assert!(found.iter().all(|gear| (11..=20).contains(&gear.power) && (1..=3).contains(&gear.slots) && (gear.rank == Rank::Rare) == gear.knack.is_some()));

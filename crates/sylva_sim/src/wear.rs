@@ -258,15 +258,15 @@ mod tests {
     use bevy_math::{Vec2, Vec3};
     use bevy_time::{TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
-    use sylva_worldgen::{Clearing, Dweller};
+    use sylva_worldgen::{Dweller, World};
 
     /// A hero in these clothes, and a hollow that does not think in front of them.
     fn scene(clothes: &[Wear]) -> (App, Entity, Entity) {
         let mut app = App::new();
-        let mut world = Clearing::new(7);
-        world.lairs.clear();
+        let mut world = World::new(7);
+        world.home_mut().lairs.clear();
         let on_ground = |p: Vec3| p.with_y(world.terrain.surface(p.x, p.z));
-        let (at, home) = (on_ground(world.spawn + Vec3::Z * 3.0), on_ground(world.spawn + Vec3::Z * 1.6));
+        let (at, home) = (on_ground(world.home().spawn + Vec3::Z * 3.0), on_ground(world.home().spawn + Vec3::Z * 1.6));
         app.insert_resource(Place(world))
             .add_plugins((TimePlugin, SimPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));

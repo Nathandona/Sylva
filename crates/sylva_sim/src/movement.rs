@@ -3,10 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3Swizzles};
 use bevy_time::Time;
 use std::f32::consts::{PI, TAU};
-use sylva_worldgen::{
-    Clearing,
-    clearing::{CENTRE, EDGE},
-};
+use sylva_worldgen::World;
 
 /// Speed when diving into a roll, and when getting back up.
 const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
@@ -60,7 +57,7 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
     }
 }
 
-fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: f32) {
+fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
     body.before = body.at;
     let walk = intent.walk.clamp_length_max(1.0);
 
@@ -138,22 +135,20 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: 
     }
 }
 
-fn floor(world: &Clearing, p: Vec2, feet: f32, radius: f32) -> f32 {
+fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
     [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)]
         .into_iter()
         .map(|(x, z)| world.floor(p.x + x * 0.7, p.y + z * 0.7, feet))
         .fold(f32::MIN, f32::max)
 }
 
-fn push_out(world: &Clearing, mut p: Vec2, radius: f32) -> Vec2 {
-    for solid in &world.solids {
-        let reach = solid.radius + radius;
-        let away = p - solid.at;
-        if away.length_squared() < reach * reach {
-            p = solid.at + away.normalize_or(Vec2::X) * reach;
+fn push_out(world: &World, mut p: Vec2, radius: f32) -> Vec2 {
+    for solid in world.solids(p) {
+        if solid.touches(p, radius) {
+            p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.reach(p) + radius);
         }
     }
-    CENTRE + (p - CENTRE).clamp_length_max(EDGE)
+    p
 }
 
 pub fn heading(direction: Vec2) -> f32 {
@@ -173,27 +168,27 @@ mod tests {
 
     #[test]
     fn walks_from_the_spawn_through_the_heart_tree() {
-        let world = Clearing::new(7);
-        let mut body = Body::new(world.spawn);
+        let world = World::new(7);
+        let mut body = Body::new(world.home().spawn);
         let mut crossed_bridge = false;
         for _ in 0..60 * 30 {
             let z = body.at.z - 1.0;
             let to = Vec2::new(world.terrain.path_x(z), z) - body.at.xz();
             let intent = Intent { walk: to.normalize_or_zero(), ..Default::default() };
             advance(&mut body, &intent, &Gait::default(), &world, DT);
-            crossed_bridge |= body.at.y > world.bridge.y + 1.4;
-            if body.at.z < world.heart_tree.z - 2.0 {
+            crossed_bridge |= body.at.y > world.home().bridge.unwrap().y + 1.4;
+            if body.at.z < world.home().heart_tree.z - 2.0 {
                 break;
             }
         }
         assert!(crossed_bridge, "never got onto the bridge");
-        assert!(body.at.z < world.heart_tree.z, "stopped at {}", body.at);
+        assert!(body.at.z < world.home().heart_tree.z, "stopped at {}", body.at);
     }
 
     #[test]
     fn jumps_and_lands() {
-        let world = Clearing::new(7);
-        let mut body = Body::new(world.spawn);
+        let world = World::new(7);
+        let mut body = Body::new(world.home().spawn);
         let start = body.at.y;
         let mut leap = |jump_held| {
             advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &Gait::default(), &world, DT);
@@ -213,8 +208,8 @@ mod tests {
 
     #[test]
     fn a_jump_pressed_just_before_landing_counts() {
-        let world = Clearing::new(7);
-        let mut body = Body::new(world.spawn);
+        let world = World::new(7);
+        let mut body = Body::new(world.home().spawn);
         body.at.y += 0.1;
         body.grounded = false;
         advance(&mut body, &Intent { jump: true, ..Default::default() }, &Gait::default(), &world, DT);
@@ -228,9 +223,9 @@ mod tests {
 
     #[test]
     fn a_frozen_stream_carries_and_slides() {
-        let mut world = Clearing::new(7);
+        let mut world = World::new(7);
         let (x, z) = (12.0, world.terrain.stream_z(12.0));
-        let glide = |world: &Clearing| {
+        let glide = |world: &World| {
             let mut body = Body::new(bevy_math::Vec3::new(x, world.floor(x, z, 1.0), z));
             let go = Intent { walk: Vec2::X, run: true, ..Default::default() };
             (0..30).for_each(|_| advance(&mut body, &go, &Gait::default(), world, DT));
@@ -239,7 +234,7 @@ mod tests {
             (body.at.y, body.at.distance(from))
         };
         let (wet, stops) = glide(&world);
-        world.freeze();
+        world.freeze(sylva_worldgen::HOME);
         let (dry, slides) = glide(&world);
         assert!(dry > wet + 0.2, "stands at {dry}, waded at {wet}");
         assert!(slides > stops * 2.0 && slides < 3.0, "slides {slides} m, stops in {stops} m");
@@ -254,8 +249,8 @@ mod tests {
 
     #[test]
     fn trunks_are_solid() {
-        let world = Clearing::new(7);
-        let trunk = world.solids[0];
+        let world = World::new(7);
+        let trunk = world.home().solids[0];
         let start = trunk.at + Vec2::new(0.0, trunk.radius + 2.0);
         let y = world.terrain.surface(start.x, start.y);
         let mut body = Body::new(bevy_math::Vec3::new(start.x, y, start.y));

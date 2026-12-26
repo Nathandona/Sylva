@@ -37,8 +37,9 @@ pub enum Seed {
     Ember,
 }
 
-/// What planting a seed in the world adds to it.
-pub const DEEPER: f32 = 1.25;
+/// How much stronger a seed is once it grows in one heart-tree, in two, and so on. Each one adds
+/// less than the one before, so that several seeds are worth planting.
+pub const DEEPER: [f32; 5] = [1.0, 1.25, 1.4, 1.5, 1.55];
 
 impl Seed {
     pub const ALL: [Seed; 4] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember];
@@ -47,8 +48,8 @@ impl Seed {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seeds {
     has: [bool; Seed::ALL.len()],
-    /// Those that grow in a heart-tree are stronger in every weapon.
-    deep: [bool; Seed::ALL.len()],
+    /// In how many heart-trees each of them grows: it is stronger in every weapon.
+    deep: [u8; Seed::ALL.len()],
 }
 
 impl Seeds {
@@ -60,17 +61,18 @@ impl Seeds {
         self.has[seed as usize] ^= true;
     }
 
-    pub fn deepen(&mut self, seed: Seed) {
-        self.deep[seed as usize] = true;
+    pub fn deepen(&mut self, seed: Seed, trees: usize) {
+        self.deep[seed as usize] = trees.min(DEEPER.len() - 1) as u8;
     }
 
-    pub fn is_deep(self, seed: Seed) -> bool {
-        self.deep[seed as usize]
+    /// In how many heart-trees it grows, as far as that matters.
+    pub fn trees(self, seed: Seed) -> usize {
+        self.deep[seed as usize] as usize
     }
 
     /// How much more a seed does once it grows in a heart-tree.
     pub fn depth(self, seed: Seed) -> f32 {
-        if self.is_deep(seed) { DEEPER } else { 1.0 }
+        DEEPER[self.trees(seed)]
     }
 }
 
@@ -130,7 +132,7 @@ impl Temper {
 
 /// Power of a weapon that hurts exactly as much as `Attack::blow` says, and the most there is.
 pub const PLAIN: u32 = 10;
-pub const POWER_LIMIT: u32 = 20;
+pub const POWER_LIMIT: u32 = 60;
 pub const SLOTS_LIMIT: usize = 3;
 
 /// One weapon, as found.
@@ -197,7 +199,7 @@ pub struct Arms {
     pub seeds: Seeds,
     pub found: Seeds,
     /// Carries a heart-seed, which waits to be planted in a heart-tree.
-    pub heart: bool,
+    pub hearts: u32,
     pub outfit: Outfit,
     /// Clothes that are not worn. They share the bag with the weapons.
     pub folded: Vec<Piece>,
@@ -207,7 +209,7 @@ pub struct Arms {
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, outfit: Outfit::default(), folded: Vec::new(), planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), planted: default_order() }
     }
 
     /// What a hero sets out with.

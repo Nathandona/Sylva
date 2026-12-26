@@ -19,7 +19,7 @@ use sylva_sim::{
     arms::{Arms, BAG, Gear, Own, Rank, Seed, Weapon},
     fight::Vitals,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
-    region::{GROWS, Region},
+    region::{GROWS, Regions},
     wear::{Piece, Spot, Wear},
 };
 use sylva_worldgen::Mat;
@@ -258,7 +258,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 }
                 out.text(x + 36.0, y - 29.0, 2.0, Mat::Ink, words::seed(seed));
                 let mut y = y - 52.0;
-                for (name, says) in words::region(seed) {
+                for (name, says) in words::region(seed, seen.arms.seeds.trees(seed) + 1) {
                     out.text(x, y, 1.0, Mat::BarkDark, name);
                     y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &says) - 3.0;
                 }
@@ -521,9 +521,9 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
     // Only what is true now: with another weapon in hand, the board says something else.
     out.text(x, y, 1.0, Mat::BarkDark, format!("With your {}", words::kind(arms.weapon())));
     y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 6.0;
-    if arms.seeds.is_deep(seed) {
-        out.text(x, y, 1.0, Mat::BarkDark, "Grows in a heart-tree");
-        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed)) - 6.0;
+    if arms.seeds.trees(seed) > 0 {
+        out.text(x, y, 1.0, Mat::BarkDark, format!("Grows in {}", words::trees(arms.seeds.trees(seed))));
+        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 6.0;
     }
     let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
     let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
@@ -550,16 +550,16 @@ fn next(buttons: &[(Vec2, Vec2, Act)], focus: usize, way: Vec2) -> usize {
 fn at_root(
     keys: Res<ButtonInput<KeyCode>>,
     settings: Res<Settings>,
-    (place, region): (Res<Place>, Res<Region>),
+    (place, regions): (Res<Place>, Res<Regions>),
     heroes: Query<(&Player, &Body, &Vitals, &Arms)>,
     chests: Query<(Entity, &Chest)>,
     fallen: Query<(Entity, &Fallen)>,
     mut menu: ResMut<Menu>,
 ) {
     let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    menu.at_root = body.at.distance(place.0.rest) < REST_REACH && !vitals.is_down();
+    menu.at_root = body.at.distance(place.0.around(body.at).rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
-    let near = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter());
+    let near = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter());
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
     menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down();
@@ -875,15 +875,15 @@ mod tests {
     fn everything_fits_on_the_board() {
         let mut arms = Arms::hero();
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
-        GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed));
+        GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed, 2));
         let mut luck = sylva_sim::loot::Luck::new(5);
-        arms.bag = (0..BAG).map(|_| luck.find(0.5)).collect();
+        arms.bag = (0..BAG).map(|_| luck.find(0.5, 9)).collect();
         let bare = Arms::hero();
         let mut dressed = Vec::new();
         for i in 0..24 {
             let mut arms = arms.clone();
-            arms.gear = luck.find(1.0);
-            arms.bag = (0..BAG).map(|_| luck.find(0.7)).collect();
+            arms.gear = luck.find(1.0, 9);
+            arms.bag = (0..BAG).map(|_| luck.find(0.7, 9)).collect();
             // Every other one with a bag of clothes, and in bark.
             arms.bag.truncate(if i % 2 == 0 { 4 } else { BAG });
             Wear::ALL.into_iter().rev().for_each(|wear| arms.receive(luck.sew(wear, 0.8)));

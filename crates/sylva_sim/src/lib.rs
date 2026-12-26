@@ -10,12 +10,13 @@ pub mod magic;
 pub mod movement;
 pub mod region;
 pub mod wear;
+pub mod wild;
 
-use bevy_app::{App, FixedUpdate, Plugin, Startup};
+use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3};
 use bevy_time::{Fixed, Time};
-use sylva_worldgen::Clearing;
+use sylva_worldgen::World;
 
 pub const TICKS_PER_SECOND: f64 = 60.0;
 
@@ -29,12 +30,16 @@ impl Plugin for SimPlugin {
             .add_message::<magic::Burst>()
             .add_message::<loot::Picked>()
             .add_message::<region::Planted>()
-            .init_resource::<region::Region>()
+            .add_message::<wild::Reached>()
+            .init_resource::<region::Regions>()
+            .init_resource::<wild::Beaten>()
             .init_resource::<loot::Luck>()
-            .add_systems(Startup, (foe::settle, loot::settle))
             .add_systems(
                 FixedUpdate,
-                (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
+                (
+                    (wild::follow, wild::populate, wild::furnish, wild::reach).chain(),
+                    (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                )
                     .chain()
                     .in_set(SimSystems),
             );
@@ -44,9 +49,9 @@ impl Plugin for SimPlugin {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimSystems;
 
-/// The place everyone is in.
+/// The world everyone is in.
 #[derive(Resource)]
-pub struct Place(pub Clearing);
+pub struct Place(pub World);
 
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]

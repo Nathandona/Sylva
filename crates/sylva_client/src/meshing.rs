@@ -6,10 +6,17 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use sylva_worldgen::{Assembly, Mat, Part, Terrain, noise::hash, terrain::VOXEL};
+use sylva_worldgen::{
+    Assembly, Mat, Part, Terrain,
+    noise::{fbm, hash},
+    terrain::{CLOUD_LEVEL, VOXEL, WATER_LEVEL},
+};
 
 /// Longest strip of voxels drawn as one face. Short strips read as brush strokes.
 const STRIP: i32 = 4;
+/// Ground below this lies under the clouds, and walls higher than this are stone.
+const ABYSS: f32 = -5.0;
+const CLIFF: f32 = 1.1;
 /// Tone value that tells the shader to pick one per ground voxel.
 const TONE_FROM_POSITION: f32 = -1.0;
 
@@ -143,13 +150,18 @@ impl MeshBuilder {
         for k in -1..=cells {
             for i in -1..=cells {
                 let c = centre(i, k);
-                heights[at(i, k)] = terrain.quantised(c.x, c.y, rise);
-                mats[at(i, k)] = terrain.material(c.x, c.y) as u8;
+                let (height, mat) = terrain.column(c.x, c.y, rise);
+                heights[at(i, k)] = height;
+                mats[at(i, k)] = mat as u8;
             }
         }
         let point = |i: i32, y: f32, k: i32| {
             Vec3::new(origin.x + i as f32 * step, y, origin.y + k as f32 * step)
         };
+        // One sheet of water is enough: it shows wherever the ground is lower.
+        if heights.iter().any(|h| (ABYSS..WATER_LEVEL).contains(h)) {
+            self.sheet(origin, origin + cells as f32 * step, WATER_LEVEL, Mat::Water);
+        }
         // Tops: cells in the open merge into long strips, cells near a ledge get occlusion.
         let ledge = |i: i32, k: i32| {
             let h = heights[at(i, k)];
@@ -159,6 +171,10 @@ impl MeshBuilder {
             let mut i = 0;
             while i < cells {
                 let (h, mat) = (heights[at(i, k)], mats[at(i, k)]);
+                if h < ABYSS {
+                    i += 1;
+                    continue;
+                }
                 let shaded = ledge(i, k);
                 let mut end = i + 1;
                 while !shaded
@@ -202,8 +218,10 @@ impl MeshBuilder {
                 for (n, [a, b]) in sides {
                     let next = IVec2::new(i, k) + n;
                     let outside = next.cmplt(IVec2::ZERO).any() || next.cmpge(IVec2::splat(cells)).any();
-                    let low = heights[at(next.x, next.y)].min(h) - if outside { 1.0 + step } else { 0.0 };
-                    if low >= h - 0.01 {
+                    let below = heights[at(next.x, next.y)];
+                    // Clouds hide the foot of a cliff.
+                    let low = if below < ABYSS { CLOUD_LEVEL - 9.0 } else { below.min(h) - if outside { 1.0 + step } else { 0.0 } };
+                    if low >= h - 0.01 || h < ABYSS {
                         continue;
                     }
                     let lip = (h - rise).max(low);
@@ -219,12 +237,68 @@ impl MeshBuilder {
                         self.quad(corners, normal, mat, TONE_FROM_POSITION);
                     };
                     wall(h, lip, mats[at(i, k)]);
-                    if lip > low + 0.01 {
+                    if lip - low > CLIFF {
+                        // Tall blocks of split stone.
+                        let foot = centre(i, k) + n.as_vec2() * step * 0.4;
+                        let mut top = lip;
+                        while top > low + 0.01 {
+                            let layer = (top / 1.75).ceil() as i32 - 1;
+                            let bottom = (layer as f32 * 1.75).max(low);
+                            let dark = hash((foot.x * 0.8).floor() as i32, layer / 2, (foot.y * 0.8).floor() as i32) > 0.6;
+                            wall(top, bottom, if dark { Mat::RockDark } else { Mat::Rock } as u8);
+                            top = bottom;
+                        }
+                    } else if lip > low + 0.01 {
                         wall(lip, low, Mat::Earth as u8);
                     }
                 }
             }
         }
+    }
+
+    /// The sea of clouds: blocks at slightly different heights that drift a little.
+    pub fn clouds(&mut self, terrain: &Terrain, origin: Vec2, side: f32, step: f32) {
+        let cells = (side / step) as i32;
+        let centre = |i: i32, k: i32| origin + (Vec2::new(i as f32, k as f32) + 0.5) * step;
+        if [(0, 0), (cells, 0), (0, cells), (cells, cells), (cells / 2, cells / 2)].iter().all(|(i, k)| terrain.shape(centre(*i, *k).x, centre(*i, *k).y).clouds < 0.25) {
+            return;
+        }
+        let top = |i: i32, k: i32| {
+            let c = centre(i, k);
+            let swell = fbm(c.x * 0.035, c.y * 0.035, 88) * 8.0 + hash((c.x / 8.0).floor() as i32, 9, (c.y / 8.0).floor() as i32) * 1.4 + hash(c.x as i32, 9, c.y as i32) * 0.7 - 5.6;
+            CLOUD_LEVEL + swell.round()
+        };
+        for k in 0..cells {
+            for i in 0..cells {
+                let c = centre(i, k);
+                let shape = terrain.shape(c.x, c.y);
+                if shape.clouds < 0.5 || shape.height > CLOUD_LEVEL + 3.0 {
+                    continue;
+                }
+                let high = top(i, k);
+                let (a, b) = (c - step / 2.0, c + step / 2.0);
+                let tone = hash(c.x as i32, 4, c.y as i32);
+                let corner = |x: f32, y: f32, z: f32, open: f32| Corner { at: Vec3::new(x, y, z), open, sway: 0.0 };
+                self.quad([corner(a.x, high, a.y, 1.0), corner(a.x, high, b.y, 1.0), corner(b.x, high, b.y, 1.0), corner(b.x, high, a.y, 1.0)], Vec3::Y, Mat::Cloud as u8, tone);
+                for (n, from, to) in [
+                    (IVec2::X, Vec2::new(b.x, b.y), Vec2::new(b.x, a.y)),
+                    (IVec2::NEG_X, Vec2::new(a.x, a.y), Vec2::new(a.x, b.y)),
+                    (IVec2::Y, Vec2::new(a.x, b.y), Vec2::new(b.x, b.y)),
+                    (IVec2::NEG_Y, Vec2::new(b.x, a.y), Vec2::new(a.x, a.y)),
+                ] {
+                    let next = IVec2::new(i, k) + n;
+                    let outside = next.min_element() < 0 || next.max_element() >= cells;
+                    let low = if outside { high - 4.0 } else { top(next.x, next.y) };
+                    if low < high {
+                        self.quad([corner(from.x, low, from.y, 0.6), corner(to.x, low, to.y, 0.6), corner(to.x, high, to.y, 1.0), corner(from.x, high, from.y, 1.0)], n.as_vec2().extend(0.0).xzy(), Mat::Cloud as u8, tone);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.indices.is_empty()
     }
 
     /// A flat square facing up.
