@@ -240,7 +240,7 @@ pub fn pick(
                     false
                 }
                 Gift::Gear(gear) => {
-                    arms.bag.insert(0, gear);
+                    arms.bag.push(gear);
                     true
                 }
                 Gift::HeartFruit => {

@@ -31,9 +31,9 @@ In order. Each step should be playable before the next one starts.
 - [x] A root of the heart-tree keeps the other weapon and swaps it (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
 - [ ] Playtest the enemies and the daggers (character of each enemy at the top of `foe.rs`, attacks in `arms.rs`, dash and back strikes at the top of `fight.rs`)
 - [x] Panel that says what a seed or a weapon does when it is picked up (`notice.rs`)
-- [x] Page of all seeds, with an outline and a clue for those not found (`menu.rs`, texts in `words.rs`)
+- [x] Bag (`menu.rs`): the weapon in hand, all seeds with an outline and a clue for those not found, and a cell for each weapon. Texts are in `words.rs`
 - [x] Weapons with a power, 1 to 3 seed slots, and a trait when rare. The hero starts with a worn one and one slot (`Gear` in `arms.rs`)
-- [x] Enemies and chests that leave weapons, a bag of 9, and a different look for better weapons (chances in `loot.rs`)
+- [x] Enemies and chests that leave weapons, a bag of 10, and a different look for better weapons (chances in `loot.rs`)
 - [x] Fourth seed: Ember
 - [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start

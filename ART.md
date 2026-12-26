@@ -34,7 +34,7 @@ A seed floats over the heap, in the shape it has in the staff's sockets, with a 
 
 Weapons lie in the air at a slant. The better they are, the more alive they look: a worn staff is dark, cracked and has lost half its crook, a carved one is pale, a rare one is in leaf with a thread of light wound up to its seed. That light has the colour of its trait. Threads of light rise from a rare one, to be seen from afar.
 
-**Chests** are hollow logs bound with split bamboo, with moss on the lid and an ochre knob. Light comes out when they open.
+**Chests** are hollow logs bound with split bamboo, with moss on the lid and an ochre knob. A closed one cannot keep still: threads of light and sparks slip out under the lid, which knocks when the hero comes near. Once open it is calm.
 
 ## Magic
 Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom, amber fire for ember. That fire is yellow and white, never the red of threats. Planted seeds circle the crook.
@@ -49,7 +49,7 @@ Carved like the hero's staff: a crook around a glowing seed that beats faster wh
 There are as many sockets as the weapon holds seeds. Seeds that were found but are not planted wait beside them, small.
 
 ## Boards
-Menus and messages are boards of pale wood with a rim of bark and moss that drop into the view. Letters are our own voxel alphabet, in dark ink (`letters.rs`). Ochre marks what is chosen, cinnabar only the weapon in hand and warnings. Whatever a board talks about is there as an object that turns, not as an icon. Full sentences, few of them.
+Menus and messages are boards of pale wood with a rim of bark and moss. They fall into the view on a spring, tipped by their own speed, and the world behind darkens. Another page is on the back: the board turns over. The highlight slides from one button to the next and dips when pressed, and what was not there a moment ago pops in. All of it is short (0.3 s at most), never makes the player wait, and can be switched off. Letters are our own voxel alphabet, in dark ink (`letters.rs`). Ochre marks what is chosen, cinnabar only the weapon in hand and warnings. In the bag, rare things have an ochre rim. Whatever a board talks about is there as an object that turns, not as an icon. Full sentences, few of them.
 
 ## Death and return
 Nothing fades or shrinks away: bodies come apart into the voxels they are made of. The hero's fly into the camera and fill the view, hat at the top and boots at the bottom, then go back and build the hero again. Enemies crumble into a heap while their embers rise, and later gather from the ground.

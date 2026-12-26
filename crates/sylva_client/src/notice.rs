@@ -1,7 +1,7 @@
 //! A small board that says what was just picked up, and what it is good for.
 
 use crate::{
-    board::{Carved, Sheet, What, hang, hung, view_of},
+    board::{Carved, Drop, Sheet, What, hang, hung, view_of},
     effects::Chips,
     letters,
     look::HudInk,
@@ -41,7 +41,7 @@ pub struct Notices(pub VecDeque<Notice>);
 struct Hung {
     now: Option<Notice>,
     age: f32,
-    shown: f32,
+    drop: Drop,
 }
 
 const WIDE: f32 = 330.0;
@@ -143,18 +143,19 @@ fn show(
     // Others are waiting: each one stays long enough to be read.
     let lasts = if notices.0.is_empty() { LASTS } else { 4.5 };
     let up = board.now.is_some() && board.age < lasts && !menu.is_open();
-    board.shown += (up as i32 as f32 - board.shown) * (1.0 - (-11.0 * dt).exp());
-    if !up && board.shown < 0.02 && !menu.is_open() {
+    board.drop.go(up, settings.lively, dt);
+    if !up && board.drop.shown < 0.02 && !menu.is_open() {
         if board.now.take().is_some() {
             commands.entity(*root).despawn_related::<Children>();
         }
         if let Some(notice) = notices.0.pop_front() {
-            hang(&mut commands, *root, &sheet(notice, arms, &settings, &labels), &mut carved, &mut meshes, &chips, &ink);
+            hang(&mut commands, *root, &sheet(notice, arms, &settings, &labels), None, &mut carved, &mut meshes, &chips, &ink);
             (board.now, board.age) = (Some(notice), 0.0);
         }
     }
-    let y = 180.0 - TALL / 2.0 - 10.0 + (1.0 - board.shown) * (TALL + 30.0);
+    let y = 180.0 - TALL / 2.0 - 10.0 + (1.0 - board.drop.shown) * (TALL + 30.0);
     **drawn = hung(view_of(&projection), Vec2::new(0.0, y), WIDE + 20.0);
+    drawn.rotation = board.drop.tilt();
 }
 
 #[cfg(test)]

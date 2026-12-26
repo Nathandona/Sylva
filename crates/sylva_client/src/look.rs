@@ -120,12 +120,16 @@ impl Biome {
 }
 
 #[derive(Resource)]
-struct BiomeFile {
+pub struct BiomeFile {
     look: LookUniform,
     saved: SystemTime,
 }
 
 impl BiomeFile {
+    pub fn color(&self, mat: sylva_worldgen::Mat) -> LinearRgba {
+        LinearRgba::from_vec4(self.look.palette[mat as usize])
+    }
+
     fn path() -> PathBuf {
         crate::assets_dir().join(BIOME)
     }

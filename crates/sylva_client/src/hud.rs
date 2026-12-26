@@ -326,10 +326,12 @@ fn own_bars(
     }
     bars.jolt *= 1.0 - ease(6.0);
 
+    // Far enough for the sockets, which stand above the bars, to leave the view too.
+    let hidden = (1.0 - bars.shown) * 0.16;
     let corner = -view_size(&projection) * AWAY;
     let t = time.elapsed_secs();
     let jolt = Vec2::new((t * 61.0).sin(), (t * 53.0).cos()) * bars.jolt * 0.005;
-    place.translation = Vec3::new(corner.x + 0.03 + jolt.x, corner.y + 0.026 + jolt.y - (1.0 - bars.shown) * 0.1, -AWAY);
+    place.translation = Vec3::new(corner.x + 0.03 + jolt.x, corner.y + 0.026 + jolt.y - hidden, -AWAY);
 
     place.scale.z = FLAT;
 

@@ -19,7 +19,7 @@ pub struct BoardPlugin;
 
 impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Carved>().add_systems(Update, turn);
+        app.init_resource::<Carved>().add_systems(Update, (turn, pop));
     }
 }
 
@@ -31,6 +31,15 @@ fn point(view: Vec2) -> f32 {
     view.y * AWAY * 2.0 / HIGH
 }
 
+/// From the eye to the board, in points, with the 58 degrees of `camera.rs`.
+const EYE: f32 = 324.7;
+
+/// How much smaller and closer to the middle something at this height must be, to be seen where
+/// the sheet says. Without it, what stands out of the wood leans towards the edges.
+pub fn seen_at(z: f32) -> f32 {
+    1.0 - z / EYE
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     /// Letters, how large, and their colour. It stands on its place, to the right of it.
@@ -39,9 +48,13 @@ pub enum What {
     Slab(Vec2, Mat),
     /// How many points it is high. It turns slowly.
     Seed(Seed, f32),
+    /// The same, still, for a cell of the bag.
+    Kept(Seed, f32),
     /// A seed nobody has found: only its outline.
     Shade(Seed, f32),
     Gear(Gear, f32),
+    /// The same at a slant, and still: to fill a cell of the bag.
+    Item(Gear, f32),
     /// The wood itself, around its middle.
     Wood(Vec2),
 }
@@ -65,7 +78,7 @@ impl<A> Sheet<A> {
     }
 
     pub fn text(&mut self, x: f32, y: f32, size: f32, mat: Mat, text: impl Into<String>) {
-        self.add(x, y, 7.0, What::Text(text.into(), size, mat));
+        self.add(x, y, 8.2, What::Text(text.into(), size, mat));
     }
 
     pub fn centred(&mut self, x: f32, y: f32, size: f32, mat: Mat, text: impl Into<String>) {
@@ -86,6 +99,58 @@ impl<A> Sheet<A> {
 /// Everything that was cut once, to be hung again.
 #[derive(Resource, Default)]
 pub struct Carved(HashMap<String, Handle<Mesh>>);
+
+/// How far a board is into the view. It falls on a spring, tips with its speed, and can be called
+/// back at any moment.
+#[derive(Clone, Copy, Default)]
+pub struct Drop {
+    pub shown: f32,
+    speed: f32,
+}
+
+impl Drop {
+    pub fn go(&mut self, down: bool, lively: bool, dt: f32) {
+        let wanted = down as i32 as f32;
+        if !lively {
+            (self.shown, self.speed) = (wanted, 0.0);
+            return;
+        }
+        // Settles with a small bounce, and leaves faster than it came.
+        let (pull, brake) = if down { (17.0f32, 0.74) } else { (24.0, 1.0) };
+        let step = dt.min(0.05) / 8.0;
+        for _ in 0..8 {
+            self.speed += ((wanted - self.shown) * pull * pull - self.speed * 2.0 * brake * pull) * step;
+            self.shown += self.speed * step;
+        }
+    }
+
+    /// The board trails behind its own fall.
+    pub fn tilt(&self) -> Quat {
+        let speed = self.speed.clamp(-8.0, 8.0);
+        Quat::from_rotation_x(speed * 0.035) * Quat::from_rotation_z(speed * 0.006)
+    }
+}
+
+pub fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
+}
+
+/// Was not there a moment ago: grows to its size.
+#[derive(Component)]
+struct Pops {
+    size: Vec3,
+    age: f32,
+}
+
+fn pop(mut commands: Commands, time: Res<Time<Real>>, mut things: Query<(Entity, &mut Pops, &mut Transform)>) {
+    for (entity, mut pops, mut drawn) in &mut things {
+        pops.age += time.delta_secs().min(0.05) / 0.2;
+        drawn.scale = pops.size * (0.8 + 0.2 * ease_out(pops.age));
+        if pops.age >= 1.0 {
+            commands.entity(entity).remove::<Pops>();
+        }
+    }
+}
 
 /// Turns from side to side.
 #[derive(Component)]
@@ -116,8 +181,9 @@ fn wood(size: Vec2) -> Assembly {
     out
 }
 
-/// Hangs the sheet under `root`, in place of what was there.
-pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &HudInk) {
+/// Hangs the sheet under `root`, in place of what was there. Objects that are not in `old` pop in.
+#[allow(clippy::too_many_arguments)]
+pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Option<&Sheet<A>>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &HudInk) {
     commands.entity(root).despawn_related::<Children>();
     // Menus say few different things, but nobody knows which.
     if carved.0.len() > 400 {
@@ -126,6 +192,8 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, carved: 
     for (at, what) in &sheet.things {
         let mut cut = |name: String, shape: &dyn Fn() -> Assembly| Mesh3d(carved.0.entry(name).or_insert_with(|| meshes.add(mesh_of(&shape()))).clone());
         let mut place = Transform::from_translation(*at);
+        let true_size = seen_at(at.z);
+        place.translation *= Vec3::new(true_size, true_size, 1.0);
         let mut turns = None;
         let mesh = match what {
             What::Text(text, size, mat) => {
@@ -142,6 +210,10 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, carved: 
                 turns = Some(Turns(Quat::IDENTITY));
                 cut(format!("seed {seed:?}"), &|| seed_shape(*seed, 1.0))
             }
+            What::Kept(seed, high) => {
+                place.scale = Vec3::new(1.0, 1.0, 0.3) * (high / 21.0);
+                cut(format!("seed {seed:?}"), &|| seed_shape(*seed, 1.0))
+            }
             What::Shade(seed, high) => {
                 place.scale = Vec3::splat(high / 21.0);
                 cut(format!("shade {seed:?}"), &|| {
@@ -153,6 +225,13 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, carved: 
                     shape
                 })
             }
+            What::Item(gear, high) => {
+                let staff = gear.kind == sylva_sim::arms::Weapon::Staff;
+                // Nearly flat, or what is close to the eye would lean out of its cell.
+                place.scale = Vec3::new(1.0, 1.0, 0.25) * (high / if staff { 1.9 } else { 1.0 });
+                place.rotation = Quat::from_rotation_z(if staff { -0.72 } else { 0.0 });
+                cut(format!("{:?} {:?} {:?}", gear.kind, gear.rank, gear.knack), &|| shown(gear))
+            }
             What::Gear(gear, high) => {
                 let long = if gear.kind == sylva_sim::arms::Weapon::Staff { 2.2 } else { 1.05 };
                 place.scale = Vec3::splat(high / long);
@@ -160,9 +239,15 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, carved: 
                 cut(format!("{:?} {:?} {:?}", gear.kind, gear.rank, gear.knack), &|| shown(gear))
             }
         };
+        place.scale *= true_size;
         let mut thing = commands.spawn((mesh, MeshMaterial3d(ink.0.clone()), place, NotShadowCaster, ChildOf(root)));
         if let Some(turns) = turns {
             thing.insert(turns);
+        }
+        if matches!(what, What::Item(..) | What::Gear(..) | What::Seed(..) | What::Kept(..)) {
+            if old.is_some_and(|old| !old.things.iter().any(|(was, other)| was == at && other == what)) {
+                thing.insert((Pops { size: place.scale, age: 0.0 }, place.with_scale(place.scale * 0.8)));
+            }
         }
     }
 }

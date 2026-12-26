@@ -842,12 +842,12 @@ mod tests {
         let arms = world.get::<Arms>(hero).unwrap();
         assert!(arms.found.has(Seed::Ember) && arms.seeds.has(Seed::Ember));
         assert_eq!(arms.bag.len(), 2);
-        let found = arms.bag[0];
+        let found = *arms.bag.last().unwrap();
         assert!(found.power > 14 && found.knack.is_some());
 
         // Another weapon of the same kind can be held anywhere, another kind only at the root.
         let kind = arms.weapon();
-        wish(&mut app, hero, |i| i.hold = Some(0));
+        wish(&mut app, hero, |i| i.hold = Some(1));
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at + Vec3::Z * 9.0;
         app.update();
         assert_eq!(app.world().get::<Arms>(hero).unwrap().gear == found, found.kind == kind);

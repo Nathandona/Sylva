@@ -101,13 +101,15 @@ impl Gear {
 }
 
 /// Weapons that can be carried besides the one in hand.
-pub const BAG: usize = 9;
+pub const BAG: usize = 10;
 
 #[derive(Component, Clone, Debug)]
 pub struct Arms {
     pub gear: Gear,
-    /// The others. The one that waits at the heart-tree is the last of another kind.
+    /// The others, each in its place.
     pub bag: Vec<Gear>,
+    /// The last one held before changing to another kind: it waits at the heart-tree.
+    pub rested: Option<Gear>,
     /// Seeds planted in the weapon, among those found.
     pub seeds: Seeds,
     pub found: Seeds,
@@ -117,7 +119,7 @@ pub struct Arms {
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), seeds: Seeds::default(), found: Seeds::default(), planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), planted: default_order() }
     }
 
     /// What a hero sets out with.
@@ -131,7 +133,8 @@ impl Arms {
 
     /// The weapon of another kind that was held last.
     pub fn other(&self) -> Option<usize> {
-        self.bag.iter().rposition(|gear| gear.kind != self.gear.kind)
+        let other = |gear: &Gear| gear.kind != self.gear.kind;
+        self.bag.iter().position(|gear| other(gear) && Some(*gear) == self.rested).or_else(|| self.bag.iter().rposition(other))
     }
 
     /// Seeds planted, the oldest first.
@@ -160,11 +163,13 @@ impl Arms {
         out.into_iter().for_each(|seed| self.seeds.toggle(seed));
     }
 
-    /// Takes a weapon out of the bag and puts the one in hand there.
+    /// Takes a weapon out of the bag and puts the one in hand in its place.
     pub fn hold(&mut self, which: usize) {
-        if which < self.bag.len() {
-            let new = self.bag.remove(which);
-            self.bag.push(std::mem::replace(&mut self.gear, new));
+        if let Some(place) = self.bag.get_mut(which) {
+            std::mem::swap(place, &mut self.gear);
+            if place.kind != self.gear.kind {
+                self.rested = Some(*place);
+            }
             self.fit();
         }
     }

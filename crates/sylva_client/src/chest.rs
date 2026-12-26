@@ -1,7 +1,8 @@
-//! Chests: a hollow log bound with bamboo, moss on its lid, and light inside once it opens.
+//! Chests: a hollow log bound with bamboo, moss on its lid, and light inside. What is in a closed
+//! one wants to get out.
 
 use crate::{
-    effects::{Chips, ring, spark},
+    effects::{Chips, ring, spark, streak},
     hero::ramp,
     hollow::{moved, piece},
     look::Ink,
@@ -9,14 +10,14 @@ use crate::{
     meshing::mesh_of,
 };
 use bevy::prelude::*;
-use sylva_sim::{SimSystems, loot::Chest};
+use sylva_sim::{Body, Player, SimSystems, loot::Chest};
 use sylva_worldgen::{Assembly, Mat, noise::hash};
 
 pub struct ChestPlugin;
 
 impl Plugin for ChestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (dress, open).chain().after(SimSystems));
+        app.add_systems(Update, (dress, lure, open).chain().after(SimSystems));
     }
 }
 
@@ -53,7 +54,7 @@ fn body() -> Assembly {
         }
         let inside = x.abs() < SIZE.x - 1.5 && z.abs() < half - 1.5 && y > 1.0;
         if inside {
-            return (y < 5.0).then_some(if hash(p.x, p.z, 9) > 0.35 { Mat::Glow } else { Mat::Flower });
+            return (y < 7.0).then_some(if hash(p.x, p.z, 9) > 0.35 { Mat::Glow } else { Mat::Flower });
         }
         Some(wood(p, band))
     }));
@@ -100,6 +101,72 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink
             .with_children(|chest| {
                 chest.spawn((Lid(0.0), Mesh3d(lid.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_xyz(0.0, 0.4, 0.35)));
             });
+    }
+}
+
+/// How close somebody has to be for the lid to rattle, in metres.
+const NOTICED: f32 = 7.0;
+/// Seconds between two rattles, and how long one lasts.
+const RATTLES: (f32, f32) = (2.4, 0.55);
+
+/// A closed one shows that it holds something: light swells in the gap under the lid, sparks slip
+/// out of it, and the lid jumps when somebody comes near.
+#[allow(clippy::too_many_arguments)]
+fn lure(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut chests: Query<(&Chest, &mut Shines, &Children)>,
+    mut lids: Query<&mut Transform, With<Lid>>,
+    heroes: Query<&Body, With<Player>>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    mut count: Local<i32>,
+) {
+    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
+    if dt == 0.0 {
+        return;
+    }
+    for (chest, mut shines, children) in chests.iter_mut().filter(|(chest, ..)| !chest.open) {
+        // Each at its own time.
+        let t = t + chest.at.x * 0.7;
+        let near = heroes.iter().map(|body| body.at.distance(chest.at)).fold(f32::MAX, f32::min);
+        let close = 1.0 - ramp(NOTICED * 0.6, NOTICED, near);
+        let swell = (t * 2.2).sin() * 0.5 + 0.5;
+        let beat = (t % RATTLES.0) / RATTLES.1;
+        let jump = if beat < 1.0 { (beat * std::f32::consts::PI).sin() * close } else { 0.0 };
+        // Two quick knocks, then it falls shut.
+        let knock = (beat * std::f32::consts::TAU).sin().abs() * jump;
+        for child in children.iter() {
+            if let Ok(mut lid) = lids.get_mut(child) {
+                lid.rotation = Quat::from_rotation_x(0.11 + swell * 0.03 + knock * 0.3) * Quat::from_rotation_z((beat * 19.0).sin() * jump * 0.03);
+            }
+        }
+        shines.0 = 2.3 + swell * 0.9 + knock * 1.6;
+
+        let turn = Quat::from_rotation_y(chest.yaw);
+        // The gap is in front, under the lid.
+        let mut gap = |salt: i32| {
+            *count = (*count + 1) % 100_000;
+            let dice = |n: i32| hash(*count, salt * 10 + n, 57);
+            (chest.at + turn * Vec3::new((dice(1) - 0.5) * 1.0, 0.42, -0.38), dice(2), dice(3))
+        };
+        let every = |rate: f32| (t * rate).floor() != ((t - dt) * rate).floor();
+        // Threads of light, as over a rare weapon, to be seen from afar.
+        if every(5.0) {
+            let (at, a, _) = gap(3);
+            streak(&mut commands, &chips, &ink, if a > 0.4 { Mat::Glow } else { Mat::Flower }, at, at + Vec3::Y * (0.7 + a * 1.3), 0.035, 0.8);
+        }
+        if every(9.0) {
+            let (at, a, b) = gap(1);
+            let speed = turn * Vec3::new((a - 0.5) * 0.4, 0.55 + b * 0.5, -0.25);
+            spark(&mut commands, &chips, &ink, if a > 0.4 { Mat::Glow } else { Mat::Flower }, at, speed, -0.3, 1.1 + b * 0.7, 0.05 + a * 0.04);
+        }
+        // Rays when it knocks.
+        if jump > 0.2 && every(26.0) {
+            let (at, a, b) = gap(2);
+            let way = turn * Vec3::new((a - 0.5) * 0.9, 0.5 + b * 0.6, -0.8);
+            streak(&mut commands, &chips, &ink, if b > 0.5 { Mat::Glow } else { Mat::Flower }, at, at + way * (0.45 + b * 0.45), 0.05, 0.26);
+        }
     }
 }
 

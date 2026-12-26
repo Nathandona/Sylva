@@ -114,11 +114,13 @@ struct Save {
     held: Held,
     hand: Option<Tool>,
     bag: Vec<Tool>,
+    /// The one that waits at the root.
+    rested: Option<Tool>,
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new() }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None }
     }
 }
 
@@ -132,6 +134,7 @@ impl Save {
             held: Held::Staff,
             hand: Some(Tool::of(&arms.gear)),
             bag: arms.bag.iter().map(Tool::of).collect(),
+            rested: arms.rested.as_ref().map(Tool::of),
         }
     }
 
@@ -141,6 +144,7 @@ impl Save {
         *arms = Arms::new(hand.kind);
         arms.gear = hand;
         arms.bag = self.bag.iter().take(BAG).map(|tool| tool.gear()).collect();
+        arms.rested = self.rested.map(Tool::gear);
         // Everyone has at least a worn one of each.
         for kind in [Weapon::Staff, Weapon::Daggers] {
             if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
