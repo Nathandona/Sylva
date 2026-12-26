@@ -289,7 +289,7 @@ fn run(
     **vitals = Vitals::hero(body.at);
     lock.0 = None;
     if view.name == "5-fight" {
-        (vitals.health, vitals.stamina) = (62.0, 45.0);
+        (vitals.health_most, vitals.health, vitals.stamina) = (140.0, 92.0, 45.0);
         lock.0 = foes.iter().min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at))).map(|(foe, ..)| foe);
     }
     intent.walk = view.walk;

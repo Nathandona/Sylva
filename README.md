@@ -35,6 +35,8 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 | Lock onto an enemy | Tab, L or middle click |
 | Zoom | Mouse wheel |
 
+The seeds you find and the health you gain are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over.
+
 ## Contribute
 
 Ideas, bug reports and code are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). The art direction is in [ART.md](ART.md).

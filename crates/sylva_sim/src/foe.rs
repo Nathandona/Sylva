@@ -564,4 +564,17 @@ mod tests {
             assert!(won.is_some_and(|(won, ..)| won), "{kind:?} of lair {which}: {won:?}");
         }
     }
+
+    #[test]
+    fn heart_fruits_give_health_up_to_a_limit() {
+        use crate::loot::{Fallen, Gift, HEALTH_LIMIT};
+        let (mut app, hero, foe) = duel(12.0);
+        calm_down(&mut app, foe);
+        let at = app.world().get::<Body>(hero).unwrap().at;
+        for eaten in 1..=5 {
+            app.world_mut().spawn(Fallen { gift: Gift::HeartFruit, at, age: 0.0 });
+            (0..60).for_each(|_| app.update());
+            assert_eq!(vitals(&app, hero).health, (100.0 + 20.0 * eaten as f32).min(HEALTH_LIMIT));
+        }
+    }
 }

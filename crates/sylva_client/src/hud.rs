@@ -12,6 +12,7 @@ use sylva_sim::{
     arms::{Arms, Seed, Seeds},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
+    loot::HEALTH_LIMIT,
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -20,13 +21,15 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (dress_foes, own_bars, fall).after(SimSystems))
+            .add_systems(Update, (dress_foes, own_bars, lengthen, fall).after(SimSystems))
             // After the camera has moved.
             .add_systems(PostUpdate, (foe_bars, mark).before(TransformSystems::Propagate));
     }
 }
 
 const PIPS: i32 = 10;
+/// What one berry of the health bar holds. More health makes the staff longer.
+const BERRY: f32 = 10.0;
 /// Distance from the camera, and width of one voxel there.
 const AWAY: f32 = 0.5;
 const VOXEL: f32 = 0.0021;
@@ -62,6 +65,10 @@ struct Bars {
 /// A seed in its socket.
 #[derive(Component)]
 struct Planted(Seed);
+
+/// The laid-down staff, and how many berries it has room for.
+#[derive(Component)]
+struct Carved(i32);
 
 #[derive(Component)]
 struct Pip {
@@ -104,12 +111,12 @@ fn carved(size: [i32; 3], pivot: [f32; 3], voxel: f32, f: impl FnMut(IVec3) -> O
 }
 
 /// The staff laid down: its crook on the left, two hollows for the pips, and a last twig.
-fn frame() -> Mesh {
+fn frame(berries: i32) -> Mesh {
     let centre = Vec2::new(10.0, 11.0);
     let [step, high, left, low] = HEALTH;
     let [small, thin, start, bottom] = STAMINA;
-    let (end, short_end) = (left + PIPS * step, start + PIPS * small);
-    carved([122, 26, 7], [0.0; 3], VOXEL, move |p| {
+    let (end, short_end) = (left + berries * step, start + PIPS * small);
+    carved([42 + berries * HEALTH[0], 26, 7], [0.0; 3], VOXEL, move |p| {
         let at = Vec2::new(p.x as f32, p.y as f32);
         let wood = |salt: i32| match hash(p.x / 5, p.y, salt) {
             v if v > 0.72 => Mat::Earth,
@@ -211,7 +218,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
         ((p - 3).as_vec3().length() < 3.4).then_some(Mat::Glow)
     }));
     let pips = [false, true].map(|stamina| meshes.add(pip(stamina)));
-    let whole = meshes.add(frame());
+    let whole = meshes.add(frame(PIPS));
     // Three knots in the wood, in the order of the keys that fill them.
     let socket = meshes.add(carved([11, 11, 3], [5.5, 5.5, 0.0], VOXEL, |p| {
         let r = Vec2::new(p.x as f32 - 5.0, p.y as f32 - 5.0).length();
@@ -224,15 +231,15 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     let sockets = Seed::ALL.map(|kind| meshes.add(seed_shape(kind, VOXEL)));
     commands.entity(*camera).with_children(|camera| {
         camera.spawn((Bars::default(), Transform::default(), Visibility::default())).with_children(|bars| {
-            bars.spawn(drawn(whole));
+            bars.spawn((Carved(PIPS), drawn(whole)));
             bars.spawn((Heart, drawn(seed)));
             for (i, (kind, mesh)) in Seed::ALL.into_iter().zip(sockets).enumerate() {
                 let at = Transform::from_translation(Vec3::new(27.0 + i as f32 * 13.0, 26.0, 0.0) * VOXEL);
                 bars.spawn((drawn(socket.clone()), Visibility::Inherited)).insert(at);
                 bars.spawn((Planted(kind), drawn(mesh))).insert(at.with_translation(at.translation + Vec3::Z * 3.0 * VOXEL).with_scale(Vec3::ZERO));
             }
-            for index in 0..PIPS {
-                for stamina in [false, true] {
+            for (stamina, count) in [(false, (HEALTH_LIMIT / BERRY) as i32), (true, PIPS)] {
+                for index in 0..count {
                     bars.spawn((Pip { index, stamina }, drawn(pips[stamina as usize].clone())));
                 }
             }
@@ -305,7 +312,7 @@ fn own_bars(
     let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 
-    let health = vitals.health / vitals.health_most * PIPS as f32;
+    let health = vitals.health / BERRY;
     let stamina = vitals.stamina / vitals.stamina_most * PIPS as f32;
     let before = bars.health;
     // Losses show at once, gains flow in.
@@ -324,7 +331,7 @@ fn own_bars(
     place.scale.z = FLAT;
 
     // The seed beats faster as health runs out.
-    let weak = 1.0 - (health / PIPS as f32).clamp(0.0, 1.0);
+    let weak = 1.0 - (vitals.health / vitals.health_most).clamp(0.0, 1.0);
     *beat = (*beat + dt * (0.7 + weak * 1.6)).fract();
     let thump = (-*beat * 7.0).exp() + (-(*beat - 0.22).rem_euclid(1.0) * 9.0).exp() * 0.6;
     let alive = if vitals.is_down() { 0.0 } else { 1.0 };
@@ -351,6 +358,16 @@ fn own_bars(
                 ChildOf(*group),
             ));
         }
+    }
+}
+
+fn lengthen(heroes: Query<(&Player, &Vitals)>, mut staff: Single<(&mut Carved, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
+    let Some((_, vitals)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let berries = (vitals.health_most / BERRY).ceil() as i32;
+    let (carved, mesh) = &mut *staff;
+    if carved.0 != berries {
+        carved.0 = berries;
+        mesh.0 = meshes.add(frame(berries));
     }
 }
 

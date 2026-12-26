@@ -29,9 +29,9 @@ In order. Each step should be playable before the next one starts.
 - [x] Seeds dropped by enemies: hollows carry Bloom, thistles Thorn, boulders Frost. One found again gives health
 - [ ] Loot on the ground, inventory, equipment that shows on the hero
 - [ ] Levels and a few skills
-- [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 25 more health
+- [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 20 more health, up to 160
 - [ ] Playtest them (character of each at the top of `foe.rs`, attacks in `arms.rs`)
-- [ ] Save and load
+- [x] Seeds and health are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
 
 ### 4. Endless world

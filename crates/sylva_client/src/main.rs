@@ -10,6 +10,7 @@ mod hud;
 mod look;
 mod magic;
 mod meshing;
+mod save;
 mod scene;
 mod shatter;
 mod thistle;
@@ -70,6 +71,9 @@ fn main() {
         hud::HudPlugin,
         shatter::ShatterPlugin,
     ));
+    if folder.is_none() {
+        app.add_plugins(save::SavePlugin);
+    }
     if let Some(folder) = folder {
         if motion {
             app.insert_resource(capture::Acts(args.collect()));

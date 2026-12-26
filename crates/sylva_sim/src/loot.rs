@@ -17,7 +17,9 @@ const DRAWN_FROM: f32 = 2.6;
 const LASTS: f32 = 120.0;
 /// Health given by a seed that was already found, and life added by the heart-fruit.
 const SAVOUR: f32 = 20.0;
-const FRUIT: f32 = 25.0;
+const FRUIT: f32 = 20.0;
+/// The most health anyone can reach.
+pub const HEALTH_LIMIT: f32 = 160.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gift {
@@ -97,9 +99,10 @@ pub fn pick(
                     false
                 }
                 Gift::HeartFruit => {
-                    vitals.health_most += FRUIT;
+                    let new = vitals.health_most < HEALTH_LIMIT;
+                    vitals.health_most = (vitals.health_most + FRUIT).min(HEALTH_LIMIT);
                     vitals.health = vitals.health_most;
-                    true
+                    new
                 }
             };
             news.write(Picked { by, gift: fallen.gift, at: fallen.at, new });
