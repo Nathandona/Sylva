@@ -118,4 +118,3 @@ The order is the one of the list above.
 - Objects outside the camera's view are skipped (about two thirds of them, 7 ms saved). Objects hidden behind others are still drawn.
 - Tree detail is chosen once, by distance from the clearing, not from the player.
 - No sound or gamepad yet: they need `alsa-lib-devel` and `systemd-devel` installed.
-- The hook (living forest, corrupted regions losing their colour) is suggested, not decided.
