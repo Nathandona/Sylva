@@ -336,13 +336,13 @@ fn pose(m: &Motion) -> Pose {
     let shoulder = above(5.0, SHOULDERS, 0.0);
     let swung = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.hand - shoulder).normalize_or(Vec3::NEG_Y));
     let right = upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize());
-    // With a dagger the arm hangs loose, and trails behind at a run.
-    let trailing = m.running * m.moving * (1.0 - m.tuck);
+    // With a dagger the arm hangs loose, and swings with the leg of the other side.
+    let running = m.running * m.moving * (1.0 - m.tuck);
     let loose = |side: f32| {
         let reach = Vec3::new(0.38 * side, -0.86, -0.3)
-            .lerp(Vec3::new(0.62 * side, -0.62, 0.72), trailing)
+            .lerp(Vec3::new(0.46 * side, -0.82, 0.12), running)
             .lerp(Vec3::new(0.2 * side, -0.5, -0.8), m.tuck)
-            + Vec3::new((up * 0.1 + top * 0.35 + down * 0.7) * side, top * 0.3 + down * 0.5, sin * side * mix(0.32, 0.08) * step - breath * 0.015);
+            + Vec3::new((up * 0.1 + top * 0.35 + down * 0.7) * side, top * 0.3 + down * 0.5, sin * -side * mix(0.32, 0.72) * step - breath * 0.015);
         upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize())
     };
     let right = joint(shoulder, right.slerp(loose(1.0), m.pair).slerp(swung, m.armed));
@@ -355,8 +355,8 @@ fn pose(m: &Motion) -> Pose {
     let point = |around: f32, up: f32| Quat::from_rotation_y(around) * Quat::from_rotation_x(up - PI / 2.0);
     let aimed = point(m.stance.around, m.stance.up);
     let held = held.slerp(aimed, m.armed);
-    // Blades point ahead and out, and back along the arms at a run.
-    let blade = |side: f32| point(side * -0.35, -0.25).slerp(point(side * -2.7, -0.05), trailing).slerp(across, m.tuck);
+    // Blades point ahead and out. They dip as the arm goes back, and rise as it comes forward.
+    let blade = |side: f32| point(side * mix(-0.35, -0.5), mix(-0.25, -0.45) + sin * side * mix(0.2, 0.6) * step).slerp(across, m.tuck);
 
     // The other hand helps to hold the staff in a blow.
     let shoulder = above(-5.0, SHOULDERS, 0.0);

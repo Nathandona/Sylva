@@ -37,7 +37,7 @@ Living light, drawn from seeds: gold and young green, never red, which belongs t
 
 Nothing magic is a loose cloud of cubes. A bolt is a pointed seed with fins and a comet's tail: a thick bright line with two threads wound close around it, a ring of splinters where it leaves and where it lands. A charge is told three times: a ring of light and roots closes on the ground, threads run up to a bud on the staff that opens, and a pulse says that it is full. Letting go breaks the ring outwards.
 
-Daggers are a pair of pale bamboo leaves on red cord. At a run they trail behind like wings. Their wakes take the colours of the seeds planted, which circle the hero instead of the weapon. A dash draws the hero out into threads, red from the cloak and light wound around it. A blade in the back leaves two long crossing cuts.
+Daggers are a pair of pale bamboo leaves on red cord. At a run they swing low with the arms, and in a dash they spread like wings. Their wakes take the colours of the seeds planted, which circle the hero instead of the weapon. A dash draws the hero out into threads, red from the cloak and light wound around it. A blade in the back leaves two long crossing cuts.
 
 ## Bars and marks
 Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.

@@ -33,7 +33,7 @@ In order. Each step should be playable before the next one starts.
 - [ ] Playtest them (character of each at the top of `foe.rs`, attacks in `arms.rs`)
 - [x] Seeds and health are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
-- [x] A root before the heart-tree keeps the other weapon and swaps it (F)
+- [x] A root of the heart-tree keeps the other weapon and swaps it (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
 - [ ] Playtest the daggers (numbers in `arms.rs` and at the top of `fight.rs`)
 - [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
 

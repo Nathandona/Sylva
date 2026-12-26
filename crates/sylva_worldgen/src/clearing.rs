@@ -105,8 +105,8 @@ impl Clearing {
             });
         }
         clearing.plant(&mut Rng::new(seed as u32 + 5));
-        // At the edge of the glade, just before the elder takes notice.
-        clearing.rest = clearing.free_spot(vec2(terrain.path_x(-28.0) + 2.3, -28.0), 0.8);
+        // Beside the spawn while the clearing is a test zone. It belongs in front of the heart-tree.
+        clearing.rest = clearing.free_spot(vec2(2.6, -1.8), 0.8);
         clearing.solids.push(Circle { at: vec2(clearing.rest.x, clearing.rest.z), radius: 0.35 });
         clearing.lairs = [
             (Dweller::Hollow, 9.5, -8.0),

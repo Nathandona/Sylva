@@ -33,7 +33,7 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
 | Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom | 1, 2, 3 |
-| Swap weapons, at the open root on the path before the heart-tree | F |
+| Swap weapons, at the open root next to where you start | F |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
 | Zoom | Mouse wheel |
