@@ -30,10 +30,12 @@ The forest's own things, woken up. At rest they pass for scenery. Whatever burns
 **The elder** is the oldest hollow, almost twice as large, crowned with branches that still bear ochre leaves. It guards the heart-tree. Both arms raised means that roots are about to run out all around it, and once badly hurt it smokes with embers.
 
 ## What they leave
-A seed floats over the heap, in the shape it has in the staff's sockets, with a light and sparks of its own colour. The elder leaves a heart-fruit, a golden gourd. Taking one winds its sparks around the hero.
+A seed floats over the heap, in the shape it has in the staff's sockets, with a light and sparks of its own colour. Seeds are told apart by outline before colour: a snow crystal, a hooked burr, a lotus, each with a dark ink edge, and they always show their face. The elder leaves a heart-fruit, a golden gourd. Taking one winds its sparks around the hero.
 
 ## Magic
 Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom. Planted seeds circle the crook.
+
+Nothing magic is a loose cloud of cubes. A bolt is a pointed seed with fins and a comet's tail: a thick bright line with two threads wound close around it, a ring of splinters where it leaves and where it lands. A charge is told three times: a ring of light and roots closes on the ground, threads run up to a bud on the staff that opens, and a pulse says that it is full. Letting go breaks the ring outwards.
 
 ## Bars and marks
 Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.

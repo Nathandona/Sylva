@@ -65,6 +65,53 @@ impl Chips {
     }
 }
 
+/// A thread of light between two points. It thins out where it is.
+pub fn streak(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, from: Vec3, to: Vec3, wide: f32, life: f32) {
+    let long = from.distance(to);
+    if long < 0.001 {
+        return;
+    }
+    let size = Vec3::new(wide, wide, long * 1.12);
+    commands.spawn((
+        Chip { life, size, floor: f32::MIN, ..default() },
+        chips.of(mat),
+        MeshMaterial3d(ink.0.clone()),
+        Transform::from_translation((from + to) / 2.0).with_rotation(Quat::from_rotation_arc(Vec3::Z, (to - from) / long)).with_scale(size),
+        NotShadowCaster,
+    ));
+}
+
+/// A loose voxel. Weight 0 keeps its direction.
+pub fn spark(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, at: Vec3, speed: Vec3, weight: f32, life: f32, size: f32) {
+    let size = Vec3::splat(size);
+    commands.spawn((
+        Chip { speed, weight, life, size, floor: f32::MIN, ..default() },
+        chips.of(mat),
+        MeshMaterial3d(ink.0.clone()),
+        Transform::from_translation(at).with_scale(size),
+        NotShadowCaster,
+    ));
+}
+
+/// Splinters of light that fly apart in a circle around `axis`, each one `long` metres.
+#[allow(clippy::too_many_arguments)]
+pub fn ring(commands: &mut Commands, chips: &Chips, ink: &Ink, mats: &[Mat], at: Vec3, axis: Vec3, count: usize, speed: f32, long: f32, life: f32) {
+    let flat = Quat::from_rotation_arc(Vec3::Y, axis);
+    for i in 0..count {
+        let out = flat * Quat::from_rotation_y(i as f32 * TAU / count as f32) * Vec3::Z;
+        // Every other one is shorter and slower.
+        let share = if i % 2 == 0 { 1.0 } else { 0.62 };
+        let size = Vec3::new(0.04, 0.04, long * share);
+        commands.spawn((
+            Chip { speed: out * speed * share, life, size, floor: f32::MIN, ..default() },
+            chips.of(mats[i % mats.len()]),
+            MeshMaterial3d(ink.0.clone()),
+            Transform::from_translation(at + out * long * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Z, out)).with_scale(size),
+            NotShadowCaster,
+        ));
+    }
+}
+
 /// One voxel, a metre wide, around its middle.
 fn voxel(mat: Mat) -> Mesh {
     let mut model = VoxelModel::new(1, 1, 1);
@@ -103,7 +150,7 @@ fn burst(
             None => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
         };
         let towards = Vec3::new(hit.towards.x, 0.0, hit.towards.y);
-        let mut throw = |mat: Mat, speed: Vec3, weight: f32, life: f32, size: Vec3, turn: Quat| {
+        let throw = |commands: &mut Commands, mat: Mat, speed: Vec3, weight: f32, life: f32, size: Vec3, turn: Quat| {
             commands.spawn((
                 Chip { speed, weight, age: 0.0, life, size, floor: hit.at.y - 1.05 },
                 chips.of(mat),
@@ -119,7 +166,7 @@ fn burst(
             let around = Vec3::new(dice(1) - 0.5, dice(2) * 0.9 - 0.15, dice(3) - 0.5) * 2.0;
             let speed = towards * (1.5 + dice(4) * 3.5) + around * 2.4;
             let size = Vec3::splat(0.035 + dice(5) * 0.06);
-            throw(mats[i % 4], speed, 12.0, 0.45 + dice(6) * 0.5, size, Quat::from_euler(EulerRot::XYZ, dice(7) * TAU, dice(8) * TAU, 0.0));
+            throw(&mut commands, mats[i % 4], speed, 12.0, 0.45 + dice(6) * 0.5, size, Quat::from_euler(EulerRot::XYZ, dice(7) * TAU, dice(8) * TAU, 0.0));
         }
         // Magic leaves its own light behind.
         if victim.side == Side::Foes {
@@ -128,14 +175,18 @@ fn burst(
                 *count = (*count + 1) % 100_000;
                 let dice = |salt: i32| hash(*count, salt, 57) - 0.5;
                 let speed = Vec3::new(dice(1), dice(2) + 0.2, dice(3)) * 7.0 + towards * 1.5;
-                throw(shades[i % shades.len()], speed, 3.0, 0.35 + dice(4) * 0.3, Vec3::splat(0.07 + dice(5) * 0.05), Quat::IDENTITY);
+                throw(&mut commands, shades[i % shades.len()], speed, 3.0, 0.35 + dice(4) * 0.3, Vec3::splat(0.07 + dice(5) * 0.05), Quat::IDENTITY);
             }
+        }
+        if victim.side == Side::Foes {
+            let shade = shades(hit.seeds)[0];
+            ring(&mut commands, &chips, &ink, &[Mat::Flower, shade], hit.at, towards, if strong { 16 } else { 10 }, if strong { 6.5 } else { 4.5 }, if strong { 0.4 } else { 0.24 }, 0.2);
         }
         // A short star where it landed.
         for i in 0..7 {
             let turn = Quat::from_rotation_arc(Vec3::Z, towards) * Quat::from_rotation_z(i as f32 * TAU / 7.0 + *count as f32);
             let long = if strong { 0.5 } else { 0.32 };
-            throw(Mat::Flower, turn * Vec3::Y * 5.0, 0.0, 0.11, Vec3::new(0.035, long, 0.035), turn);
+            throw(&mut commands, Mat::Flower, turn * Vec3::Y * 5.0, 0.0, 0.11, Vec3::new(0.035, long, 0.035), turn);
         }
     }
 }
@@ -147,8 +198,12 @@ fn trail(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, mut edges: Qu
         if !edge.cuts {
             continue;
         }
-        let mat = if fighter.side == Side::Heroes { Mat::Flower } else { Mat::Ember };
-        for (from, to, wide) in [(last.0, now.0, 0.055), (last.0.lerp(last.1, 0.5), now.0.lerp(now.1, 0.5), 0.04), (last.1, now.1, 0.025)] {
+        // A crescent: bright and thick at the tip, thinner and shorter-lived towards the hand.
+        let mats = if fighter.side == Side::Heroes { [Mat::Flower, Mat::Glow, Mat::Glow, Mat::Sprout, Mat::Sprout] } else { [Mat::Ember; 5] };
+        for (band, mat) in mats.into_iter().enumerate() {
+            let in_by = band as f32 / 4.0;
+            let (from, to) = (last.0.lerp(last.1, in_by), now.0.lerp(now.1, in_by));
+            let wide = 0.075 - in_by * 0.045;
             // A weapon turns around the shoulders, so its wake is round however few frames there are.
             let pivot = body.translation + Vec3::Y * 1.1;
             let (start, end) = (from - pivot, to - pivot);
@@ -165,7 +220,7 @@ fn trail(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, mut edges: Qu
                 let size = Vec3::new(wide, wide, a.distance(b) * 1.05);
                 commands.spawn((
                     // The oldest part of the wake goes first.
-                    Chip { speed: Vec3::ZERO, weight: 0.0, age: 0.02 * (1.0 - t), life: 0.17, size, floor: f32::MIN },
+                    Chip { speed: Vec3::ZERO, weight: 0.0, age: 0.02 * (1.0 - t), life: 0.24 - in_by * 0.12, size, floor: f32::MIN },
                     chips.of(mat),
                     MeshMaterial3d(ink.0.clone()),
                     Transform::from_translation((a + b) / 2.0).with_rotation(turn).with_scale(size),

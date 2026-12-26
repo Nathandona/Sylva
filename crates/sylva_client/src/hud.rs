@@ -5,6 +5,7 @@ use crate::{
     camera::{Lock, Orbit},
     look::HudInk,
     meshing::mesh_of,
+    seeds::seed_shape,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
@@ -171,26 +172,6 @@ fn frame(berries: i32) -> Mesh {
     })
 }
 
-/// Told apart by shape as well as colour: a crystal, a burr, a flower.
-pub fn seed_shape(kind: Seed, voxel: f32) -> Mesh {
-    carved([7, 7, 7], [3.5; 3], voxel, move |p| {
-        let q = (p - 3).as_vec3().abs();
-        let flat = Vec2::new(q.x, q.y);
-        match kind {
-            Seed::Frost => (q.x * 1.6 + q.y + q.z * 1.6 < 3.8).then_some(if p.y > 3 { Mat::Flower } else { Mat::Ice }),
-            Seed::Thorn => {
-                let spike = [q.x, q.y, q.z].iter().filter(|v| **v < 0.5).count() == 2;
-                (spike || q.length() < 2.0).then_some(if spike && q.length() > 1.8 { Mat::Sprout } else { Mat::LeafMid })
-            }
-            Seed::Bloom => {
-                let petal = flat.length() < 3.5 && (flat.min_element() < 1.5) && q.z < 1.0;
-                let heart = q.length() < 1.6;
-                (petal || heart).then_some(if heart { Mat::Ochre } else { Mat::Petal })
-            }
-        }
-    })
-}
-
 fn pip(stamina: bool) -> Mesh {
     let [step, high, ..] = if stamina { STAMINA } else { HEALTH };
     let wide = step - 1;
@@ -220,23 +201,23 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     let pips = [false, true].map(|stamina| meshes.add(pip(stamina)));
     let whole = meshes.add(frame(PIPS));
     // Three knots in the wood, in the order of the keys that fill them.
-    let socket = meshes.add(carved([11, 11, 3], [5.5, 5.5, 0.0], VOXEL, |p| {
-        let r = Vec2::new(p.x as f32 - 5.0, p.y as f32 - 5.0).length();
+    let socket = meshes.add(carved([19, 19, 3], [9.5, 9.5, 0.0], VOXEL, |p| {
+        let r = Vec2::new(p.x as f32 - 9.0, p.y as f32 - 9.0).length();
         match () {
-            _ if r < 3.6 => (p.z == 0).then_some(Mat::Ink),
-            _ if r < 5.3 => Some(if hash(p.x / 2, p.y / 2, 11) > 0.6 { Mat::Earth } else { Mat::Path }),
+            _ if r < 7.4 => (p.z == 0).then_some(Mat::Ink),
+            _ if r < 9.4 => Some(if hash(p.x / 2, p.y / 2, 11) > 0.6 { Mat::Earth } else { Mat::Path }),
             _ => None,
         }
     }));
-    let sockets = Seed::ALL.map(|kind| meshes.add(seed_shape(kind, VOXEL)));
+    let sockets = Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, VOXEL * 0.64))));
     commands.entity(*camera).with_children(|camera| {
         camera.spawn((Bars::default(), Transform::default(), Visibility::default())).with_children(|bars| {
             bars.spawn((Carved(PIPS), drawn(whole)));
             bars.spawn((Heart, drawn(seed)));
             for (i, (kind, mesh)) in Seed::ALL.into_iter().zip(sockets).enumerate() {
-                let at = Transform::from_translation(Vec3::new(27.0 + i as f32 * 13.0, 26.0, 0.0) * VOXEL);
+                let at = Transform::from_translation(Vec3::new(31.0 + i as f32 * 21.0, 31.0, 0.0) * VOXEL);
                 bars.spawn((drawn(socket.clone()), Visibility::Inherited)).insert(at);
-                bars.spawn((Planted(kind), drawn(mesh))).insert(at.with_translation(at.translation + Vec3::Z * 3.0 * VOXEL).with_scale(Vec3::ZERO));
+                bars.spawn((Planted(kind), drawn(mesh))).insert(at.with_translation(at.translation + Vec3::Z * 6.0 * VOXEL).with_scale(Vec3::ZERO));
             }
             for (stamina, count) in [(false, (HEALTH_LIMIT / BERRY) as i32), (true, PIPS)] {
                 for index in 0..count {

@@ -416,6 +416,9 @@ fn animate(
             hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
         take_stance(&mut hero, fighter, ease(9.0));
+        // Holding a charge back takes the whole body.
+        let strain = if fighter.winding_up() { fighter.charge } else { 0.0 };
+        let tremble = (time.elapsed_secs() * 44.0).sin() * 0.03 * strain;
         // The last blow throws the hero back. `shatter.rs` does the rest.
         let beaten = if vitals.is_down() { ramp(0.0, 0.3, vitals.down) } else { 0.0 };
         hero.crouch = hero.crouch.max(beaten * 0.3);
@@ -430,7 +433,7 @@ fn animate(
             crouch: hero.crouch,
             tuck,
             way,
-            stance: hero.stance,
+            stance: Stance { low: hero.stance.low + strain * 0.35, around: hero.stance.around + tremble, up: hero.stance.up + tremble * 0.6, ..hero.stance },
             armed: hero.armed,
             flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
         });

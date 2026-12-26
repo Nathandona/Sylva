@@ -2,11 +2,12 @@
 
 use crate::{
     effects::{Chip, Chips},
-    hud::seed_shape,
     look::Ink,
     magic::{Shines, shade},
     hollow::{one, piece},
     meshing::mesh_of,
+    camera::Orbit,
+    seeds::seed_shape,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
@@ -49,7 +50,7 @@ fn fruit() -> Mesh {
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(seed_shape(kind, 0.055))).into(), fruit: meshes.add(fruit()) });
+    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, 0.032)))).into(), fruit: meshes.add(fruit()) });
 }
 
 fn shades(gift: Gift) -> [Mat; 2] {
@@ -82,6 +83,7 @@ fn mote(at: Vec3, speed: Vec3, life: f32, size: f32) -> (Chip, Transform, NotSha
 fn float(
     mut commands: Commands,
     time: Res<Time>,
+    orbit: Res<Orbit>,
     mut gifts: Query<(&Fallen, &mut Transform)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
@@ -95,12 +97,13 @@ fn float(
         *wait = 0.0;
     }
     for (fallen, mut drawn) in &mut gifts {
+        // It turns from side to side, but always shows its face.
         // Jumps out of the heap, past its size, then settles.
         let out = (fallen.age / 0.5).min(1.0);
         let size = out * (1.0 + (out * std::f32::consts::PI).sin() * 0.5);
-        let up = 0.7 + (out * std::f32::consts::PI).sin() * 0.7 + (t * 2.4).sin() * 0.07;
+        let up = 0.85 + (out * std::f32::consts::PI).sin() * 0.7 + (t * 2.4).sin() * 0.07;
         drawn.translation = fallen.at + Vec3::Y * up;
-        drawn.rotation = Quat::from_rotation_y(t * 1.6) * Quat::from_rotation_z(0.2);
+        drawn.rotation = Quat::from_rotation_y(orbit.yaw + (t * 1.5).sin() * 0.45) * Quat::from_rotation_x(0.15);
         drawn.scale = Vec3::splat(size.max(0.001));
         if sparks {
             *count = (*count + 1) % 100_000;

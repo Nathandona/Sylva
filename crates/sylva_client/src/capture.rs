@@ -22,6 +22,7 @@ use sylva_sim::{
     arms::{Arms, Seed},
     fight::Vitals,
     foe::{Brain, Foe, foe},
+    loot::{Fallen, Gift},
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -101,7 +102,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds"];
 
 fn act(
     mut commands: Commands,
@@ -148,6 +149,12 @@ fn act(
                     };
                     commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
                 }
+                "seeds" => {
+                    let gifts = [Gift::Seed(Seed::Frost), Gift::Seed(Seed::Thorn), Gift::Seed(Seed::Bloom), Gift::HeartFruit];
+                    for (i, gift) in gifts.into_iter().enumerate() {
+                        commands.spawn(Fallen { gift, at: on_ground(start + Vec3::new(i as f32 * 0.9 - 0.5, 0.0, -3.2)), age: 0.0 });
+                    }
+                }
                 _ => {}
             }
         }
@@ -160,7 +167,7 @@ fn act(
     }
     let since = frame - ready;
     let warm = 24;
-    intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "seeds") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
@@ -185,13 +192,15 @@ fn act(
     if since == 0 && *name != "gift" {
         Seed::ALL.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
     }
-    if since < 8 {
+    if *name == "seeds" {
+        intent.plant = Seed::ALL.into_iter().find(|seed| !arms.seeds.has(*seed));
+    } else if since < 8 {
         intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
     }
     intent.look = Some(Vec2::NEG_Y);
     intent.attack |= (*name == "push" || wanted.is_some()) && since == warm;
     intent.heavy |= wanted.is_some() && since == warm + 30;
-    intent.heavy_held = *name == "heavy" && since < warm + 60;
+    intent.heavy_held = *name == "heavy" && since < warm + 80;
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
     intent.heavy |= matches!(*name, "heavy" | "kill" | "gift") && since == warm;
     if matches!(*name, "kill" | "gift") && since == 0 {

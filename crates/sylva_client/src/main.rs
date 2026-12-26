@@ -1,6 +1,7 @@
 mod boulder;
 mod camera;
 mod capture;
+mod cast;
 mod cloth;
 mod effects;
 mod gifts;
@@ -12,6 +13,7 @@ mod magic;
 mod meshing;
 mod save;
 mod scene;
+mod seeds;
 mod shatter;
 mod thistle;
 mod wanderer;
@@ -67,7 +69,7 @@ fn main() {
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        magic::MagicPlugin,
+        (magic::MagicPlugin, cast::CastPlugin),
         hud::HudPlugin,
         shatter::ShatterPlugin,
     ));
