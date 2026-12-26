@@ -36,6 +36,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Enemies and chests that leave weapons, a bag of 10, and a different look for better weapons (chances in `loot.rs`)
 - [x] Fourth seed: Ember
 - [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
+- [x] Tips that teach the keys one at a time, when they are of use (`tips.rs`). They can be shown again from the settings
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
 - [ ] When the clearing stops being a test zone: chests stay open once opened (they fill up again at each start), Ember leaves the first chest for an enemy or a place of its own, and the root moves back
 

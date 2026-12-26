@@ -5,6 +5,8 @@ use crate::{
     camera::{Lock, Orbit},
     menu::{Menu, Page},
     notice::{Notice, Notices},
+    settings::Settings,
+    tips,
 };
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -299,7 +301,7 @@ fn run(
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
-    (mut menu, mut notices): (ResMut<Menu>, ResMut<Notices>),
+    (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
     place: Res<Place>,
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
@@ -372,6 +374,7 @@ fn run(
                     }
                 }
                 menu.focus = 6;
+                menu.fresh = arms.bag[3..].to_vec();
             }
             "13-seed" => menu.focus = 5,
             "13-tree" => menu.focus = 6,
@@ -381,7 +384,14 @@ fn run(
             _ => {}
         }
     }
-    intent.reach_out |= view.name == "11-chest" && frame == 6;
+    if frame == 0 {
+        settings.taught = match view.name {
+            "17-notice" => 0,
+            "10-rest" => 2,
+            _ => tips::COUNT,
+        };
+    }
+    intent.reach_out |= view.name == "11-chest" && frame == 30;
     // Enemies only pose.
     for foe in &brains {
         commands.entity(foe).remove::<Brain>();

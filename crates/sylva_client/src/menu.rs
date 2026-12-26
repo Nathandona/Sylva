@@ -7,7 +7,7 @@ use crate::{
     letters,
     look::{BiomeFile, HudMaterial},
     settings::{Do, Labels, Settings},
-    words,
+    tips, words,
 };
 use bevy::{
     light::NotShadowCaster,
@@ -58,6 +58,12 @@ pub struct Menu {
     at_root: bool,
     /// Out of a fight for long enough to look for another weapon in the bag.
     settled: bool,
+    /// Found, and not looked at yet.
+    pub fresh: Vec<Gear>,
+    /// The bag was just opened, and goes to what is new in it.
+    seeks: bool,
+    /// The weapon that one more press throws away.
+    sure: Option<usize>,
     /// Reached for it.
     asked: bool,
     buttons: Vec<(Vec2, Vec2, Act)>,
@@ -69,7 +75,8 @@ impl Menu {
     }
 
     fn go(&mut self, page: Option<Page>) {
-        (self.page, self.focus, self.listens) = (page, 0, None);
+        (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
+        self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         self.buttons.clear();
     }
 }
@@ -92,6 +99,7 @@ enum Act {
     Smooth,
     Fullscreen,
     Lively,
+    Tips,
     Bind(Do),
     ResetKeys,
     /// Only there to be looked at.
@@ -195,7 +203,6 @@ struct Seen<'a> {
 
 fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     let mut out = Sheet::default();
-    let focus = menu.focus;
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, TALL)));
     let top = TALL / 2.0 - 30.0;
     let left = -WIDE / 2.0 + 22.0;
@@ -208,7 +215,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             }
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
-            inventory(&mut out, focus, seen, tree, left, top - 18.0);
+            inventory(&mut out, menu, seen, tree, left, top - 18.0);
             // The last button, so that the others keep their numbers.
             if seen.at_root {
                 let (name, other) = if tree { ("Bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
@@ -220,7 +227,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Settings", Act::Go(Page::Settings)), ("Quit the game", Act::Quit)].into_iter().enumerate() {
                 button(&mut out, Vec2::new(0.0, top - 52.0 - i as f32 * 28.0), Vec2::new(150.0, 21.0), label, act);
             }
-            out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::Bark, "Seeds, weapons and health are saved by themselves.");
+            out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::BarkDark, "Your progress is always saved.");
         }
         Page::Settings => {
             let set = seen.settings;
@@ -230,15 +237,16 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let word = |on: bool| if on { "Yes" } else { "No" }.to_string();
             let rows = [
                 ("Mouse speed", format!("< {:.0}% >", set.mouse * 100.0), Act::Mouse),
-                ("Turn the camera upside down with the mouse", word(set.flip), Act::Flip),
+                ("Invert the camera, up and down", word(set.flip), Act::Flip),
                 ("Shake the camera on hits", word(set.shake), Act::Shake),
                 ("Shadows (the game runs faster without)", word(set.shadows), Act::Shadows),
                 ("Smooth edges (the game runs faster without)", word(set.smooth), Act::Smooth),
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
-                ("Moving boards", word(set.lively), Act::Lively),
+                ("Animate the menus", word(set.lively), Act::Lively),
+                ("Teach the keys while playing", word(set.taught < tips::COUNT), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
-                let y = top - 30.0 - i as f32 * 22.5;
+                let y = top - 29.0 - i as f32 * 20.5;
                 out.text(left, y, 1.0, Mat::Ink, label);
                 button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 18.0), &value, act);
             }
@@ -255,7 +263,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 let key = if menu.listens == Some(what) { "Press a key".into() } else { seen.labels.of(seen.settings.key(what)) };
                 button(&mut out, Vec2::new(x + 146.0, y + 3.5), Vec2::new(82.0, 17.0), &key, Act::Bind(what));
             }
-            out.centred(0.0, -TALL / 2.0 + 15.0, 1.0, Mat::Bark, "The mouse buttons always attack, and the arrows turn the camera.");
+            out.centred(0.0, -TALL / 2.0 + 15.0, 1.0, Mat::BarkDark, "The mouse buttons always attack, and the arrows turn the camera.");
         }
     }
     out
@@ -272,11 +280,16 @@ fn rim(gear: &Gear) -> Mat {
     if gear.rank == Rank::Rare { Mat::Ochre } else { Mat::Earth }
 }
 
+/// What is in the bag, or kept by the tree, with its true place.
+fn shelf(arms: &Arms, tree: bool) -> impl Iterator<Item = (usize, &Gear)> {
+    arms.bag.iter().enumerate().filter(move |(_, gear)| (gear.kind == arms.weapon()) != tree)
+}
+
 /// On the left what the hero has: the weapon in hand, the seeds, the bag. On the right, what is
 /// known of the one that is chosen. At the heart-tree, what it keeps takes the place of the bag.
-fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, tree: bool, left: f32, top: f32) {
+fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f32, top: f32) {
     let arms = seen.arms;
-    let shelf: Vec<(usize, &Gear)> = arms.bag.iter().enumerate().filter(|(_, gear)| (gear.kind == arms.weapon()) != tree).collect();
+    let shelf: Vec<(usize, &Gear)> = shelf(arms, tree).collect();
     // In hand, with its seeds beside it and a seal of cinnabar.
     let at = Vec2::new(left + 29.0, top - 31.0);
     cell(out, at, Vec2::new(58.0, 62.0), rim(&arms.gear), Act::Look);
@@ -284,7 +297,7 @@ fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, tree: bool, left: 
     out.add(at.x - 23.0, at.y + 25.0, 8.2, What::Slab(Vec2::splat(6.0), Mat::Cinnabar));
     let x = left + 70.0;
     out.text(x, top - 13.0, 1.0, Mat::Ink, words::gear(&arms.gear));
-    out.text(x, top - 26.0, 1.0, Mat::Bark, format!("Power {}", arms.gear.power));
+    out.text(x, top - 26.0, 1.0, Mat::BarkDark, format!("Power {}", arms.gear.power));
     knots(out, x + 8.0, top - 50.0, &arms.gear, &arms.planted().collect::<Vec<_>>());
 
     for (i, seed) in Seed::ALL.into_iter().enumerate() {
@@ -305,6 +318,9 @@ fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, tree: bool, left: 
         };
         cell(out, at, Vec2::splat(38.0), rim(gear), Act::Hold(place));
         out.add(at.x, at.y + 3.0, 11.0, What::Item(*gear, if gear.kind == Weapon::Staff { 34.0 } else { 21.0 }));
+        if menu.fresh.contains(gear) {
+            out.add(at.x - 12.5, at.y + 12.5, 13.0, What::Slab(Vec2::splat(6.0), Mat::Cloth));
+        }
         let power = gear.power.to_string();
         out.add(at.x + 16.0 - letters::width(&power) as f32, at.y - 15.0, 15.0, What::Text(power, 1.0, Mat::Ink));
     }
@@ -314,24 +330,25 @@ fn inventory(out: &mut Sheet<Act>, focus: usize, seen: &Seen, tree: bool, left: 
     let y = top - 13.0;
     let first = HAND + 1;
     // The way out has nothing to say: the weapon in hand does.
-    match focus.checked_sub(first) {
+    match menu.focus.checked_sub(first) {
         None => weapon(out, seen, &arms.gear, None, x, y, wide),
         Some(i) if i < Seed::ALL.len() => seed(out, seen, Seed::ALL[i], x, y, wide),
         Some(i) => match shelf.get(i - Seed::ALL.len()) {
-            Some((place, gear)) => weapon(out, seen, gear, Some(*place), x, y, wide),
-            None => drop(out.wrapped(x, y, wide, Mat::Bark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons." })),
+            Some((place, gear)) => weapon(out, seen, gear, Some((*place, menu.sure == Some(*place))), x, y, wide),
+            None => drop(out.wrapped(x, y, wide, Mat::BarkDark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons." })),
         },
     }
 }
 
-/// `place` is where it is in the bag, if it is not in hand.
-fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<usize>, x: f32, y: f32, wide: f32) {
+/// `place` is where it is in the bag, if it is not in hand, and whether it is about to be thrown
+/// away.
+fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<(usize, bool)>, x: f32, y: f32, wide: f32) {
     let arms = seen.arms;
     out.add(x + wide - 24.0, y - 30.0, 20.0, What::Gear(*gear, if gear.kind == Weapon::Staff { 84.0 } else { 56.0 }));
     out.text(x, y, 1.0, Mat::Ink, words::gear(gear));
     let power = gear.power.to_string();
     out.text(x, y - 22.0, 2.0, Mat::Ink, power.as_str());
-    out.text(x + letters::width(&power) as f32 * 2.0 + 6.0, y - 20.0, 1.0, Mat::Bark, "power");
+    out.text(x + letters::width(&power) as f32 * 2.0 + 6.0, y - 20.0, 1.0, Mat::BarkDark, "power");
     let gap = gear.power as i32 - arms.gear.power as i32;
     let than = match gap {
         _ if place.is_none() => "In your hands".to_string(),
@@ -339,17 +356,21 @@ fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<usize>, 
         1.. => format!("{gap} more than yours"),
         _ => format!("{} less than yours", -gap),
     };
-    out.text(x, y - 36.0, 1.0, if gap > 0 { Mat::Ink } else { Mat::Bark }, than);
-    out.text(x, y - 50.0, 1.0, Mat::Bark, if gear.slots == 1 { "Holds one seed".into() } else { format!("Holds {} seeds", gear.slots) });
+    out.text(x, y - 36.0, 1.0, if gap > 0 { Mat::Ink } else { Mat::BarkDark }, than);
+    out.text(x, y - 50.0, 1.0, Mat::BarkDark, if gear.slots == 1 { "Holds one seed".into() } else { format!("Holds {} seeds", gear.slots) });
     let mut y = y - 84.0;
     if let Some(knack) = gear.knack {
         y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 6.0;
     }
-    let Some(place) = place else { return };
+    let Some((place, sure)) = place else { return };
+    if sure {
+        out.wrapped(x, y, wide, Mat::CinnabarDark, "Once more, and it is gone for good.");
+        return;
+    }
     let help = if seen.may_take { "Click or press Enter to take it." } else { "Not in the middle of a fight." };
-    y = out.wrapped(x, y, wide, Mat::Bark, help);
+    y = out.wrapped(x, y, wide, Mat::BarkDark, help);
     if arms.may_toss(place) {
-        out.wrapped(x, y, wide, Mat::Bark, "Right click or press X to throw it away.");
+        out.wrapped(x, y, wide, Mat::BarkDark, "Right click or press X to throw it away.");
     }
 }
 
@@ -358,20 +379,20 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
     if !arms.found.has(seed) {
         out.add(x + wide - 24.0, y - 14.0, 18.0, What::Shade(seed, 40.0));
         out.text(x, y, 1.0, Mat::Ink, "Unknown seed");
-        out.wrapped(x, y - 48.0, wide, Mat::Bark, words::clue(seed));
+        out.wrapped(x, y - 48.0, wide, Mat::BarkDark, words::clue(seed));
         return;
     }
     out.add(x + wide - 24.0, y - 14.0, 18.0, What::Seed(seed, 40.0));
     out.text(x, y, 1.0, Mat::Ink, format!("{} seed", words::seed(seed)));
-    out.text(x, y - 13.0, 1.0, Mat::Bark, if arms.seeds.has(seed) { "In your weapon" } else { "Not planted" });
+    out.text(x, y - 13.0, 1.0, Mat::BarkDark, if arms.seeds.has(seed) { "In your weapon" } else { "Not planted" });
     let mut y = y - 48.0;
     for (name, kind) in [("With a staff", Weapon::Staff), ("With daggers", Weapon::Daggers)] {
-        out.text(x, y, 1.0, Mat::Bark, name);
+        out.text(x, y, 1.0, Mat::BarkDark, name);
         y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, kind)) - 6.0;
     }
     let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
     let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
-    out.wrapped(x, y, wide, Mat::Bark, &format!("Click to {does}, or press {key} at any time."));
+    out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time."));
 }
 
 /// The closest button in a direction.
@@ -419,6 +440,7 @@ fn steer(
 ) {
     let menu = &mut *menu;
     let was = menu.page;
+    let looked_at = menu.focus;
     (menu.just_closed, menu.pressed) = (false, false);
     let bag = settings.just_pressed(&keys, Do::Bag);
     let escape = keys.just_pressed(KeyCode::Escape);
@@ -492,11 +514,19 @@ fn steer(
                 && throws
                 && let Some((.., Act::Hold(which))) = menu.buttons.get(menu.focus)
             {
-                own(&mut heroes, |intent| intent.toss = Some(*which));
+                // Asked twice: there is no way back.
+                if menu.sure.take() == Some(*which) {
+                    own(&mut heroes, |intent| intent.toss = Some(*which));
+                } else {
+                    menu.sure = Some(*which);
+                }
             }
         }
     }
     moved.clear();
+    if menu.focus != looked_at {
+        menu.sure = None;
+    }
     menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Hold(_))));
 
     match chosen {
@@ -525,6 +555,7 @@ fn steer(
         Some(Act::Smooth) => settings.smooth ^= true,
         Some(Act::Fullscreen) => settings.fullscreen ^= true,
         Some(Act::Lively) => settings.lively ^= true,
+        Some(Act::Tips) => settings.taught = if settings.taught < tips::COUNT { tips::COUNT } else { 0 },
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),
     }
@@ -574,6 +605,23 @@ fn draw(
 
     if let Some(turn) = &mut board.turn {
         turn.age += dt / TURNS_IN;
+    }
+    if let Some(page @ (Page::Bag | Page::Tree)) = menu.page {
+        let first = HAND + 1 + Seed::ALL.len();
+        let tree = page == Page::Tree;
+        // Nothing is new that was thrown away or taken.
+        if menu.fresh.iter().any(|gear| !arms.bag.contains(gear)) {
+            menu.fresh.retain(|gear| arms.bag.contains(gear));
+        }
+        if std::mem::take(&mut menu.seeks)
+            && let Some(newest) = shelf(arms, tree).collect::<Vec<_>>().iter().rposition(|(_, gear)| menu.fresh.contains(gear))
+        {
+            menu.focus = first + newest;
+        }
+        let seen = menu.focus.checked_sub(first).and_then(|i| shelf(arms, tree).nth(i)).map(|(_, gear)| *gear);
+        if let Some(gear) = seen.filter(|gear| menu.fresh.contains(gear)) {
+            menu.fresh.retain(|other| *other != gear);
+        }
     }
     if let Some(page) = menu.page {
         let mut new = sheet(&menu, page, &seen);
@@ -740,6 +788,10 @@ mod tests {
         assert_eq!(press(KeyCode::ArrowDown).1, first);
         assert_eq!(press(KeyCode::ArrowRight).1, first + 1);
         press(KeyCode::ArrowLeft);
+        assert_eq!(press(KeyCode::KeyX).4, None, "thrown away without asking");
+        press(KeyCode::ArrowRight);
+        press(KeyCode::ArrowLeft);
+        assert_eq!(press(KeyCode::KeyX).4, None, "asked again after looking elsewhere");
         assert_eq!(press(KeyCode::KeyX).4, Some(0));
         let taken = press(KeyCode::Enter);
         assert_eq!((taken.0, taken.3), (None, Some(0)));

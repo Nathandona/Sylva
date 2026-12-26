@@ -58,6 +58,7 @@ fn listen(
     heroes: Query<(&Player, &Body, &Arms)>,
     fallen: Query<&Fallen>,
     mut notices: ResMut<Notices>,
+    mut menu: ResMut<Menu>,
     mut told: Local<bool>,
     players: Query<&Player>,
 ) {
@@ -67,7 +68,10 @@ fn listen(
         }
         notices.0.push_back(match picked.gift {
             Gift::Seed(seed) => Notice::Seed(seed),
-            Gift::Gear(gear) => Notice::Gear(gear),
+            Gift::Gear(gear) => {
+                menu.fresh.push(gear);
+                Notice::Gear(gear)
+            }
             Gift::HeartFruit => Notice::Fruit,
         });
     }
@@ -97,7 +101,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             out.add(-WIDE / 2.0 + 38.0, if gear.kind == sylva_sim::arms::Weapon::Staff { -4.0 } else { 0.0 }, 20.0, What::Gear(gear, 42.0));
             let seeds = if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) };
             let text = gear.knack.map_or(String::new(), |knack| format!(" {}", words::knack(knack)));
-            (words::gear(&gear), format!("Power {}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { format!("{bag} opens your bag.") } else { "It waits at the heart-tree.".into() })
+            let than = match gear.power as i32 - arms.gear.power as i32 {
+                gap @ 1.. if gear.kind == arms.weapon() => format!(" ({gap} more than yours)"),
+                _ => String::new(),
+            };
+            (words::gear(&gear), format!("Power {}{than}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { format!("{bag} to look at it.") } else { "It waits at the heart-tree.".into() })
         }
         Notice::Fruit => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
@@ -112,9 +120,9 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
     let y = out.wrapped(x, top - 14.0, wide, Mat::Ink, &text);
     // Beside the title when the text needs the room.
     if y > -TALL / 2.0 + 11.0 {
-        out.text(x, y - 1.0, 1.0, Mat::Bark, help);
+        out.text(x, y - 1.0, 1.0, Mat::BarkDark, help);
     } else {
-        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::Bark, help);
+        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::BarkDark, help);
     }
     out
 }

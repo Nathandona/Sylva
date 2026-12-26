@@ -13,7 +13,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 ## Structure
 - `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
 - `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave. A new seed also needs a name in `save.rs`, texts in `words.rs`, a shape in `seeds.rs` and a key in `settings.rs` (client).
-- `crates/sylva_client`: rendering, camera, animation, input. `menu.rs` and `notice.rs` lay out boards drawn by `board.rs` with the alphabet of `letters.rs`. Keys go through `Do` in `settings.rs`, never through a `KeyCode` in a system.
+- `crates/sylva_client`: rendering, camera, animation, input. `menu.rs`, `notice.rs` and `tips.rs` lay out boards drawn by `board.rs` with the alphabet of `letters.rs`. Keys go through `Do` in `settings.rs`, never through a `KeyCode` in a system, and are shown with `Labels`. What cannot be undone asks twice.
 - `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 
 ## Rules

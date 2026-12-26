@@ -24,6 +24,7 @@ mod seeds;
 mod settings;
 mod shatter;
 mod thistle;
+mod tips;
 mod wanderer;
 mod words;
 
@@ -79,7 +80,7 @@ fn main() {
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin),
-        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin),
+        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
     ));

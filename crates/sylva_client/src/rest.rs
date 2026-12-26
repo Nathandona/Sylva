@@ -79,8 +79,9 @@ fn far_wave(flat: Vec2, k: usize) -> f32 {
     (flat.length() * 0.45 + k as f32 * 2.0).sin() * 0.9
 }
 
-/// The key to press, cut in a slice of wood as wide as its name.
-fn key(label: &str) -> Mesh {
+/// The key to press, cut in a slice of wood as wide as its name, and a plank beside it that says
+/// what for.
+fn key(label: &str, verb: &str) -> Mesh {
     const VOXEL: f32 = 0.02;
     let long = letters::width(label);
     let (wide, high) = (long.max(7) + 10, 17);
@@ -98,6 +99,20 @@ fn key(label: &str) -> Mesh {
     out.push(Part::new(slice, Vec3::new(wide as f32 / 2.0, 8.5, 1.0), Vec3::ZERO, Quat::IDENTITY, VOXEL));
     let place = Transform::from_xyz(-long as f32 / 2.0 * VOXEL, -3.5 * VOXEL, VOXEL).with_scale(Vec3::splat(VOXEL)).compute_affine();
     for mut part in letters::line(label, Mat::Ink).parts {
+        part.transform = place * part.transform;
+        out.push(part);
+    }
+    let plank = VoxelModel::from_fn(IVec3::new(letters::width(verb) + 14, 13, 2), |p| {
+        let last = letters::width(verb) + 13;
+        let rim = p.y == 0 || p.y == 12 || p.x == last;
+        let corner = p.x == last && (p.y == 0 || p.y == 12);
+        (!corner).then_some(if rim { Mat::BarkDark } else { Mat::Path }).filter(|_| rim || p.z == 0)
+    });
+    // It starts behind the slice.
+    let start = wide as f32 / 2.0 - 3.0;
+    out.push(Part::new(plank, Vec3::new(0.0, 6.5, 2.0), Vec3::new(start * VOXEL, 0.0, 0.0), Quat::IDENTITY, VOXEL));
+    let place = Transform::from_xyz((start + 8.0) * VOXEL, -3.5 * VOXEL, 0.0).with_scale(Vec3::splat(VOXEL)).compute_affine();
+    for mut part in letters::line(verb, Mat::Ink).parts {
         part.transform = place * part.transform;
         out.push(part);
     }
@@ -214,21 +229,24 @@ fn hint(
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
-    let chest = chests.iter().find(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH).map(|chest| chest.at + Vec3::Y * 1.15);
+    let chest = chests.iter().find(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH).map(|chest| (chest.at + Vec3::Y * 1.15 - Quat::from_rotation_y(orbit.yaw) * Vec3::X * 0.35, "Open"));
     // On the right of the weapon, as seen from the camera.
     let facing = Quat::from_rotation_y(orbit.yaw);
     let root = arms.other().is_some() && body.at.distance(place.0.rest) < REST_REACH;
-    let root = root.then(|| place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2));
+    let root = root.then(|| (place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons"));
     let reached = chest.or(root);
     let t = time.elapsed_secs();
     let (hint, mesh, drawn) = &mut *hint;
-    let label = labels.of(settings.key(Do::Reach));
-    if hint.0 != label {
-        mesh.0 = meshes.add(key(&label));
-        hint.0 = label;
+    if let Some((_, verb)) = reached {
+        let label = labels.of(settings.key(Do::Reach));
+        let says = format!("{label} {verb}");
+        if hint.0 != says {
+            mesh.0 = meshes.add(key(&label, verb));
+            hint.0 = says;
+        }
     }
     let size = drawn.scale.x + (reached.is_some() as i32 as f32 - drawn.scale.x) * (1.0 - (-12.0 * time.delta_secs()).exp());
-    if let Some(at) = reached {
+    if let Some((at, _)) = reached {
         drawn.translation = at + Vec3::Y * (t * 2.0).sin() * 0.03;
     }
     drawn.rotation = facing;

@@ -1,7 +1,7 @@
 //! What the player prefers: keys, mouse, and how much the machine has to draw. Kept in a small
 //! text file beside the save.
 
-use crate::{letters, save};
+use crate::{letters, save, tips};
 use bevy::{
     input::keyboard::{Key, KeyboardInput},
     platform::collections::HashMap,
@@ -19,7 +19,10 @@ pub struct SettingsPlugin {
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         let file = self.remembered.then(|| save::file("settings.ron")).flatten();
-        let settings = file.as_deref().map(save::read::<Settings>).unwrap_or_default().checked();
+        let mut settings = file.as_deref().map(save::read::<Settings>).unwrap_or_default().checked();
+        if !self.remembered {
+            settings.taught = tips::COUNT;
+        }
         app.insert_resource(settings.clone())
             .insert_resource(Slot { file, last: settings })
             .init_resource::<Labels>()
@@ -103,13 +106,15 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Boards swing and turn over. Without it they are just there.
     pub lively: bool,
+    /// How many tips were understood. See `tips.rs`.
+    pub taught: usize,
     /// Only those that were changed, by the name of the key.
     keys: Vec<(Do, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, keys: Vec::new() }
+        Self { mouse: 1.0, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, taught: 0, keys: Vec::new() }
     }
 }
 
