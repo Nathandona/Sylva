@@ -43,9 +43,10 @@ enum Name {
     Thorn,
     Bloom,
     Ember,
+    Gale,
 }
 
-const NAMES: [(Name, Seed); 4] = [(Name::Ember, Seed::Ember), (Name::Frost, Seed::Frost), (Name::Thorn, Seed::Thorn), (Name::Bloom, Seed::Bloom)];
+const NAMES: [(Name, Seed); 5] = [(Name::Ember, Seed::Ember), (Name::Frost, Seed::Frost), (Name::Thorn, Seed::Thorn), (Name::Bloom, Seed::Bloom), (Name::Gale, Seed::Gale)];
 
 fn name_of(seed: Seed) -> Option<Name> {
     NAMES.iter().find(|(_, other)| *other == seed).map(|(name, _)| *name)

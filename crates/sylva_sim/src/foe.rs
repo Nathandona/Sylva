@@ -53,6 +53,10 @@ fn ways(kind: Dweller) -> Ways {
         Dweller::Thistle => Ways { notices: 11.0, strikes: (4.0, 10.5), keeps: 7.5, waits: (0.8, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
         Dweller::Boulder => Ways { notices: 6.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: false, answers: true, leaps: false, learns: 4 },
         Dweller::Elder => Ways { notices: 9.0, strikes: (0.0, 3.4), keeps: 4.2, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
+        Dweller::Crane => Ways { notices: 10.0, strikes: (0.0, 4.2), keeps: 4.6, waits: (0.5, 0.9), strolls: true, answers: true, leaps: true, learns: 4 },
+        Dweller::Ram => Ways { notices: 7.5, strikes: (0.0, 7.0), keeps: 5.5, waits: (0.8, 0.9), strolls: true, answers: true, leaps: false, learns: 4 },
+        Dweller::Bell => Ways { notices: 12.0, strikes: (3.6, 11.0), keeps: 8.0, waits: (0.9, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
+        Dweller::Lion => Ways { notices: 9.5, strikes: (0.0, 3.4), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
         Dweller::Stalker => Ways { notices: 9.0, strikes: (0.0, 2.3), keeps: 3.6, waits: (0.5, 0.7), strolls: true, answers: false, leaps: true, learns: 3 },
     }
 }
@@ -112,6 +116,10 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Boulder => (Weapon::Stone, 90.0, 25.0),
         Dweller::Elder => (Weapon::Elder, 420.0, 180.0),
         Dweller::Stalker => (Weapon::Talons, 210.0, 120.0),
+        Dweller::Crane => (Weapon::Beak, 58.0, 25.0),
+        Dweller::Ram => (Weapon::Horns, 95.0, 25.0),
+        Dweller::Bell => (Weapon::Chime, 50.0, 25.0),
+        Dweller::Lion => (Weapon::Mane, 460.0, 180.0),
     }
 }
 
@@ -122,6 +130,10 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Boulder => Gait { walk: 1.6, run: 3.0, turn: 5.0, radius: 0.6 },
         Dweller::Elder => Gait { walk: 2.2, run: 4.6, turn: 4.0, radius: 0.9 },
         Dweller::Stalker => Gait { walk: 2.7, run: 5.8, turn: 6.5, radius: 0.62 },
+        Dweller::Crane => Gait { walk: 2.6, run: 5.6, turn: 7.0, radius: 0.45 },
+        Dweller::Ram => Gait { walk: 1.8, run: 4.2, turn: 5.0, radius: 0.6 },
+        Dweller::Bell => Gait { walk: 2.0, run: 4.0, turn: 6.0, radius: 0.45 },
+        Dweller::Lion => Gait { walk: 2.4, run: 5.2, turn: 4.2, radius: 1.0 },
     };
     let (weapon, health, returns) = nature(kind);
     (
@@ -130,7 +142,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Body::new(home),
         gait,
         Arms::new(weapon),
-        Fighter::new(Side::Foes).tough(matches!(kind, Dweller::Elder | Dweller::Stalker)),
+        Fighter::new(Side::Foes).tough(kind.guards() || kind.hunts_alone()),
         Vitals::foe(home, health, returns),
     )
 }
@@ -273,7 +285,7 @@ pub fn think(
                     brain.mood = Mood::Circle(pause);
                     match attack {
                         Attack::Quake => brain.great = QUAKE_REST * calm,
-                        Attack::Pounce => brain.great = POUNCE_REST * calm,
+                        Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
                         Attack::Claw if *kind == Dweller::Stalker => intent.attack = brain.roll() < RAKES,
                         _ => {}
                     }
@@ -287,6 +299,7 @@ pub fn think(
                 let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
                 let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;
                 if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
+                    || *kind == Dweller::Lion && brain.great < 0.0 && far < POUNCE.1
                     || *kind == Dweller::Stalker && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
                 {
                     intent.heavy = true;

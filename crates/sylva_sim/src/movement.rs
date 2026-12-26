@@ -1,4 +1,8 @@
-use crate::{Body, Gait, Intent, Place, fight::{Fighter, Vitals}};
+use crate::{
+    Body, Gait, Intent, Place,
+    arms::Attack,
+    fight::{Fighter, Side, Vitals},
+};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3Swizzles};
 use bevy_time::Time;
@@ -23,16 +27,22 @@ const ICE_GRIP: f32 = 2.4;
 const ICE_FADES: f32 = 3.5;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
+/// Nobody careful goes down more than this at once.
+const DROP: f32 = 2.2;
+const LOOKS: f32 = 0.9;
 
-pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent, &Gait)>) {
+pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent, &Gait, Option<&Fighter>)>) {
     let dt = time.delta_secs();
-    for (mut body, mut intent, gait) in &mut bodies {
+    for (mut body, mut intent, gait, fighter) in &mut bodies {
         if body.freeze > 0.0 {
             body.freeze -= dt;
             body.before = body.at;
             continue;
         }
-        advance(&mut body, &intent, gait, &place.0, dt);
+        // Enemies know where the ground ends, unless they charge or someone throws them.
+        let careful = fighter.is_some_and(|fighter| fighter.side == Side::Foes && !(fighter.striking() && matches!(fighter.swing, Some(Attack::Butt | Attack::Tumble))));
+        let careful = careful && body.grounded && body.shove.length_squared() < 4.0;
+        advance(&mut body, &intent, gait, &place.0, careful, dt);
         intent.jump = false;
         intent.roll = false;
     }
@@ -57,7 +67,7 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
     }
 }
 
-fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
+fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful: bool, dt: f32) {
     body.before = body.at;
     let walk = intent.walk.clamp_length_max(1.0);
 
@@ -111,7 +121,10 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32
     // One axis at a time, so walls let you slide along them.
     for axis in [Vec2::X, Vec2::Y] {
         let next = body.at.xz() + axis * speed * dt;
-        if floor(world, next, body.at.y, gait.radius) - body.at.y <= STEP_UP {
+        let rises = floor(world, next, body.at.y, gait.radius) - body.at.y <= STEP_UP;
+        // The rim is a slope of small steps, so they look a little further than their feet.
+        let ahead = body.at.xz() + axis * (axis.dot(speed).signum() * LOOKS);
+        if rises && !(careful && floor(world, ahead, body.at.y, gait.radius) - body.at.y < -DROP) {
             body.at.x = next.x;
             body.at.z = next.y;
         }
@@ -175,7 +188,7 @@ mod tests {
             let z = body.at.z - 1.0;
             let to = Vec2::new(world.terrain.path_x(z), z) - body.at.xz();
             let intent = Intent { walk: to.normalize_or_zero(), ..Default::default() };
-            advance(&mut body, &intent, &Gait::default(), &world, DT);
+            advance(&mut body, &intent, &Gait::default(), &world, false, DT);
             crossed_bridge |= body.at.y > world.home().bridge.unwrap().y + 1.4;
             if body.at.z < world.home().heart_tree.z - 2.0 {
                 break;
@@ -191,11 +204,11 @@ mod tests {
         let mut body = Body::new(world.home().spawn);
         let start = body.at.y;
         let mut leap = |jump_held| {
-            advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &Gait::default(), &world, DT);
+            advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &Gait::default(), &world, false, DT);
             assert!(!body.grounded);
             let mut top = start;
             for _ in 0..90 {
-                advance(&mut body, &Intent { jump_held, ..Default::default() }, &Gait::default(), &world, DT);
+                advance(&mut body, &Intent { jump_held, ..Default::default() }, &Gait::default(), &world, false, DT);
                 top = top.max(body.at.y);
             }
             assert!(body.grounded && (body.at.y - start).abs() < 0.01);
@@ -212,10 +225,10 @@ mod tests {
         let mut body = Body::new(world.home().spawn);
         body.at.y += 0.1;
         body.grounded = false;
-        advance(&mut body, &Intent { jump: true, ..Default::default() }, &Gait::default(), &world, DT);
+        advance(&mut body, &Intent { jump: true, ..Default::default() }, &Gait::default(), &world, false, DT);
         assert!(!body.grounded && body.velocity.y < 0.0);
         let jumped = (0..7).any(|_| {
-            advance(&mut body, &Intent::default(), &Gait::default(), &world, DT);
+            advance(&mut body, &Intent::default(), &Gait::default(), &world, false, DT);
             body.velocity.y > 0.0
         });
         assert!(jumped);
@@ -228,9 +241,9 @@ mod tests {
         let glide = |world: &World| {
             let mut body = Body::new(bevy_math::Vec3::new(x, world.floor(x, z, 1.0), z));
             let go = Intent { walk: Vec2::X, run: true, ..Default::default() };
-            (0..30).for_each(|_| advance(&mut body, &go, &Gait::default(), world, DT));
+            (0..30).for_each(|_| advance(&mut body, &go, &Gait::default(), world, false, DT));
             let from = body.at;
-            (0..60).for_each(|_| advance(&mut body, &Intent::default(), &Gait::default(), world, DT));
+            (0..60).for_each(|_| advance(&mut body, &Intent::default(), &Gait::default(), world, false, DT));
             (body.at.y, body.at.distance(from))
         };
         let (wet, stops) = glide(&world);
@@ -242,7 +255,7 @@ mod tests {
         for way in [Vec2::Y, Vec2::NEG_Y] {
             let mut body = Body::new(bevy_math::Vec3::new(x, world.floor(x, z, 1.0), z));
             let go = Intent { walk: way, ..Default::default() };
-            (0..180).for_each(|_| advance(&mut body, &go, &Gait::default(), &world, DT));
+            (0..180).for_each(|_| advance(&mut body, &go, &Gait::default(), &world, false, DT));
             assert!(body.at.y > 0.2, "stuck at {}", body.at);
         }
     }
@@ -256,7 +269,7 @@ mod tests {
         let mut body = Body::new(bevy_math::Vec3::new(start.x, y, start.y));
         for _ in 0..120 {
             let intent = Intent { walk: Vec2::NEG_Y, ..Default::default() };
-            advance(&mut body, &intent, &Gait::default(), &world, DT);
+            advance(&mut body, &intent, &Gait::default(), &world, false, DT);
             assert!(body.at.xz().distance(trunk.at) > trunk.radius + Gait::default().radius - 0.01);
         }
     }

@@ -24,7 +24,7 @@ use bevy::{
 };
 use std::f32::consts::PI;
 use std::{any::TypeId, path::PathBuf, time::Duration};
-use sylva_worldgen::Dweller;
+use sylva_worldgen::{Dweller, RegionId, World};
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
@@ -32,6 +32,7 @@ use sylva_sim::{
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift, Luck},
     wear::{Charm, Outfit, Piece, Wear},
+    wild,
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -55,7 +56,7 @@ const AFAR: &[(IVec2, View)] = &[
     (IVec2::new(1, 0), View { name: "21-road", at: Vec2::new(4.0, 60.0), yaw: 0.05, pitch: -0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "22-clouds", at: Vec2::new(2.0, 12.0), yaw: 0.1, pitch: 0.04, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(-1, -1), View { name: "23-cloud-edge", at: Vec2::new(100.0, 8.0), yaw: -0.9, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO }),
-    (IVec2::new(0, -1), View { name: "24-cloud-border", at: Vec2::new(-90.0, 150.0), yaw: 1.1, pitch: -0.06, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "24-cloud-border", at: Vec2::ZERO, yaw: 1.1, pitch: -0.06, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
 ];
 
@@ -143,16 +144,27 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
     app.insert_resource(Capture { folder, target, view: 0, only: Vec::new(), frame: 0, started: 0.0 })
+        .insert_resource(wild::Quiet)
         .add_systems(PostStartup, aim_at_image)
         // After the keyboard, which would otherwise ask the hero to stand still.
         .add_systems(PostUpdate, act);
+}
+
+/// Where the sea of clouds is one step away.
+fn fall_from(place: &Place) -> (Vec3, Vec2) {
+    static EDGE: std::sync::OnceLock<(Vec3, Vec2)> = std::sync::OnceLock::new();
+    *EDGE.get_or_init(|| {
+        let mut world = World::new(place.0.terrain.seed);
+        world.follow(&[world.terrain.heart(RegionId::new(0, -1))]);
+        wild::edge(&world)
+    })
 }
 
 /// Which acts to play: all of them, unless some are named.
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall"];
 
 fn act(
     mut commands: Commands,
@@ -178,29 +190,33 @@ fn act(
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
-        let start = if *name == "chest" { let (at, yaw) = place.0.home().chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "heart" || name.starts_with("plant") { place.0.home().heart_tree + Vec3::new(1.0, 0.0, 4.2) } else if *name == "swap" { place.0.home().rest + Vec3::Z * 1.7 } else { place.0.home().spawn + Vec3::Z * 3.0 };
+        let start = if *name == "fall" { fall_from(&place).0 } else if *name == "chest" { let (at, yaw) = place.0.home().chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "heart" || name.starts_with("plant") { place.0.home().heart_tree + Vec3::new(1.0, 0.0, 4.2) } else if *name == "swap" { place.0.home().rest + Vec3::Z * 1.7 } else { place.0.home().spawn + Vec3::Z * 3.0 };
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
-        let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember");
-        let big = matches!(*name, "greatclaw" | "quake" | "pounce");
+        let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember" | "gale");
+        let big = matches!(*name, "greatclaw" | "quake" | "pounce" | "leaps" | "roar" | "paw");
         let magic = magic || big || matches!(*name, "dash" | "emberdash");
         let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades");
         let rare = name.starts_with("rare");
         let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
         (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
-        let gap = if magic || matches!(*name, "spit" | "tumble") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
+        let gap = if matches!(*name, "roar" | "paw") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
-                "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => {
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => {
                     let kind = match *name {
                         "claw" | "aside" => Dweller::Hollow,
                         "spit" => Dweller::Thistle,
                         "greatclaw" | "quake" => Dweller::Elder,
                         "pounce" | "rake" => Dweller::Stalker,
+                        "dart" => Dweller::Crane,
+                        "butt" => Dweller::Ram,
+                        "gust" => Dweller::Bell,
+                        "paw" | "roar" | "leaps" => Dweller::Lion,
                         _ => Dweller::Boulder,
                     };
                     commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
@@ -250,8 +266,11 @@ fn act(
         }
     }
     intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantbloom" | "clothes") { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift") {
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "gale" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") {
         intent.walk = Vec2::ZERO;
+    }
+    if *name == "fall" {
+        intent.walk = fall_from(&place).1;
     }
     // Goes to take what the boulder left.
     if *name == "gift" && (warm + 104..warm + 140).contains(&since) {
@@ -268,6 +287,7 @@ fn act(
     let wanted = match *name {
         "frost" => Some(Seed::Frost),
         "thorn" => Some(Seed::Thorn),
+        "gale" => Some(Seed::Gale),
         "bloom" => Some(Seed::Bloom),
         "ember" | "emberdash" => Some(Seed::Ember),
         _ => None,
@@ -285,7 +305,7 @@ fn act(
             commands.entity(foe).insert(Intent { roll: true, walk: Vec2::X, ..default() });
         }
     }
-    intent.look = Some(Vec2::NEG_Y);
+    intent.look = Some(if *name == "fall" { fall_from(&place).1 } else { Vec2::NEG_Y });
     if name.starts_with("plant") && since == warm {
         arms.hearts = 1;
         intent.grow = Some(if *name == "plantfrost" { Seed::Frost } else { Seed::Bloom });
@@ -319,9 +339,9 @@ fn act(
             commands.entity(foe).insert(weak);
         }
     }
-    if matches!(*name, "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake") && since == warm - 1 {
+    if matches!(*name, "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") && since == warm - 1 {
         for (foe, _) in &foes {
-            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: !matches!(*name, "quake" | "pounce"), heavy: matches!(*name, "quake" | "pounce"), ..default() });
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: !matches!(*name, "quake" | "pounce" | "roar" | "leaps"), heavy: matches!(*name, "quake" | "pounce" | "roar" | "leaps"), ..default() });
         }
     }
     // The second swipe is asked for during the first.
@@ -335,9 +355,10 @@ fn act(
     }
     let every = match *name {
         "roll" | "jump" | "combo" | "push" | "dash" | "swap" | "emberdash" => 4,
-        "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" => 6,
+        "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" | "gale" => 6,
         "claw" | "aside" | "spit" | "pounce" | "rake" => 6,
-        "tumble" | "greatclaw" | "quake" | "gift" => 8,
+        "tumble" | "greatclaw" | "quake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => 9,
+        "fall" => 10,
         "death" => 11,
         "kill" => 8,
         "menu" => 2,
@@ -348,7 +369,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantbloom" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantbloom" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -421,6 +442,7 @@ fn run(
     if frame == 0 {
         let afar = AFAR.iter().find(|(_, other)| other.name == view.name).map(|(region, _)| place.0.terrain.heart(*region));
         let from = match view.name {
+            "24-cloud-border" => fall_from(&place).0.xz(),
             _ if afar.is_some() => afar.unwrap_or_default(),
             "10-rest" => place.0.home().rest.xz(),
             "11-chest" => place.0.home().chests[0].0.xz(),

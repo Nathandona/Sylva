@@ -308,7 +308,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
             for (i, (what, label, _)) in Do::ALL.into_iter().enumerate() {
-                let (x, y) = (left + (i / 8) as f32 * 204.0, top - 30.0 - (i % 8) as f32 * 21.0);
+                let (x, y) = (left + (i / 9) as f32 * 204.0, top - 28.0 - (i % 9) as f32 * 19.5);
                 out.text(x, y, 1.0, Mat::Ink, label);
                 let key = if menu.listens == Some(what) { "Press a key".into() } else { seen.labels.of(seen.settings.key(what)) };
                 button(&mut out, Vec2::new(x + 146.0, y + 3.5), Vec2::new(82.0, 17.0), &key, Act::Bind(what));
@@ -376,7 +376,7 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
     }
 
     for (i, seed) in Seed::ALL.into_iter().enumerate() {
-        let at = Vec2::new(left + 17.0 + i as f32 * 42.0, top - 87.0);
+        let at = Vec2::new(left + 17.0 + i as f32 * 36.4, top - 87.0);
         let found = arms.found.has(seed);
         cell(out, at, Vec2::splat(34.0), Mat::Earth, if found { Act::Plant(seed) } else { Act::Look });
         if arms.seeds.has(seed) {
@@ -384,8 +384,8 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
         }
         out.add(at.x, at.y, 11.0, if found { What::Kept(seed, 25.0) } else { What::Shade(seed, 25.0) });
     }
-    out.text(left + 167.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
-    out.text(left + 167.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
+    out.text(left + 184.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
+    out.text(left + 184.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
 
     for i in 0..BAG {
         let (at, size) = (Vec2::new(left + 17.0 + (i % COLUMNS) as f32 * 36.4, top - 129.0 - (i / COLUMNS) as f32 * 36.4), Vec2::splat(34.0));

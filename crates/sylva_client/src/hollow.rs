@@ -474,7 +474,7 @@ fn land(
     place: Res<Place>,
     mut orbit: ResMut<Orbit>,
     heroes: Query<&Body, With<Player>>,
-    foes: Query<(Entity, &Body, &Fighter), With<Drawn>>,
+    foes: Query<(Entity, &Body, &Fighter), With<Foe>>,
     mut aloft: Local<Vec<(Entity, Vec3)>>,
     mut count: Local<i32>,
 ) {

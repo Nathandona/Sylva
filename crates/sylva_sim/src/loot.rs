@@ -250,7 +250,8 @@ pub(crate) fn fill(site: &Site, which: usize, far: u32, luck: &mut Luck) -> Vec<
         let wear = common[luck.below(common.len())];
         (match site.biome {
             Biome::OldForest => None,
-            Biome::CloudSea => None,
+            // One, in the chest that a hunter guards.
+            Biome::CloudSea => (which == 0).then_some(&Seed::Gale),
         }, (which < 2).then_some(wear))
     };
     let wear = wear.map(|wear| Gift::Wear(luck.sew(wear, if far > 0 { 0.4 } else { 0.0 })));
@@ -334,7 +335,9 @@ fn carried(kind: Dweller) -> Gift {
         Dweller::Hollow | Dweller::Stalker => Gift::Seed(Seed::Bloom),
         Dweller::Thistle => Gift::Seed(Seed::Thorn),
         Dweller::Boulder => Gift::Seed(Seed::Frost),
-        Dweller::Elder => Gift::HeartFruit,
+        Dweller::Crane | Dweller::Bell => Gift::Seed(Seed::Gale),
+        Dweller::Ram => Gift::Seed(Seed::Frost),
+        Dweller::Elder | Dweller::Lion => Gift::HeartFruit,
     }
 }
 

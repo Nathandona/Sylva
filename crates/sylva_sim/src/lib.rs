@@ -31,6 +31,8 @@ impl Plugin for SimPlugin {
             .add_message::<loot::Picked>()
             .add_message::<region::Planted>()
             .add_message::<wild::Reached>()
+            .add_message::<wild::Fell>()
+            .add_message::<wild::Travelled>()
             .init_resource::<region::Regions>()
             .init_resource::<wild::Beaten>()
             .init_resource::<loot::Luck>()
@@ -38,7 +40,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (wild::follow, wild::populate, wild::furnish, wild::reach).chain(),
-                    (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),
@@ -76,6 +78,8 @@ pub struct Intent {
     pub plant: Option<arms::Seed>,
     /// What the heart-seed becomes, once and for all.
     pub grow: Option<arms::Seed>,
+    /// Heart-tree to go to, from another one.
+    pub travel: Option<sylva_worldgen::RegionId>,
     /// Open or take the closest thing in reach.
     pub reach_out: bool,
     /// Hold a weapon, put clothes on, or take them off.
@@ -132,6 +136,8 @@ pub struct Body {
     /// How far a roll goes, compared to a usual one, and whether feet hold on ice: see `wear.rs`.
     pub rolls: f32,
     pub rooted: bool,
+    /// The last place with solid ground all around: a fall into the clouds ends there.
+    pub firm: Vec3,
 }
 
 impl Body {
@@ -152,6 +158,7 @@ impl Body {
             pace: 1.0,
             rolls: 1.0,
             rooted: false,
+            firm: at,
         }
     }
 

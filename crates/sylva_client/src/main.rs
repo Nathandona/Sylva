@@ -26,6 +26,7 @@ mod scene;
 mod seeds;
 mod settings;
 mod shatter;
+mod skyfolk;
 mod stream;
 mod thistle;
 mod tips;
@@ -86,7 +87,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, stream::StreamPlugin),
+        (scene::ScenePlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),

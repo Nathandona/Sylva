@@ -23,6 +23,11 @@ pub enum Weapon {
     Elder,
     /// The stalker's.
     Talons,
+    /// Those of the clouds: the crane's, the ram's, the bell's and the lion's.
+    Beak,
+    Horns,
+    Chime,
+    Mane,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +40,8 @@ pub enum Seed {
     Bloom,
     /// Bursts, and burns whoever is close.
     Ember,
+    /// Goes through, and throws back.
+    Gale,
 }
 
 /// How much stronger a seed is once it grows in one heart-tree, in two, and so on. Each one adds
@@ -42,7 +49,7 @@ pub enum Seed {
 pub const DEEPER: [f32; 5] = [1.0, 1.25, 1.4, 1.5, 1.55];
 
 impl Seed {
-    pub const ALL: [Seed; 4] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember];
+    pub const ALL: [Seed; 5] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember, Seed::Gale];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -360,6 +367,14 @@ pub enum Attack {
     Pounce,
     /// What an ember seed sets off where something lands.
     Blast,
+    /// A blade of wind that leaves the last cut of daggers with a gale seed.
+    WindCut,
+    /// The crane's dart, the ram's charge, and the bell's slow gust.
+    Dart,
+    Butt,
+    Gust,
+    /// Five gusts at once, with room between them.
+    Roar,
 }
 
 /// What an attack does once it is let go.
@@ -408,6 +423,12 @@ impl Weapon {
             (Weapon::Talons, false) => if step == 1 { Attack::Rake } else { Attack::Claw },
             (Weapon::Elder, false) => Attack::GreatClaw,
             (Weapon::Elder, true) => Attack::Quake,
+            (Weapon::Beak, _) => Attack::Dart,
+            (Weapon::Horns, _) => Attack::Butt,
+            (Weapon::Chime, _) => Attack::Gust,
+            (Weapon::Mane, false) => Attack::GreatClaw,
+            (Weapon::Mane, true) if close => Attack::Roar,
+            (Weapon::Mane, true) => Attack::Pounce,
             (Weapon::Daggers, true) => Attack::Dash,
             (Weapon::Daggers, false) => [Attack::Slash, Attack::BackSlash, Attack::CrossCut][step as usize % 3],
             (Weapon::Staff, true) => Attack::Roots,
@@ -457,6 +478,26 @@ impl Attack {
             Attack::Blast => &Blow {
                 windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Arc { reach: 2.3, half: PI }, damage: 0.0,
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.03, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::WindCut => &Blow {
+                windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Shot { range: 7.0, speed: 18.0 }, damage: 8.0,
+                shove: 3.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.03, staggers: false, breaks: false, charge: 0.0,
+            },
+            Attack::Dart => &Blow {
+                windup: 0.60, strike: 0.24, recover: 0.95, shape: Shape::Arc { reach: 1.0, half: 0.9 }, damage: 16.0,
+                shove: 7.0, lunge: 15.0, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Butt => &Blow {
+                windup: 0.85, strike: 0.62, recover: 1.10, shape: Shape::Arc { reach: 0.9, half: 1.1 }, damage: 15.0,
+                shove: 19.0, lunge: 12.0, glide: 0.0, stamina: 0.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Gust => &Blow {
+                windup: 0.85, strike: 0.10, recover: 0.90, shape: Shape::Shot { range: 14.0, speed: 8.5 }, damage: 9.0,
+                shove: 15.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Roar => &Blow {
+                windup: 1.20, strike: 0.14, recover: 1.20, shape: Shape::Shot { range: 13.0, speed: 10.0 }, damage: 16.0,
+                shove: 17.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
             },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,

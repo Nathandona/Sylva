@@ -1,11 +1,11 @@
 //! `sylva --monkey <seed>`: presses keys at random without a window, for one minute of
-//! play, to find what makes the game stop.
+//! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds.
 
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
 use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::GROWS, wear::{Piece, Spot, Wear}};
-use sylva_worldgen::noise::hash;
+use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
 
@@ -83,6 +83,13 @@ fn press(
         keys.clear_just_pressed(KeyCode::Space);
     }
     let (body, vitals, arms, intent) = &mut *hero;
+    if seed >= 100 && tick == 2 {
+        let land = place.0.terrain;
+        let heart = land.heart(RegionId::new(0, -1)) + Vec2::Y * 4.0;
+        **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
+        return;
+    }
+    let root = place.0.around(body.at).heart_tree + Vec3::Z * 2.0;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
     if tick == TICKS / 4 {
         arms.hearts = 1;
@@ -90,10 +97,10 @@ fn press(
         GROWS.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
     }
     if arms.hearts > 0 && tick % 400 == 60 {
-        **body = Body::new(place.0.home().heart_tree + Vec3::Z * 2.0);
+        **body = Body::new(root);
     }
     if arms.hearts > 0 && tick > TICKS / 2 && !vitals.is_down() && vitals.arriving == 0.0 {
-        **body = Body::new(place.0.home().heart_tree + Vec3::Z * 2.0);
+        **body = Body::new(root);
         intent.grow = Some(GROWS[seed as usize % 2]);
         println!("monkey {seed}: plants {:?}", GROWS[seed as usize % 2]);
     }

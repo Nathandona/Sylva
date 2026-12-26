@@ -2,7 +2,7 @@
 
 use crate::{
     Body, Gait, Intent, Place,
-    arms::{Arms, Attack, Knack, Seed, Seeds, Shape},
+    arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
     magic,
     movement::{ROLL_TIME, heading, turn_towards},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
@@ -55,6 +55,11 @@ const BLEEDING: f32 = 3.0;
 /// How far a dash goes at least and at most, and how far behind its target it ends.
 const DASH: (f32, f32) = (4.0, 7.5);
 const PAST: f32 = 1.7;
+/// How much harder a gale seed throws back, how much further its roots run, and how close an enemy
+/// must be for the lion to roar rather than leap.
+const THROWS: f32 = 5.0;
+pub(crate) const CARRIES: f32 = 1.5;
+const NEAR_LION: f32 = 4.2;
 /// The shortest and the longest leap of a stalker, and the share of it spent before it can hurt.
 pub(crate) const POUNCE: (f32, f32) = (2.0, 8.0);
 const ALOFT: f32 = 0.85;
@@ -97,6 +102,8 @@ pub struct Fighter {
     /// Seconds left of bleeding, and who caused it.
     pub bleeds: f32,
     cut_by: Option<Entity>,
+    /// The last one to hurt them: a fall is theirs.
+    pub(crate) hurt_by: Option<Entity>,
     /// Metres the next dash will cross, and where it began.
     dash: f32,
     dash_from: Vec3,
@@ -135,6 +142,7 @@ impl Fighter {
             held: 0.0,
             bleeds: 0.0,
             cut_by: None,
+            hurt_by: None,
             dash: 0.0,
             dash_from: Vec3::ZERO,
             pushed: 0.0,
@@ -334,6 +342,7 @@ impl Wound {
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
         vitals.health = (vitals.health - self.damage * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
         vitals.calm = 0.0;
+        fighter.hurt_by = Some(self.by);
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
         let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble))
@@ -346,6 +355,9 @@ impl Wound {
             body.shove = towards * blow.shove * if fighter.tough { 0.2 } else { 1.0 };
         } else {
             body.shove = towards * blow.shove * if fighter.tough { 0.05 } else if stands_firm { 0.3 } else { 1.0 };
+        }
+        if self.seeds.has(Seed::Gale) && !fighter.tough {
+            body.shove += towards * THROWS * self.seeds.depth(Seed::Gale);
         }
         body.shove *= fighter.wears.thrown();
         if self.seeds.has(Seed::Frost) {
@@ -508,7 +520,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let crossed = fighter.target.filter(|_| fighter.passed && !heavy && fighter.chain > 0.0);
             let crossed = foes().find(|(foe, gap)| Some(*foe) == crossed && gap.length() < 4.5);
             let aim = crossed.map(|(_, gap)| heading(gap)).unwrap_or(looks.map_or(body.yaw, heading));
-            let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < 1.9 && angle_between(heading(gap), aim) < 1.4);
+            let arm = if arms.weapon() == Weapon::Mane { NEAR_LION } else { 1.9 };
+            let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < arm && angle_between(heading(gap), aim) < 1.4);
             if fighter.chain == 0.0 {
                 fighter.step = 0;
             }
@@ -628,6 +641,9 @@ pub fn strike(
             blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack));
         } else if !fighter.released {
             magic::cast(&mut commands, by, &body, &fighter, arms, attack);
+        }
+        if attack == Attack::CrossCut && !fighter.released && seeds.has(Seed::Gale) {
+            magic::cast(&mut commands, by, &body, &fighter, arms, Attack::WindCut);
         }
         if attack == Attack::Dash && !fighter.released && seeds.has(Seed::Frost) {
             magic::freeze_path(&mut commands, by, fighter.side, seeds, fighter.dash_from, body.forward(), fighter.dash);

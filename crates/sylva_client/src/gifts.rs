@@ -155,6 +155,7 @@ fn sparkle(gift: Gift, around: Vec2, dice: [f32; 2]) -> (Vec3, Vec3, f32) {
     match gift {
         Gift::Seed(Seed::Frost) => (out * 1.3 + Vec3::Y * (1.3 + dice[0] * 0.4), side * 0.3 - Vec3::Y * (0.7 + dice[1] * 0.4), 0.0),
         Gift::Seed(Seed::Thorn) => (out * 1.3 + Vec3::Y * (0.4 + dice[0] * 0.7), side * 4.0 + Vec3::Y * 0.2, 0.0),
+        Gift::Seed(Seed::Gale) => (out * 0.9 + Vec3::Y * (0.3 + dice[0] * 0.9), side * 5.0 + Vec3::Y * 0.5 - out * 1.0, 0.0),
         Gift::Seed(Seed::Bloom) => (out + Vec3::Y * (1.2 + dice[0] * 0.4), out * 1.2 + side * 1.6 - Vec3::Y * 0.4, 0.3),
         Gift::Seed(Seed::Ember) => (out * 0.7 + Vec3::Y * (0.5 + dice[0] * 0.4), side * 0.6 + Vec3::Y * (1.3 + dice[1] * 1.2), -0.8),
         _ => (out + Vec3::Y * (0.1 + dice[0] * 0.6), Vec3::Y * (0.6 + dice[1]), 0.4),

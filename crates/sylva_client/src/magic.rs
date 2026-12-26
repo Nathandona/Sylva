@@ -106,6 +106,7 @@ pub fn shade(seed: Seed) -> Mat {
         Seed::Thorn => Mat::Sprout,
         Seed::Bloom => Mat::Petal,
         Seed::Ember => Mat::Flame,
+        Seed::Gale => Mat::Gale,
     }
 }
 

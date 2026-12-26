@@ -3,7 +3,7 @@
 use crate::{
     Body, Gait, Place,
     arms::{Arms, Attack, CHARGED, Knack, Seed, Seeds, Shape},
-    fight::{Everyone, Fighter, Side, Struck, Wound},
+    fight::{CARRIES, Everyone, Fighter, Side, Struck, Wound},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -23,6 +23,11 @@ const BLOOM_HEALS: f32 = 5.0;
 const SPLIT: f32 = 0.3;
 const SPLIT_SHARE: f32 = 0.45;
 const QUAKE_LINES: usize = 8;
+/// Where the gusts of a roar go.
+const ROAR: [f32; 5] = [-0.96, -0.48, 0.0, 0.48, 0.96];
+/// How many enemies a shot with a gale seed goes through, and what it keeps of its strength each time.
+const THROUGH: usize = 3;
+const KEEPS: f32 = 0.75;
 
 #[derive(Component, Debug)]
 pub struct Shot {
@@ -37,6 +42,7 @@ pub struct Shot {
     pub way: Vec3,
     target: Option<Entity>,
     left: f32,
+    struck: Vec<Entity>,
 }
 
 /// A line of roots that opens in the ground, from its caster outwards.
@@ -80,7 +86,11 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
         if seeds.has(Seed::Thorn) { (&[-SPLIT, 0.0, SPLIT], SPLIT_SHARE) } else { (&[0.0], 1.0) };
     // The elder wakes the ground all around, with gaps to stand in.
     let around: Vec<f32> = (0..QUAKE_LINES).map(|i| (i as f32 - 0.5) * TAU / QUAKE_LINES as f32).collect();
-    let (angles, share) = if attack == Attack::Quake { (&around[..], 1.0) } else { (angles, share) };
+    let (angles, share) = match attack {
+        Attack::Quake => (&around[..], 1.0),
+        Attack::Roar => (&ROAR[..], 1.0),
+        _ => (angles, share),
+    };
     // Foes do not guide their shots, so stepping aside is enough.
     let target = fighter.target.filter(|_| fighter.side == Side::Heroes);
     let forward = body.forward();
@@ -89,7 +99,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
         match blow.shape {
             Shape::Arc { .. } => {}
             Shape::Shot { range, .. } => {
-                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if attack == Attack::Spit { 0.9 } else { 1.5 };
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Gust | Attack::Roar | Attack::WindCut) { 0.9 } else { 1.5 };
                 commands.spawn(Shot {
                     by,
                     side: fighter.side,
@@ -102,6 +112,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     way: Vec3::new(way.x, 0.0, way.y),
                     target,
                     left: range,
+                    struck: Vec::new(),
                 });
             }
             Shape::Roots { short, long, speed } => {
@@ -116,7 +127,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     charge: fighter.charge,
                     from: body.at,
                     way,
-                    length: short + (long - short) * fighter.charge,
+                    length: (short + (long - short) * fighter.charge) * if seeds.has(Seed::Gale) { CARRIES } else { 1.0 },
                     reached: 0.4,
                     age: 0.0,
                     struck: Vec::new(),
@@ -243,14 +254,18 @@ pub fn fly(
         shot.at += step;
         shot.left -= speed * dt;
 
-        let wide = if shot.attack == Attack::GreatBolt { 0.35 } else { 0.2 };
+        let wide = match shot.attack {
+            Attack::GreatBolt => 0.35,
+            Attack::Gust | Attack::Roar | Attack::WindCut => 0.55,
+            _ => 0.2,
+        };
         let mut healed = 0.0;
         let mut hit = false;
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
             let gap = body.at - shot.at;
             let touches = gap.xz().length() < girth + wide && (-2.1..0.2).contains(&gap.y);
-            if !touches || !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
+            if !touches || shot.struck.contains(&victim) || !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
                 continue;
             }
             let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, knack: shot.knack, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
@@ -260,7 +275,10 @@ pub fn fly(
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(Blast::new(shot.by, shot.side, shot.seeds, body.at, damage));
             }
-            hit = true;
+            shot.struck.push(victim);
+            hit = !shot.seeds.has(Seed::Gale) || shot.struck.len() == THROUGH;
+            shot.damage *= KEEPS;
+            shot.target = None;
             break;
         }
         if healed > 0.0 && let Ok((_, _, _, _, mut vitals)) = everyone.get_mut(shot.by) {

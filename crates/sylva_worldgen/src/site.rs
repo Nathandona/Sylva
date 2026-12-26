@@ -21,6 +21,14 @@ pub enum Dweller {
     Elder,
     /// A rare hollow, larger and burning inside. Pounces from afar.
     Stalker,
+    /// Of the clouds: folded paper that hangs in the wind, then darts beak first.
+    Crane,
+    /// A ram of cloud. Whoever it hits had better not stand near the edge.
+    Ram,
+    /// A bronze bell that floats, and rings gusts of wind.
+    Bell,
+    /// Stone, as old as the peaks. Guards the heart-trees above the clouds.
+    Lion,
 }
 
 /// A heart-tree and what belongs to it.
@@ -55,7 +63,7 @@ pub(crate) const GROVE: f32 = 105.0;
 
 impl Dweller {
     pub fn guards(self) -> bool {
-        self == Dweller::Elder
+        matches!(self, Dweller::Elder | Dweller::Lion)
     }
 
     /// Rare, dangerous, and worth it.
@@ -67,7 +75,10 @@ impl Dweller {
 impl Biome {
     /// Who lives there, who hunts alone, and who guards the heart-tree.
     pub fn folk(self) -> &'static [Dweller] {
-        &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder]
+        match self {
+            Biome::OldForest => &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder],
+            Biome::CloudSea => &[Dweller::Crane, Dweller::Crane, Dweller::Bell, Dweller::Ram],
+        }
     }
 
     pub fn hunter(self) -> Dweller {
@@ -75,7 +86,10 @@ impl Biome {
     }
 
     pub fn guardian(self) -> Dweller {
-        Dweller::Elder
+        match self {
+            Biome::OldForest => Dweller::Elder,
+            Biome::CloudSea => Dweller::Lion,
+        }
     }
 }
 

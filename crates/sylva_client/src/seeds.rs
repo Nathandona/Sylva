@@ -1,5 +1,5 @@
 //! Shapes of the seeds and of the light they turn into. Seeds must be told apart by their outline
-//! alone: a snow crystal, a burr, a lotus, a flame.
+//! alone: a snow crystal, a burr, a lotus, a flame, a curl of wind.
 
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
@@ -23,6 +23,7 @@ pub fn seed_shape(kind: Seed, voxel: f32) -> Assembly {
         Seed::Thorn => (burr, Mat::BarkDark),
         Seed::Bloom => (lotus, Mat::Cloth),
         Seed::Ember => (flame, Mat::BarkDark),
+        Seed::Gale => (whirl, Mat::Cloth),
     };
     carved(IVec3::splat(ACROSS), Vec3::splat(ACROSS as f32 / 2.0), voxel, move |p| {
         let q = (p - MIDDLE).as_vec3();
@@ -111,6 +112,22 @@ fn flame(q: Vec3) -> Option<Mat> {
     })
 }
 
+/// A cloud as old painters drew the wind: a head that curls in, and a tail that trails.
+fn whirl(q: Vec3) -> Option<Mat> {
+    let flat = q.xy() - Vec2::new(1.4, 1.6);
+    let (r, angle) = (flat.length(), flat.y.atan2(flat.x));
+    // One arm that winds in, thinner as it goes.
+    let along = (r / 6.6) * TAU + angle;
+    let arm = r < 7.6 && (along.rem_euclid(TAU) - PI).abs() < 1.85;
+    let tail = |from: Vec2, long: f32, low: f32| {
+        let t = (from.x - q.x) / long;
+        (0.0..1.0).contains(&t) && (q.y - from.y - (t * PI).sin() * low).abs() < 1.35 * (1.0 - t * 0.7)
+    };
+    let tails = tail(Vec2::new(3.0, -6.4), 12.5, 1.6) || tail(Vec2::new(-4.0, -1.8), 6.0, 0.9);
+    let thick = if arm { 2.4 } else { 1.4 };
+    ((arm || tails) && q.z.abs() < thick).then_some(if r < 1.9 || q.z.abs() > 1.4 && arm { Mat::Flower } else { Mat::Gale })
+}
+
 /// What a bolt looks like. With several seeds planted, one gives the shape and all give colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Head {
@@ -119,17 +136,19 @@ pub enum Head {
     Barb,
     Blossom,
     Fire,
+    Wind,
     /// Thrown by an enemy.
     Burning,
 }
 
 impl Head {
-    pub const ALL: [Head; 6] = [Head::Light, Head::Ice, Head::Barb, Head::Blossom, Head::Fire, Head::Burning];
+    pub const ALL: [Head; 7] = [Head::Light, Head::Ice, Head::Barb, Head::Blossom, Head::Fire, Head::Wind, Head::Burning];
 
     pub fn of(seeds: Seeds) -> Self {
         match () {
             _ if seeds.has(Seed::Frost) => Head::Ice,
             _ if seeds.has(Seed::Ember) => Head::Fire,
+            _ if seeds.has(Seed::Gale) => Head::Wind,
             _ if seeds.has(Seed::Bloom) => Head::Blossom,
             _ if seeds.has(Seed::Thorn) => Head::Barb,
             _ => Head::Light,
@@ -143,6 +162,7 @@ impl Head {
             Head::Barb => [Mat::Flower, Mat::Sprout, Mat::LeafMid],
             Head::Blossom => [Mat::Flower, Mat::Petal, Mat::Glow],
             Head::Fire => [Mat::Flower, Mat::Flame, Mat::Flame],
+            Head::Wind => [Mat::Flower, Mat::Gale, Mat::Gale],
             Head::Burning => [Mat::Ember, Mat::Cinnabar, Mat::CinnabarDark],
         }
     }

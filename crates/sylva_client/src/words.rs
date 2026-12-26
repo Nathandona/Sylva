@@ -13,6 +13,7 @@ pub fn seed(seed: Seed) -> &'static str {
         Seed::Thorn => "Thorn",
         Seed::Bloom => "Bloom",
         Seed::Ember => "Ember",
+        Seed::Gale => "Gale",
     }
 }
 
@@ -26,6 +27,8 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
         (Seed::Bloom, _) => "Your hits heal you, and roots leave flowers that heal too.",
         (Seed::Ember, Weapon::Daggers) => "Your third cut explodes, and so do the enemies you kill.",
         (Seed::Ember, _) => "Bolts and roots explode, and hurt every enemy close by.",
+        (Seed::Gale, Weapon::Daggers) => "Your third cut sends a blade of wind ahead, and your cuts throw enemies back.",
+        (Seed::Gale, _) => "Bolts fly through enemies and throw them back, and roots run further.",
     }
 }
 
@@ -112,6 +115,7 @@ pub fn clue(seed: Seed) -> &'static str {
         Seed::Thorn => "Not found yet. Look in a chest right of the heart-tree.",
         Seed::Bloom => "Not found yet. Look for a stump that burns inside.",
         Seed::Ember => "Not found yet. Look in the chest where you set out.",
+        Seed::Gale => "Not found yet. Look above the clouds, behind the heart-tree.",
     }
 }
 

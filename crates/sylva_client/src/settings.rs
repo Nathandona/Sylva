@@ -52,11 +52,12 @@ pub enum Do {
     Seed2,
     Seed3,
     Seed4,
+    Seed5,
 }
 
 impl Do {
     #[rustfmt::skip]
-    pub const ALL: [(Do, &str, KeyCode); 16] = [
+    pub const ALL: [(Do, &str, KeyCode); 17] = [
         (Do::Ahead, "Walk forwards", KeyCode::KeyW), (Do::Back, "Walk backwards", KeyCode::KeyS),
         (Do::Left, "Walk left", KeyCode::KeyA), (Do::Right, "Walk right", KeyCode::KeyD),
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
@@ -65,10 +66,11 @@ impl Do {
         (Do::Reach, "Open or take", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
         (Do::Seed1, "Frost seed", KeyCode::Digit1), (Do::Seed2, "Thorn seed", KeyCode::Digit2),
         (Do::Seed3, "Bloom seed", KeyCode::Digit3), (Do::Seed4, "Ember seed", KeyCode::Digit4),
+        (Do::Seed5, "Gale seed", KeyCode::Digit5),
     ];
 
     pub fn plant(seed: Seed) -> Self {
-        [Do::Seed1, Do::Seed2, Do::Seed3, Do::Seed4][seed as usize]
+        [Do::Seed1, Do::Seed2, Do::Seed3, Do::Seed4, Do::Seed5][seed as usize]
     }
 
     /// A second key that works for as long as nothing else needs it.

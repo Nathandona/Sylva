@@ -9,15 +9,16 @@ use sylva_sim::{
     fight::{Fighter, Side, Struck},
     foe::Foe,
     magic::Burst,
+    wild::Fell,
 };
-use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{terrain::CLOUD_LEVEL, Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
 pub struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, prepare)
-            .add_systems(Update, ((burst, blast).after(SimSystems), fly))
+            .add_systems(Update, ((burst, blast, puff).after(SimSystems), fly))
             .add_systems(PostUpdate, trail);
     }
 }
@@ -57,6 +58,9 @@ pub fn shades(seeds: Seeds) -> Vec<Mat> {
     }
     if seeds.has(Seed::Ember) {
         out.push(Mat::Flame);
+    }
+    if seeds.has(Seed::Gale) {
+        out.push(Mat::Gale);
     }
     out
 }
@@ -152,6 +156,10 @@ fn burst(
         let mats = match kind.map(|foe| foe.0) {
             Some(Dweller::Thistle) => [Mat::LeafMid, Mat::LeafDark, Mat::Flower, Mat::LeafLight],
             Some(Dweller::Boulder) => [Mat::Rock, Mat::RockDark, Mat::Moss, Mat::Ember],
+            Some(Dweller::Crane) => [Mat::Flower, Mat::ClothLight, Mat::Cinnabar, Mat::Ember],
+            Some(Dweller::Ram) => [Mat::Cloud, Mat::Cloud, Mat::RockDark, Mat::Ember],
+            Some(Dweller::Bell) => [Mat::Ochre, Mat::MossDark, Mat::BarkDark, Mat::Ember],
+            Some(Dweller::Lion) => [Mat::Rock, Mat::RockDark, Mat::MossDark, Mat::Ember],
             Some(_) => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
             None => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
         };
@@ -228,6 +236,20 @@ fn blast(mut commands: Commands, mut news: MessageReader<Burst>, chips: Res<Chip
             streak(&mut commands, &chips, &ink, mat, at + out * 0.15, at + out * far * large, 0.24 * large, 0.24 + dice(4) * 0.16);
             let speed = out * (4.0 + dice(5) * 4.0);
             spark(&mut commands, &chips, &ink, if i % 3 == 0 { Mat::Glow } else { Mat::Flame }, at + out * 0.3, speed, 9.0, 0.45 + dice(6) * 0.5, 0.06 + dice(7) * 0.07);
+        }
+    }
+}
+
+/// The clouds close over whoever falls in them.
+fn puff(mut commands: Commands, mut news: MessageReader<Fell>, chips: Res<Chips>, ink: Res<Ink>) {
+    for fell in news.read() {
+        let at = fell.at.with_y(CLOUD_LEVEL + 0.4);
+        for i in 0..26 {
+            let dice = |salt: i32| hash(i, salt, 31);
+            let out = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::Z;
+            let speed = out * (1.0 + 2.6 * dice(1)) + Vec3::Y * (1.5 + 4.0 * dice(2));
+            let mat = if i % 3 == 0 { Mat::Gale } else { Mat::Cloud };
+            spark(&mut commands, &chips, &ink, mat, at + out * 0.5 * dice(3), speed, 4.0, 0.8 + 0.7 * dice(4), 0.16 + 0.3 * dice(5));
         }
     }
 }
