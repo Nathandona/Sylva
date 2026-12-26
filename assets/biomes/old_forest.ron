@@ -1,0 +1,52 @@
+// The look of the old forest. Save this file while the game runs to see the change.
+//
+// Blue-green landscape painting (qinglu shanshui): malachite and azurite pigments on warm
+// silk, distance dissolving into blank mist, cinnabar kept for what matters.
+(
+    // The two inks: every lit face takes the first, every shadow the second.
+    light_ink: "#fff0cc",
+    shadow_ink: "#a3c6dc",
+    light_strength: 0.72,
+    shadow_strength: 0.78,
+
+    // Far things turn to azurite first, then fade into the mist.
+    far_ink: "#7fb3bf",
+    mist: "#f4e9cb",
+    far_tint: (25.0, 170.0),
+    mist_fade: (120.0, 1000.0),
+    // Mist lies in the valley between these two heights.
+    mist_height: (4.0, 44.0),
+
+    sky_top: "#5fa3ad",
+    sky_low: "#f6e9c8",
+    sun: "#fff8e4",
+    // Where the light comes from (x, y, z).
+    sun_direction: (0.5, 0.85, 0.32),
+
+    glow: "#ff9a4a",
+
+    palette: (
+        moss: "#a9c877",
+        moss_dark: "#79b48a",
+        path: "#e2c99c",
+        earth: "#a9805f",
+        bark: "#ad7d62",
+        bark_dark: "#865f5c",
+        leaf_light: "#93cf98",
+        leaf_mid: "#4eb096",
+        leaf_dark: "#3c8a9c",
+        ochre: "#ecb653",
+        rock: "#c9cdb8",
+        rock_dark: "#92b1b8",
+        water: "#66b3bd",
+        grass: "#b7d07c",
+        bamboo: "#bcd27c",
+        cinnabar: "#f04a30",
+        cinnabar_dark: "#c43a34",
+        glow: "#ffd08a",
+        skin: "#fbe0bd",
+        ink: "#38405a",
+        cloth: "#41719a",
+        flower: "#f6efda",
+    ),
+)

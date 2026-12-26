@@ -1,0 +1,45 @@
+// Shared by every shader: the biome's look, its sky and its mist.
+
+struct Look {
+    light_ink: vec4<f32>,
+    shadow_ink: vec4<f32>,
+    far_ink: vec4<f32>,
+    mist: vec4<f32>,
+    sky_top: vec4<f32>,
+    sky_low: vec4<f32>,
+    sun: vec4<f32>,
+    // Direction towards the sun.
+    sun_direction: vec4<f32>,
+    glow: vec4<f32>,
+    // Azurite tint start and end, then mist start and end, in metres.
+    distances: vec4<f32>,
+    // Low and high edge of the valley mist.
+    mist_height: vec4<f32>,
+    // Position and reach of the gourd lights.
+    glows: array<vec4<f32>, 8>,
+    palette: array<vec4<f32>, 24>,
+}
+
+fn hash3(p: vec3<f32>) -> f32 {
+    var q = fract(p * vec3<f32>(0.1031, 0.1130, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = hash3(vec3<f32>(i, 7.0));
+    let b = hash3(vec3<f32>(i + vec2<f32>(1.0, 0.0), 7.0));
+    let c = hash3(vec3<f32>(i + vec2<f32>(0.0, 1.0), 7.0));
+    let d = hash3(vec3<f32>(i + vec2<f32>(1.0, 1.0), 7.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Flat steps with a narrow soft edge, like brush washes laid side by side.
+fn steps(value: f32, count: f32, softness: f32) -> f32 {
+    let x = value * count;
+    let base = floor(x);
+    return (base + smoothstep(0.5 - softness, 0.5 + softness, x - base)) / count;
+}

@@ -1,0 +1,30 @@
+# Art direction
+
+**A voxel world painted like a blue-green landscape (青绿山水).** The reference is the Chinese tradition that runs from Zhan Ziqian to Wang Ximeng's *A Thousand Li of Rivers and Mountains*: azurite and malachite pigments on warm silk, mountains floating in blank mist, small red seals. We take its way of using colour and space, not its brushwork.
+
+![The heart-tree of the old forest, grown around a circle](docs/heart-tree.jpg)
+
+## Rules
+1. **Two inks.** Every lit face takes the biome's light ink, every shadow its shadow ink. Never grey or black shadows.
+2. **Flat light.** Full light, glancing light, shade. No gradients on objects, no outlines, no textures.
+3. **Distance is mist.** Far things turn azurite, then dissolve. Mountains lose their feet before their tops. Empty space is part of the picture.
+4. **Cinnabar means something.** Red is only for the hero, gourd lights, and what matters in play (threats, goals).
+5. **Nothing stands straight.** Trunks lean, foliage gathers in cloud shapes, rocks twist.
+6. **Fine voxels.** Ground 25 cm, foliage about 17 cm, small plants and characters 6 to 9 cm.
+
+## Chinese touch, lightly
+Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, round moon gates, single-arch bridges, scrolling-cloud foliage, gourds as lights. Sylva stays its own world: no temples, dragons, writing or paper lanterns used as shorthand, and nothing sacred used as decoration.
+
+## The wanderer
+Small and stocky, cinnabar cloak, hat of bark plates and leaves, a living sapling growing from it. The sapling is the game's emblem.
+
+## Heart-trees
+One per region, seen from far away. Each has its own strange silhouette. The old forest's grew around a full circle, then twisted two trunks into one. Never heart-shaped.
+
+## Biomes
+| Biome | Light / shadow | Status |
+|---|---|---|
+| Old forest | silk gold / azurite | first version in game |
+| Red canyon | pale gold / violet | concept |
+| Frozen pines | pale rose / deep blue | concept |
+| Mushroom hollow | mint / aubergine | concept |

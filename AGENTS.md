@@ -1,0 +1,28 @@
+# Sylva
+
+Third-person voxel action RPG in a procedural world: explore, fight, loot, go further (the spirit of Cube World and Veloren). Solo first, co-op later. Rust + Bevy.
+
+Read `ART.md` before touching anything visible, and `NOTES.md` for status.
+
+## Commands
+- Play: `cargo run`
+- Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame)
+- Tests: `cargo test --workspace`
+
+## Structure
+- `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
+- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices.
+- `crates/sylva_client`: rendering, camera, animation, input.
+- `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
+
+## Rules
+- No digging or terrain editing. Terrain stays a pure function of seed and position.
+- Co-op must stay possible: clients only write `Intent`, the simulation decides. Never assume one player. Nothing random or time-based in worldgen except through the seed.
+- Colours belong in the biome file, never in code. A new `Mat` also needs an entry in the `Palette` of `look.rs`, in the same order.
+- Everything visible is voxels, leaning freely off the grid. No textures, no smooth meshes.
+- Target machine: Intel Iris Xe at 1080p. Measure with `cargo run -- --capture captures` before adding anything heavy.
+- Detailed trees never cast shadows themselves (it cost 34 ms a frame). Rough stand-ins on the `SUN_ONLY` layer do.
+- Bevy is pinned. Upgrade only between milestones.
+- Sylva is GPL-3.0-or-later. Learn from Veloren, but do not copy its code or assets: Sylva stays its own game.
+
+The C++ engine: last version at commit `ef22996` (branch `archive/cpp-latest`). `archive/cpp` holds older uncommitted edits from this machine.
