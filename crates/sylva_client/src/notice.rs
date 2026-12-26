@@ -12,9 +12,9 @@ use crate::{
 use bevy::prelude::*;
 use std::collections::VecDeque;
 use sylva_sim::{
-    Body, Player, SimSystems,
+    Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
-    loot::{Fallen, Gift, Picked},
+    loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
 };
 use sylva_worldgen::Mat;
 
@@ -56,10 +56,10 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
 fn listen(
     mut news: MessageReader<Picked>,
     heroes: Query<(&Player, &Body, &Arms)>,
-    fallen: Query<&Fallen>,
+    (chests, fallen): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>),
+    (keys, settings, place): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
-    mut told: Local<bool>,
     players: Query<&Player>,
 ) {
     for picked in news.read() {
@@ -75,13 +75,16 @@ fn listen(
             Gift::HeartFruit => Notice::Fruit,
         });
     }
-    // Said once for each time the bag is too full to take something.
+    // Reached for a weapon there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let refused = fallen.iter().any(|fallen| matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)) && fallen.at.distance(body.at) < 2.0);
-    if refused && !*told {
+    if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.0.contains(&Notice::Full) {
+        return;
+    }
+    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter())
+        && fallen.get(gift).is_ok_and(|(_, fallen)| matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)))
+    {
         notices.0.push_back(Notice::Full);
     }
-    *told = refused;
 }
 
 fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> Sheet<()> {
@@ -105,7 +108,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
                 gap @ 1.. if gear.kind == arms.weapon() => format!(" ({gap} more than yours)"),
                 _ => String::new(),
             };
-            (words::gear(&gear), format!("Power {}{than}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { format!("{bag} to look at it.") } else { "It waits at the heart-tree.".into() })
+            (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { format!("{bag} to look at it.") } else { "It waits at the heart-tree.".into() })
         }
         Notice::Fruit => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
@@ -113,7 +116,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
-            ("No room left".into(), "Throw away a weapon of this kind to take this one.".into(), format!("{bag} opens your bag."))
+            ("No room left".into(), "Drop a weapon of this kind to take this one.".into(), format!("{bag} opens your bag."))
         }
     };
     out.text(x, top, 1.0, Mat::Ink, title);

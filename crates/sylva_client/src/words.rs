@@ -1,6 +1,10 @@
 //! What things are called, and what they do, in plain words.
 
-use sylva_sim::arms::{Gear, Knack, Rank, Seed, Weapon};
+use sylva_sim::{
+    arms::{Arms, Gear, Knack, Rank, Seed, Weapon},
+    loot::Gift,
+};
+use sylva_worldgen::Mat;
 
 pub fn seed(seed: Seed) -> &'static str {
     match seed {
@@ -58,5 +62,36 @@ pub fn knack(knack: Knack) -> &'static str {
         Knack::Spring => "Charged attacks fill up twice as fast.",
         Knack::Harvest => "Every enemy you beat gives you health back.",
         Knack::Breath => "Attacks cost half as much stamina.",
+    }
+}
+
+pub fn rank(rank: Rank) -> &'static str {
+    match rank {
+        Rank::Worn => "Common",
+        Rank::Fine => "Fine",
+        Rank::Rare => "Rare",
+    }
+}
+
+/// The light over something on the ground, by how rare it is. Seeds have their own colour.
+pub fn light(gift: Gift) -> Mat {
+    match gift {
+        Gift::Seed(seed) => crate::magic::shade(seed),
+        Gift::HeartFruit => Mat::Flame,
+        Gift::Gear(gear) => match gear.rank {
+            Rank::Worn => Mat::Flower,
+            Rank::Fine => Mat::Ice,
+            Rank::Rare => Mat::Flame,
+        },
+    }
+}
+
+/// On the sign beside something that can be taken.
+pub fn sign(gift: Gift, arms: &Arms) -> String {
+    match gift {
+        Gift::Seed(kind) if arms.found.has(kind) => format!("{} seed (heals you)", seed(kind)),
+        Gift::Seed(kind) => format!("{} seed", seed(kind)),
+        Gift::HeartFruit => "Heart-fruit".into(),
+        Gift::Gear(found) => format!("{} ({})", gear(&found), rank(found.rank).to_lowercase()),
     }
 }

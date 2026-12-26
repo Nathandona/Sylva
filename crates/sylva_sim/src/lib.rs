@@ -65,9 +65,9 @@ pub struct Intent {
     pub heavy_held: bool,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
-    /// Open the chest close by.
+    /// Open or take the closest thing in reach.
     pub reach_out: bool,
-    /// Hold, or throw away, a weapon of the bag.
+    /// Hold a weapon of the bag, or put it down.
     pub hold: Option<usize>,
     pub toss: Option<usize>,
     /// Where the player looks, to aim when no enemy is locked.

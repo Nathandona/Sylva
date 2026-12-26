@@ -105,7 +105,8 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
-- **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
+- **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
+- **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. A weapon can be dropped: it stays on the ground until the game is closed, and any hero can take it. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
 Hook, suggested and not decided: seeds change the world as they change a weapon. Beating a guardian leaves its heart-tree empty, and the seed planted there decides what the region becomes. Regions not yet planted are wild: stranger and more dangerous, never grey. Step 4 tests it before anything is built on it.

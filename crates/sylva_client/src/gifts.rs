@@ -1,4 +1,5 @@
-//! What enemies and chests leave: a seed, a weapon or a heart-fruit that floats, shines, and bursts when picked up.
+//! What enemies and chests leave: a seed, a weapon or a heart-fruit that floats over a ring of
+//! light, and bursts when picked up. The colour of the light says how rare it is.
 
 use crate::{
     effects::{Chip, Chips, streak},
@@ -9,21 +10,22 @@ use crate::{
     camera::Orbit,
     seeds::seed_shape,
     wanderer::shown,
+    words::light,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
-    Body, SimSystems,
+    Body, Place, Player, SimSystems,
     arms::{Rank, Seed},
-    loot::{Fallen, Gift, Picked},
+    loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
 };
-use sylva_worldgen::{Mat, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct GiftPlugin;
 
 impl Plugin for GiftPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, carve).add_systems(Update, (dress, float, burst).after(SimSystems));
+        app.add_systems(Startup, carve).add_systems(Update, (dress, float, circle, burst).after(SimSystems));
     }
 }
 
@@ -31,6 +33,24 @@ impl Plugin for GiftPlugin {
 struct Shapes {
     seeds: Vec<Handle<Mesh>>,
     fruit: Handle<Mesh>,
+    rings: Vec<(Mat, Handle<Mesh>)>,
+}
+
+/// Lies on the ground under something, and turns.
+#[derive(Component)]
+struct Ring(Entity);
+
+/// Two broken circles of small stones of light.
+fn ring(mat: Mat) -> Mesh {
+    let mut out = Assembly::default();
+    for i in 0..18 {
+        let turn = Quat::from_rotation_y(i as f32 * TAU / 18.0);
+        let long = if i % 3 == 0 { 4 } else { 2 };
+        let stone = VoxelModel::from_fn(IVec3::new(long, 1, 1), |_| Some(mat));
+        let far = if i % 3 == 0 { 0.62 } else { 0.5 };
+        out.push(Part::new(stone, Vec3::new(long as f32 / 2.0, 0.5, 0.5), turn * Vec3::Z * far, turn, 0.045));
+    }
+    mesh_of(&out)
 }
 
 /// A gourd full of light, with the leaf it hung from.
@@ -51,15 +71,14 @@ fn fruit() -> Mesh {
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, 0.032)))).into(), fruit: meshes.add(fruit()) });
+    let rings = [Mat::Flower, Mat::Ice, Mat::Sprout, Mat::Petal, Mat::Flame].map(|mat| (mat, meshes.add(ring(mat)))).into();
+    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, 0.032)))).into(), fruit: meshes.add(fruit()), rings });
 }
 
 fn shades(gift: Gift) -> [Mat; 2] {
     match gift {
         Gift::Seed(seed) => [shade(seed), Mat::Flower],
-        Gift::HeartFruit => [Mat::Glow, Mat::Sprout],
-        Gift::Gear(gear) if gear.rank == Rank::Rare => [Mat::Glow, Mat::Flower],
-        Gift::Gear(_) => [Mat::Ochre, Mat::Glow],
+        _ => [light(gift), Mat::Flower],
     }
 }
 
@@ -70,12 +89,68 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, s
             Gift::HeartFruit => shapes.fruit.clone(),
             Gift::Gear(gear) => meshes.add(mesh_of(&shown(&gear))),
         };
+        if let Some((_, ring)) = shapes.rings.iter().find(|(mat, _)| *mat == light(fallen.gift)) {
+            commands.spawn((Ring(entity), Mesh3d(ring.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+        }
         commands.entity(entity).insert((
             Mesh3d(mesh),
             MeshMaterial3d(ink.0.clone()),
             Transform::from_translation(fallen.at).with_scale(Vec3::ZERO),
             Shines(if matches!(fallen.gift, Gift::Gear(gear) if gear.rank == Rank::Rare) { 3.8 } else { 2.6 }),
         ));
+    }
+}
+
+/// The ring grows under what the hero would take.
+#[allow(clippy::too_many_arguments)]
+fn circle(
+    mut commands: Commands,
+    time: Res<Time>,
+    place: Res<Place>,
+    heroes: Query<(&Player, &Body)>,
+    chests: Query<(Entity, &Chest)>,
+    gifts: Query<(Entity, &Fallen)>,
+    mut rings: Query<(Entity, &Ring, &mut Transform)>,
+) {
+    let near = heroes.iter().find(|(player, _)| **player == Player(0)).and_then(|(_, body)| in_reach(body.at, place.0.rest, chests.iter(), gifts.iter()));
+    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
+    for (entity, ring, mut drawn) in &mut rings {
+        let Ok((gift, fallen)) = gifts.get(ring.0) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let wanted = if near == Some(Near::Gift(gift)) { 1.3 + (t * 5.0).sin() * 0.06 } else { 0.9 };
+        let size = drawn.scale.x + (wanted - drawn.scale.x) * (1.0 - (-10.0 * dt).exp());
+        drawn.scale = Vec3::splat(size.max(0.001));
+        drawn.translation = fallen.at + Vec3::Y * 0.07;
+        drawn.rotation = Quat::from_rotation_y(t * 0.8);
+    }
+}
+
+/// How often threads of light rise from it, one tick out of so many, and how high.
+fn beam(gift: Gift) -> Option<(i32, f32)> {
+    match gift {
+        Gift::Gear(gear) => match gear.rank {
+            Rank::Worn => None,
+            Rank::Fine => Some((3, 0.7)),
+            Rank::Rare => Some((1, 1.9)),
+        },
+        Gift::HeartFruit => Some((1, 1.9)),
+        Gift::Seed(_) => Some((3, 0.9)),
+    }
+}
+
+/// Where its sparks start, how they move, and how heavy they are: snow falls, thorns circle,
+/// petals drift down, fire rises.
+fn sparkle(gift: Gift, around: Vec2, dice: [f32; 2]) -> (Vec3, Vec3, f32) {
+    let out = Vec3::new(around.x, 0.0, around.y);
+    let side = Vec3::new(-around.y, 0.0, around.x);
+    match gift {
+        Gift::Seed(Seed::Frost) => (out * 1.3 + Vec3::Y * (1.3 + dice[0] * 0.4), side * 0.3 - Vec3::Y * (0.7 + dice[1] * 0.4), 0.0),
+        Gift::Seed(Seed::Thorn) => (out * 1.3 + Vec3::Y * (0.4 + dice[0] * 0.7), side * 4.0 + Vec3::Y * 0.2, 0.0),
+        Gift::Seed(Seed::Bloom) => (out + Vec3::Y * (1.2 + dice[0] * 0.4), out * 1.2 + side * 1.6 - Vec3::Y * 0.4, 0.3),
+        Gift::Seed(Seed::Ember) => (out * 0.7 + Vec3::Y * (0.5 + dice[0] * 0.4), side * 0.6 + Vec3::Y * (1.3 + dice[1] * 1.2), -0.8),
+        _ => (out + Vec3::Y * (0.1 + dice[0] * 0.6), Vec3::Y * (0.6 + dice[1]), 0.4),
     }
 }
 
@@ -114,21 +189,25 @@ fn float(
             drawn.translation.y += 0.15;
             drawn.rotation *= Quat::from_rotation_z(-0.45);
             drawn.scale *= if gear.kind == sylva_sim::arms::Weapon::Staff { 0.7 } else { 1.0 };
-            // A rare one sends threads of light up, to be seen from afar.
-            if gear.rank == Rank::Rare && sparks {
-                *count = (*count + 1) % 100_000;
-                let around = Vec2::from_angle(hash(*count, 7, 43) * TAU) * 0.35;
-                let foot = fallen.at + Vec3::new(around.x, 0.1, around.y);
-                streak(&mut commands, &chips, &ink, Mat::Glow, foot, foot + Vec3::Y * (1.6 + hash(*count, 8, 43) * 1.4), 0.035, 0.5);
-            }
         }
         if sparks {
             *count = (*count + 1) % 100_000;
             let dice = |salt: i32| hash(*count, salt, 43);
             let around = Vec2::from_angle(dice(1) * TAU) * (0.2 + dice(2) * 0.3);
-            let at = fallen.at + Vec3::new(around.x, 0.1 + dice(3) * 0.6, around.y);
+            let (from, speed, weight) = sparkle(fallen.gift, around, [dice(3), dice(4)]);
             let mat = shades(fallen.gift)[*count as usize % 2];
-            commands.spawn((mote(at, Vec3::Y * (0.6 + dice(4)), 0.9, 0.05), chips.of(mat), MeshMaterial3d(ink.0.clone())));
+            let (mut chip, place, no_shadow) = mote(fallen.at + from, speed, 0.9, 0.055);
+            chip.weight = weight;
+            commands.spawn((chip, place, no_shadow, chips.of(mat), MeshMaterial3d(ink.0.clone())));
+            // Seen from afar.
+            if let Some((every, high)) = beam(fallen.gift)
+                && (t * 11.0) as i32 % every == 0
+            {
+                let around = Vec2::from_angle(dice(5) * TAU) * 0.4;
+                let foot = fallen.at + Vec3::new(around.x, 0.1, around.y);
+                let mat = if dice(6) > 0.35 { light(fallen.gift) } else { Mat::Flower };
+                streak(&mut commands, &chips, &ink, mat, foot, foot + Vec3::Y * high * (0.7 + dice(7) * 0.7), 0.035, 0.6);
+            }
         }
     }
 }

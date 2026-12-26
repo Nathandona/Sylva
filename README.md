@@ -33,7 +33,7 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
 | Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom, ember | 1, 2, 3, 4 |
-| Open a chest, or take a weapon of another kind at the open root next to where you start | F |
+| Open a chest, pick up what lies on the ground, or take a weapon of another kind at the open root next to where you start | F |
 | Bag: your weapons and seeds, what they do, and how they compare | I |
 | Pause and settings | Esc |
 | Roll, which avoids blows | Left Ctrl or C |

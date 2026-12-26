@@ -18,7 +18,7 @@ use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, BAG, Gear, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
-    loot::{CHEST_REACH, Chest, REST_REACH, SETTLED},
+    loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
 };
 use sylva_worldgen::Mat;
 
@@ -62,8 +62,6 @@ pub struct Menu {
     pub fresh: Vec<Gear>,
     /// The bag was just opened, and goes to what is new in it.
     seeks: bool,
-    /// The weapon that one more press throws away.
-    sure: Option<usize>,
     /// Reached for it.
     asked: bool,
     buttons: Vec<(Vec2, Vec2, Act)>,
@@ -75,7 +73,7 @@ impl Menu {
     }
 
     fn go(&mut self, page: Option<Page>) {
-        (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
+        (self.page, self.focus, self.listens) = (page, 0, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         self.buttons.clear();
     }
@@ -269,15 +267,19 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     out
 }
 
-/// A hollow of the bag. What it holds is told apart by its rim: ochre around rare things.
+/// A hollow of the bag. What it holds is told apart by its rim: blue around fine things, ochre around rare ones.
 fn cell(out: &mut Sheet<Act>, at: Vec2, size: Vec2, rim: Mat, act: Act) {
     out.add(at.x, at.y, 6.3, What::Slab(size, rim));
-    out.add(at.x, at.y, 6.6, What::Slab(size - if rim == Mat::Ochre { 4.0 } else { 2.0 }, Mat::Path));
+    out.add(at.x, at.y, 6.6, What::Slab(size - if rim == Mat::Earth { 2.0 } else { 4.0 }, Mat::Path));
     out.buttons.push((at, size, act));
 }
 
 fn rim(gear: &Gear) -> Mat {
-    if gear.rank == Rank::Rare { Mat::Ochre } else { Mat::Earth }
+    match gear.rank {
+        Rank::Worn => Mat::Earth,
+        Rank::Fine => Mat::ClothLight,
+        Rank::Rare => Mat::Ochre,
+    }
 }
 
 /// What is in the bag, or kept by the tree, with its true place.
@@ -335,15 +337,14 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
         None => weapon(out, seen, &arms.gear, None, x, y, wide),
         Some(i) if i < Seed::ALL.len() => seed(out, seen, Seed::ALL[i], x, y, wide),
         Some(i) => match shelf.get(i - Seed::ALL.len()) {
-            Some((place, gear)) => weapon(out, seen, gear, Some((*place, menu.sure == Some(*place))), x, y, wide),
+            Some((place, gear)) => weapon(out, seen, gear, Some(*place), x, y, wide),
             None => drop(out.wrapped(x, y, wide, Mat::BarkDark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons." })),
         },
     }
 }
 
-/// `place` is where it is in the bag, if it is not in hand, and whether it is about to be thrown
-/// away.
-fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<(usize, bool)>, x: f32, y: f32, wide: f32) {
+/// `place` is where it is in the bag, if it is not in hand.
+fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<usize>, x: f32, y: f32, wide: f32) {
     let arms = seen.arms;
     out.add(x + wide - 24.0, y - 30.0, 20.0, What::Gear(*gear, if gear.kind == Weapon::Staff { 84.0 } else { 56.0 }));
     out.text(x, y, 1.0, Mat::Ink, words::gear(gear));
@@ -358,20 +359,16 @@ fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<(usize, 
         _ => format!("{} less than yours", -gap),
     };
     out.text(x, y - 36.0, 1.0, if gap > 0 { Mat::Ink } else { Mat::BarkDark }, than);
-    out.text(x, y - 50.0, 1.0, Mat::BarkDark, if gear.slots == 1 { "Holds one seed".into() } else { format!("Holds {} seeds", gear.slots) });
+    out.text(x, y - 50.0, 1.0, Mat::BarkDark, format!("{}, holds {}", words::rank(gear.rank), if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) }));
     let mut y = y - 84.0;
     if let Some(knack) = gear.knack {
         y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 6.0;
     }
-    let Some((place, sure)) = place else { return };
-    if sure {
-        out.wrapped(x, y, wide, Mat::CinnabarDark, "Once more, and it is gone for good.");
-        return;
-    }
+    let Some(place) = place else { return };
     let help = if seen.may_take { "Click or press Enter to take it." } else { "Not in the middle of a fight." };
     y = out.wrapped(x, y, wide, Mat::BarkDark, help);
     if arms.may_toss(place) {
-        out.wrapped(x, y, wide, Mat::BarkDark, "Right click or press X to throw it away.");
+        out.wrapped(x, y, wide, Mat::BarkDark, "Right click or press X to drop it.");
     }
 }
 
@@ -411,20 +408,21 @@ fn next(buttons: &[(Vec2, Vec2, Act)], focus: usize, way: Vec2) -> usize {
         .map_or(focus, |(i, _)| i)
 }
 
-/// Reaching for the root shows what the tree keeps, unless a chest is closer at hand.
+/// Reaching for the root shows what the tree keeps, unless something else is closer at hand.
 fn at_root(
     keys: Res<ButtonInput<KeyCode>>,
     settings: Res<Settings>,
     place: Res<Place>,
     heroes: Query<(&Player, &Body, &Vitals)>,
-    chests: Query<&Chest>,
+    chests: Query<(Entity, &Chest)>,
+    fallen: Query<(Entity, &Fallen)>,
     mut menu: ResMut<Menu>,
 ) {
     let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let chest = chests.iter().any(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH);
     menu.at_root = body.at.distance(place.0.rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
-    menu.asked = menu.at_root && !chest && !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
+    let near = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter());
+    menu.asked = menu.at_root && near == Some(Near::Root) && !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -441,7 +439,6 @@ fn steer(
 ) {
     let menu = &mut *menu;
     let was = menu.page;
-    let looked_at = menu.focus;
     (menu.just_closed, menu.pressed) = (false, false);
     let bag = settings.just_pressed(&keys, Do::Bag);
     let escape = keys.just_pressed(KeyCode::Escape);
@@ -515,19 +512,11 @@ fn steer(
                 && throws
                 && let Some((.., Act::Hold(which))) = menu.buttons.get(menu.focus)
             {
-                // Asked twice: there is no way back.
-                if menu.sure.take() == Some(*which) {
-                    own(&mut heroes, |intent| intent.toss = Some(*which));
-                } else {
-                    menu.sure = Some(*which);
-                }
+                own(&mut heroes, |intent| intent.toss = Some(*which));
             }
         }
     }
     moved.clear();
-    if menu.focus != looked_at {
-        menu.sure = None;
-    }
     menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Hold(_))));
 
     match chosen {
@@ -610,7 +599,7 @@ fn draw(
     if let Some(page @ (Page::Bag | Page::Tree)) = menu.page {
         let first = HAND + 1 + Seed::ALL.len();
         let tree = page == Page::Tree;
-        // Nothing is new that was thrown away or taken.
+        // Nothing is new that was dropped or taken.
         if menu.fresh.iter().any(|gear| !arms.bag.contains(gear)) {
             menu.fresh.retain(|gear| arms.bag.contains(gear));
         }
@@ -789,10 +778,6 @@ mod tests {
         assert_eq!(press(KeyCode::ArrowDown).1, first);
         assert_eq!(press(KeyCode::ArrowRight).1, first + 1);
         press(KeyCode::ArrowLeft);
-        assert_eq!(press(KeyCode::KeyX).4, None, "thrown away without asking");
-        press(KeyCode::ArrowRight);
-        press(KeyCode::ArrowLeft);
-        assert_eq!(press(KeyCode::KeyX).4, None, "asked again after looking elsewhere");
         assert_eq!(press(KeyCode::KeyX).4, Some(0));
         let taken = press(KeyCode::Enter);
         assert_eq!((taken.0, taken.3), (None, Some(0)));

@@ -12,13 +12,14 @@ use crate::{
     meshing::mesh_of,
     settings::{Do, Labels, Settings},
     wanderer::shown,
+    words,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Weapon},
-    loot::{CHEST_REACH, Chest, REST_REACH},
+    loot::{Chest, Fallen, Near, REST_REACH, in_reach},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -81,7 +82,7 @@ fn far_wave(flat: Vec2, k: usize) -> f32 {
 
 /// The key to press, cut in a slice of wood as wide as its name, and a plank beside it that says
 /// what for.
-fn key(label: &str, verb: &str) -> Mesh {
+fn key(label: &str, verb: &str, color: Mat) -> Mesh {
     const VOXEL: f32 = 0.02;
     let long = letters::width(label);
     let (wide, high) = (long.max(7) + 10, 17);
@@ -106,7 +107,7 @@ fn key(label: &str, verb: &str) -> Mesh {
         let last = letters::width(verb) + 13;
         let rim = p.y == 0 || p.y == 12 || p.x == last;
         let corner = p.x == last && (p.y == 0 || p.y == 12);
-        (!corner).then_some(if rim { Mat::BarkDark } else { Mat::Path }).filter(|_| rim || p.z == 0)
+        (!corner).then_some(if rim { color } else { Mat::Path }).filter(|_| rim || p.z == 0)
     });
     // It starts behind the slice.
     let start = wide as f32 / 2.0 - 3.0;
@@ -224,29 +225,33 @@ fn hint(
     settings: Res<Settings>,
     labels: Res<Labels>,
     heroes: Query<(&Player, &Body, &Arms)>,
-    chests: Query<&Chest>,
+    chests: Query<(Entity, &Chest)>,
+    fallen: Query<(Entity, &Fallen)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
-    let chest = chests.iter().find(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH).map(|chest| (chest.at + Vec3::Y * 1.15 - Quat::from_rotation_y(orbit.yaw) * Vec3::X * 0.35, "Open"));
-    // On the right of the weapon, as seen from the camera.
     let facing = Quat::from_rotation_y(orbit.yaw);
-    let root = arms.other().is_some() && body.at.distance(place.0.rest) < REST_REACH;
-    let root = root.then(|| (place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons"));
-    let reached = chest.or(root);
+    // Not under the hero's hat, whatever lies at their feet.
+    let left = facing * Vec3::X * 0.35;
+    let reached = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter()).and_then(|near| match near {
+        Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| (chest.at + Vec3::Y * 1.15 - left, "Open".to_string(), Mat::BarkDark)),
+        Near::Gift(gift) => fallen.get(gift).ok().map(|(_, fallen)| (fallen.at + Vec3::Y * 1.75 - left, words::sign(fallen.gift, arms), words::light(fallen.gift))),
+        // On the right of the weapon, as seen from the camera.
+        Near::Root => arms.other().map(|_| (place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons".into(), Mat::BarkDark)),
+    });
     let t = time.elapsed_secs();
     let (hint, mesh, drawn) = &mut *hint;
-    if let Some((_, verb)) = reached {
+    if let Some((_, verb, color)) = &reached {
         let label = labels.of(settings.key(Do::Reach));
         let says = format!("{label} {verb}");
         if hint.0 != says {
-            mesh.0 = meshes.add(key(&label, verb));
+            mesh.0 = meshes.add(key(&label, verb, *color));
             hint.0 = says;
         }
     }
     let size = drawn.scale.x + (reached.is_some() as i32 as f32 - drawn.scale.x) * (1.0 - (-12.0 * time.delta_secs()).exp());
-    if let Some((at, _)) = reached {
+    if let Some((at, ..)) = reached {
         drawn.translation = at + Vec3::Y * (t * 2.0).sin() * 0.03;
     }
     drawn.rotation = facing;

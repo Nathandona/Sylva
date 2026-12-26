@@ -503,8 +503,11 @@ mod tests {
         (0..90).for_each(|_| app.update());
         assert!(vitals(&app, thistle).is_down());
         assert!(!app.world().get::<Arms>(hero).unwrap().found.has(Seed::Thorn));
-        for _ in 0..60 * 3 {
-            wish(&mut app, hero, |i| i.walk = Vec2::NEG_Y);
+        for tick in 0..60 * 3 {
+            wish(&mut app, hero, |i| {
+                i.walk = Vec2::NEG_Y;
+                i.reach_out = tick % 10 == 0;
+            });
             app.update();
         }
         let arms = app.world().get::<Arms>(hero).unwrap();
@@ -580,6 +583,9 @@ mod tests {
         for eaten in 1..=5 {
             app.world_mut().spawn(Fallen::new(Gift::HeartFruit, at));
             (0..60).for_each(|_| app.update());
+            assert_eq!(app.world_mut().query::<&Fallen>().iter(app.world()).count(), 1, "taken without asking");
+            wish(&mut app, hero, |i| i.reach_out = true);
+            (0..30).for_each(|_| app.update());
             assert_eq!(vitals(&app, hero).health, (100.0 + 20.0 * eaten as f32).min(HEALTH_LIMIT));
         }
     }
@@ -833,7 +839,8 @@ mod tests {
         let (at, yaw) = app.world().resource::<Place>().0.chests[0];
         let front = at + bevy_math::Quat::from_rotation_y(yaw) * Vec3::NEG_Z * 1.2;
         let hero = app.world_mut().spawn((Player(0), Arms::hero(), Body::new(front), Fighter::new(Side::Heroes), Vitals::hero(front))).id();
-        for _ in 0..2 {
+        // The chest, then what was in it, and once more for nothing.
+        for _ in 0..4 {
             wish(&mut app, hero, |i| i.reach_out = true);
             (0..200).for_each(|_| app.update());
         }
@@ -859,15 +866,25 @@ mod tests {
         assert_eq!(app.world().get::<Arms>(hero).unwrap().gear == found, found.kind == kind);
 
         // With a full bag, weapons stay on the ground.
-        let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
-        arms.bag = vec![found; BAG];
+        let reach = |app: &mut App| {
+            wish(app, hero, |i| i.reach_out = true);
+            (0..60).for_each(|_| app.update());
+            let left = app.world_mut().query::<&Fallen>().iter(app.world()).count();
+            (left, app.world().get::<Arms>(hero).unwrap().bag.len())
+        };
+        app.world_mut().get_mut::<Arms>(hero).unwrap().bag = vec![found; BAG];
         let here = app.world().get::<Body>(hero).unwrap().at;
         app.world_mut().spawn(Fallen::new(Gift::Gear(found), here));
-        (0..120).for_each(|_| app.update());
-        assert_eq!(app.world().get::<Arms>(hero).unwrap().bag.len(), BAG);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(reach(&mut app), (1, BAG));
+        // One put down makes room, and stays there for whoever wants it.
         wish(&mut app, hero, |i| i.toss = Some(BAG - 1));
-        (0..5).for_each(|_| app.update());
-        assert!(app.world_mut().query::<&Fallen>().iter(app.world()).all(|fallen| fallen.gift != Gift::Gear(found)));
+        (0..60).for_each(|_| app.update());
+        assert_eq!(reach(&mut app), (1, BAG));
+        (0..60 * 200).for_each(|_| app.update());
+        assert_eq!(app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| fallen.dropped).count(), 1);
+        app.world_mut().get_mut::<Arms>(hero).unwrap().bag.truncate(2);
+        assert_eq!(reach(&mut app), (0, 3));
     }
 
     #[test]

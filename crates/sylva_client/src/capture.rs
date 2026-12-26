@@ -120,7 +120,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop"];
 
 fn act(
     mut commands: Commands,
@@ -182,7 +182,7 @@ fn act(
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
                         for (row, kind) in [Weapon::Daggers, Weapon::Staff].into_iter().enumerate() {
                             let gift = Gift::Gear(Gear { kind, rank, power: 12, slots: 1, knack: (rank == Rank::Rare).then_some(Knack::Reaper) });
-                            commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 1.1 - 1.1, 0.0, -2.4 - row as f32 * 1.4))));
+                            commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 1.1 - 1.1, 0.0, -1.7 - row as f32 * 1.6))));
                         }
                     }
                 }
@@ -209,7 +209,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
@@ -244,6 +244,14 @@ fn act(
     intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
     intent.heavy |= wanted.is_some() && *name != "emberdash" && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
+    if *name == "drop" && since == warm - 1 {
+        arms.bag.push(Gear { rank: Rank::Fine, power: 14, ..Gear::worn(Weapon::Staff) });
+    }
+    if *name == "drop" && since == warm {
+        intent.toss = Some(arms.bag.len() - 1);
+    }
+    intent.reach_out |= *name == "drop" && since == warm + 120;
+    intent.reach_out |= *name == "gift" && since == warm + 142;
     if *name == "swap" && since == warm {
         intent.hold = Some(0);
     }
@@ -277,7 +285,7 @@ fn act(
         "death" => 11,
         "kill" => 8,
         "menu" => 2,
-        "chest" => 8,
+        "chest" | "drop" => 8,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {

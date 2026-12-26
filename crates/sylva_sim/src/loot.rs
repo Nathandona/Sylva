@@ -11,10 +11,10 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::Time;
 use sylva_worldgen::Dweller;
 
-const REACH: f32 = 1.1;
-/// From here it comes to the hero by itself.
-const DRAWN_FROM: f32 = 2.6;
-const LASTS: f32 = 120.0;
+/// Seconds before something nobody wants is gone.
+const LASTS: f32 = 180.0;
+/// How fast it comes, in metres per second.
+const FLIES: f32 = 9.0;
 /// Health given by a seed that was already found, and life added by the heart-fruit.
 const SAVOUR: f32 = 20.0;
 const FRUIT: f32 = 20.0;
@@ -35,13 +35,33 @@ pub struct Fallen {
     pub at: Vec3,
     pub age: f32,
     /// How long it can be looked at before anybody takes it.
-    waits: f32,
+    pub(crate) waits: f32,
+    /// Put down by a hero: it stays, and is nothing new.
+    pub dropped: bool,
+    /// Who reached for it. It flies to them.
+    called_by: Option<Entity>,
 }
 
 impl Fallen {
     pub fn new(gift: Gift, at: Vec3) -> Self {
-        Self { gift, at, age: 0.0, waits: 0.7 }
+        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, called_by: None }
     }
+}
+
+/// What a hero would take or open by reaching out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Near {
+    Chest(Entity),
+    Gift(Entity),
+    Root,
+}
+
+/// The closest thing in reach. The client asks the same question, to show what the key will do.
+pub fn in_reach<'a>(at: Vec3, rest: Vec3, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>) -> Option<Near> {
+    let chests = chests.filter(|(_, chest)| !chest.open).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
+    let gifts = gifts.filter(|(_, gift)| gift.age >= gift.waits && gift.called_by.is_none()).map(|(entity, gift)| (Near::Gift(entity), gift.at, CHEST_REACH));
+    let root = std::iter::once((Near::Root, rest, REST_REACH));
+    chests.chain(gifts).chain(root).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -133,10 +153,11 @@ pub fn settle(mut commands: Commands, place: Res<Place>, mut luck: ResMut<Luck>)
 pub fn handle(
     mut commands: Commands,
     place: Res<Place>,
-    mut heroes: Query<(&Body, &mut Intent, &mut Arms, &Fighter, &Vitals), With<Player>>,
-    mut chests: Query<&mut Chest>,
+    mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Fighter, &Vitals), With<Player>>,
+    mut chests: Query<(Entity, &mut Chest)>,
+    mut fallen: Query<(Entity, &mut Fallen)>,
 ) {
-    for (body, mut intent, mut arms, fighter, vitals) in &mut heroes {
+    for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
         if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && !intent.reach_out {
             continue;
@@ -155,12 +176,18 @@ pub fn handle(
             arms.hold(which);
         }
         if let Some(which) = toss.filter(|which| arms.may_toss(*which)) {
-            arms.bag.remove(which);
+            // In front of the hero, each one a little further round.
+            let turn = body.yaw + (arms.bag.len() % 5) as f32 * 0.45 - 0.9;
+            let at = body.at - Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.4;
+            let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
+            let gear = arms.bag.remove(which);
+            commands.spawn(Fallen { dropped: true, ..Fallen::new(Gift::Gear(gear), at) });
         }
         if !reaches {
             continue;
         }
-        if let Some(mut chest) = chests.iter_mut().find(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH) {
+        let near = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter());
+        if let Some(Near::Chest(chest)) = near && let Ok((_, mut chest)) = chests.get_mut(chest) {
             chest.open = true;
             let ahead = Quat::from_rotation_y(chest.yaw);
             let gifts = std::mem::take(&mut chest.holds);
@@ -169,8 +196,12 @@ pub fn handle(
                 let at = chest.at + ahead * Vec3::new(side * 1.3, 0.0, -1.3);
                 let at = at.with_y(place.0.floor(at.x, at.z, chest.at.y + 0.5));
                 // One after the other, once the lid is up.
-                commands.spawn(Fallen { waits: 1.4 + i as f32 * 0.7, ..Fallen::new(*gift, at) });
+                commands.spawn(Fallen { waits: 1.0 + i as f32 * 0.2, ..Fallen::new(*gift, at) });
             }
+        } else if let Some(Near::Gift(gift)) = near && let Ok((_, mut gift)) = fallen.get_mut(gift) {
+            // Weapons wait until there is room for them.
+            let room = !matches!(gift.gift, Gift::Gear(gear) if !arms.has_room(gear.kind));
+            gift.called_by = room.then_some(who);
         }
     }
 }
@@ -200,32 +231,31 @@ pub fn leave(mut commands: Commands, mut news: MessageReader<Struck>, mut luck: 
 pub fn pick(
     mut commands: Commands,
     time: Res<Time>,
-    place: Res<Place>,
     mut gifts: Query<(Entity, &mut Fallen)>,
-    mut heroes: Query<(Entity, &Body, &mut Arms, &mut Vitals), With<Player>>,
+    mut heroes: Query<(&Body, &mut Arms, &mut Vitals), With<Player>>,
     mut news: MessageWriter<Picked>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut fallen) in &mut gifts {
         fallen.age += dt;
-        if fallen.age > LASTS {
+        // What a hero put down stays.
+        if fallen.age > LASTS && !fallen.dropped && fallen.called_by.is_none() {
             commands.entity(entity).despawn();
             continue;
         }
-        if fallen.age < fallen.waits {
+        let Some(by) = fallen.called_by else { continue };
+        let Ok((body, mut arms, mut vitals)) = heroes.get_mut(by) else {
+            fallen.called_by = None;
             continue;
-        }
-        let closest = heroes
-            .iter_mut()
-            .filter(|(_, _, _, vitals)| !vitals.is_down() && vitals.arriving == 0.0)
-            .min_by(|a, b| a.1.at.distance(fallen.at).total_cmp(&b.1.at.distance(fallen.at)));
-        let Some((by, body, mut arms, mut vitals)) = closest else { continue };
-        // Weapons wait until there is room for them.
-        if matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)) {
+        };
+        // Whoever falls, or fills the bag on the way, leaves it there.
+        if vitals.is_down() || matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)) {
+            fallen.called_by = None;
             continue;
         }
         let gap = body.at - fallen.at;
-        if gap.length() < REACH {
+        let step = FLIES * dt;
+        if gap.length() < 0.4 + step {
             let new = match fallen.gift {
                 Gift::Seed(seed) if !arms.found.has(seed) => {
                     arms.found.toggle(seed);
@@ -241,7 +271,7 @@ pub fn pick(
                 }
                 Gift::Gear(gear) => {
                     arms.bag.push(gear);
-                    true
+                    !fallen.dropped
                 }
                 Gift::HeartFruit => {
                     let new = vitals.health_most < HEALTH_LIMIT;
@@ -252,9 +282,8 @@ pub fn pick(
             };
             news.write(Picked { by, gift: fallen.gift, at: fallen.at, new });
             commands.entity(entity).despawn();
-        } else if gap.length() < DRAWN_FROM {
-            fallen.at += gap.normalize() * 5.0 * dt;
-            fallen.at.y = place.0.floor(fallen.at.x, fallen.at.z, fallen.at.y + 0.5);
+        } else {
+            fallen.at += gap.normalize() * step;
         }
     }
 }
