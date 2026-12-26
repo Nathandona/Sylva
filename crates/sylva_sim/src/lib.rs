@@ -73,11 +73,10 @@ pub struct Intent {
     pub grow: Option<arms::Seed>,
     /// Open or take the closest thing in reach.
     pub reach_out: bool,
-    /// Hold a weapon of the bag, or put it down.
-    pub hold: Option<usize>,
-    pub toss: Option<usize>,
-    /// Clothes to put on, or to take off.
-    pub wear: Option<wear::Wear>,
+    /// Hold a weapon, put clothes on, or take them off.
+    pub hold: Option<arms::Own>,
+    /// Put something down, for whoever wants it.
+    pub toss: Option<arms::Own>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

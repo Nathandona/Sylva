@@ -138,6 +138,9 @@ impl Clearing {
             (Dweller::Elder, 2.0, -39.0),
             // Beside the second chest, well off the path: nobody meets it without wanting to.
             (Dweller::Stalker, -15.0, -16.5),
+            // One more in each half of the glade, to make a pack with the two who live there.
+            (Dweller::Hollow, -10.5, -24.5),
+            (Dweller::Hollow, 16.5, -24.5),
         ]
         .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
         .into();

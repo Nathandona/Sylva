@@ -8,6 +8,7 @@ use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     fight::{FLINCH, Fighter, Vitals},
+    movement::ROLL_TIME,
     foe::Foe,
     arms::{Attack, Shape},
 };
@@ -26,6 +27,8 @@ const ELDER: f32 = 1.9;
 const STALKER: f32 = 1.4;
 /// How high a stalker leaps, in metres.
 const LEAP: f32 = 2.1;
+/// And when it gets out of the way.
+const HOP: f32 = 0.7;
 pub const VOXEL: f32 = 0.05;
 /// Heights from the feet, in metres.
 const HIPS: f32 = 0.55;
@@ -372,7 +375,9 @@ fn animate(
         }
         // Up and over in one curve. Struck down on the way, it falls.
         let flight = fighter.lands(body).map_or(0.0, |(_, share)| share.max(0.0));
-        let high = flight * (1.0 - flight) * 4.0 * LEAP;
+        // Aside, it only hops.
+        let aside = if body.roll > 0.0 { 1.0 - body.roll / ROLL_TIME } else { 0.0 };
+        let high = flight * (1.0 - flight) * 4.0 * LEAP + aside * (1.0 - aside) * 4.0 * HOP;
         drawn.aloft = if high > 0.0 { high } else { drawn.aloft - drawn.aloft * ease(22.0) };
         let crouch = if pounce && fighter.winding_up() { armed * 0.24 } else { 0.0 };
         let heat = if angry { heat.max(0.45) } else { heat };
@@ -380,7 +385,7 @@ fn animate(
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
 
         let twist = mix(sin * 0.14 * moving, drawn.swing.z) + flinch * 0.4;
-        let lean = mix(-0.1 - running * 0.22 + breath * 0.02, drawn.swing.w) + flinch * 0.45;
+        let lean = mix(-0.1 - running * 0.22 + breath * 0.02, drawn.swing.w) + flinch * 0.45 - (aside * PI).sin() * 0.35;
         let sway = cos * 0.1 * moving;
         let upper = Quat::from_rotation_z(sway) * Quat::from_rotation_x(lean) * Quat::from_rotation_y(twist);
         let bounce = sin.abs() * 0.05 * moving - armed * 0.05 - crouch + breath * 0.008;

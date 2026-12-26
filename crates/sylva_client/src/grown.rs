@@ -55,24 +55,28 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Region>, Query<&mut Arms, With<Play
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "bloom" => Some(Seed::Bloom),
-        "wild" | "armor" => None,
+        "wild" | "armor" | "new" => None,
         other => {
-            eprintln!("unknown region {other}. Choose wild, frost, bloom or armor");
+            eprintln!("unknown region {other}. Choose wild, frost, bloom, armor or new");
             std::process::exit(2);
         }
     };
-    let clothes = name == "armor";
+    let (clothes, new) = (name == "armor", name == "new");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
     move |mut region, mut heroes| {
+        // Somebody who has nothing yet, in a wild region: see `main.rs`.
+        if new {
+            return;
+        }
         region.planted = seed;
         for mut arms in &mut heroes {
             arms.heart = seed.is_none() && !clothes;
             if clothes {
                 // One of everything, some of it rare, and weapons of the kind in hand to compare.
                 let mut luck = Luck::new(now);
-                Wear::ALL.into_iter().for_each(|wear| { arms.outfit.find(luck.sew(wear, 0.5)); });
+                Wear::ALL.into_iter().for_each(|wear| { arms.receive(luck.sew(wear, 0.5)); });
                 let kind = arms.weapon();
-                let found: Vec<_> = (0..40).map(|_| luck.find(0.5)).filter(|gear| gear.kind == kind).take(6).collect();
+                let found: Vec<_> = (0..40).map(|_| luck.find(0.5)).filter(|gear| gear.kind == kind).take(5).collect();
                 for gear in found {
                     if arms.has_room(kind) {
                         arms.bag.push(gear);

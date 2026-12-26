@@ -59,7 +59,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try wild|frost|bloom|armor | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|bloom|armor | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -98,7 +98,11 @@ fn main() {
     if folder.is_none() {
         // Every game finds something else.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
-        app.insert_resource(sylva_sim::loot::Luck::new(now)).add_plugins(save::SavePlugin { keeps: tried.is_none() });
+        app.insert_resource(sylva_sim::loot::Luck::new(now));
+        // Without the save, everything starts over, and the save stays as it is.
+        if tried.as_deref() != Some("new") {
+            app.add_plugins(save::SavePlugin { keeps: tried.is_none() });
+        }
         if let Some(tried) = tried {
             app.add_systems(PostStartup, grown::try_out(&tried).after(save::load));
         }

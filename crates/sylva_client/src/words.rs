@@ -84,30 +84,18 @@ pub fn trade(piece: &Piece) -> [String; 2] {
     }
 }
 
-/// Where to look for something to wear.
-pub fn where_worn(wear: Wear) -> &'static str {
-    match wear {
-        Wear::SilkHat => "Not found yet. Look in the chest where you set out.",
-        Wear::LeatherBoots => "Not found yet. Look in a chest beside the stream.",
-        Wear::BarkCloak => "Not found yet. Look in a chest right of the heart-tree.",
-        Wear::LotusHat => "Not found yet. The elder leaves it once Bloom grows in the heart-tree.",
-        Wear::RimeCloak => "Not found yet. The elder leaves it once Frost grows in the heart-tree.",
-        _ => "Not found yet. Any enemy may leave it, and strong ones do more often.",
-    }
-}
-
 /// What the region becomes if this is planted in its heart-tree.
 pub fn region(seed: Seed) -> [(&'static str, String); 3] {
     match seed {
         Seed::Frost => [
             ("The forest", "The stream freezes. You can cross it anywhere, but everyone slides on it.".into()),
             ("Your Frost seed", deeper(seed)),
-            ("The enemies", "Their hits slow you down.".into()),
+            ("The enemies", "Their hits slow you down. The elder leaves a rime cloak.".into()),
         ],
         _ => [
             ("The forest", "Great lotuses open. They heal anyone who stands in them, enemies too.".into()),
             ("Your Bloom seed", deeper(seed)),
-            ("The enemies", "When one hurts you, those around it heal.".into()),
+            ("The enemies", "When one hurts you, those around it heal. The elder leaves a lotus hat.".into()),
         ],
     }
 }
@@ -179,6 +167,22 @@ pub fn charm(charm: Charm) -> String {
     }
 }
 
+/// In a few words, to compare.
+pub fn charm_name(charm: Charm) -> &'static str {
+    match charm {
+        Charm::Bramble => "attackers bleed",
+        Charm::Dew => "kills give stamina",
+        Charm::Wind => "faster steps",
+        Charm::Warmth => "less cold",
+        Charm::Shell => "softer first blow",
+    }
+}
+
+/// To go on after another word.
+pub fn lower(text: &str) -> String {
+    text.chars().take(1).flat_map(char::to_lowercase).chain(text.chars().skip(1)).collect()
+}
+
 /// How rare a piece is.
 pub fn piece_rank(piece: &Piece) -> Rank {
     if piece.charm.is_some() { Rank::Rare } else { Rank::Fine }
@@ -225,8 +229,7 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
         Gift::HeartSeed => "Heart-seed".into(),
         Gift::Wear(piece) => {
             let name = format!("{} {}", wear(piece.wear), much(piece.wear, piece.gain));
-            match arms.outfit.piece(piece.wear) {
-                Some(own) if own.beats(&piece) => format!("{name} (yours is better)"),
+            match arms.best(piece.wear) {
                 Some(own) => format!("{name} (yours: {})", much(own.wear, own.gain)),
                 None => format!("{name} ({})", rank(piece_rank(&piece)).to_lowercase()),
             }

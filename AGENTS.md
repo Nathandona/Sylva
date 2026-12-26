@@ -8,7 +8,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
-- Try a planted region: `cargo run -- --try frost` (or `bloom`, `wild` to start with a heart-seed to plant, `armor` to have one of every piece of clothing and some weapons, different each time). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named
+- Try a planted region: `cargo run -- --try frost` (or `bloom`, `new` to start from nothing, `wild` to start with a heart-seed to plant, `armor` to have one of every piece of clothing and some weapons, different each time). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named
 - Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game)
 - Tests: `cargo test --workspace`
 

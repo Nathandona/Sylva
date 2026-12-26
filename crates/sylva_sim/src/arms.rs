@@ -3,7 +3,7 @@
 //! To add a weapon: a `Weapon`, its line in `Weapon::attack`, and a `Blow` for each new `Attack`.
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
 
-use crate::wear::Outfit;
+use crate::wear::{Outfit, Piece, Spot, Wear};
 use bevy_ecs::prelude::*;
 use std::f32::consts::PI;
 
@@ -171,9 +171,19 @@ impl Gear {
     }
 }
 
-/// A hero carries this many weapons of the kind in hand. The heart-tree keeps as many of each other
-/// kind.
-pub const BAG: usize = 10;
+/// How many things a bag holds: weapons of the kind in hand, and clothes that are not worn. The
+/// heart-tree keeps as many weapons of each other kind.
+pub const BAG: usize = 24;
+
+/// One of the things a hero has, by its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    /// A weapon that is not in hand.
+    Gear(usize),
+    /// Something to wear, folded in the bag.
+    Folded(usize),
+    Worn(Spot),
+}
 
 #[derive(Component, Clone, Debug)]
 pub struct Arms {
@@ -189,13 +199,15 @@ pub struct Arms {
     /// Carries a heart-seed, which waits to be planted in a heart-tree.
     pub heart: bool,
     pub outfit: Outfit,
+    /// Clothes that are not worn. They share the bag with the weapons.
+    pub folded: Vec<Piece>,
     /// When each was planted, compared to the others.
     planted: [u32; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, outfit: Outfit::default(), planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, outfit: Outfit::default(), folded: Vec::new(), planted: default_order() }
     }
 
     /// What a hero sets out with.
@@ -213,8 +225,51 @@ impl Arms {
         self.bag.iter().position(|gear| other(gear) && Some(*gear) == self.rested).or_else(|| self.bag.iter().rposition(other))
     }
 
+    fn count(&self, kind: Weapon) -> usize {
+        self.bag.iter().filter(|gear| gear.kind == kind).count()
+    }
+
+    /// Clothes always leave with the hero, so there must be room for them beside any kind of weapon.
     pub fn has_room(&self, kind: Weapon) -> bool {
-        self.bag.iter().filter(|gear| gear.kind == kind).count() < BAG
+        self.count(kind) + self.folded.len() < BAG
+    }
+
+    pub fn has_room_for_clothes(&self) -> bool {
+        self.bag.iter().map(|gear| self.count(gear.kind)).max().unwrap_or(0) + self.folded.len() < BAG
+    }
+
+    /// Everything to wear, on or in the bag.
+    pub fn clothes(&self) -> impl Iterator<Item = Piece> {
+        Spot::ALL.into_iter().filter_map(|spot| self.outfit.at(spot)).chain(self.folded.iter().copied())
+    }
+
+    /// The best one owned of this kind.
+    pub fn best(&self, wear: Wear) -> Option<Piece> {
+        self.clothes().filter(|piece| piece.wear == wear).max_by_key(|piece| (piece.gain, piece.charm.is_some()))
+    }
+
+    /// Takes a piece that was found, and puts it on at once if nothing else is worn there.
+    pub fn receive(&mut self, piece: Piece) {
+        if self.outfit.at(piece.wear.spot()).is_none() {
+            self.outfit.put(piece);
+        } else {
+            self.folded.push(piece);
+        }
+    }
+
+    /// Puts on a piece of the bag. What was worn there takes its place.
+    pub fn put_on(&mut self, which: usize) {
+        let Some(piece) = self.folded.get(which) else { return };
+        match self.outfit.put(*piece) {
+            Some(old) => self.folded[which] = old,
+            None => drop(self.folded.remove(which)),
+        }
+    }
+
+    pub fn take_off(&mut self, spot: Spot) {
+        if self.has_room_for_clothes() {
+            self.folded.extend(self.outfit.take(spot));
+        }
     }
 
     /// Seeds planted, the oldest first.
@@ -254,11 +309,13 @@ impl Arms {
         }
     }
 
-    /// Nobody may be left without one weapon of each kind they had.
-    pub fn may_toss(&self, which: usize) -> bool {
-        self.bag.get(which).is_some_and(|gear| {
-            self.gear.kind == gear.kind || self.bag.iter().filter(|other| other.kind == gear.kind).count() > 1
-        })
+    /// Nobody may be left without one weapon of each kind they had. Clothes can all go.
+    pub fn may_toss(&self, own: Own) -> bool {
+        match own {
+            Own::Gear(which) => self.bag.get(which).is_some_and(|gear| self.gear.kind == gear.kind || self.count(gear.kind) > 1),
+            Own::Folded(which) => which < self.folded.len(),
+            Own::Worn(spot) => self.outfit.at(spot).is_some(),
+        }
     }
 
     /// How much harder than plain it hits.
@@ -469,9 +526,31 @@ mod tests {
     #[test]
     fn the_last_weapon_of_a_kind_stays() {
         let mut arms = Arms::hero();
-        assert!(!arms.may_toss(0));
+        assert!(!arms.may_toss(Own::Gear(0)));
         arms.bag.push(Gear::worn(Weapon::Staff));
         arms.bag.push(Gear::worn(Weapon::Daggers));
-        assert!(arms.may_toss(0) && arms.may_toss(1) && !arms.may_toss(9));
+        assert!(arms.may_toss(Own::Gear(0)) && arms.may_toss(Own::Gear(1)) && !arms.may_toss(Own::Gear(9)));
+    }
+
+    #[test]
+    fn clothes_and_weapons_share_the_bag() {
+        let mut arms = Arms::hero();
+        let hats = [20, 30, 40].map(|gain| Piece { gain, ..Piece::plain(Wear::SilkHat) });
+        hats.into_iter().for_each(|hat| arms.receive(hat));
+        assert_eq!((arms.outfit.at(Spot::Hat), arms.folded.as_slice()), (Some(hats[0]), &hats[1..]));
+        assert_eq!(arms.best(Wear::SilkHat), Some(hats[2]));
+        // Changes places with the one that is worn.
+        arms.put_on(1);
+        assert_eq!((arms.outfit.at(Spot::Hat), arms.folded.as_slice()), (Some(hats[2]), &[hats[1], hats[0]][..]));
+        while arms.has_room(Weapon::Staff) {
+            arms.bag.push(Gear::worn(Weapon::Staff));
+        }
+        // One of them is a pair of daggers, that waits at the heart-tree.
+        assert_eq!(arms.bag.len() - 1 + arms.folded.len(), BAG);
+        arms.take_off(Spot::Hat);
+        assert!(!arms.has_room_for_clothes() && arms.outfit.wears(Wear::SilkHat), "a full bag");
+        arms.folded.pop();
+        arms.take_off(Spot::Hat);
+        assert!(!arms.outfit.wears(Wear::SilkHat) && arms.folded.contains(&hats[2]));
     }
 }

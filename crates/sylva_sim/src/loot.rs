@@ -2,11 +2,11 @@
 
 use crate::{
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
+    arms::{Arms, Gear, Knack, Own, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::{Fighter, Struck, Vitals},
     foe::Foe,
     region::{Region, TREE_REACH},
-    wear::{Charm, Find, Piece, Wear},
+    wear::{Charm, Piece, Wear},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
@@ -33,6 +33,17 @@ pub enum Gift {
     HeartSeed,
     /// Something to wear.
     Wear(Piece),
+}
+
+impl Gift {
+    /// Whether there is room for it.
+    pub fn fits(&self, arms: &Arms) -> bool {
+        match self {
+            Gift::Gear(gear) => arms.has_room(gear.kind),
+            Gift::Wear(_) => arms.has_room_for_clothes(),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Component, Debug)]
@@ -213,7 +224,7 @@ impl Chest {
     pub fn was_opened(&mut self, arms: &Arms) {
         self.holds.retain(|gift| match gift {
             Gift::Seed(seed) => !arms.found.has(*seed),
-            Gift::Wear(piece) => !arms.outfit.has(piece.wear),
+            Gift::Wear(piece) => arms.best(piece.wear).is_none(),
             _ => false,
         });
         self.open = self.holds.is_empty();
@@ -241,10 +252,10 @@ pub fn handle(
 ) {
     for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
-        if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && intent.wear.is_none() && !intent.reach_out {
+        if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && !intent.reach_out {
             continue;
         }
-        let (plant, hold, toss, wear) = (intent.plant.take(), intent.hold.take(), intent.toss.take(), intent.wear.take());
+        let (plant, hold, toss) = (intent.plant.take(), intent.hold.take(), intent.toss.take());
         let reaches = std::mem::take(&mut intent.reach_out);
         if vitals.is_down() || vitals.arriving > 0.0 {
             continue;
@@ -253,20 +264,27 @@ pub fn handle(
             arms.plant(seed);
         }
         let at_root = body.at.distance(place.0.rest) < REST_REACH;
-        let free = fighter.swing.is_none();
-        if let Some(which) = hold.filter(|which| free && arms.bag.get(*which).is_some_and(|gear| at_root || gear.kind == arms.weapon() && vitals.calm >= SETTLED)) {
-            arms.hold(which);
+        // Nobody changes in the middle of a fight.
+        let free = fighter.swing.is_none() && (at_root || vitals.calm >= SETTLED);
+        match hold.filter(|_| free) {
+            Some(Own::Gear(which)) if arms.bag.get(which).is_some_and(|gear| at_root || gear.kind == arms.weapon()) => arms.hold(which),
+            Some(Own::Folded(which)) => arms.put_on(which),
+            Some(Own::Worn(spot)) => arms.take_off(spot),
+            _ => {}
         }
-        if let Some(wear) = wear.filter(|_| free && (at_root || vitals.calm >= SETTLED)) {
-            arms.outfit.change(wear);
-        }
-        if let Some(which) = toss.filter(|which| arms.may_toss(*which)) {
+        if let Some(own) = toss.filter(|own| arms.may_toss(*own) && (free || !matches!(own, Own::Worn(_)))) {
             // In front of the hero, each one a little further round.
-            let turn = body.yaw + (arms.bag.len() % 5) as f32 * 0.45 - 0.9;
+            let turn = body.yaw + ((arms.bag.len() + arms.clothes().count()) % 5) as f32 * 0.45 - 0.9;
             let at = body.at - Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.4;
             let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
-            let gear = arms.bag.remove(which);
-            commands.spawn(Fallen { dropped: true, ..Fallen::new(Gift::Gear(gear), at) });
+            let gift = match own {
+                Own::Gear(which) => Some(Gift::Gear(arms.bag.remove(which))),
+                Own::Folded(which) => Some(Gift::Wear(arms.folded.remove(which))),
+                Own::Worn(spot) => arms.outfit.take(spot).map(Gift::Wear),
+            };
+            if let Some(gift) = gift {
+                commands.spawn(Fallen { dropped: true, ..Fallen::new(gift, at) });
+            }
         }
         if !reaches {
             continue;
@@ -284,9 +302,8 @@ pub fn handle(
                 commands.spawn(Fallen { waits: 1.0 + i as f32 * 0.2, ..Fallen::new(*gift, at) });
             }
         } else if let Some(Near::Gift(gift)) = near && let Ok((_, mut gift)) = fallen.get_mut(gift) {
-            // Weapons wait until there is room for them.
-            let room = !matches!(gift.gift, Gift::Gear(gear) if !arms.has_room(gear.kind));
-            gift.called_by = room.then_some(who);
+            // Things wait until there is room for them.
+            gift.called_by = gift.gift.fits(&arms).then_some(who);
         }
     }
 }
@@ -324,7 +341,7 @@ pub fn leave(
             commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));
         }
         // What some hero misses and nobody left on the ground.
-        let missing = |wear: &Wear| heroes.iter().any(|arms| !arms.outfit.has(*wear)) && !fallen.iter().any(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == *wear));
+        let missing = |wear: &Wear| heroes.iter().any(|arms| arms.best(*wear).is_none()) && !fallen.iter().any(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == *wear));
         // A planted region has something of its own.
         let own = Wear::ALL.into_iter().find(|wear| *kind == Dweller::Elder && region.planted.is_some() && wear.grows_with() == region.planted);
         let first = own.filter(&missing);
@@ -371,7 +388,7 @@ pub fn pick(
             continue;
         };
         // Whoever falls, or fills the bag on the way, leaves it there.
-        if vitals.is_down() || matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)) {
+        if vitals.is_down() || !fallen.gift.fits(&arms) {
             fallen.called_by = None;
             continue;
         }
@@ -395,19 +412,10 @@ pub fn pick(
                     arms.bag.push(gear);
                     !fallen.dropped
                 }
-                Gift::Wear(piece) => match arms.outfit.find(piece) {
-                    Find::New => true,
-                    // Put down, for whoever prefers it.
-                    Find::Swap(old) => {
-                        let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos());
-                        commands.spawn(Fallen::new(Gift::Wear(old), body.at + ahead));
-                        true
-                    }
-                    Find::Worse => {
-                        vitals.heal(SAVOUR);
-                        false
-                    }
-                },
+                Gift::Wear(piece) => {
+                    arms.receive(piece);
+                    !fallen.dropped
+                }
                 Gift::HeartSeed => !std::mem::replace(&mut arms.heart, true),
                 Gift::HeartFruit => {
                     let new = vitals.health_most < HEALTH_LIMIT;
@@ -461,7 +469,7 @@ mod tests {
         let gear = Gift::Gear(Luck::default().find(1.0));
         let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Piece::plain(Wear::SilkHat)), gear], open: false };
         let mut arms = Arms::hero();
-        arms.outfit.find(Piece::plain(Wear::SilkHat));
+        arms.receive(Piece::plain(Wear::SilkHat));
         chest.was_opened(&arms);
         assert_eq!((chest.open, chest.holds.as_slice()), (false, &[Gift::Seed(Seed::Ember)][..]));
         arms.found.toggle(Seed::Ember);

@@ -60,7 +60,9 @@ In order. Each step should be playable before the next one starts.
 - [x] One in each chest. Otherwise half of the weapons that would be left are clothes instead, half of those of a kind that is missing, so there are no more drops than before
 - [x] Every piece and every weapon found is different, and the boards compare them
 - [ ] Playtest each style (`cargo run -- --try armor` gives every piece and saves nothing), then settle the numbers
-- [ ] Balance again with a fresh save: armor makes the game easier, so enemies have to answer (several at once, answers to a repeated attack)
+- [x] Enemies that answer to armor: they call each other, strike in turns from several sides, and learn an attack that is repeated
+- [x] One bag for weapons and clothes, and anything in it can be dropped for a friend
+- [ ] Playtest the balance from nothing (`cargo run -- --try new`: the save is not touched)
 - [ ] Playtest
 
 ### 6. Endless world
@@ -71,7 +73,8 @@ In order. Each step should be playable before the next one starts.
 - [ ] Second biome: sea of clouds, with its own enemies, guardian and seeds
 - [ ] Enemies stronger with distance, and finds with higher numbers
 - [ ] Heart-trees as distant landmarks and fast travel
-- [ ] Map and compass
+- [ ] A compass strip at the top of the screen (heart-trees, friends, the last place of death), and a map on its own key that fills as one explores: regions with what is planted in them, friends, heart-trees to travel to. A small round minimap can be turned on in the settings, off at first, so that eyes stay on the landscape
+- [ ] Larger bags: the guardian of each new region gives one
 - [ ] Day, night and weather
 
 ### 7. Full loop
@@ -122,7 +125,7 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **Armor is made for a style, but anyone can wear any of it**, and mix the pieces. Each piece gives one thing and costs one thing, so none is simply the best. Without any, the hero wears a traveller's clothes, which do nothing. Clothes are changed anywhere 4 seconds after the last blow.
-- **No two finds are the same, and there is always a better one to look for.** A piece has a number for what it gives (`Wear::range`), its cost is always the same, and a rare one has a charm too: bramble, dew, wind, warmth or shell. Every weapon found has a temper with a number (swift, heavy, light or keen) besides its power, slots and trait. Rare things roll in the better half. The hero keeps one piece of each kind: a worse one only heals, a better one or one with another charm takes its place and the old one is put on the ground. With the endless world, far regions will give higher numbers. There is never a single best item, only the best for a build.
+- **No two finds are the same, and there is always a better one to look for.** A piece has a number for what it gives (`Wear::range`), its cost is always the same, and a rare one has a charm too: bramble, dew, wind, warmth or shell. Every weapon found has a temper with a number (swift, heavy, light or keen) besides its power, slots and trait. Rare things roll in the better half. With the endless world, far regions will give higher numbers. There is never a single best item, only the best for a build.
 
 | | Hat | Cloak | Boots |
 |---|---|---|---|
@@ -134,10 +137,11 @@ Decided on 2026-12-26 unless marked as open.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
-- **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. A weapon can be dropped: it stays on the ground until the game is closed, and any hero can take it. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
+- **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons and clothes can be dropped, even those that are worn: they stay on the ground until the game is closed, and any hero can take them. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
-- **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
+- **One bag** (`BAG` in `arms.rs`, 24 cells) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
+- **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
 
 Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian (not built yet). Each region planted makes its seed stronger for every hero, so the choice is part of a build: the same seed everywhere, or a mix. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
 

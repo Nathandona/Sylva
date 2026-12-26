@@ -3,7 +3,7 @@
 use crate::{
     Body, Gait, Intent, Place, Player,
     arms::{Arms, Attack, Weapon},
-    fight::{Fighter, POUNCE, Side, Vitals},
+    fight::{Fighter, POUNCE, Side, Struck, Vitals},
     movement::heading,
 };
 use bevy_ecs::prelude::*;
@@ -32,15 +32,29 @@ struct Ways {
     keeps: f32,
     waits: (f32, f32),
     strolls: bool,
+    /// Comes when another one calls, and leaps aside from what it has learnt.
+    answers: bool,
+    leaps: bool,
+    /// How many times in a row the same attack hurts it before it knows it.
+    learns: u8,
 }
+
+/// How far an enemy that sees someone is heard by the others.
+const CALLS: f32 = 9.0;
+/// How many may strike the same hero at once, and seconds between the start of two attacks: always
+/// enough to dodge one after the other.
+const TURNS: usize = 2;
+const BETWEEN: f32 = 0.45;
+/// Seconds without being hurt until an attack is forgotten.
+const FORGETS: f32 = 5.0;
 
 fn ways(kind: Dweller) -> Ways {
     match kind {
-        Dweller::Hollow => Ways { notices: 8.5, strikes: (0.0, 2.1), keeps: 2.9, waits: (0.6, 0.9), strolls: true },
-        Dweller::Thistle => Ways { notices: 11.0, strikes: (4.0, 10.5), keeps: 7.5, waits: (0.8, 1.1), strolls: false },
-        Dweller::Boulder => Ways { notices: 6.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: false },
-        Dweller::Elder => Ways { notices: 9.0, strikes: (0.0, 3.4), keeps: 4.2, waits: (0.5, 0.6), strolls: false },
-        Dweller::Stalker => Ways { notices: 9.0, strikes: (0.0, 2.3), keeps: 3.6, waits: (0.5, 0.7), strolls: true },
+        Dweller::Hollow => Ways { notices: 8.5, strikes: (0.0, 2.1), keeps: 2.9, waits: (0.6, 0.9), strolls: true, answers: true, leaps: true, learns: 4 },
+        Dweller::Thistle => Ways { notices: 11.0, strikes: (4.0, 10.5), keeps: 7.5, waits: (0.8, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
+        Dweller::Boulder => Ways { notices: 6.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: false, answers: true, leaps: false, learns: 4 },
+        Dweller::Elder => Ways { notices: 9.0, strikes: (0.0, 3.4), keeps: 4.2, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
+        Dweller::Stalker => Ways { notices: 9.0, strikes: (0.0, 2.3), keeps: 3.6, waits: (0.5, 0.7), strolls: true, answers: false, leaps: true, learns: 3 },
     }
 }
 
@@ -63,12 +77,23 @@ pub struct Brain {
     wait: f32,
     /// Seconds until it can use its great attack again.
     great: f32,
+    /// Whether it was last hurt by a heavy attack, how many times in a row by the same kind, and
+    /// how long ago.
+    hurt_by: (bool, u8, f32),
     dice: u32,
 }
 
 impl Brain {
     pub fn new(home: Vec3, dice: u32) -> Self {
-        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, great: 0.0, dice: dice | 1 }
+        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, great: 0.0, hurt_by: (false, 0, 0.0), dice: dice | 1 }
+    }
+
+    /// Hurt by an attack of this kind. Several seeds of the same cast count once.
+    fn suffer(&mut self, heavy: bool) {
+        self.hurt_by = match self.hurt_by {
+            (kind, times, ago) if kind == heavy => (heavy, times + (ago > 0.15 || times == 0) as u8, 0.0),
+            _ => (heavy, 1, 0.0),
+        };
     }
 
     /// The same throws in the same order every time, so a fight can be replayed.
@@ -107,25 +132,62 @@ pub fn settle(mut commands: Commands, place: Res<Place>) {
     }
 }
 
+/// What an attack counts as, for whoever learns from it. Blasts and pushes teach nothing.
+fn lesson(attack: Attack) -> Option<bool> {
+    match attack {
+        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Slash | Attack::BackSlash | Attack::CrossCut => Some(false),
+        Attack::Roots | Attack::Dash => Some(true),
+        _ => None,
+    }
+}
+
+#[allow(clippy::type_complexity)]
 pub fn think(
     time: Res<Time>,
-    heroes: Query<(&Body, &Vitals), (With<Player>, Without<Brain>)>,
-    mut foes: Query<(&Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
+    heroes: Query<(Entity, &Body, &Vitals, &Fighter), (With<Player>, Without<Brain>)>,
+    mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
+    mut news: MessageReader<Struck>,
 ) {
     let dt = time.delta_secs();
-    for (Foe(kind), mut brain, mut intent, body, fighter, mut vitals) in &mut foes {
+    for hit in news.read() {
+        if let (Some(heavy), Ok((_, _, mut brain, ..))) = (lesson(hit.attack), foes.get_mut(hit.victim)) {
+            brain.suffer(heavy);
+        }
+    }
+    let closest = |here: Vec3| {
+        heroes
+            .iter()
+            .filter(|(_, hero, alive, _)| !alive.is_down() && alive.arriving == 0.0 && (hero.at.y - here.y).abs() < 6.0)
+            .min_by(|a, b| a.1.at.xz().distance(here.xz()).total_cmp(&b.1.at.xz().distance(here.xz())))
+    };
+    // Who hunts whom, and where from.
+    let pack: Vec<(Entity, Entity, Vec2)> = foes
+        .iter()
+        .filter(|(_, _, brain, _, _, _, vitals)| brain.mood != Mood::Rest && !vitals.is_down())
+        .filter_map(|(foe, _, _, _, body, ..)| Some((foe, closest(body.at)?.0, body.at.xz())))
+        .collect();
+    // Blows on their way to each hero, and how long ago the last one began.
+    let mut turns: Vec<(Entity, f32)> = foes
+        .iter()
+        .filter(|(_, _, _, _, _, fighter, vitals)| fighter.swing.is_some_and(|attack| fighter.since < attack.blow().windup + attack.blow().strike) && !vitals.is_down())
+        .filter_map(|(_, _, _, _, body, fighter, _)| Some((closest(body.at)?.0, fighter.since)))
+        .collect();
+    let mut calls: Vec<Vec2> = Vec::new();
+
+    for (me, Foe(kind), mut brain, mut intent, body, fighter, mut vitals) in &mut foes {
         let ways = ways(*kind);
         brain.great -= dt;
+        brain.hurt_by.2 += dt;
+        if brain.hurt_by.2 > FORGETS {
+            brain.hurt_by.1 = 0;
+        }
         if vitals.is_down() {
             brain.mood = Mood::Rest;
             continue;
         }
         let here = body.at.xz();
-        let prey = heroes
-            .iter()
-            .filter(|(hero, alive)| !alive.is_down() && alive.arriving == 0.0 && (hero.at.y - body.at.y).abs() < 6.0)
-            .map(|(hero, _)| hero.at.xz())
-            .min_by(|a, b| a.distance(here).total_cmp(&b.distance(here)));
+        let hunted = closest(body.at);
+        let prey = hunted.map(|(_, hero, ..)| hero.at.xz());
         let gap = prey.map(|at| at - here);
         let far = gap.map_or(f32::MAX, Vec2::length);
         let ahead = gap.unwrap_or(Vec2::ZERO).normalize_or_zero();
@@ -137,11 +199,33 @@ pub fn think(
         if brain.mood != Mood::Rest && (far > GIVES_UP || strayed) {
             brain.mood = Mood::Rest;
         }
+        // It has seen this too often: it gets out of the way as the attack leaves, or strikes back
+        // without waiting. Whoever changes between light and heavy attacks never meets this.
+        let (heavy, times, _) = brain.hurt_by;
+        if brain.mood != Mood::Rest
+            && times >= ways.learns
+            && fighter.swing.is_none()
+            && fighter.flinch == 0.0
+            && let Some((.., hero)) = hunted
+            && let Some(attack) = hero.swing.filter(|attack| lesson(*attack) == Some(heavy) && hero.target == Some(me))
+            && (attack.is_swing() && attack != Attack::Dash || hero.since >= attack.blow().windup)
+            && (!ways.leaps || body.can_roll())
+        {
+            brain.hurt_by.1 = 0;
+            (brain.mood, brain.wait) = (Mood::Hunt, 1.5);
+            if ways.leaps {
+                brain.great = 0.0;
+                let way = if brain.roll() < 0.5 { 1.0 } else { -1.0 };
+                (intent.roll, intent.walk) = (true, ahead.perp() * way);
+                continue;
+            }
+        }
         match brain.mood {
             Mood::Rest => {
                 let hurt = vitals.calm < 1.0;
                 if !strayed && (far < ways.notices || (hurt && far < GIVES_UP)) {
                     brain.mood = Mood::Hunt;
+                    calls.push(here);
                     continue;
                 }
                 if !hurt && vitals.health < vitals.health_most {
@@ -176,21 +260,35 @@ pub fn think(
                         Attack::Claw if *kind == Dweller::Stalker => intent.attack = brain.roll() < RAKES,
                         _ => {}
                     }
-                } else if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
+                    continue;
+                }
+                // Others around the same hero wait for their turn, and come from another side.
+                let hero = hunted.map(|(hero, ..)| hero);
+                let mine = || turns.iter().filter(|(prey, _)| Some(*prey) == hero);
+                let waits = mine().count() >= TURNS || mine().any(|(_, since)| *since < BETWEEN);
+                let beside = |at: Vec2| (here - at).normalize_or(Vec2::X) * (1.0 - here.distance(at) / 3.5).max(0.0);
+                let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
+                let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;
+                if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
                     || *kind == Dweller::Stalker && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
                 {
                     intent.heavy = true;
+                    turns.extend(hero.map(|hero| (hero, 0.0)));
                 } else if far > ways.strikes.1 {
-                    intent.walk = ahead;
+                    intent.walk = (ahead + apart).normalize_or_zero();
                     intent.run = far > ways.strikes.1 + 1.9;
                 } else if far < ways.strikes.0 && brain.wait > 0.0 {
                     // Makes room first, but not for ever: cornered, it spits anyway.
                     brain.wait -= dt;
                     intent.walk = -ahead;
                     intent.run = true;
+                } else if waits {
+                    let away = (ways.keeps - far).clamp(-1.0, 1.0);
+                    intent.walk = (apart - ahead * away).clamp_length_max(1.0);
                 } else {
                     brain.wait = 1.5;
                     intent.attack = true;
+                    turns.extend(hero.map(|hero| (hero, 0.0)));
                 }
             }
             Mood::Circle(left) => {
@@ -205,13 +303,22 @@ pub fn think(
             }
         }
     }
+
+    // Those who were called do not call in turn, or the whole forest would come.
+    for at in calls {
+        for (_, Foe(kind), mut brain, _, body, _, vitals) in &mut foes {
+            if brain.mood == Mood::Rest && ways(*kind).answers && !vitals.is_down() && body.at.xz().distance(at) < CALLS {
+                brain.mood = Mood::Hunt;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{
         Body, Intent, Place, Player, SimPlugin,
-        arms::{Arms, Attack, Seed, Weapon},
+        arms::{Arms, Attack, Own, Seed, Weapon},
         fight::{Fighter, Side, Struck, Vitals},
         foe::{Brain, foe},
     };
@@ -629,6 +736,136 @@ mod tests {
         }
     }
 
+    /// Three hollows around a hero, who gets back all health at every tick.
+    fn pack() -> (App, Entity, Vec<Entity>) {
+        let (mut app, hero, first) = duel(5.0);
+        let at = app.world().get::<Body>(hero).unwrap().at;
+        let more = [Vec3::new(3.0, 0.0, -5.0), Vec3::new(-3.0, 0.0, -5.0)].map(|gap| app.world_mut().spawn(foe(Dweller::Hollow, at + gap, 11)).id());
+        (app, hero, vec![first, more[0], more[1]])
+    }
+
+    #[test]
+    fn a_pack_strikes_in_turns_and_from_all_sides() {
+        let (mut app, hero, foes) = pack();
+        let (mut starts, mut widest): (Vec<Vec<usize>>, f32) = (vec![Vec::new(); 3], 0.0);
+        for tick in 0..60 * 25 {
+            let mut vitals = app.world_mut().get_mut::<Vitals>(hero).unwrap();
+            vitals.health = vitals.health_most;
+            app.update();
+            let mut coming = 0;
+            for (foe, starts) in foes.iter().zip(&mut starts) {
+                let fighter = app.world().get::<Fighter>(*foe).unwrap();
+                let before_it_lands = fighter.swing.is_some_and(|attack| fighter.since < attack.blow().windup + attack.blow().strike);
+                coming += before_it_lands as usize;
+                if before_it_lands && fighter.since == 0.0 && starts.last().is_none_or(|last| tick - last > 5) {
+                    starts.push(tick);
+                }
+            }
+            assert!(coming <= super::TURNS, "{coming} at once");
+            let at = |who| app.world().get::<Body>(who).unwrap().at;
+            let ways: Vec<Vec3> = foes.iter().map(|foe| (at(*foe) - at(hero)).with_y(0.0).normalize()).collect();
+            widest = widest.max(ways[0].angle_between(ways[1]).max(ways[0].angle_between(ways[2])).max(ways[1].angle_between(ways[2])));
+        }
+        assert!(starts.iter().all(|starts| starts.len() >= 4), "everyone has a turn: {starts:?}");
+        let mut all = starts.concat();
+        all.sort_unstable();
+        assert!(all.windows(2).all(|two| two[1] - two[0] >= 25), "too close to each other: {all:?}");
+        assert!(widest > 1.6, "they stay side by side: {widest}");
+    }
+
+    #[test]
+    fn whoever_sees_someone_calls_those_around() {
+        let (mut app, hero, first) = duel(8.0);
+        let home = app.world().get::<Body>(first).unwrap().at;
+        // One close to the first, one close to that one only.
+        let more = [Vec3::new(2.0, 0.0, -5.0), Vec3::new(2.0, 0.0, -12.0)].map(|gap| app.world_mut().spawn(foe(Dweller::Thistle, home + gap, 11)).id());
+        (0..20).for_each(|_| app.update());
+        let hunts = |foe| app.world().get::<Brain>(foe).unwrap().mood != super::Mood::Rest;
+        assert_eq!((hunts(first), hunts(more[0]), hunts(more[1])), (true, true, false));
+        assert!(app.world().get::<Body>(hero).is_some());
+    }
+
+    /// How many of 24 bolts hurt a hollow that never strikes back, all light or with roots between.
+    #[test]
+    fn an_enemy_learns_what_is_repeated() {
+        let leaps = |mixed: bool| {
+            let (mut app, hero, foe) = duel(7.0);
+            let mut leaps = 0;
+            for cast in 0..12 {
+                let gap = app.world().get::<Body>(foe).unwrap().at - app.world().get::<Body>(hero).unwrap().at;
+                let ahead = Vec2::new(gap.x, gap.z).normalize_or_zero();
+                wish(&mut app, hero, |i| (i.attack, i.heavy, i.face) = (!mixed || cast % 3 != 2, mixed && cast % 3 == 2, Some(ahead)));
+                let mut rolled = false;
+                for _ in 0..70 {
+                    for who in [hero, foe] {
+                        let mut vitals = app.world_mut().get_mut::<Vitals>(who).unwrap();
+                        (vitals.health, vitals.stamina) = (vitals.health_most, 100.0);
+                    }
+                    // Kept at a distance: this is about bolts.
+                    let mut intent = app.world_mut().get_mut::<Intent>(foe).unwrap();
+                    intent.attack = false;
+                    app.update();
+                    rolled |= app.world().get::<Body>(foe).unwrap().roll > 0.0;
+                }
+                leaps += rolled as i32;
+            }
+            leaps
+        };
+        assert!(leaps(false) >= 1, "never learnt");
+        assert_eq!(leaps(true), 0, "leapt aside from someone who changes");
+    }
+
+    /// The same careful mage, against each half of the glade with everyone who lives there.
+    #[test]
+    fn a_careful_mage_can_beat_a_pack() {
+        for side in [-1.0f32, 1.0] {
+            let mut world = Clearing::new(7);
+            let lairs: Vec<_> = world.lairs.iter().copied().filter(|(kind, at)| at.x * side > 4.0 && at.z < -20.0 && *kind != Dweller::Elder).collect();
+            assert_eq!(lairs.len(), 3, "{lairs:?}");
+            world.lairs.clear();
+            let middle = lairs.iter().map(|(_, at)| *at).sum::<Vec3>() / 3.0;
+            let at = middle + Vec3::new(-side * 9.0, 0.0, 0.0);
+            let at = at.with_y(world.terrain.surface(at.x, at.z));
+            let mut app = App::new();
+            app.insert_resource(Place(world))
+                .add_plugins((TimePlugin, SimPlugin))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+            let hero = app.world_mut().spawn((Player(0), Arms::new(Weapon::Staff), Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
+            let foes: Vec<Entity> = lairs.iter().enumerate().map(|(i, (kind, home))| app.world_mut().spawn(foe(*kind, *home, 3 + i as u32 * 2)).id()).collect();
+            app.update();
+            let mut end = None;
+            for tick in 0..60 * 200 {
+                let here = app.world().get::<Body>(hero).unwrap().at;
+                let alive: Vec<Entity> = foes.iter().copied().filter(|foe| !vitals(&app, *foe).is_down()).collect();
+                if vitals(&app, hero).is_down() || alive.is_empty() {
+                    end = Some((alive.len(), tick / 60, lost(&app, hero)));
+                    break;
+                }
+                let gap = |foe: &Entity| { let gap = app.world().get::<Body>(*foe).unwrap().at - here; Vec2::new(gap.x, gap.z) };
+                let prey = alive.iter().min_by(|a, b| gap(a).length().total_cmp(&gap(b).length())).unwrap();
+                let ahead = gap(prey).normalize_or_zero();
+                let danger = alive.iter().find(|foe| {
+                    let fighter = app.world().get::<Fighter>(**foe).unwrap();
+                    fighter.swing.is_some_and(|a| (0.0..0.12).contains(&(a.blow().windup - fighter.since))) && gap(foe).length() < 9.0
+                });
+                let danger = danger.map(|foe| gap(foe).normalize_or_zero().perp());
+                let far = gap(prey).length();
+                wish(&mut app, hero, |intent| {
+                    intent.face = Some(ahead);
+                    intent.walk = danger.unwrap_or(if far < 5.0 { -ahead } else if far > 9.0 { ahead } else { Vec2::ZERO });
+                    intent.run = far < 4.0;
+                    intent.roll = danger.is_some();
+                    // Roots now and then, so that nobody gets used to bolts.
+                    intent.attack = danger.is_none() && tick % 20 == 0 && tick % 100 != 0;
+                    intent.heavy = danger.is_none() && tick % 100 == 0;
+                });
+                app.update();
+            }
+            println!("pack on side {side}: left, seconds, wounds: {end:?}");
+            assert!(end.is_some_and(|(left, ..)| left == 0), "side {side}: {end:?}");
+        }
+    }
+
     #[test]
     fn heart_fruits_give_health_up_to_a_limit() {
         use crate::loot::{Fallen, Gift, HEALTH_LIMIT};
@@ -757,7 +994,7 @@ mod tests {
         calm_down(&mut app, foe);
         app.world_mut().entity_mut(hero).insert(Arms::hero());
         let swap = |app: &mut App| {
-            wish(app, hero, |i| i.hold = Some(0));
+            wish(app, hero, |i| i.hold = Some(Own::Gear(0)));
             app.update();
             app.world().get::<Arms>(hero).unwrap().weapon()
         };
@@ -912,12 +1149,12 @@ mod tests {
         // waits at the root.
         let kind = arms.weapon();
         app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 0.0;
-        wish(&mut app, hero, |i| i.hold = Some(1));
+        wish(&mut app, hero, |i| i.hold = Some(Own::Gear(1)));
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at + Vec3::Z * 9.0;
         app.update();
         assert!(app.world().get::<Arms>(hero).unwrap().gear != found);
         app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 9.0;
-        wish(&mut app, hero, |i| i.hold = Some(1));
+        wish(&mut app, hero, |i| i.hold = Some(Own::Gear(1)));
         app.update();
         assert_eq!(app.world().get::<Arms>(hero).unwrap().gear == found, found.kind == kind);
 
@@ -934,13 +1171,23 @@ mod tests {
         (0..60).for_each(|_| app.update());
         assert_eq!(reach(&mut app), (1, BAG));
         // One put down makes room, and stays there for whoever wants it.
-        wish(&mut app, hero, |i| i.toss = Some(BAG - 1));
+        wish(&mut app, hero, |i| i.toss = Some(Own::Gear(BAG - 1)));
         (0..60).for_each(|_| app.update());
         assert_eq!(reach(&mut app), (1, BAG));
         (0..60 * 200).for_each(|_| app.update());
         assert_eq!(app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| fallen.dropped).count(), 1);
         app.world_mut().get_mut::<Arms>(hero).unwrap().bag.truncate(2);
         assert_eq!(reach(&mut app), (0, 3));
+        // Clothes too are put down, even those that are worn, and somebody else can have them.
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 9.0;
+        let hat = app.world().get::<Arms>(hero).unwrap().outfit.at(crate::wear::Spot::Hat).expect("the hat of the first chest");
+        let friend = app.world_mut().spawn((Player(1), Arms::hero(), Body::new(here), Fighter::new(Side::Heroes), Vitals::hero(here))).id();
+        wish(&mut app, hero, |i| i.toss = Some(Own::Worn(crate::wear::Spot::Hat)));
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Arms>(hero).unwrap().clothes().count(), 0);
+        wish(&mut app, friend, |i| i.reach_out = true);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Arms>(friend).unwrap().outfit.at(crate::wear::Spot::Hat), Some(hat));
     }
 
     #[test]

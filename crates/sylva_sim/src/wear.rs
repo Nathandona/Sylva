@@ -1,6 +1,6 @@
 //! Clothes. Each piece gives one thing and takes another, and anyone can wear any of them, so none
-//! is simply the best. The best one
-//! found of each kind stays, like a seed, and another one can always be better.
+//! is simply the best. Each piece that is
+//! found is a thing of its own: worn, kept in the bag beside the weapons, or put down for others.
 //!
 //! To add a piece: a `Wear`, its line in `Wear::spot`, its rule below, its words in `words.rs` and
 //! its shape in `clothes.rs` (client).
@@ -12,6 +12,10 @@ pub enum Spot {
     Hat,
     Cloak,
     Boots,
+}
+
+impl Spot {
+    pub const ALL: [Spot; 3] = [Spot::Hat, Spot::Cloak, Spot::Boots];
 }
 
 /// Silk is for those who cast, leather for those who roll, bark for those who stay.
@@ -91,16 +95,6 @@ impl Piece {
     }
 }
 
-/// What came of finding a piece.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Find {
-    New,
-    /// It took the place of this one, which was not better in every way.
-    Swap(Piece),
-    /// The one already owned is as good or better.
-    Worse,
-}
-
 impl Wear {
     pub const ALL: [Wear; 11] = [
         Wear::SilkHat, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::SilkCloak, Wear::LeatherCloak, Wear::BarkCloak, Wear::RimeCloak,
@@ -142,64 +136,37 @@ impl Wear {
     }
 }
 
-/// What someone has found to wear, and wears. Without anything, the clothes of a traveller, which
-/// neither help nor hinder.
+/// What someone wears. Without anything, the clothes of a traveller, which neither help nor hinder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outfit {
-    /// The best of each kind: finding another one never fills a bag.
-    found: [Option<Piece>; Wear::ALL.len()],
-    worn: [Option<Wear>; 3],
+    worn: [Option<Piece>; 3],
 }
 
 impl Outfit {
-    pub fn piece(&self, wear: Wear) -> Option<Piece> {
-        self.found[wear as usize]
-    }
-
-    pub fn has(&self, wear: Wear) -> bool {
-        self.piece(wear).is_some()
-    }
-
     pub fn at(&self, spot: Spot) -> Option<Piece> {
-        self.worn[spot as usize].and_then(|wear| self.piece(wear))
+        self.worn[spot as usize]
     }
 
     pub fn wears(&self, wear: Wear) -> bool {
-        self.worn[wear.spot() as usize] == Some(wear)
+        self.at(wear.spot()).is_some_and(|piece| piece.wear == wear)
     }
 
-    /// Takes a piece, unless the same one is owned already, as good or better. A new kind is put on
-    /// at once if nothing else is worn there.
-    pub fn find(&mut self, piece: Piece) -> Find {
-        match self.piece(piece.wear) {
-            Some(old) if old.beats(&piece) => Find::Worse,
-            old => {
-                self.found[piece.wear as usize] = Some(piece);
-                match old {
-                    Some(old) => Find::Swap(old),
-                    None => {
-                        self.worn[piece.wear.spot() as usize].get_or_insert(piece.wear);
-                        Find::New
-                    }
-                }
-            }
-        }
+    /// Puts a piece on. Gives back the one that was there.
+    pub fn put(&mut self, piece: Piece) -> Option<Piece> {
+        self.worn[piece.wear.spot() as usize].replace(piece)
     }
 
-    /// Puts on what was found, or takes it off.
-    pub fn change(&mut self, wear: Wear) {
-        if self.has(wear) {
-            self.worn[wear.spot() as usize] = (!self.wears(wear)).then_some(wear);
-        }
+    pub fn take(&mut self, spot: Spot) -> Option<Piece> {
+        self.worn[spot as usize].take()
     }
 
     pub fn charmed(&self, charm: Charm) -> bool {
-        [Spot::Hat, Spot::Cloak, Spot::Boots].into_iter().filter_map(|spot| self.at(spot)).any(|piece| piece.charm == Some(charm))
+        self.worn.iter().flatten().any(|piece| piece.charm == Some(charm))
     }
 
     /// How much a piece gives, as a share. Nothing if it is not worn.
     fn gain(&self, wear: Wear) -> f32 {
-        self.piece(wear).filter(|_| self.wears(wear)).map_or(0.0, |piece| piece.gain as f32 / 100.0)
+        self.at(wear.spot()).filter(|piece| piece.wear == wear).map_or(0.0, |piece| piece.gain as f32 / 100.0)
     }
 
     fn cost(&self, wear: Wear, share: f32) -> f32 {
@@ -272,27 +239,12 @@ mod tests {
     #[test]
     fn one_piece_in_each_place() {
         let mut outfit = Outfit::default();
-        outfit.change(Wear::SilkHat);
-        assert_eq!(outfit, Outfit::default(), "not found yet");
-        assert_eq!((outfit.find(Piece::plain(Wear::SilkHat)), outfit.find(Piece::plain(Wear::BarkHat))), (Find::New, Find::New));
-        assert!(outfit.wears(Wear::SilkHat), "what is found does not replace what is worn");
-        outfit.change(Wear::BarkHat);
-        assert!(outfit.wears(Wear::BarkHat) && !outfit.wears(Wear::SilkHat));
-        outfit.change(Wear::BarkHat);
-        assert_eq!(outfit.at(Spot::Hat), None);
-        Wear::ALL.into_iter().enumerate().for_each(|(i, wear)| assert_eq!(wear as usize, i));
-    }
-
-    #[test]
-    fn the_better_piece_stays() {
-        let (mut outfit, own) = (Outfit::default(), Piece { gain: 40, ..Piece::plain(Wear::SilkHat) });
-        outfit.find(own);
-        assert_eq!(outfit.find(Piece { gain: 39, ..own }), Find::Worse);
-        assert_eq!(outfit.find(own), Find::Worse);
-        // Weaker, but with a charm: both can be wanted, so none is lost.
-        let charmed = Piece { gain: 35, charm: Some(Charm::Wind), ..own };
-        assert_eq!((outfit.find(charmed), outfit.find(own)), (Find::Swap(own), Find::Swap(charmed)));
-        assert!(outfit.wears(Wear::SilkHat));
+        let [silk, bark, boots] = [Wear::SilkHat, Wear::BarkHat, Wear::SilkBoots].map(Piece::plain);
+        assert_eq!((outfit.put(silk), outfit.put(boots), outfit.put(bark)), (None, None, Some(silk)));
+        assert!(outfit.wears(Wear::BarkHat) && !outfit.wears(Wear::SilkHat) && outfit.wears(Wear::SilkBoots));
+        assert_eq!((outfit.take(Spot::Hat), outfit.take(Spot::Hat)), (Some(bark), None));
+        // The other places keep what they have.
+        assert_eq!(outfit.at(Spot::Boots), Some(boots));
     }
 
     use crate::{
@@ -319,7 +271,7 @@ mod tests {
             .add_plugins((TimePlugin, SimPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
         let mut arms = Arms::new(Weapon::Staff);
-        clothes.iter().for_each(|wear| { arms.outfit.find(Piece::plain(*wear)); });
+        clothes.iter().for_each(|wear| { arms.outfit.put(Piece::plain(*wear)); });
         let hero = app.world_mut().spawn((Player(0), arms, Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
         let foe = app.world_mut().spawn(foe(Dweller::Hollow, home, 3)).remove::<Brain>().id();
         app.update();
@@ -359,7 +311,7 @@ mod tests {
     fn charms_answer_blows() {
         let strike = |charm: Option<Charm>, deadly: bool| {
             let (mut app, hero, foe) = scene(&[]);
-            app.world_mut().get_mut::<Arms>(hero).unwrap().outfit.find(Piece { charm, ..Piece::plain(Wear::LeatherCloak) });
+            app.world_mut().get_mut::<Arms>(hero).unwrap().outfit.put(Piece { charm, ..Piece::plain(Wear::LeatherCloak) });
             app.world_mut().get_mut::<Vitals>(hero).unwrap().stamina = 10.0;
             let hit = |by, victim| Struck { by, victim, at: Vec3::ZERO, towards: Vec2::Y, attack: Attack::Claw, seeds: Default::default(), deadly, behind: false };
             app.world_mut().write_message(if deadly { hit(hero, foe) } else { hit(foe, hero) });
@@ -369,7 +321,7 @@ mod tests {
         assert!(strike(None, false).1 == 0.0 && strike(Some(Charm::Bramble), false).1 > 0.0);
         assert!(strike(None, true).0 < 20.0 && strike(Some(Charm::Dew), true).0 > 10.0 + DEW - 1.0);
         let mut outfit = Outfit::default();
-        outfit.find(Piece { charm: Some(Charm::Shell), ..Piece::plain(Wear::LeatherHat) });
+        outfit.put(Piece { charm: Some(Charm::Shell), ..Piece::plain(Wear::LeatherHat) });
         assert_eq!((outfit.feels(true, false), outfit.feels(false, false)), (SHELL, 1.0));
     }
 

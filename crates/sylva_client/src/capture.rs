@@ -26,7 +26,7 @@ use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_worldgen::Dweller;
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, BAG, Gear, Knack, Rank, Seed, Temper, Weapon},
+    arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift, Luck},
@@ -141,7 +141,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes"];
 
 fn act(
     mut commands: Commands,
@@ -184,9 +184,9 @@ fn act(
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
                 "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
-                "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => {
+                "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => {
                     let kind = match *name {
-                        "claw" => Dweller::Hollow,
+                        "claw" | "aside" => Dweller::Hollow,
                         "spit" => Dweller::Thistle,
                         "greatclaw" | "quake" => Dweller::Elder,
                         "pounce" | "rake" => Dweller::Stalker,
@@ -269,6 +269,11 @@ fn act(
     } else if since < 8 {
         intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
     }
+    if *name == "aside" && since == warm - 1 {
+        for (foe, ..) in &foes {
+            commands.entity(foe).insert(Intent { roll: true, walk: Vec2::X, ..default() });
+        }
+    }
     intent.look = Some(Vec2::NEG_Y);
     if name.starts_with("plant") && since == warm {
         arms.heart = true;
@@ -281,12 +286,12 @@ fn act(
         arms.bag.push(Gear { rank: Rank::Fine, power: 14, ..Gear::worn(Weapon::Staff) });
     }
     if *name == "drop" && since == warm {
-        intent.toss = Some(arms.bag.len() - 1);
+        intent.toss = Some(Own::Gear(arms.bag.len() - 1));
     }
     intent.reach_out |= *name == "drop" && since == warm + 120;
     intent.reach_out |= *name == "gift" && since == warm + 142;
     if *name == "swap" && since == warm {
-        intent.hold = Some(0);
+        intent.hold = Some(Own::Gear(0));
     }
     // Charged for the leap, not for the dash, which goes on with cuts in the back.
     intent.heavy |= matches!(*name, "dash" | "leap" | "emberdash") && since == warm;
@@ -320,7 +325,7 @@ fn act(
     let every = match *name {
         "roll" | "jump" | "combo" | "push" | "dash" | "swap" | "emberdash" => 4,
         "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" => 6,
-        "claw" | "spit" | "pounce" | "rake" => 6,
+        "claw" | "aside" | "spit" | "pounce" | "rake" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
         "kill" => 8,
@@ -410,12 +415,11 @@ fn run(
     }
     if frame == 0 {
         menu.page = match view.name {
-            "12-weapon" | "13-seed" => Some(Page::Bag),
+            "12-weapon" | "13-seed" | "16-clothes" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
-            "16-clothes" => Some(Page::Clothes),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
@@ -429,10 +433,11 @@ fn run(
             _ => &[],
         };
         arms.outfit = Outfit::default();
+        arms.folded.clear();
         // Seen from behind, rare ones. On the board, some of each.
         let mut luck = Luck::new(12);
         let rare = if view.name.ends_with("-back") { 1.0 } else if view.name == "16-clothes" { 0.5 } else { 0.0 };
-        worn.iter().for_each(|wear| { arms.outfit.find(luck.sew(*wear, rare)); });
+        worn.iter().for_each(|wear| { arms.receive(luck.sew(*wear, rare)); });
         let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring), temper: Some((Temper::Heavy, 27)) };
         match view.name {
             // A bag with something in it, and all seeds but one.
@@ -440,23 +445,25 @@ fn run(
                 let mut luck = Luck::new(3);
                 arms.gear = Gear { rank: Rank::Fine, power: 12, slots: 2, temper: Some((Temper::Swift, 9)), ..Gear::worn(Weapon::Staff) };
                 arms.bag = vec![rare];
-                arms.bag.extend((3..BAG).map(|_| luck.find(0.3)));
+                arms.bag.extend((3..10).map(|_| luck.find(0.3)));
                 Seed::ALL.into_iter().filter(|seed| *seed != Seed::Bloom && !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
                 for seed in [Seed::Frost, Seed::Ember] {
                     if !arms.seeds.has(seed) {
                         arms.plant(seed);
                     }
                 }
-                menu.focus = 6;
+                menu.focus = 9;
                 menu.fresh = arms.bag[3..].to_vec();
             }
             "16-clothes" => {
-                menu.focus = 3;
-                menu.fresh_clothes = vec![Wear::LotusHat, Wear::SilkBoots];
+                arms.bag.truncate(1);
+                arms.bag[0].kind = Weapon::Daggers;
+                menu.focus = 9;
+                menu.fresh_clothes = arms.folded[3..].to_vec();
             }
             "17-notice-wear" => notices.0 = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
-            "13-seed" => menu.focus = 5,
-            "13-tree" => menu.focus = 6,
+            "13-seed" => menu.focus = 8,
+            "13-tree" => menu.focus = 9,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
             "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
             "17-notice" => notices.0 = [Notice::Seed(Seed::Ember)].into(),

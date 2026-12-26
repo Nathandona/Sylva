@@ -43,8 +43,11 @@ const TIPS: [Tip; COUNT] = [
     Tip { pieces: &[Key(Do::Roll), Word("to roll: nothing can hurt you while you do")], foe: true },
     Tip { pieces: &[Key(Do::Lock), Word("to keep your eyes on an enemy")], foe: true },
     Tip { pieces: &[Key(Do::Bag), Word("for your bag,"), Fixed("Esc"), Word("to pause")], foe: false },
+    Tip { pieces: &[Word("Enemies learn: change between"), Fixed("Left click"), Word("and"), Fixed("Right click")], foe: true },
 ];
-pub const COUNT: usize = 6;
+pub const COUNT: usize = 7;
+/// The one about the bag, which is learnt with the game stopped.
+const OF_BAG: usize = 5;
 
 /// How close an enemy has to be, in metres.
 const CLOSE: f32 = 15.0;
@@ -152,9 +155,11 @@ fn show(
         2 => [(mouse.pressed(MouseButton::Left) || held(Do::Light), 0.01), (mouse.pressed(MouseButton::Right) || held(Do::Heavy), 0.3)],
         3 => [(held(Do::Roll), 0.01), (true, 0.0)],
         4 => [(held(Do::Lock) || mouse.pressed(MouseButton::Middle), 0.01), (true, 0.0)],
-        _ => [(menu.page == Some(Page::Bag), 0.01), (true, 0.0)],
+        OF_BAG => [(menu.page == Some(Page::Bag), 0.01), (true, 0.0)],
+        // Nothing to try: it stays for as long as it takes to read.
+        _ => [(up, 6.0), (true, 0.0)],
     };
-    if step < COUNT && (playing || step == COUNT - 1) {
+    if step < COUNT && (playing || step == OF_BAG) {
         for (did, (now, _)) in board.did.iter_mut().zip(done) {
             *did += if now { dt } else { 0.0 };
         }

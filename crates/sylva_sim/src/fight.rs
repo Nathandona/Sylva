@@ -28,6 +28,8 @@ const STUNNED: f32 = 1.8;
 const MERCY: f32 = 0.6;
 /// Share of a roll during which nothing touches the hero.
 const DODGE: f32 = 0.65;
+/// How far an enemy leaps aside, compared to the roll of a hero.
+const ASIDE: f32 = 0.6;
 /// A press made this early still counts.
 const EARLY: f32 = 0.25;
 const TIRED: f32 = 5.0;
@@ -391,7 +393,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
         (fighter.wears, vitals.drinks) = (wears, wears.drinks());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace(), wears.rolls(), wears.wears(Wear::BarkBoots));
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace(), if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
         vitals.calm += dt;

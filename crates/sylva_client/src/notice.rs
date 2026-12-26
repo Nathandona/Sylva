@@ -83,7 +83,7 @@ fn listen(
             }
             Gift::HeartFruit => Notice::Fruit,
             Gift::Wear(piece) => {
-                menu.fresh_clothes.push(piece.wear);
+                menu.fresh_clothes.push(piece);
                 Notice::Wear(piece)
             }
             Gift::HeartSeed => Notice::HeartSeed,
@@ -100,13 +100,13 @@ fn listen(
             *grown = None;
         }
     }
-    // Reached for a weapon there is no room for.
+    // Reached for something there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.0.contains(&Notice::Full) {
         return;
     }
     if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter())
-        && fallen.get(gift).is_ok_and(|(_, fallen)| matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)))
+        && fallen.get(gift).is_ok_and(|(_, fallen)| !fallen.gift.fits(arms))
     {
         notices.0.push_back(Notice::Full);
     }
@@ -142,7 +142,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Wear(piece) => {
             let wear = piece.wear;
             out.add(-WIDE / 2.0 + 38.0, 0.0, 20.0, What::Wear(piece, 42.0));
-            let help = if arms.outfit.wears(wear) { format!("You wear {}.", words::it(wear)) } else { format!("{bag}, then Clothes.") };
+            let help = if arms.outfit.at(wear.spot()) == Some(piece) { format!("You wear {}.", words::it(wear)) } else { format!("{bag} to put {} on.", words::it(wear)) };
             let [gives, costs] = words::trade(&piece);
             // The charm is what is new about it: the cost is in the bag.
             let text = piece.charm.map_or(format!("{gives} {costs}"), |charm| format!("{gives} {}", words::charm(charm)));
@@ -159,7 +159,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
-            ("No room left".into(), "Drop a weapon of this kind to take this one.".into(), format!("{bag} opens your bag."))
+            ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
         }
     };
     out.text(x, top, 1.0, Mat::Ink, title);
