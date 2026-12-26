@@ -2,7 +2,7 @@
 //! window, then measures the frame rate. Used to check the look after a change.
 
 use crate::{
-    camera::{Lock, Orbit},
+    camera::{AWAY, Lock, Orbit},
     menu::{Menu, Page},
     notice::{Notice, Notices},
     settings::Settings,
@@ -47,8 +47,8 @@ struct View {
 }
 
 const VIEWS: &[View] = &[
-    View { name: "1-spawn", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: 6.2, walk: Vec2::new(0.0, -1.0) },
+    View { name: "1-spawn", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: AWAY, walk: Vec2::new(0.0, -1.0) },
     View { name: "3-heart-tree", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: 0.22, distance: 5.0, walk: Vec2::new(0.0, -0.6) },
     View { name: "4-face", at: Vec2::new(0.0, -4.0), yaw: 2.7, pitch: -0.12, distance: 3.2, walk: Vec2::new(0.0, 0.0) },
     View { name: "5-fight", at: Vec2::new(7.7, -6.0), yaw: 0.35, pitch: -0.12, distance: 4.4, walk: Vec2::ZERO },
@@ -58,13 +58,13 @@ const VIEWS: &[View] = &[
     View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
     View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
     View { name: "11-chest", at: Vec2::new(-0.3, 1.5), yaw: 0.5, pitch: -0.3, distance: 3.2, walk: Vec2::ZERO },
-    View { name: "12-weapon", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "13-seed", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "13-tree", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
-    View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "12-weapon", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "13-seed", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "13-tree", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     // The same as the ninth: the frames that are counted have the elder in them.
     View { name: "18-notice-gear", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
 ];

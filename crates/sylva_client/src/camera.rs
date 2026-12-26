@@ -24,6 +24,11 @@ impl Plugin for CameraPlugin {
     }
 }
 
+/// Metres between the camera and the hero, until the player turns the wheel. Far enough that a
+/// full screen does not feel too close.
+pub const AWAY: f32 = 7.8;
+pub const AWAY_RANGE: (f32, f32) = (2.5, 13.0);
+
 #[derive(Resource)]
 pub struct Orbit {
     pub yaw: f32,
@@ -43,11 +48,12 @@ pub struct Lock(pub Option<Entity>);
 
 impl Default for Orbit {
     fn default() -> Self {
-        Self { yaw: 0.12, pitch: -0.12, distance: 6.2, untouched: 0.0, shake: 0.0, aside: 0.0 }
+        Self { yaw: 0.12, pitch: -0.12, distance: AWAY, untouched: 0.0, shake: 0.0, aside: 0.0 }
     }
 }
 
-fn spawn(mut commands: Commands) {
+fn spawn(mut commands: Commands, settings: Res<Settings>, mut orbit: ResMut<Orbit>) {
+    orbit.distance = settings.away;
     commands.spawn((
         Camera3d::default(),
         // The palette is chosen by eye, so colours reach the screen untouched.
@@ -132,7 +138,7 @@ fn look_around(
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     lock: Res<Lock>,
     bodies: Query<(&Body, Option<&Player>)>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     mut orbit: ResMut<Orbit>,
 ) {
     let dt = time.delta_secs();
@@ -159,7 +165,10 @@ fn look_around(
     }
     orbit.yaw += turn.x;
     orbit.pitch = (orbit.pitch + turn.y).clamp(-1.2, 0.6);
-    orbit.distance = (orbit.distance * (1.0 - scroll.delta.y.clamp(-3.0, 3.0) * 0.08)).clamp(2.5, 13.0);
+    if scroll.delta.y != 0.0 {
+        orbit.distance = (orbit.distance * (1.0 - scroll.delta.y.clamp(-3.0, 3.0) * 0.08)).clamp(AWAY_RANGE.0, AWAY_RANGE.1);
+        settings.away = orbit.distance;
+    }
 }
 
 /// The local player only writes an intent, in world space. The simulation does the rest.

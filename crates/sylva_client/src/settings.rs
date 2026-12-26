@@ -1,6 +1,7 @@
 //! What the player prefers: keys, mouse, and how much the machine has to draw. Kept in a small
 //! text file beside the save.
 
+use crate::camera::{AWAY, AWAY_RANGE};
 use crate::{letters, save, tips};
 use bevy::{
     input::keyboard::{Key, KeyboardInput},
@@ -99,6 +100,8 @@ const KEYS: &[KeyCode] = {
 pub struct Settings {
     /// 1 is the usual speed.
     pub mouse: f32,
+    /// How far the camera stands, as last left with the wheel.
+    pub away: f32,
     pub flip: bool,
     pub shake: bool,
     pub shadows: bool,
@@ -114,13 +117,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, taught: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, taught: 0, keys: Vec::new() }
     }
 }
 
 impl Settings {
     fn checked(mut self) -> Self {
         self.mouse = if self.mouse.is_finite() { self.mouse.clamp(0.2, 3.0) } else { 1.0 };
+        self.away = if self.away.is_finite() { self.away.clamp(AWAY_RANGE.0, AWAY_RANGE.1) } else { AWAY };
         self.keys.retain(|(_, name)| named(name).is_some());
         self
     }

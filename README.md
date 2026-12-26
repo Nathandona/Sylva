@@ -38,7 +38,7 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 | Pause and settings | Esc |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
-| Zoom | Mouse wheel |
+| Move the camera closer or further (it is remembered) | Mouse wheel |
 
 Every key can be changed in the settings.
 
