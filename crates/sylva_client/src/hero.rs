@@ -1,9 +1,13 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
-use sylva_sim::{Body, Player, SimSystems, movement::ROLL_TIME};
+use sylva_sim::{
+    Body, Player, SimSystems,
+    fight::{Attack, FLINCH, Fighter, Side, Vitals},
+    movement::ROLL_TIME,
+};
 
 pub struct HeroPlugin;
 
@@ -36,6 +40,64 @@ pub struct Hero {
     pub tuck: f32,
     /// Where the cloak is sewn on, from the feet, in metres.
     pub shoulders: Transform,
+    /// How the staff is held in an attack, how much of it shows, and what it was when the attack began.
+    stance: Stance,
+    armed: f32,
+    came_from: (Stance, f32),
+    since: f32,
+}
+
+/// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
+#[derive(Clone, Copy, Default)]
+struct Stance {
+    /// Where the right hand reaches.
+    hand: Vec3,
+    /// Where the staff points: around the body (0 ahead, positive to the left), and up.
+    around: f32,
+    up: f32,
+    twist: f32,
+    /// Forwards when negative.
+    lean: f32,
+    /// How low, and how far apart the legs are.
+    low: f32,
+}
+
+impl Stance {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            hand: self.hand.lerp(to.hand, t),
+            around: mix(self.around, to.around),
+            up: mix(self.up, to.up),
+            twist: mix(self.twist, to.twist),
+            lean: mix(self.lean, to.lean),
+            low: mix(self.low, to.low),
+        }
+    }
+
+    /// Drawn back, then at the end of the blow.
+    fn of(attack: Attack) -> [Self; 2] {
+        let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low };
+        match attack {
+            Attack::Sweep => [
+                stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
+                stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
+            ],
+            Attack::Backhand => [
+                stance([-5.0, 17.0, -7.0], 2.1, 0.25, 0.85, -0.05, 0.3),
+                stance([12.0, 15.0, -5.0], -1.7, 0.0, -0.65, -0.18, 0.45),
+            ],
+            // The staff goes up beside the hat, not through it.
+            Attack::Overhead => [
+                stance([11.0, 27.0, -1.0], 0.6, 2.2, -0.45, 0.14, 0.15),
+                stance([2.0, 12.0, -10.0], 0.1, -0.35, 0.4, -0.45, 0.65),
+            ],
+            Attack::Slam | Attack::Claw => [
+                stance([11.0, 28.0, 2.0], 0.7, 2.6, -0.75, 0.24, 0.5),
+                stance([1.0, 9.0, -10.0], 0.05, -0.5, 0.5, -0.65, 0.95),
+            ],
+        }
+    }
 }
 
 #[derive(Component, Clone, Copy)]
@@ -75,7 +137,10 @@ fn spawn(
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0 },
+            Fighter::new(Side::Heroes),
+            Vitals::hero(at),
+            Edge::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ))
@@ -116,6 +181,12 @@ struct Motion {
     crouch: f32,
     /// 1 when curled into a ball.
     tuck: f32,
+    /// Way of walking compared to where the body looks: right, and ahead.
+    way: Vec2,
+    stance: Stance,
+    armed: f32,
+    /// 1 when just wounded.
+    flinch: f32,
 }
 
 fn joint(at: Vec3, rotation: Quat) -> Transform {
@@ -136,6 +207,9 @@ fn pose(m: &Motion) -> Pose {
     let (sin, cos) = m.stride.sin_cos();
     let step = m.moving * grounded * (1.0 - m.tuck);
     let breath = (m.time * 1.8).sin();
+    // The legs stop walking to hold a blow.
+    let step = step * (1.0 - m.armed * 0.85);
+    let low = m.stance.low * m.armed * grounded;
 
     // Angle of a thigh, forward, and how much its knee is bent.
     let leg = |side: f32| {
@@ -144,6 +218,8 @@ fn pose(m: &Motion) -> Pose {
             // The knee leads when the foot is lifted on its way forward.
             + cos.max(0.0) * mix(0.25, 0.6) * step
             // Running, a jump is a long stride. On the spot, both knees come up.
+            // In a blow the left foot goes ahead and the right one stays behind.
+            + low * (0.45 - side * 0.5)
             + m.moving * side * (up * 0.6 + top * 0.85 + down * 0.35)
             + (1.0 - m.moving) * (up * -0.1 + top * 0.9 + down * 0.3)
             + m.crouch * 0.75
@@ -153,6 +229,7 @@ fn pose(m: &Motion) -> Pose {
             + top * (1.0 - side * 0.35 * m.moving)
             + down * 0.35
             + m.crouch * 1.4
+            + low * 0.7
             + m.tuck * 2.2;
         (swing, knee)
     };
@@ -165,41 +242,53 @@ fn pose(m: &Motion) -> Pose {
 
     // Everything above the hips leans and turns together.
     let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 - top * 0.12 + down * 0.1;
-    let twist = Quat::from_rotation_y(sin * mix(0.08, 0.16) * step);
+    let lean = lean * (1.0 - m.armed) * (0.4 + 0.6 * m.way.y) + m.stance.lean * m.armed + m.flinch * 0.4;
+    let twist = Quat::from_rotation_y(sin * mix(0.08, 0.16) * step + m.stance.twist * m.armed - m.flinch * 0.35);
     let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
     // Curling up shortens the back.
     let curl = 1.0 - m.tuck * 0.35;
     let upper = joint(hips, tilt * Quat::from_rotation_x(lean) * twist);
     let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, (y - HIPS) * curl, z));
 
+    // Facing an enemy, the hero also walks sideways and backwards: legs swing the way they go.
+    let ahead = 1.0 + (m.way.y.abs() - 1.0) * step * 0.7;
+    let sideways = |i: usize| Quat::from_rotation_z(sin * (1.0 - 2.0 * i as f32) * 0.34 * m.way.x * step);
     let thighs = [0, 1].map(|i| {
         let side = i as f32 * 2.0 - 1.0;
-        joint(hips + Vec3::new(1.9 * side, 0.4, m.tuck * -2.6), Quat::from_rotation_x(legs[i].0))
+        joint(hips + Vec3::new(1.9 * side, 0.4, m.tuck * -2.6), sideways(i) * Quat::from_rotation_x(legs[i].0 * ahead))
     });
     let shins = [0, 1].map(|i| {
-        joint(thighs[i].transform_point(Vec3::NEG_Y * THIGH), Quat::from_rotation_x(legs[i].0 - legs[i].1))
+        joint(thighs[i].transform_point(Vec3::NEG_Y * THIGH), sideways(i) * Quat::from_rotation_x(legs[i].0 * ahead - legs[i].1))
     });
 
     // Free arm: against the leg of its side. It lifts for balance in the air.
     let left_swing = sin * -mix(0.55, 1.0) * step + mix(0.0, 0.25) * step + m.tuck * 1.7;
     let left_out = -0.16 - breath * 0.015 - (up * 0.3 + top * 0.8 + down * 1.5) * (1.0 - m.tuck);
-    let left = joint(
-        above(-5.0, SHOULDERS, 0.0),
-        upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing),
-    );
 
     // Staff arm: out to the side, so that the staff always passes clear of the hat.
     let reach = Vec3::new(0.62, -0.62, -0.48)
         .lerp(Vec3::new(0.42, -0.9, -0.1), m.running * m.moving)
         .lerp(Vec3::new(0.25, -0.5, -0.8), m.tuck)
         + Vec3::new(0.0, top * 0.25 + down * 0.55, sin * mix(0.16, 0.3) * step);
-    let right = joint(above(5.0, SHOULDERS, 0.0), upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize()));
+    let shoulder = above(5.0, SHOULDERS, 0.0);
+    let swung = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.hand - shoulder).normalize_or(Vec3::NEG_Y));
+    let right = upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize());
+    let right = joint(shoulder, right.slerp(swung, m.armed));
     let hand = right.transform_point(Vec3::new(0.0, -9.0, 0.0));
     let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
     let carried = Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(-1.2 + sin * 0.12 * step);
     // Curled up, the staff lies along the axis of the roll, so it never hits the ground.
     let across = Quat::from_rotation_z(1.5);
     let held = upright.slerp(carried, (m.running * m.moving).max(m.air * 0.5)).slerp(across, m.tuck);
+    let aimed = Quat::from_rotation_y(m.stance.around) * Quat::from_rotation_x(m.stance.up - PI / 2.0);
+    let held = held.slerp(aimed, m.armed);
+
+    // The other hand helps to hold the staff in a blow.
+    let shoulder = above(-5.0, SHOULDERS, 0.0);
+    let loose = upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing);
+    let grip = hand + held * Vec3::NEG_Y * 4.0 - shoulder;
+    let holding = Quat::from_rotation_arc(Vec3::NEG_Y, grip.normalize_or(Vec3::NEG_Y));
+    let left = joint(shoulder, loose.slerp(holding, m.armed * 0.9));
 
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
@@ -224,7 +313,7 @@ fn lowest(pose: &Pose, turn: Quat) -> f32 {
     feet.chain(back).chain(hat).map(|p| (turn * p).y).fold(f32::MAX, f32::min)
 }
 
-fn ramp(from: f32, to: f32, x: f32) -> f32 {
+pub fn ramp(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -237,15 +326,43 @@ fn turned_over(t: f32) -> f32 {
     even.clamp(0.0, 1.0)
 }
 
+/// Draws the staff back, strikes, then lets go. The simulation keeps the time.
+fn take_stance(hero: &mut Hero, fighter: &Fighter, ease: f32) {
+    let Some(attack) = fighter.swing else {
+        hero.armed -= hero.armed * ease;
+        hero.since = f32::MAX;
+        return;
+    };
+    let [ready, through] = Stance::of(attack);
+    if fighter.since < hero.since {
+        let stance = if hero.armed < 0.15 { ready } else { hero.stance };
+        hero.came_from = (stance, hero.armed);
+    }
+    hero.since = fighter.since;
+    let blow = attack.blow();
+    let (from, armed) = hero.came_from;
+    let since = fighter.since;
+    if since < blow.windup {
+        let t = 1.0 - (1.0 - since / blow.windup).powi(3);
+        hero.stance = from.lerp(ready, t);
+        hero.armed = armed + (1.0 - armed) * t;
+    } else {
+        let t = ((since - blow.windup) / blow.strike).min(1.0);
+        hero.stance = ready.lerp(through, 1.0 - (1.0 - t).powi(2));
+        let after = (since - blow.windup - blow.strike) / blow.recover;
+        hero.armed = 1.0 - ramp(0.45, 1.0, after);
+    }
+}
+
 fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &Children)>,
+    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Children)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Hero>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, mut hero, mut root, children) in &mut heroes {
+    for (body, mut hero, mut root, mut edge, fighter, vitals, children) in &mut heroes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - hero.feet.y;
         // Voxel steps are smoothed, so they shake neither the hero nor the camera.
@@ -257,7 +374,11 @@ fn animate(
         let speed = body.velocity.xz().length();
         hero.pace += (speed - hero.pace) * ease(12.0);
         // Steps per second grow less than speed does: running also takes longer steps.
-        hero.stride = (hero.stride + (hero.pace * 0.43).min(0.95 + hero.pace * 0.21) * TAU * dt) % TAU;
+        let flat = body.velocity.xz();
+        let forward = body.forward();
+        let way = if speed > 0.3 { Vec2::new(flat.dot(Vec2::new(-forward.y, forward.x)), flat.dot(forward)) / speed } else { Vec2::Y };
+        let backwards = if way.y < -0.3 { -1.0 } else { 1.0 };
+        hero.stride = (hero.stride + backwards * (hero.pace * 0.43).min(0.95 + hero.pace * 0.21) * TAU * dt).rem_euclid(TAU);
         if hero.air > 0.8 {
             // Land on the leg that is in front.
             hero.stride = 0.75 * TAU;
@@ -282,6 +403,11 @@ fn animate(
         if rolled > 0.6 {
             hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
+        take_stance(&mut hero, fighter, ease(9.0));
+        let fallen = vitals.down;
+        if vitals.is_down() {
+            hero.crouch = ramp(0.0, 0.3, fallen) * 0.9;
+        }
         let pose = pose(&Motion {
             time: time.elapsed_secs(),
             stride: hero.stride,
@@ -292,6 +418,10 @@ fn animate(
             rising: hero.rising,
             crouch: hero.crouch,
             tuck,
+            way,
+            stance: hero.stance,
+            armed: hero.armed,
+            flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch),
         });
 
         hero.tuck = tuck;
@@ -309,6 +439,15 @@ fn animate(
             root.translation += (along - Vec3::Y * lowest(&pose, turn)) * UNIT;
             root.rotation *= turn;
         }
+        if vitals.is_down() {
+            // The knees give way, then the hero falls on their back.
+            let t = ramp(0.15, 0.8, fallen);
+            root.rotation *= Quat::from_rotation_x(t * t * 1.45);
+            root.translation.y += t * 4.5 * UNIT;
+        }
+        edge.at = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 20.0) * UNIT);
+        edge.inner = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 14.0) * UNIT);
+        edge.cuts = fighter.striking();
 
         for child in children.iter() {
             let Ok((limb, mut drawn)) = limbs.get_mut(child) else { continue };

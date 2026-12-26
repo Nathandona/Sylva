@@ -18,6 +18,12 @@ Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, rou
 ## The wanderer
 A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to the nose, eyes in the shadow of a hat of bark plates and leaves, a staff that grew around a glowing seed. A living sapling, bent by the wind, grows from the hat. The sapling is the game's emblem.
 
+## The hollow
+The first enemy: a dead stump that walks on its roots, with arms too long for it. Its mask is pale wood with one cinnabar stroke, and an ember burns where its heart was. The ember swells before it strikes: that is the warning, so nothing else may do the same.
+
+## Bars and marks
+Made of voxels like the rest, in plain colours that light does not change. They hide when there is nothing to tell.
+
 ## Heart-trees
 One per region, seen from far away. Each has its own strange silhouette. The old forest's grew around a full circle, then twisted two trunks into one. Never heart-shaped.
 

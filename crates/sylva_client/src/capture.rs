@@ -1,7 +1,7 @@
 //! `sylva --capture <folder>`: draws a few fixed views to image files without opening a
 //! window, then measures the frame rate. Used to check the look after a change.
 
-use crate::camera::Orbit;
+use crate::camera::{Lock, Orbit};
 use bevy::{
     app::ScheduleRunnerPlugin,
     camera::{RenderTarget, visibility::VisibleEntities},
@@ -14,8 +14,13 @@ use bevy::{
     window::ExitCondition,
     winit::WinitPlugin,
 };
+use std::f32::consts::PI;
 use std::{any::TypeId, path::PathBuf, time::Duration};
-use sylva_sim::{Body, Intent, Place};
+use sylva_sim::{
+    Body, Intent, Place, Player,
+    fight::Vitals,
+    foe::{Brain, Hollow, hollow},
+};
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
 const SETTLE: u32 = 45;
@@ -36,7 +41,8 @@ const VIEWS: &[View] = &[
     View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: 6.2, walk: Vec2::new(0.0, -1.0) },
     View { name: "3-heart-tree", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: 0.22, distance: 5.0, walk: Vec2::new(0.0, -0.6) },
     View { name: "4-face", at: Vec2::new(0.0, -4.0), yaw: 2.7, pitch: -0.12, distance: 3.2, walk: Vec2::new(0.0, 0.0) },
-    View { name: "5-stream", at: Vec2::new(4.5, -12.6), yaw: -1.0, pitch: -0.3, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "5-fight", at: Vec2::new(7.7, -6.0), yaw: 0.35, pitch: -0.12, distance: 4.4, walk: Vec2::ZERO },
+    View { name: "6-stream", at: Vec2::new(4.5, -12.6), yaw: -1.0, pitch: -0.3, distance: 6.5, walk: Vec2::ZERO },
 ];
 
 #[derive(Resource)]
@@ -86,45 +92,87 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
         .add_systems(PostUpdate, act);
 }
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump"];
+/// Which acts to play: all of them, unless some are named.
+#[derive(Resource)]
+pub struct Acts(pub Vec<String>);
+
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "strafe"];
 
 fn act(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent)>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals), With<Player>>,
+    mut foes: Query<(Entity, &mut Body), (With<Hollow>, Without<Player>)>,
+    acts: Res<Acts>,
     place: Res<Place>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (angle, yaw) = [("side", 1.45), ("back", 0.35), ("front", 2.75)][capture.view % 3];
     let frame = capture.frame;
     capture.frame += 1;
-    let Some(name) = ACTS.get(capture.view / 3) else {
+    let Some(name) = ACTS.iter().filter(|act| acts.0.is_empty() || acts.0.iter().any(|a| a == *act)).nth(capture.view / 3) else {
         if frame == 20 {
             exit.write(AppExit::Success);
         }
         return;
     };
-    let (body, intent) = &mut *hero;
+    let (body, intent, vitals) = &mut *hero;
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
         let start = place.0.spawn + Vec3::Z * 3.0;
-        **body = Body::new(start.with_y(place.0.terrain.surface(start.x, start.z)));
-        *orbit = Orbit { yaw, pitch: -0.12, distance: 3.6, untouched: 0.0 };
+        let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
+        **body = Body::new(on_ground(start));
+        **vitals = Vitals::hero(start);
+        if frame == 0 {
+            foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
+            let home = on_ground(start - Vec3::Z * 1.9);
+            match *name {
+                "combo" | "heavy" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
+                "claw" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() })),
+                _ => {}
+            }
+        }
+        for (_, mut foe) in &mut foes {
+            foe.at = on_ground(start - Vec3::Z * 1.9);
+            foe.yaw = PI;
+        }
+        *orbit = Orbit { yaw, pitch: -0.12, distance: 3.6, ..default() };
         return;
     }
     let since = frame - ready;
     intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
+    if matches!(*name, "combo" | "heavy" | "claw" | "death") {
+        intent.walk = Vec2::ZERO;
+    }
+    if *name == "strafe" {
+        (intent.walk, intent.face) = (Vec2::X, Some(Vec2::NEG_Y));
+    }
     intent.run = matches!(*name, "run" | "jump");
     let warm = 24;
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
-    let every = if matches!(*name, "roll" | "jump") { 4 } else { 3 };
+    intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
+    intent.heavy |= *name == "heavy" && since == warm;
+    if *name == "claw" && since == warm - 1 {
+        for (foe, _) in &foes {
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
+        }
+    }
+    if *name == "death" && since == warm {
+        vitals.health = 0.0;
+    }
+    let every = match *name {
+        "roll" | "jump" | "combo" | "heavy" => 4,
+        "claw" => 6,
+        "death" => 12,
+        _ => 3,
+    };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == if *name == "roll" { 14 } else { 10 } {
+        if shot == match *name { "roll" | "heavy" | "claw" => 14, "combo" | "death" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -142,10 +190,13 @@ fn run(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent)>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals), With<Player>>,
     place: Res<Place>,
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
+    brains: Query<Entity, With<Brain>>,
+    foes: Query<(Entity, &Body), (With<Hollow>, Without<Player>)>,
+    mut lock: ResMut<Lock>,
     meshes: Query<&Mesh3d>,
     shapes: Res<Assets<Mesh>>,
     mut exit: MessageWriter<AppExit>,
@@ -163,11 +214,21 @@ fn run(
         }
         return;
     };
-    let (body, intent) = &mut *hero;
+    let (body, intent, vitals) = &mut *hero;
     if frame == 0 {
         let y = place.0.terrain.surface(view.at.x, view.at.y);
         **body = Body::new(Vec3::new(view.at.x, y, view.at.y));
-        *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, untouched: 0.0 };
+        *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, ..default() };
+    }
+    // Enemies only pose.
+    for foe in &brains {
+        commands.entity(foe).remove::<Brain>();
+    }
+    **vitals = Vitals::hero(body.at);
+    lock.0 = None;
+    if view.name == "5-fight" {
+        (vitals.health, vitals.stamina) = (62.0, 45.0);
+        lock.0 = foes.iter().min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at))).map(|(foe, _)| foe);
     }
     intent.walk = view.walk;
     // The first view also waits for shaders to compile.

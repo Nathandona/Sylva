@@ -8,18 +8,20 @@
 ## To do
 In order. Each step should be playable before the next one starts.
 
-### 1. Clearing (now)
+### 1. Clearing
 - [x] Forest clearing, stream, bridge, heart-tree
 - [x] Walk, run, jump, roll, third-person camera
-- [ ] Playtest and tune the camera, movement and roll
+- [x] Playtest and tune the camera, movement and roll
 
-### 2. First fight
-- [ ] One weapon with a light and a heavy attack
-- [ ] One enemy that chases, warns before it hits, and can die
-- [ ] Health, stamina, damage, a roll that avoids hits, target lock
-- [ ] Impact: short freeze, knockback, particles, camera shake
-- [ ] Death and return to a safe place
-- [ ] Health bar and basic sounds
+### 2. First fight (now)
+- [x] One weapon with a light and a heavy attack
+- [x] One enemy that chases, warns before it hits, and can die
+- [x] Health, stamina, damage, a roll that avoids hits, target lock
+- [x] Impact: short freeze, knockback, particles, camera shake
+- [x] Death and return to a safe place
+- [x] Health and stamina bars
+- [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `fight.rs` and at the top of `foe.rs`)
+- [ ] Basic sounds
 - [ ] Gamepad
 
 ### 3. Reasons to continue

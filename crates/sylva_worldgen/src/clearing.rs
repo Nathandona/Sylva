@@ -57,6 +57,8 @@ pub struct Clearing {
     pub spawn: Vec3,
     pub bridge: Vec3,
     pub heart_tree: Vec3,
+    /// Where enemies live.
+    pub lairs: Vec<Vec3>,
 }
 
 /// How far the player may walk from the middle, until the world streams in.
@@ -78,6 +80,7 @@ impl Clearing {
             spawn: vec3(0.0, ground(0.0, 0.0), 0.0),
             bridge: vec3(bridge_x, 0.45, bridge_z),
             heart_tree: vec3(tree_x, ground(tree_x, tree_z), tree_z),
+            lairs: Vec::new(),
         };
         for side in [-1.0, 1.0] {
             clearing.solids.push(Circle {
@@ -86,7 +89,17 @@ impl Clearing {
             });
         }
         clearing.plant(&mut Rng::new(seed as u32 + 5));
+        clearing.lairs = [(9.5, -8.0), (-5.0, -27.0), (4.0, -38.0)].map(|(x, z)| clearing.free_spot(vec2(x, z), 0.8)).into();
         clearing
+    }
+
+    /// Closest place to `p`, roughly, with nothing solid within `room` metres.
+    fn free_spot(&self, mut p: Vec2, room: f32) -> Vec3 {
+        for _ in 0..20 {
+            let Some(solid) = self.solids.iter().find(|s| s.at.distance(p) < s.radius + room) else { break };
+            p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.radius + room + 0.1);
+        }
+        vec3(p.x, self.terrain.surface(p.x, p.y), p.y)
     }
 
     fn plant(&mut self, rng: &mut Rng) {

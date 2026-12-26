@@ -10,6 +10,7 @@ import super::look::{Look, hash3, noise2, steps};
 
 const WATER: u32 = 13u;
 const GLOW: u32 = 18u;
+const EMBER: u32 = 25u;
 const GROUND_VOXEL: f32 = 0.25;
 
 // uv = (material, occlusion), uv_b = (tone of this voxel, wind)
@@ -81,7 +82,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Three flat values: full light, glancing light, shade.
     let light = sunlit * smoothstep(0.03, 0.09, facing) * (0.62 + 0.38 * smoothstep(0.42, 0.5, facing));
 
-    if (material == GLOW) {
+    if (material == GLOW || material == EMBER) {
         return vec4<f32>(into_distance(albedo * 1.05, position, away), 1.0);
     }
 

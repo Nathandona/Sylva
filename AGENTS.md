@@ -7,12 +7,12 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 ## Commands
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame)
-- Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll and jump as numbered PNGs, from the side and from behind)
+- Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo claw` to play only those)
 - Tests: `cargo test --workspace`
 
 ## Structure
 - `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
-- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices.
+- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `fight.rs` holds attacks and wounds, `foe.rs` how enemies think.
 - `crates/sylva_client`: rendering, camera, animation, input.
 - `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 
@@ -20,6 +20,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Nathan works alone: commit straight to `main`, no branches or pull requests unless asked. Run the tests first.
 - No digging or terrain editing. Terrain stays a pure function of seed and position.
 - Co-op must stay possible: clients only write `Intent`, the simulation decides. Never assume one player. Nothing random or time-based in worldgen except through the seed.
+- Hits are decided in the simulation, which sends `Struck`. The client only shows them.
 - Colours belong in the biome file, never in code. A new `Mat` also needs an entry in the `Palette` of `look.rs`, in the same order.
 - Everything visible is voxels, leaning freely off the grid. No textures, no smooth meshes.
 - Target machine: Intel Iris Xe at 1080p. Measure with `cargo run -- --capture captures` before adding anything heavy.

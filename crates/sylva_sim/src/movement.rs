@@ -1,4 +1,4 @@
-use crate::{Body, Intent, Place};
+use crate::{Body, Gait, Intent, Place, fight::Vitals};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3Swizzles};
 use bevy_time::Time;
@@ -8,8 +8,6 @@ use sylva_worldgen::{
     clearing::{CENTRE, EDGE},
 };
 
-const WALK: f32 = 4.2;
-const RUN: f32 = 7.4;
 /// Speed when diving into a roll, and when getting back up.
 const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
 pub const ROLL_TIME: f32 = 0.8;
@@ -23,26 +21,48 @@ const TOP_FALL: f32 = 24.0;
 /// How late or how early a jump may be pressed around leaving or touching the ground.
 const LATE_JUMP: f32 = 0.1;
 const EARLY_JUMP: f32 = 0.12;
-const RADIUS: f32 = 0.32;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
 
-pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent)>) {
+pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent, &Gait)>) {
     let dt = time.delta_secs();
-    for (mut body, mut intent) in &mut bodies {
-        advance(&mut body, &intent, &place.0, dt);
+    for (mut body, mut intent, gait) in &mut bodies {
+        if body.freeze > 0.0 {
+            body.freeze -= dt;
+            body.before = body.at;
+            continue;
+        }
+        advance(&mut body, &intent, gait, &place.0, dt);
         intent.jump = false;
         intent.roll = false;
     }
 }
 
-fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
+/// People do not stand inside each other. A roll slips past.
+pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals)>) {
+    let mut pairs = bodies.iter_combinations_mut();
+    while let Some([(mut a, gait_a, alive_a), (mut b, gait_b, alive_b)]) = pairs.fetch_next() {
+        let gap = b.at.xz() - a.at.xz();
+        let room = gait_a.radius + gait_b.radius;
+        let apart = gap.length_squared() >= room * room || (a.at.y - b.at.y).abs() > 1.5;
+        if apart || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
+            continue;
+        }
+        let push = gap.normalize_or(Vec2::X) * (room - gap.length()) * 0.5;
+        a.at.x -= push.x;
+        a.at.z -= push.y;
+        b.at.x += push.x;
+        b.at.z += push.y;
+    }
+}
+
+fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: f32) {
     body.before = body.at;
     let walk = intent.walk.clamp_length_max(1.0);
 
     body.roll = (body.roll - dt).max(0.0);
     body.roll_rest = (body.roll_rest - dt).max(0.0);
-    if intent.roll && body.grounded && body.roll_rest == 0.0 {
+    if intent.roll && body.can_roll() {
         if walk.length_squared() > 0.01 {
             body.yaw = heading(walk);
         }
@@ -54,20 +74,25 @@ fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
     let speed = if body.roll > 0.0 {
         let (dive, rise) = ROLL_SPEED;
         body.forward() * (rise + (dive - rise) * body.roll / ROLL_TIME)
+    } else if let Some(driven) = body.driven {
+        driven
     } else {
-        if walk.length_squared() > 0.01 {
-            body.yaw = turn_towards(body.yaw, heading(walk), 14.0 * dt);
+        let ahead = if intent.run && walk.length_squared() > 0.01 { walk } else { intent.face.unwrap_or(walk) };
+        if ahead.length_squared() > 0.01 {
+            body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
-        let target = walk * if intent.run { RUN } else { WALK };
+        let target = walk * if intent.run { gait.run } else { gait.walk };
         let grip = if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
     body.velocity.x = speed.x;
     body.velocity.z = speed.y;
+    let speed = speed + body.shove;
+    body.shove *= (-9.0 * dt).exp();
 
     body.footing = if body.grounded { LATE_JUMP } else { (body.footing - dt).max(0.0) };
     body.jump_asked = if intent.jump { EARLY_JUMP } else { (body.jump_asked - dt).max(0.0) };
-    if body.jump_asked > 0.0 && body.footing > 0.0 && body.roll == 0.0 {
+    if body.jump_asked > 0.0 && body.footing > 0.0 && body.roll == 0.0 && body.driven.is_none() {
         body.velocity.y = JUMP;
         body.grounded = false;
         body.footing = 0.0;
@@ -83,18 +108,18 @@ fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
     // One axis at a time, so walls let you slide along them.
     for axis in [Vec2::X, Vec2::Y] {
         let next = body.at.xz() + axis * speed * dt;
-        if floor(world, next, body.at.y) - body.at.y <= STEP_UP {
+        if floor(world, next, body.at.y, gait.radius) - body.at.y <= STEP_UP {
             body.at.x = next.x;
             body.at.z = next.y;
         }
     }
-    let pushed = push_out(world, body.at.xz());
-    if floor(world, pushed, body.at.y) - body.at.y <= STEP_UP {
+    let pushed = push_out(world, body.at.xz(), gait.radius);
+    if floor(world, pushed, body.at.y, gait.radius) - body.at.y <= STEP_UP {
         body.at.x = pushed.x;
         body.at.z = pushed.y;
     }
 
-    let floor = floor(world, body.at.xz(), body.at.y);
+    let floor = floor(world, body.at.xz(), body.at.y, gait.radius);
     body.at.y += body.velocity.y * dt;
     // While walking downhill, stay glued to small steps instead of falling off each one.
     let snap = body.grounded && body.velocity.y <= 0.0 && body.at.y - floor < STEP_UP;
@@ -107,16 +132,16 @@ fn advance(body: &mut Body, intent: &Intent, world: &Clearing, dt: f32) {
     }
 }
 
-fn floor(world: &Clearing, p: Vec2, feet: f32) -> f32 {
-    [(0.0, 0.0), (RADIUS, 0.0), (-RADIUS, 0.0), (0.0, RADIUS), (0.0, -RADIUS)]
+fn floor(world: &Clearing, p: Vec2, feet: f32, radius: f32) -> f32 {
+    [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)]
         .into_iter()
         .map(|(x, z)| world.floor(p.x + x * 0.7, p.y + z * 0.7, feet))
         .fold(f32::MIN, f32::max)
 }
 
-fn push_out(world: &Clearing, mut p: Vec2) -> Vec2 {
+fn push_out(world: &Clearing, mut p: Vec2, radius: f32) -> Vec2 {
     for solid in &world.solids {
-        let reach = solid.radius + RADIUS;
+        let reach = solid.radius + radius;
         let away = p - solid.at;
         if away.length_squared() < reach * reach {
             p = solid.at + away.normalize_or(Vec2::X) * reach;
@@ -125,11 +150,11 @@ fn push_out(world: &Clearing, mut p: Vec2) -> Vec2 {
     CENTRE + (p - CENTRE).clamp_length_max(EDGE)
 }
 
-fn heading(direction: Vec2) -> f32 {
+pub fn heading(direction: Vec2) -> f32 {
     (-direction.x).atan2(-direction.y)
 }
 
-fn turn_towards(from: f32, to: f32, amount: f32) -> f32 {
+pub fn turn_towards(from: f32, to: f32, amount: f32) -> f32 {
     let gap = (to - from + PI).rem_euclid(TAU) - PI;
     from + gap * (1.0 - (-amount).exp())
 }
@@ -149,7 +174,7 @@ mod tests {
             let z = body.at.z - 1.0;
             let to = Vec2::new(world.terrain.path_x(z), z) - body.at.xz();
             let intent = Intent { walk: to.normalize_or_zero(), ..Default::default() };
-            advance(&mut body, &intent, &world, DT);
+            advance(&mut body, &intent, &Gait::default(), &world, DT);
             crossed_bridge |= body.at.y > world.bridge.y + 1.4;
             if body.at.z < world.heart_tree.z - 2.0 {
                 break;
@@ -165,11 +190,11 @@ mod tests {
         let mut body = Body::new(world.spawn);
         let start = body.at.y;
         let mut leap = |jump_held| {
-            advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &world, DT);
+            advance(&mut body, &Intent { jump: true, jump_held, ..Default::default() }, &Gait::default(), &world, DT);
             assert!(!body.grounded);
             let mut top = start;
             for _ in 0..90 {
-                advance(&mut body, &Intent { jump_held, ..Default::default() }, &world, DT);
+                advance(&mut body, &Intent { jump_held, ..Default::default() }, &Gait::default(), &world, DT);
                 top = top.max(body.at.y);
             }
             assert!(body.grounded && (body.at.y - start).abs() < 0.01);
@@ -186,10 +211,10 @@ mod tests {
         let mut body = Body::new(world.spawn);
         body.at.y += 0.1;
         body.grounded = false;
-        advance(&mut body, &Intent { jump: true, ..Default::default() }, &world, DT);
+        advance(&mut body, &Intent { jump: true, ..Default::default() }, &Gait::default(), &world, DT);
         assert!(!body.grounded && body.velocity.y < 0.0);
         let jumped = (0..7).any(|_| {
-            advance(&mut body, &Intent::default(), &world, DT);
+            advance(&mut body, &Intent::default(), &Gait::default(), &world, DT);
             body.velocity.y > 0.0
         });
         assert!(jumped);
@@ -204,8 +229,8 @@ mod tests {
         let mut body = Body::new(bevy_math::Vec3::new(start.x, y, start.y));
         for _ in 0..120 {
             let intent = Intent { walk: Vec2::NEG_Y, ..Default::default() };
-            advance(&mut body, &intent, &world, DT);
-            assert!(body.at.xz().distance(trunk.at) > trunk.radius + RADIUS - 0.01);
+            advance(&mut body, &intent, &Gait::default(), &world, DT);
+            assert!(body.at.xz().distance(trunk.at) > trunk.radius + Gait::default().radius - 0.01);
         }
     }
 }

@@ -2,9 +2,11 @@
 //! players send an `Intent`, the simulation decides what happens. A co-op server will run
 //! this same crate, so nothing here may assume there is only one player.
 
+pub mod fight;
+pub mod foe;
 pub mod movement;
 
-use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_app::{App, FixedUpdate, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3};
 use bevy_time::{Fixed, Time};
@@ -17,7 +19,14 @@ pub struct SimPlugin;
 impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
-            .add_systems(FixedUpdate, movement::step.in_set(SimSystems));
+            .add_message::<fight::Struck>()
+            .add_systems(Startup, foe::settle)
+            .add_systems(
+                FixedUpdate,
+                (foe::think, fight::act, fight::strike, fight::fall_and_return, movement::keep_apart, movement::step)
+                    .chain()
+                    .in_set(SimSystems),
+            );
     }
 }
 
@@ -43,10 +52,30 @@ pub struct Intent {
     /// The jump key is still down: letting go early makes a lower jump.
     pub jump_held: bool,
     pub roll: bool,
+    pub attack: bool,
+    pub heavy: bool,
+    /// Direction to keep looking at, such as a locked enemy.
+    pub face: Option<Vec2>,
+}
+
+/// How someone moves.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Gait {
+    pub walk: f32,
+    pub run: f32,
+    /// How quickly they turn.
+    pub turn: f32,
+    pub radius: f32,
+}
+
+impl Default for Gait {
+    fn default() -> Self {
+        Self { walk: 4.2, run: 7.4, turn: 14.0, radius: 0.32 }
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug)]
-#[require(Intent)]
+#[require(Intent, Gait)]
 pub struct Body {
     pub at: Vec3,
     /// Position one tick ago, for smooth drawing between ticks.
@@ -62,6 +91,12 @@ pub struct Body {
     /// Seconds left in the current roll.
     pub roll: f32,
     pub roll_rest: f32,
+    /// Ground speed imposed by an attack or a wound, instead of walking.
+    pub driven: Option<Vec2>,
+    /// Speed of a push, which fades.
+    pub shove: Vec2,
+    /// Seconds left of the short stop when a hit lands.
+    pub freeze: f32,
 }
 
 impl Body {
@@ -76,7 +111,14 @@ impl Body {
             jump_asked: 0.0,
             roll: 0.0,
             roll_rest: 0.0,
+            driven: None,
+            shove: Vec2::ZERO,
+            freeze: 0.0,
         }
+    }
+
+    pub fn can_roll(&self) -> bool {
+        self.grounded && self.roll_rest == 0.0
     }
 
     pub fn forward(&self) -> Vec2 {

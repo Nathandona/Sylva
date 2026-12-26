@@ -1,7 +1,10 @@
 mod camera;
 mod capture;
 mod cloth;
+mod effects;
 mod hero;
+mod hollow;
+mod hud;
 mod look;
 mod meshing;
 mod scene;
@@ -27,7 +30,7 @@ fn main() {
             Some(PathBuf::from(args.next().unwrap_or("captures".into())))
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder>]");
+            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder> [act...]]");
             std::process::exit(2);
         }
         None => None,
@@ -56,9 +59,13 @@ fn main() {
         scene::ScenePlugin,
         camera::CameraPlugin,
         hero::HeroPlugin,
+        hollow::HollowPlugin,
+        effects::EffectsPlugin,
+        hud::HudPlugin,
     ));
     if let Some(folder) = folder {
         if motion {
+            app.insert_resource(capture::Acts(args.collect()));
             capture::install_motion(&mut app, folder);
         } else {
             capture::install(&mut app, folder);

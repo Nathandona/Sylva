@@ -227,6 +227,9 @@ fn drift(
             wrap(y, camera.translation.y + 2.0, height),
             wrap(z, camera.translation.z, width),
         );
+        // Never right against the lens.
+        let away = leaf.translation.distance(camera.translation);
+        leaf.scale = Vec3::splat(((away - 1.0) / 1.5).clamp(0.0, 1.0));
         leaf.rotation = Quat::from_euler(EulerRot::XYZ, t * 1.3, t * 0.9 + i, (t * 1.1).sin());
     }
 }

@@ -1,0 +1,170 @@
+//! What a blow looks like when it lands: chips, scraps, a shaken camera, and the wake of a weapon.
+
+use crate::{camera::Orbit, look::Ink, meshing::mesh_of};
+use bevy::{light::NotShadowCaster, prelude::*};
+use std::f32::consts::TAU;
+use sylva_sim::{
+    Player, SimSystems,
+    fight::{Fighter, Side, Struck},
+};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+
+pub struct EffectsPlugin;
+
+impl Plugin for EffectsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, prepare)
+            .add_systems(Update, (burst.after(SimSystems), fly))
+            .add_systems(PostUpdate, trail);
+    }
+}
+
+/// The part of a weapon that leaves a wake: its tip, and a point closer to the hand.
+#[derive(Component, Default)]
+pub struct Edge {
+    pub at: Vec3,
+    pub inner: Vec3,
+    pub cuts: bool,
+    last: Option<(Vec3, Vec3)>,
+}
+
+#[derive(Component)]
+struct Chip {
+    speed: Vec3,
+    weight: f32,
+    age: f32,
+    life: f32,
+    size: Vec3,
+    floor: f32,
+}
+
+/// One voxel of each material that flies around.
+#[derive(Resource)]
+pub struct Chips(Vec<(Mat, Handle<Mesh>)>);
+
+impl Chips {
+    fn of(&self, mat: Mat) -> Mesh3d {
+        Mesh3d(self.0.iter().find(|(m, _)| *m == mat).expect("no chip of this material").1.clone())
+    }
+}
+
+/// One voxel, a metre wide, around its middle.
+pub fn voxel(mat: Mat) -> Mesh {
+    let mut model = VoxelModel::new(1, 1, 1);
+    model.fill([0; 3], [1; 3], mat);
+    let mut out = Assembly::default();
+    out.push(Part::new(model, Vec3::splat(0.5), Vec3::ZERO, Quat::IDENTITY, 1.0));
+    mesh_of(&out)
+}
+
+fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let mats = [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember, Mat::Cinnabar, Mat::Cloth, Mat::Flower];
+    commands.insert_resource(Chips(mats.map(|mat| (mat, meshes.add(voxel(mat)))).into()));
+}
+
+fn burst(
+    mut commands: Commands,
+    mut news: MessageReader<Struck>,
+    fighters: Query<(&Fighter, Option<&Player>)>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    mut orbit: ResMut<Orbit>,
+    mut count: Local<i32>,
+) {
+    for hit in news.read() {
+        let Ok((victim, wounded)) = fighters.get(hit.victim) else { continue };
+        let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player)| player == Some(&Player(0)));
+        let strong = hit.attack.is_heavy() || hit.deadly;
+        if wounded == Some(&Player(0)) {
+            orbit.shake = 1.0;
+        } else if struck_by_me {
+            orbit.shake = orbit.shake.max(if strong { 0.8 } else { 0.3 });
+        }
+        let mats = match victim.side {
+            Side::Foes => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
+            Side::Heroes => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
+        };
+        let towards = Vec3::new(hit.towards.x, 0.0, hit.towards.y);
+        let mut throw = |mat: Mat, speed: Vec3, weight: f32, life: f32, size: Vec3, turn: Quat| {
+            commands.spawn((
+                Chip { speed, weight, age: 0.0, life, size, floor: hit.at.y - 1.05 },
+                chips.of(mat),
+                MeshMaterial3d(ink.0.clone()),
+                Transform::from_translation(hit.at).with_rotation(turn).with_scale(size),
+                NotShadowCaster,
+            ));
+        };
+        let amount = if hit.deadly { 34 } else if strong { 22 } else { 12 };
+        for i in 0..amount {
+            *count = (*count + 1) % 100_000;
+            let dice = |salt: i32| hash(*count, salt, 91);
+            let around = Vec3::new(dice(1) - 0.5, dice(2) * 0.9 - 0.15, dice(3) - 0.5) * 2.0;
+            let speed = towards * (1.5 + dice(4) * 3.5) + around * 2.4;
+            let size = Vec3::splat(0.035 + dice(5) * 0.06);
+            throw(mats[i % 4], speed, 12.0, 0.45 + dice(6) * 0.5, size, Quat::from_euler(EulerRot::XYZ, dice(7) * TAU, dice(8) * TAU, 0.0));
+        }
+        // A short star where it landed.
+        for i in 0..7 {
+            let turn = Quat::from_rotation_arc(Vec3::Z, towards) * Quat::from_rotation_z(i as f32 * TAU / 7.0 + *count as f32);
+            let long = if strong { 0.5 } else { 0.32 };
+            throw(Mat::Flower, turn * Vec3::Y * 5.0, 0.0, 0.11, Vec3::new(0.035, long, 0.035), turn);
+        }
+    }
+}
+
+fn trail(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, mut edges: Query<(&mut Edge, &Fighter, &Transform)>) {
+    for (mut edge, fighter, body) in &mut edges {
+        let now = (edge.at, edge.inner);
+        let last = edge.last.replace(now).unwrap_or(now);
+        if !edge.cuts {
+            continue;
+        }
+        let mat = if fighter.side == Side::Heroes { Mat::Flower } else { Mat::Ember };
+        for (from, to, wide) in [(last.0, now.0, 0.055), (last.0.lerp(last.1, 0.5), now.0.lerp(now.1, 0.5), 0.04), (last.1, now.1, 0.025)] {
+            // A weapon turns around the shoulders, so its wake is round however few frames there are.
+            let pivot = body.translation + Vec3::Y * 1.1;
+            let (start, end) = (from - pivot, to - pivot);
+            let sweep = Quat::from_rotation_arc(start.normalize_or(Vec3::Z), end.normalize_or(Vec3::Z));
+            let on_arc = |t: f32| {
+                let long = start.length() + (end.length() - start.length()) * t;
+                pivot + Quat::IDENTITY.slerp(sweep, t) * start.normalize_or(Vec3::Z) * long
+            };
+            let pieces = (start.distance(end) / 0.1).ceil().min(24.0) as i32;
+            for i in 0..pieces {
+                let t = (i as f32 + 0.5) / pieces as f32;
+                let (a, b) = (on_arc(i as f32 / pieces as f32), on_arc((i + 1) as f32 / pieces as f32));
+                let turn = Quat::from_rotation_arc(Vec3::Z, (b - a).normalize_or(Vec3::Z));
+                let size = Vec3::new(wide, wide, a.distance(b) * 1.05);
+                commands.spawn((
+                    // The oldest part of the wake goes first.
+                    Chip { speed: Vec3::ZERO, weight: 0.0, age: 0.02 * (1.0 - t), life: 0.17, size, floor: f32::MIN },
+                    chips.of(mat),
+                    MeshMaterial3d(ink.0.clone()),
+                    Transform::from_translation((a + b) / 2.0).with_rotation(turn).with_scale(size),
+                    NotShadowCaster,
+                ));
+            }
+        }
+    }
+}
+
+fn fly(mut commands: Commands, time: Res<Time>, mut chips: Query<(Entity, &mut Chip, &mut Transform)>) {
+    let dt = time.delta_secs();
+    for (entity, mut chip, mut drawn) in &mut chips {
+        chip.age += dt;
+        if chip.age > chip.life {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        chip.speed.y -= chip.weight * dt;
+        drawn.translation += chip.speed * dt;
+        if chip.weight > 0.0 {
+            drawn.rotate_x(dt * 9.0);
+            if drawn.translation.y < chip.floor && chip.speed.y < 0.0 {
+                chip.speed *= Vec3::new(0.5, -0.35, 0.5);
+            }
+        }
+        let left = 1.0 - (chip.age / chip.life).powi(2);
+        drawn.scale = if chip.weight > 0.0 { chip.size * left } else { chip.size * Vec3::new(left, left, 1.0) };
+    }
+}

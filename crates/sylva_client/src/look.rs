@@ -23,6 +23,7 @@ impl Plugin for LookPlugin {
         app.add_plugins((
             MaterialPlugin::<InkMaterial>::default(),
             MaterialPlugin::<SkyMaterial>::default(),
+            MaterialPlugin::<HudMaterial>::default(),
         ))
         .insert_resource(BiomeFile::load().unwrap_or_else(|e| panic!("{e}")))
         .init_resource::<Glows>()
@@ -67,7 +68,7 @@ macro_rules! palette {
 palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
-    hair, cloth_light,
+    hair, cloth_light, ember,
 );
 
 #[derive(Clone, Default, ShaderType, Debug)]
@@ -195,6 +196,34 @@ impl Material for SkyMaterial {
     }
 }
 
+/// For bars and marks, which light must not change.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
+pub struct HudMaterial {
+    #[uniform(0)]
+    look: LookUniform,
+}
+
+impl Material for HudMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/hud.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "shaders/hud.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+#[derive(Resource)]
+pub struct HudInk(pub Handle<HudMaterial>);
+
 /// The one material everything in the world shares.
 #[derive(Resource)]
 pub struct Ink(pub Handle<InkMaterial>);
@@ -210,8 +239,10 @@ fn setup(
     mut commands: Commands,
     mut inks: ResMut<Assets<InkMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
+    mut huds: ResMut<Assets<HudMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
+    commands.insert_resource(HudInk(huds.add(HudMaterial::default())));
     commands.insert_resource(Ink(inks.add(InkMaterial::default())));
     commands.spawn((
         Sky,
@@ -261,6 +292,7 @@ fn apply(
     glows: Res<Glows>,
     mut inks: ResMut<Assets<InkMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
+    mut huds: ResMut<Assets<HudMaterial>>,
     mut sun: Single<&mut Transform, With<Sun>>,
 ) {
     if !file.is_changed() && !glows.is_changed() {
@@ -277,6 +309,9 @@ fn apply(
     for (_, material) in skies.iter_mut() {
         material.look = look.clone();
     }
+    for (_, material) in huds.iter_mut() {
+        material.look = look.clone();
+    }
 }
 
 #[cfg(test)]
@@ -290,11 +325,11 @@ mod tests {
         let text = fs::read_to_string(BiomeFile::path()).unwrap();
         let biome: Biome = ron::from_str(&text).unwrap();
         let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
-        assert_eq!(names.len(), Mat::ClothLight as usize);
+        assert_eq!(names.len(), Mat::Ember as usize);
         for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::ClothLight, "cloth_light")] {
             assert_eq!(names[mat as usize - 1], name);
         }
-        // The shader names these two by number.
-        assert_eq!((Mat::Water as u8, Mat::Glow as u8), (13, 18));
+        // The shader names these by number.
+        assert_eq!((Mat::Water as u8, Mat::Glow as u8, Mat::Ember as u8), (13, 18, 25));
     }
 }

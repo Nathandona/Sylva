@@ -29,6 +29,8 @@ pub enum Mat {
     Flower,
     Hair,
     ClothLight,
+    /// Burns inside enemies. Shines like `Glow`.
+    Ember,
 }
 
 /// A dense block of voxels. 0 is empty, anything else is a `Mat`.

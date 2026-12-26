@@ -50,5 +50,6 @@
         flower: "#f6efda",
         hair: "#5a3f45",
         cloth_light: "#7fb0c4",
+        ember: "#ff5630",
     ),
 )
