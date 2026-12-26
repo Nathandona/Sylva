@@ -1,6 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, wanderer::{SHIN, THIGH, UNIT, arm, head, scarf, shin, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
@@ -148,6 +148,7 @@ fn spawn(
             for (limb, shape) in limbs {
                 hero.spawn((
                     limb,
+                    Crumbs::of(&shape),
                     Mesh3d(meshes.add(mesh_of(&shape))),
                     MeshMaterial3d(ink.0.clone()),
                     Transform::default(),
@@ -404,10 +405,9 @@ fn animate(
             hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
         take_stance(&mut hero, fighter, ease(9.0));
-        let fallen = vitals.down;
-        if vitals.is_down() {
-            hero.crouch = ramp(0.0, 0.3, fallen) * 0.9;
-        }
+        // The last blow throws the hero back. `shatter.rs` does the rest.
+        let beaten = if vitals.is_down() { ramp(0.0, 0.3, vitals.down) } else { 0.0 };
+        hero.crouch = hero.crouch.max(beaten * 0.3);
         let pose = pose(&Motion {
             time: time.elapsed_secs(),
             stride: hero.stride,
@@ -421,7 +421,7 @@ fn animate(
             way,
             stance: hero.stance,
             armed: hero.armed,
-            flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch),
+            flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
         });
 
         hero.tuck = tuck;
@@ -438,12 +438,6 @@ fn animate(
             let along = root.rotation * (middle - turn * middle).with_y(0.0);
             root.translation += (along - Vec3::Y * lowest(&pose, turn)) * UNIT;
             root.rotation *= turn;
-        }
-        if vitals.is_down() {
-            // The knees give way, then the hero falls on their back.
-            let t = ramp(0.15, 0.8, fallen);
-            root.rotation *= Quat::from_rotation_x(t * t * 1.45);
-            root.translation.y += t * 4.5 * UNIT;
         }
         edge.at = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 20.0) * UNIT);
         edge.inner = root.transform_point((pose.staff.translation + pose.staff.rotation * Vec3::Y * 14.0) * UNIT);

@@ -325,7 +325,8 @@ mod tests {
         let text = fs::read_to_string(BiomeFile::path()).unwrap();
         let biome: Biome = ron::from_str(&text).unwrap();
         let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
-        assert_eq!(names.len(), Mat::Ember as usize);
+        assert_eq!(names.len(), Mat::ALL.len());
+        assert!(Mat::ALL.iter().enumerate().all(|(i, mat)| *mat as usize == i + 1));
         for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::ClothLight, "cloth_light")] {
             assert_eq!(names[mat as usize - 1], name);
         }

@@ -22,7 +22,10 @@ A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to t
 The first enemy: a dead stump that walks on its roots, with arms too long for it. Its mask is pale wood with one cinnabar stroke, and an ember burns where its heart was. The ember swells before it strikes: that is the warning, so nothing else may do the same.
 
 ## Bars and marks
-Made of voxels like the rest, in plain colours that light does not change. They hide when there is nothing to tell.
+Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.
+
+## Death and return
+Nothing fades or shrinks away: bodies come apart into the voxels they are made of. The hero's fly into the camera and fill the view, hat at the top and boots at the bottom, then go back and build the hero again. Enemies crumble into a heap while their embers rise, and later gather from the ground.
 
 ## Heart-trees
 One per region, seen from far away. Each has its own strange silhouette. The old forest's grew around a full circle, then twisted two trunks into one. Never heart-shaped.

@@ -1,11 +1,11 @@
 //! The hollow: a dead stump on roots, with a mask and an ember where its heart was.
 
-use crate::{effects::Edge, hero::ramp, look::Ink, meshing::mesh_of};
+use crate::{effects::Edge, hero::ramp, look::Ink, meshing::mesh_of, shatter::Crumbs};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, SimSystems,
-    fight::{FLINCH, Fighter, Vitals},
+    fight::{FLINCH, Fighter},
     foe::Hollow,
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -47,12 +47,10 @@ struct Drawn {
     /// How much of an attack shows, and its angles: around, up, twist, lean.
     armed: f32,
     swing: Vec4,
-    /// 0 buried, 1 standing.
-    risen: f32,
 }
 
 #[derive(Resource)]
-struct Shapes(Vec<(Limb, Handle<Mesh>)>);
+struct Shapes(Vec<(Limb, Handle<Mesh>, Crumbs)>);
 
 fn piece(size: [i32; 3], pivot: [f32; 3], rotation: Quat, f: impl FnMut(IVec3) -> Option<Mat>) -> Part {
     Part::new(VoxelModel::from_fn(size.into(), f), pivot.into(), Vec3::ZERO, rotation, VOXEL)
@@ -184,7 +182,7 @@ fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         (Trunk, trunk()), (Mask, mask()), (Ember, ember()), (LeftLeg, leg()), (RightLeg, leg()),
         (LeftArm, arm()), (RightArm, arm()), (LeftClaw, claw()), (RightClaw, claw()),
     ];
-    commands.insert_resource(Shapes(shapes.map(|(limb, shape)| (limb, meshes.add(mesh_of(&shape)))).into()));
+    commands.insert_resource(Shapes(shapes.map(|(limb, shape)| (limb, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).into()));
 }
 
 fn dress(mut commands: Commands, new: Query<(Entity, &Body), Added<Hollow>>, shapes: Res<Shapes>, ink: Res<Ink>) {
@@ -192,14 +190,14 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Body), Added<Hollow>>, sha
         commands
             .entity(foe)
             .insert((
-                Drawn { height: body.at.y, risen: 1.0, ..default() },
+                Drawn { height: body.at.y, ..default() },
                 Edge::default(),
                 Transform::from_translation(body.at),
                 Visibility::default(),
             ))
             .with_children(|foe| {
-                for (limb, mesh) in &shapes.0 {
-                    foe.spawn((*limb, Mesh3d(mesh.clone()), MeshMaterial3d(ink.0.clone()), Transform::default()));
+                for (limb, mesh, crumbs) in &shapes.0 {
+                    foe.spawn((*limb, crumbs.clone(), Mesh3d(mesh.clone()), MeshMaterial3d(ink.0.clone()), Transform::default()));
                 }
             });
     }
@@ -213,12 +211,12 @@ fn aim(around: f32, up: f32) -> Quat {
 fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut foes: Query<(&Body, &Fighter, &Vitals, &mut Drawn, &mut Edge, &mut Transform, &mut Visibility, &Children)>,
+    mut foes: Query<(&Body, &Fighter, &mut Drawn, &mut Edge, &mut Transform, &Children)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Drawn>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, fighter, vitals, mut drawn, mut edge, mut root, mut shown, children) in &mut foes {
+    for (body, fighter, mut drawn, mut edge, mut root, children) in &mut foes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - drawn.height;
         drawn.height += gap * if gap.abs() < 1.0 { ease(16.0) } else { 1.0 };
@@ -281,19 +279,10 @@ fn animate(
         let shoulders = [on_trunk(-0.42, SHOULDERS - 0.1, 0.0), on_trunk(0.42, SHOULDERS - 0.1, 0.0)];
         let elbows = [0, 1].map(|i| shoulders[i] + arm_turns[i] * Vec3::NEG_Y * UPPER_ARM);
 
-        // Dead, it topples and falls apart. Later it grows back from the ground.
-        let standing = if vitals.is_down() { 1.0 - ramp(0.7, 1.5, vitals.down) } else { 1.0 };
-        drawn.risen = if vitals.is_down() { standing } else { (drawn.risen + dt / 1.2).min(standing) };
-        *shown = if drawn.risen > 0.01 { Visibility::Inherited } else { Visibility::Hidden };
         root.translation = at.with_y(drawn.height);
         root.rotation = Quat::from_rotation_y(body.yaw);
-        if vitals.is_down() {
-            let fall = ramp(0.0, 0.6, vitals.down);
-            root.rotation *= Quat::from_rotation_x(fall * fall * 1.4);
-            root.translation.y += fall * 0.25;
-        }
         let squash = flinch * 0.12;
-        root.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0 + squash) * drawn.risen.max(0.01);
+        root.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0 + squash);
 
         edge.at = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * (FOREARM + 0.05));
         edge.inner = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * FOREARM * 0.6);
@@ -316,8 +305,7 @@ fn animate(
                 }
                 Limb::Ember => {
                     let beat = 1.0 + (t * 5.0).sin() * 0.08 + heat * (0.9 + (t * 40.0).sin() * 0.12);
-                    let size = if vitals.is_down() { 1.0 - ramp(0.0, 0.4, vitals.down) } else { beat };
-                    joint(on_trunk(0.0, 0.3, -0.08), upper).with_scale(Vec3::splat(size.max(0.01)))
+                    joint(on_trunk(0.0, 0.3, -0.08), upper).with_scale(Vec3::splat(beat))
                 }
                 Limb::LeftLeg => leg(-1.0),
                 Limb::RightLeg => leg(1.0),

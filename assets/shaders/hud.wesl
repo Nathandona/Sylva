@@ -28,6 +28,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let color = look.palette[u32(round(in.uv.x))].rgb * (0.92 + in.uv_b.x * 0.16);
-    let facing = abs(dot(normalize(in.world_normal), normalize(view.world_position.xyz - in.world_position.xyz)));
-    return vec4<f32>(color * (0.7 + 0.3 * smoothstep(0.6, 0.7, facing)), 1.0);
+    // Lit from above and in front of the screen.
+    let normal = normalize((view.view_from_world * vec4<f32>(in.world_normal, 0.0)).xyz);
+    let light = 0.66 + 0.34 * max(normal.z, 0.0) + 0.42 * max(normal.y, 0.0);
+    return vec4<f32>(color * light * (0.72 + 0.28 * in.uv.y), 1.0);
 }

@@ -96,7 +96,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "strafe"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe"];
 
 fn act(
     mut commands: Commands,
@@ -129,7 +129,7 @@ fn act(
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * 1.9);
             match *name {
-                "combo" | "heavy" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>()),
                 "claw" => drop(commands.spawn(hollow(home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() })),
                 _ => {}
             }
@@ -143,7 +143,7 @@ fn act(
     }
     let since = frame - ready;
     intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death") {
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill") {
         intent.walk = Vec2::ZERO;
     }
     if *name == "strafe" {
@@ -155,7 +155,14 @@ fn act(
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
-    intent.heavy |= *name == "heavy" && since == warm;
+    intent.heavy |= matches!(*name, "heavy" | "kill") && since == warm;
+    if *name == "kill" && since == 0 {
+        for (foe, body) in &foes {
+            let mut weak = Vitals::foe(body.at);
+            weak.health = 5.0;
+            commands.entity(foe).insert(weak);
+        }
+    }
     if *name == "claw" && since == warm - 1 {
         for (foe, _) in &foes {
             commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
@@ -167,12 +174,13 @@ fn act(
     let every = match *name {
         "roll" | "jump" | "combo" | "heavy" => 4,
         "claw" => 6,
-        "death" => 12,
+        "death" => 11,
+        "kill" => 8,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "heavy" | "claw" => 14, "combo" | "death" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "heavy" | "claw" => 14, "combo" | "death" | "kill" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;

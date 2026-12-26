@@ -78,6 +78,8 @@ const DODGE: f32 = 0.65;
 /// A press made this early still counts.
 const EARLY: f32 = 0.25;
 const TIRED: f32 = 5.0;
+/// How long it takes to come back from death.
+pub const ARRIVAL: f32 = 1.6;
 
 #[derive(Component, Debug)]
 pub struct Fighter {
@@ -143,6 +145,8 @@ pub struct Vitals {
     pub calm: f32,
     /// Seconds since death.
     pub down: f32,
+    /// Seconds left of the return from death. Nothing can be done or suffered meanwhile.
+    pub arriving: f32,
     returns_to: Vec3,
     returns_after: f32,
 }
@@ -157,13 +161,14 @@ impl Vitals {
             rested: 0.0,
             calm: 100.0,
             down: 0.0,
+            arriving: 0.0,
             returns_to,
             returns_after,
         }
     }
 
     pub fn hero(spawn: Vec3) -> Self {
-        Self::new(100.0, spawn, 3.0)
+        Self::new(100.0, spawn, 2.4)
     }
 
     pub fn foe(home: Vec3) -> Self {
@@ -214,7 +219,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone) {
         }
         vitals.rested += dt;
         vitals.calm += dt;
-        if vitals.is_down() {
+        vitals.arriving = (vitals.arriving - dt).max(0.0);
+        if vitals.is_down() || vitals.arriving > 0.0 {
             *intent = Intent::default();
             fighter.swing = None;
             fighter.wants_blow = None;
@@ -349,7 +355,7 @@ pub fn strike(mut everyone: Everyone, gaits: Query<&Gait>, mut news: MessageWrit
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
             let away = gap.xz().length();
             let ahead = away < 0.6 || angle_between(heading(gap.xz()), yaw) < blow.arc;
-            let safe = fighter.mercy > 0.0 || body.roll > ROLL_TIME * (1.0 - DODGE);
+            let safe = vitals.arriving > 0.0 || fighter.mercy > 0.0 || body.roll > ROLL_TIME * (1.0 - DODGE);
             if fighter.side == side || vitals.is_down() || already.contains(&victim) || safe {
                 continue;
             }
@@ -402,5 +408,6 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
         *body = Body::new(home.with_y(place.0.floor(home.x, home.z, home.y)));
         *fighter = Fighter::new(fighter.side);
         *vitals = if heroes.contains(entity) { Vitals::hero(home) } else { Vitals::foe(home) };
+        vitals.arriving = ARRIVAL;
     }
 }

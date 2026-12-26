@@ -19,7 +19,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Health, stamina, damage, a roll that avoids hits, target lock
 - [x] Impact: short freeze, knockback, particles, camera shake
 - [x] Death and return to a safe place
-- [x] Health and stamina bars
+- [x] Health and stamina bars, bodies that break into voxels
 - [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `fight.rs` and at the top of `foe.rs`)
 - [ ] Basic sounds
 - [ ] Gamepad

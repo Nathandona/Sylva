@@ -191,7 +191,7 @@ fn command_hero(
     }
 }
 
-fn follow(
+pub fn follow(
     time: Res<Time>,
     lock: Res<Lock>,
     mut orbit: ResMut<Orbit>,

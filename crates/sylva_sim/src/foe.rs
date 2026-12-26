@@ -83,7 +83,7 @@ pub fn think(
         let here = body.at.xz();
         let prey = heroes
             .iter()
-            .filter(|(hero, alive)| !alive.is_down() && (hero.at.y - body.at.y).abs() < 6.0)
+            .filter(|(hero, alive)| !alive.is_down() && alive.arriving == 0.0 && (hero.at.y - body.at.y).abs() < 6.0)
             .map(|(hero, _)| hero.at.xz())
             .min_by(|a, b| a.distance(here).total_cmp(&b.distance(here)));
         let gap = prey.map(|at| at - here);
@@ -263,6 +263,11 @@ mod tests {
         }
         assert!(died);
         assert_eq!(deadly, 1);
+        // On the way back nothing can be done.
+        assert!(vitals(&app, hero).arriving > 0.0);
+        wish(&mut app, hero, |i| i.attack = true);
+        app.update();
+        assert!(app.world().get::<Fighter>(hero).unwrap().swing.is_none());
         assert_eq!(vitals(&app, hero).health, 100.0);
         assert!(app.world().get::<Body>(hero).unwrap().at.distance(app.world().resource::<Place>().0.spawn) < 0.5);
     }

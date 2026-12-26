@@ -8,6 +8,7 @@ mod hud;
 mod look;
 mod meshing;
 mod scene;
+mod shatter;
 mod wanderer;
 
 use bevy::{prelude::*, window::PresentMode};
@@ -62,6 +63,7 @@ fn main() {
         hollow::HollowPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,
+        shatter::ShatterPlugin,
     ));
     if let Some(folder) = folder {
         if motion {

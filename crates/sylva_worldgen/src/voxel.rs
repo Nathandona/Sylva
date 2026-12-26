@@ -33,6 +33,16 @@ pub enum Mat {
     Ember,
 }
 
+impl Mat {
+    #[rustfmt::skip]
+    pub const ALL: [Mat; 25] = [
+        Mat::Moss, Mat::MossDark, Mat::Path, Mat::Earth, Mat::Bark, Mat::BarkDark, Mat::LeafLight, Mat::LeafMid,
+        Mat::LeafDark, Mat::Ochre, Mat::Rock, Mat::RockDark, Mat::Water, Mat::Grass, Mat::Bamboo, Mat::Cinnabar,
+        Mat::CinnabarDark, Mat::Glow, Mat::Skin, Mat::Ink, Mat::Cloth, Mat::Flower, Mat::Hair, Mat::ClothLight,
+        Mat::Ember,
+    ];
+}
+
 /// A dense block of voxels. 0 is empty, anything else is a `Mat`.
 #[derive(Clone)]
 pub struct VoxelModel {

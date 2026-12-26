@@ -40,16 +40,16 @@ struct Chip {
 
 /// One voxel of each material that flies around.
 #[derive(Resource)]
-pub struct Chips(Vec<(Mat, Handle<Mesh>)>);
+pub struct Chips(Vec<Handle<Mesh>>);
 
 impl Chips {
-    fn of(&self, mat: Mat) -> Mesh3d {
-        Mesh3d(self.0.iter().find(|(m, _)| *m == mat).expect("no chip of this material").1.clone())
+    pub fn of(&self, mat: Mat) -> Mesh3d {
+        Mesh3d(self.0[mat as usize - 1].clone())
     }
 }
 
 /// One voxel, a metre wide, around its middle.
-pub fn voxel(mat: Mat) -> Mesh {
+fn voxel(mat: Mat) -> Mesh {
     let mut model = VoxelModel::new(1, 1, 1);
     model.fill([0; 3], [1; 3], mat);
     let mut out = Assembly::default();
@@ -58,8 +58,7 @@ pub fn voxel(mat: Mat) -> Mesh {
 }
 
 fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let mats = [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember, Mat::Cinnabar, Mat::Cloth, Mat::Flower];
-    commands.insert_resource(Chips(mats.map(|mat| (mat, meshes.add(voxel(mat)))).into()));
+    commands.insert_resource(Chips(Mat::ALL.map(|mat| meshes.add(voxel(mat))).into()));
 }
 
 fn burst(

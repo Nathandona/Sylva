@@ -6,6 +6,7 @@ use crate::{
     hero::Hero,
     look::{Ink, InkMaterial},
     meshing::mesh_of,
+    shatter::Crumbs,
     wanderer::{self, CLOAK_LENGTH},
 };
 use bevy::{
@@ -76,11 +77,16 @@ pub fn dress(
     mut poses: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
     for hero in &heroes {
-        let mut mesh = mesh_of(&wanderer::cloak());
+        let shape = wanderer::cloak();
+        let mut mesh = mesh_of(&shape);
         tie(&mut mesh);
         let net: Vec<Vec3> = (0..ROWS * COLUMNS).map(|i| rest(i / COLUMNS, i % COLUMNS)).collect();
         let bind: Vec<Mat4> = net.iter().map(|p| Mat4::from_translation(-*p)).collect();
-        let joints: Vec<Entity> = net.iter().map(|_| commands.spawn((Transform::default(), ChildOf(hero))).id()).collect();
+        // Each joint keeps the bits of cloth around it.
+        let joints: Vec<Entity> = Crumbs::shared(&shape, &net)
+            .into_iter()
+            .map(|crumbs| commands.spawn((crumbs, Transform::default(), ChildOf(hero))).id())
+            .collect();
         commands.spawn((
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d::<InkMaterial>(ink.0.clone()),
