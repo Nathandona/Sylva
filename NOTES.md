@@ -85,9 +85,15 @@ Decided on 2026-12-26 unless marked as open.
 | Bloom | Hits heal, roots leave a healing patch | Strike from behind heals | Perfect parry heals |
 | Ember | Shots explode | Kills set off a blast | Charge leaves fire |
 
+- **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
+- **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
+- Next: the panel and page for seeds, then weapons with power and slots, then the endless world.
+
+Endgame, suggested and not decided: regions far from the start are withered, stronger, and change the rules of a fight. Beating the guardian brings the heart-tree and its region back to life, then opens a harder one further out. Rewards are new traits and seeds more than bigger numbers.
+
 Open: on death, drop the seeds that are not planted?
 
-Order: endless world and sea of clouds, other weapons one at a time, co-op with the healer. Sound when Nathan asks for it.
+Order: seed panel, weapons with power and slots, endless world and sea of clouds, other weapons one at a time, co-op with the healer. Sound when Nathan asks for it.
 
 ## Ideas
 - **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.
