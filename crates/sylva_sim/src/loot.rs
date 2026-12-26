@@ -79,9 +79,14 @@ pub struct Luck {
     dice: u32,
     /// Enemies beaten since the last weapon found: the next one is always closer.
     dry: u32,
+    /// The same for stalkers.
+    spared: u32,
     /// Enemies beaten without the seed they carry, for each seed nobody has yet.
     missed: [u32; Seed::ALL.len()],
 }
+
+/// So many that the next stalker has to leave something: how a hero sets out.
+pub const SPARED: u32 = 9;
 
 impl Default for Luck {
     fn default() -> Self {
@@ -91,7 +96,16 @@ impl Default for Luck {
 
 impl Luck {
     pub fn new(dice: u32) -> Self {
-        Self { dice: dice | 1, dry: 0, missed: [0; Seed::ALL.len()] }
+        Self { dice: dice | 1, dry: 0, spared: SPARED, missed: [0; Seed::ALL.len()] }
+    }
+
+    /// How long weapons have been awaited, to go on from there in the next game.
+    pub fn awaited(&self) -> (u32, u32) {
+        (self.dry, self.spared)
+    }
+
+    pub fn resume(&mut self, (dry, spared): (u32, u32)) {
+        (self.dry, self.spared) = (dry, spared.min(SPARED));
     }
 
     fn roll(&mut self) -> f32 {
@@ -116,10 +130,18 @@ impl Luck {
         }
     }
 
-    /// Whether an enemy leaves a weapon: about one in nine does, and never twenty in a row without.
+    /// Whether an ordinary enemy leaves a weapon: about one in forty does, and never eighty in a
+    /// row without. There will be many of them, so good things come from somewhere else.
     fn leaves(&mut self) -> bool {
-        let found = self.roll() < 0.03 + 0.012 * self.dry as f32 || self.dry >= 19;
+        let found = self.roll() < 0.012 + 0.0005 * self.dry as f32 || self.dry >= 79;
         self.dry = if found { 0 } else { self.dry + 1 };
+        found
+    }
+
+    /// Whether a stalker leaves one: the first does, then about one in four.
+    fn yields(&mut self) -> bool {
+        let found = self.roll() < 0.1 + 0.1 * self.spared as f32;
+        self.spared = if found { 0 } else { self.spared + 1 };
         found
     }
 
@@ -232,7 +254,7 @@ pub fn handle(
 /// Each kind carries its own seed, so that players know whom to look for.
 fn carried(kind: Dweller) -> Gift {
     match kind {
-        Dweller::Hollow => Gift::Seed(Seed::Bloom),
+        Dweller::Hollow | Dweller::Stalker => Gift::Seed(Seed::Bloom),
         Dweller::Thistle => Gift::Seed(Seed::Thorn),
         Dweller::Boulder => Gift::Seed(Seed::Frost),
         Dweller::Elder => Gift::HeartFruit,
@@ -243,13 +265,19 @@ pub fn leave(mut commands: Commands, mut news: MessageReader<Struck>, mut luck: 
     for hit in news.read().filter(|hit| hit.deadly) {
         let Ok((Foe(kind), body)) = foes.get(hit.victim) else { continue };
         let gift = carried(*kind);
-        if !matches!(gift, Gift::Seed(seed) if !luck.sheds(seed, heroes.iter().any(|arms| !arms.found.has(seed)))) {
+        // Whoever beats a stalker never leaves with nothing.
+        if *kind == Dweller::Stalker || !matches!(gift, Gift::Seed(seed) if !luck.sheds(seed, heroes.iter().any(|arms| !arms.found.has(seed)))) {
             commands.spawn(Fallen::new(gift, body.at));
         }
-        let elder = *kind == Dweller::Elder;
-        if elder || luck.leaves() {
+        // Whether there is a weapon, and the chance that it is rare.
+        let (left, rare) = match kind {
+            Dweller::Elder => (true, 1.0),
+            Dweller::Stalker => (luck.yields(), 0.4),
+            _ => (luck.leaves(), 0.0),
+        };
+        if left {
             let beside = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.2;
-            commands.spawn(Fallen::new(Gift::Gear(luck.find(if elder { 1.0 } else { 0.2 })), body.at + beside));
+            commands.spawn(Fallen::new(Gift::Gear(luck.find(rare)), body.at + beside));
         }
     }
 }
@@ -322,7 +350,10 @@ mod tests {
     fn weapons_and_seeds_are_seldom_left() {
         let mut luck = Luck::new(99);
         let weapons = (0..9000).filter(|_| luck.leaves()).count();
-        assert!((800..1250).contains(&weapons), "{weapons} weapons");
+        assert!((180..300).contains(&weapons), "{weapons} weapons");
+        assert!(luck.yields(), "the first stalker");
+        let better = (0..900).filter(|_| luck.yields()).count();
+        assert!((200..300).contains(&better), "{better} from stalkers");
         let known = (0..1000).filter(|_| luck.sheds(Seed::Frost, false)).count();
         assert!((80..160).contains(&known), "{known} seeds");
         // One that is missing never takes more than three enemies.

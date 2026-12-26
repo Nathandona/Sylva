@@ -55,6 +55,7 @@ const VIEWS: &[View] = &[
     View { name: "6-stream", at: Vec2::new(4.5, -12.6), yaw: -1.0, pitch: -0.3, distance: 6.5, walk: Vec2::ZERO },
     View { name: "7-thistle", at: Vec2::new(-4.0, -22.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "8-boulder", at: Vec2::new(-9.4, -4.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
+    View { name: "8-stalker", at: Vec2::new(-14.2, -12.8), yaw: -0.3, pitch: -0.05, distance: 3.4, walk: Vec2::ZERO },
     View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
     View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
     View { name: "11-chest", at: Vec2::new(-0.3, 1.5), yaw: 0.5, pitch: -0.3, distance: 3.2, walk: Vec2::ZERO },
@@ -120,7 +121,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop"];
 
 fn act(
     mut commands: Commands,
@@ -151,7 +152,7 @@ fn act(
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember");
-        let big = matches!(*name, "greatclaw" | "quake");
+        let big = matches!(*name, "greatclaw" | "quake" | "pounce");
         let magic = magic || big || matches!(*name, "dash" | "emberdash");
         let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades");
         let rare = name.starts_with("rare");
@@ -163,11 +164,12 @@ fn act(
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
                 "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
-                "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "gift" => {
+                "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => {
                     let kind = match *name {
                         "claw" => Dweller::Hollow,
                         "spit" => Dweller::Thistle,
                         "greatclaw" | "quake" => Dweller::Elder,
+                        "pounce" | "rake" => Dweller::Stalker,
                         _ => Dweller::Boulder,
                     };
                     commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
@@ -210,7 +212,7 @@ fn act(
         }
     }
     intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop") { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
     // Goes to take what the boulder left.
@@ -270,9 +272,15 @@ fn act(
             commands.entity(foe).insert(weak);
         }
     }
-    if matches!(*name, "claw" | "spit" | "tumble" | "greatclaw" | "quake") && since == warm - 1 {
+    if matches!(*name, "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake") && since == warm - 1 {
         for (foe, _) in &foes {
-            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: *name != "quake", heavy: *name == "quake", ..default() });
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: !matches!(*name, "quake" | "pounce"), heavy: matches!(*name, "quake" | "pounce"), ..default() });
+        }
+    }
+    // The second swipe is asked for during the first.
+    if *name == "rake" && since == warm + 20 {
+        for (foe, _) in &foes {
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
         }
     }
     if *name == "death" && since == warm {
@@ -281,7 +289,7 @@ fn act(
     let every = match *name {
         "roll" | "jump" | "combo" | "push" | "dash" | "swap" | "emberdash" => 4,
         "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" => 6,
-        "claw" | "spit" => 6,
+        "claw" | "spit" | "pounce" | "rake" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
         "kill" => 8,
@@ -291,7 +299,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;

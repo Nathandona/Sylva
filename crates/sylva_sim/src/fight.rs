@@ -32,6 +32,8 @@ const EARLY: f32 = 0.25;
 const TIRED: f32 = 5.0;
 const ANGER: f32 = 1.3;
 const WALK: f32 = 4.2;
+/// Share of its windup during which an enemy still follows its prey.
+const COMMITS: f32 = 0.6;
 /// After pushing an enemy back, casts even at close range for this long.
 const PUSHED: f32 = 1.1;
 /// Frost slows for this long, and frozen roots hold for this long.
@@ -48,6 +50,9 @@ const BLEEDING: f32 = 3.0;
 /// How far a dash goes at least and at most, and how far behind its target it ends.
 const DASH: (f32, f32) = (4.0, 7.5);
 const PAST: f32 = 1.7;
+/// The shortest and the longest leap of a stalker, and the share of it spent before it can hurt.
+pub(crate) const POUNCE: (f32, f32) = (2.0, 8.0);
+const ALOFT: f32 = 0.85;
 /// Where a cut brings its owner, in metres from the target, and how fast at most.
 const CLOSE: f32 = 1.35;
 const LEAP: f32 = 27.0;
@@ -142,7 +147,19 @@ impl Fighter {
 
     /// The weapon has come round to the front, where it can touch someone.
     fn reaches(&self) -> bool {
-        self.striking() && self.swing.is_some_and(|a| self.since >= a.blow().windup + (a.blow().strike * 0.4).min(0.06))
+        self.striking()
+            && self.swing.is_some_and(|a| {
+                let from = if a == Attack::Pounce { a.blow().strike * ALOFT } else { (a.blow().strike * 0.4).min(0.06) };
+                self.since >= a.blow().windup + from
+            })
+    }
+
+    /// Where a leap comes down, and how much of the way there it is: below 0 before it leaves.
+    pub fn lands(&self, body: &Body) -> Option<(Vec3, f32)> {
+        let blow = Attack::Pounce.blow();
+        let share = (self.since - blow.windup) / blow.strike;
+        let from = if share < 0.0 { body.at } else { self.dash_from };
+        (self.swing == Some(Attack::Pounce) && share < 1.0).then(|| (from + Vec3::new(body.forward().x, 0.0, body.forward().y) * self.dash, share))
     }
 
     pub fn is_angry(&self, vitals: &Vitals) -> bool {
@@ -460,6 +477,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             // Turns to the enemy closest to where the attack is aimed.
             let (reach, half) = match blow.shape {
                 _ if attack == Attack::Dash => (DASH.1, 0.6),
+                _ if attack == Attack::Pounce => (POUNCE.1 + 1.0, 0.6),
                 Shape::Arc { reach, half } => (reach + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
                 Shape::Shot { range, .. } => (range + 1.0, 0.4),
                 Shape::Roots { long, .. } => (long, 0.4),
@@ -503,6 +521,15 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             }
         }
 
+        if fighter.swing == Some(Attack::Pounce) && fighter.since < Attack::Pounce.blow().windup {
+            // Aims at where its prey is, until it commits.
+            if fighter.since < Attack::Pounce.blow().windup * COMMITS {
+                let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target));
+                fighter.dash = prey.map_or(4.0, |(_, _, at)| (at.distance(body.at.xz()) - 0.6).clamp(POUNCE.0, POUNCE.1));
+            }
+            fighter.dash_from = body.at;
+        }
+
         // Blades close the last steps by themselves, and stop short of walking into someone.
         let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| at.distance(body.at.xz()));
         body.driven = fighter.swing.map(|attack| {
@@ -513,7 +540,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             if fighter.since < blow.windup {
                 // A foe follows its prey at first, then commits: that is the time to dodge.
                 // A hero aims until the last moment, and freely while charging.
-                let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * 0.6;
+                let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * COMMITS;
                 let charging = fighter.charge > 0.0 && fighter.target.is_none();
                 let homes = attack == Attack::Dash && fighter.target.is_some();
                 if follows && !homes && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
@@ -525,6 +552,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             } else if fighter.since < blow.windup + blow.strike {
                 match () {
                     _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike,
+                    // As fast as its time goes, so that anger or cold do not change where it lands.
+                    _ if attack == Attack::Pounce => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
                     _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / (blow.windup + blow.strike - fighter.since).max(dt)).clamp(0.0, LEAP),
                     _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge,
                     _ => glide(&body, 10.0),

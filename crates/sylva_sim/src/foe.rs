@@ -3,7 +3,7 @@
 use crate::{
     Body, Gait, Intent, Place, Player,
     arms::{Arms, Attack, Weapon},
-    fight::{Fighter, Side, Vitals},
+    fight::{Fighter, POUNCE, Side, Vitals},
     movement::heading,
 };
 use bevy_ecs::prelude::*;
@@ -14,8 +14,11 @@ use sylva_worldgen::Dweller;
 const GIVES_UP: f32 = 17.0;
 /// How far from home they hunt.
 const LEASH: f32 = 26.0;
-/// Seconds between two quakes of the elder.
+/// Seconds between two quakes of the elder, and between two leaps of a stalker.
 const QUAKE_REST: f32 = 6.0;
+const POUNCE_REST: f32 = 4.5;
+/// How often a stalker's first swipe is followed by a second one.
+const RAKES: f32 = 0.7;
 /// Share of its health an enemy gets back each second once it has given up the hunt, so that
 /// nobody wins by dying again and again.
 const MENDS: f32 = 0.2;
@@ -37,6 +40,7 @@ fn ways(kind: Dweller) -> Ways {
         Dweller::Thistle => Ways { notices: 11.0, strikes: (4.0, 10.5), keeps: 7.5, waits: (0.8, 1.1), strolls: false },
         Dweller::Boulder => Ways { notices: 6.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: false },
         Dweller::Elder => Ways { notices: 9.0, strikes: (0.0, 3.4), keeps: 4.2, waits: (0.5, 0.6), strolls: false },
+        Dweller::Stalker => Ways { notices: 9.0, strikes: (0.0, 2.3), keeps: 3.6, waits: (0.5, 0.7), strolls: true },
     }
 }
 
@@ -57,13 +61,14 @@ pub struct Brain {
     home: Vec3,
     stroll: Vec2,
     wait: f32,
-    quake: f32,
+    /// Seconds until it can use its great attack again.
+    great: f32,
     dice: u32,
 }
 
 impl Brain {
     pub fn new(home: Vec3, dice: u32) -> Self {
-        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, quake: 0.0, dice: dice | 1 }
+        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, great: 0.0, dice: dice | 1 }
     }
 
     /// The same throws in the same order every time, so a fight can be replayed.
@@ -81,6 +86,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Thistle => (Gait { walk: 2.4, run: 4.4, turn: 8.0, radius: 0.42 }, Weapon::Thorns, 42.0, 25.0),
         Dweller::Boulder => (Gait { walk: 1.6, run: 3.0, turn: 5.0, radius: 0.6 }, Weapon::Stone, 90.0, 25.0),
         Dweller::Elder => (Gait { walk: 2.2, run: 4.6, turn: 4.0, radius: 0.9 }, Weapon::Elder, 420.0, 180.0),
+        Dweller::Stalker => (Gait { walk: 2.7, run: 5.8, turn: 6.5, radius: 0.62 }, Weapon::Talons, 210.0, 120.0),
     };
     (
         Foe(kind),
@@ -88,7 +94,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Body::new(home),
         gait,
         Arms::new(weapon),
-        Fighter::new(Side::Foes).tough(kind == Dweller::Elder),
+        Fighter::new(Side::Foes).tough(matches!(kind, Dweller::Elder | Dweller::Stalker)),
         Vitals::foe(home, health, returns),
     )
 }
@@ -109,7 +115,7 @@ pub fn think(
     let dt = time.delta_secs();
     for (Foe(kind), mut brain, mut intent, body, fighter, mut vitals) in &mut foes {
         let ways = ways(*kind);
-        brain.quake -= dt;
+        brain.great -= dt;
         if vitals.is_down() {
             brain.mood = Mood::Rest;
             continue;
@@ -164,10 +170,15 @@ pub fn think(
                     let calm = if fighter.is_angry(&vitals) { 0.4 } else { 1.0 };
                     let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm;
                     brain.mood = Mood::Circle(pause);
-                    if attack == Attack::Quake {
-                        brain.quake = QUAKE_REST * calm;
+                    match attack {
+                        Attack::Quake => brain.great = QUAKE_REST * calm,
+                        Attack::Pounce => brain.great = POUNCE_REST * calm,
+                        Attack::Claw if *kind == Dweller::Stalker => intent.attack = brain.roll() < RAKES,
+                        _ => {}
                     }
-                } else if *kind == Dweller::Elder && brain.quake < 0.0 && far < 9.0 {
+                } else if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
+                    || *kind == Dweller::Stalker && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
+                {
                     intent.heavy = true;
                 } else if far > ways.strikes.1 {
                     intent.walk = ahead;
@@ -543,6 +554,49 @@ mod tests {
             let (mut app, hero, _, kind) = at_lair(which, 5.5);
             assert!(until_hurt(&mut app, hero, 20), "the {kind:?} of lair {which} never reaches its prey");
         }
+    }
+
+    #[test]
+    fn a_pounce_hurts_only_who_stays_where_it_lands() {
+        let hurt = |walk: Vec2| {
+            let (mut app, hero, foe) = against(Dweller::Stalker, 6.5);
+            calm_down(&mut app, foe);
+            wish(&mut app, foe, |i| (i.heavy, i.face) = (true, Some(Vec2::Y)));
+            let blow = Attack::Pounce.blow();
+            let mut first = None;
+            for tick in 0..150 {
+                if tick as f32 / 60.0 > blow.windup * 0.6 {
+                    wish(&mut app, hero, |i| (i.walk, i.run) = (walk, true));
+                }
+                app.update();
+                if lost(&app, hero) > 0.0 && first.is_none() {
+                    first = Some(tick as f32 / 60.0);
+                }
+            }
+            (lost(&app, hero), first)
+        };
+        let (harm, when) = hurt(Vec2::ZERO);
+        assert_eq!(harm, 26.0);
+        assert!(when.unwrap() > Attack::Pounce.blow().windup + 0.4, "hurt in the air, after {when:?} s");
+        assert_eq!(hurt(Vec2::X), (0.0, None));
+    }
+
+    /// The one enemy of the clearing that forgives nothing.
+    #[test]
+    fn a_careless_mage_loses_to_a_stalker() {
+        let (mut app, hero, foe) = against(Dweller::Stalker, 7.0);
+        for tick in 0..60 * 60 {
+            let at = |who| app.world().get::<Body>(who).unwrap().at;
+            let gap = at(foe) - at(hero);
+            wish(&mut app, hero, |i| (i.face, i.attack) = (Some(Vec2::new(gap.x, gap.z).normalize_or_zero()), tick % 20 == 0));
+            app.update();
+            if vitals(&app, hero).is_down() {
+                println!("fell after {} s, with {} left", tick / 60, vitals(&app, foe).health);
+                return;
+            }
+            assert!(!vitals(&app, foe).is_down(), "the stalker lost after {} s", tick / 60);
+        }
+        panic!("nobody won");
     }
 
     /// Someone who shoots, and rolls away from most blows, should win with some wounds.

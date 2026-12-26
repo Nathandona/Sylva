@@ -124,7 +124,7 @@ impl Stance {
                 stance([11.0, 26.0, 2.0], 0.4, 2.0, -0.6, 0.18, 0.25),
                 stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
             ],
-            Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw => [
+            Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw | Attack::Rake | Attack::Pounce => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],

@@ -8,7 +8,7 @@ use sylva_sim::{
     Place, Player, SimSystems,
     arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
-    loot::{Chest, HEALTH_LIMIT},
+    loot::{Chest, HEALTH_LIMIT, Luck, SPARED},
 };
 
 pub struct SavePlugin;
@@ -118,11 +118,13 @@ struct Save {
     rested: Option<Tool>,
     /// Chests already opened, by their place in the clearing.
     opened: Vec<usize>,
+    /// Enemies and stalkers beaten since the last weapon.
+    awaited: (u32, u32),
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new() }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), awaited: (0, SPARED) }
     }
 }
 
@@ -138,6 +140,7 @@ impl Save {
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
             opened: Vec::new(),
+            awaited: (0, SPARED),
         }
     }
 
@@ -227,7 +230,7 @@ fn which(place: &Place, chest: &Chest) -> Option<usize> {
     place.0.chests.iter().position(|(at, _)| *at == chest.at)
 }
 
-fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>, mut chests: Query<&mut Chest>, place: Option<Res<Place>>) {
+fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>, mut chests: Query<&mut Chest>, place: Option<Res<Place>>, luck: Option<ResMut<Luck>>) {
     let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file);
     save.give(&mut arms, &mut vitals);
@@ -236,10 +239,13 @@ fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vita
             chest.was_opened(arms.found);
         }
     }
-    slot.last = Some(Save { opened: save.opened, ..Save::of(&arms, &vitals) });
+    if let Some(mut luck) = luck {
+        luck.resume(save.awaited);
+    }
+    slot.last = Some(Save { opened: save.opened, awaited: (save.awaited.0, save.awaited.1.min(SPARED)), ..Save::of(&arms, &vitals) });
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>) {
+fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>, luck: Option<Res<Luck>>) {
     let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     // Those opened before stay so, even if a seed waits in them again.
     let mut opened = slot.last.as_ref().map_or(Vec::new(), |last| last.opened.clone());
@@ -248,7 +254,7 @@ fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests
         opened.sort_unstable();
         opened.dedup();
     }
-    let now = Save { opened, ..Save::of(arms, vitals) };
+    let now = Save { opened, awaited: luck.map_or((0, SPARED), |luck| luck.awaited()), ..Save::of(arms, vitals) };
     if slot.last.as_ref() == Some(&now) {
         return;
     }
@@ -355,7 +361,7 @@ mod tests {
 
     #[test]
     fn chests_stay_open() {
-        use sylva_sim::loot::{Luck, settle};
+        use sylva_sim::loot::settle;
         let folder = folder("chests");
         let game = || {
             let mut app = App::new();
@@ -379,10 +385,13 @@ mod tests {
         // The first one still holds a seed that was not taken.
         assert_eq!(open(&mut game()), [false, true, true]);
         let mut third = game();
+        third.world_mut().resource_mut::<Luck>().resume((12, 3));
         let world = third.world_mut();
         world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Ember);
         third.update();
-        assert_eq!(open(&mut game()), [true, true, true]);
+        let mut fourth = game();
+        assert_eq!(open(&mut fourth), [true, true, true]);
+        assert_eq!(fourth.world().resource::<Luck>().awaited(), (12, 3));
         fs::remove_dir_all(&folder).unwrap();
     }
 }

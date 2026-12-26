@@ -20,6 +20,8 @@ pub enum Weapon {
     Stone,
     /// The elder's.
     Elder,
+    /// The stalker's.
+    Talons,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +224,9 @@ pub enum Attack {
     /// The elder's swipe, and the roots it wakes all around.
     GreatClaw,
     Quake,
+    /// The stalker's: a second swipe, from the other side, and a long leap onto its prey.
+    Rake,
+    Pounce,
     /// What an ember seed sets off where something lands.
     Blast,
 }
@@ -268,6 +273,8 @@ impl Weapon {
             (Weapon::Claws, _) => Attack::Claw,
             (Weapon::Thorns, _) => Attack::Spit,
             (Weapon::Stone, _) => Attack::Tumble,
+            (Weapon::Talons, true) => Attack::Pounce,
+            (Weapon::Talons, false) => if step == 1 { Attack::Rake } else { Attack::Claw },
             (Weapon::Elder, false) => Attack::GreatClaw,
             (Weapon::Elder, true) => Attack::Quake,
             (Weapon::Daggers, true) => Attack::Dash,
@@ -331,6 +338,15 @@ impl Attack {
             Attack::Tumble => &Blow {
                 windup: 0.90, strike: 1.10, recover: 1.30, shape: Shape::Arc { reach: 0.8, half: 1.4 }, damage: 24.0,
                 shove: 11.0, lunge: 10.5, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Rake => &Blow {
+                windup: 0.42, strike: 0.13, recover: 0.95, shape: Shape::Arc { reach: 2.2, half: 1.0 }, damage: 18.0,
+                shove: 8.0, lunge: 7.0, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
+            },
+            // The leap is the strike. It only hurts where it lands.
+            Attack::Pounce => &Blow {
+                windup: 0.95, strike: 0.55, recover: 1.15, shape: Shape::Arc { reach: 2.3, half: PI }, damage: 26.0,
+                shove: 10.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
             },
             Attack::GreatClaw => &Blow {
                 windup: 0.90, strike: 0.16, recover: 0.85, shape: Shape::Arc { reach: 3.5, half: 1.2 }, damage: 26.0,

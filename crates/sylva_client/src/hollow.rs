@@ -1,14 +1,15 @@
 //! The hollow: a dead stump on roots, with a mask and an ember where its heart was. The elder is
-//! the oldest of them, with a crown of branches that still bear leaves.
+//! the oldest of them, with a crown of branches that still bear leaves. The stalker burns
+//! inside, and wears horns.
 
-use crate::{effects::{Chip, Chips, Edge}, hero::ramp, look::Ink, meshing::mesh_of, shatter::Crumbs};
+use crate::{camera::Orbit, effects::{Chip, Chips, Edge, ring, spark, streak}, hero::ramp, look::Ink, meshing::mesh_of, shatter::Crumbs};
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
-    Body, SimSystems,
+    Body, Place, Player, SimSystems,
     fight::{FLINCH, Fighter, Vitals},
     foe::Foe,
-    arms::Attack,
+    arms::{Attack, Shape},
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -16,12 +17,15 @@ pub struct HollowPlugin;
 
 impl Plugin for HollowPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, carve).add_systems(Update, (dress, animate).chain().after(SimSystems));
+        app.add_systems(Startup, carve).add_systems(Update, (dress, animate, land).chain().after(SimSystems));
     }
 }
 
 /// How much larger the elder is.
 const ELDER: f32 = 1.9;
+const STALKER: f32 = 1.4;
+/// How high a stalker leaps, in metres.
+const LEAP: f32 = 2.1;
 pub const VOXEL: f32 = 0.05;
 /// Heights from the feet, in metres.
 const HIPS: f32 = 0.55;
@@ -34,6 +38,8 @@ enum Limb {
     Trunk,
     /// The elder's only.
     Crown,
+    /// The stalker's only.
+    Horns,
     Mask,
     Ember,
     LeftLeg,
@@ -54,7 +60,14 @@ struct Drawn {
     armed: f32,
     swing: Vec4,
     size: f32,
-    /// Embers that rise off an angry elder.
+    /// How much each arm takes part, and whether the left one leads.
+    arms: [f32; 2],
+    left: bool,
+    /// Height of a leap.
+    aloft: f32,
+    /// Smokes even when it is calm.
+    burning: bool,
+    /// Embers that rise off who is angry or burning.
     smoke: f32,
 }
 
@@ -63,7 +76,7 @@ pub fn joint(at: Vec3, turn: Quat) -> Transform {
 }
 
 #[derive(Resource)]
-struct Shapes(Vec<(Limb, Handle<Mesh>, Crumbs)>);
+struct Shapes(Vec<(Limb, &'static [Dweller], Handle<Mesh>, Crumbs)>);
 
 pub fn piece(size: [i32; 3], pivot: [f32; 3], rotation: Quat, f: impl FnMut(IVec3) -> Option<Mat>) -> Part {
     Part::new(VoxelModel::from_fn(size.into(), f), pivot.into(), Vec3::ZERO, rotation, VOXEL)
@@ -88,7 +101,8 @@ fn bark(p: IVec3, salt: i32) -> Mat {
     }
 }
 
-fn trunk() -> Assembly {
+/// `burning` shows the fire through cracks in the bark.
+fn trunk(burning: bool) -> Assembly {
     let mut out = one(piece([19, 23, 17], [9.5, 0.0, 8.5], Quat::from_rotation_z(0.05), |p| {
         let (x, y, z) = (p.x as f32 - 9.0, p.y as f32, p.z as f32 - 8.0);
         let angle = z.atan2(x);
@@ -110,7 +124,9 @@ fn trunk() -> Assembly {
         } else if y > top - 2.0 && z > -3.0 {
             Mat::MossDark
         } else {
-            bark(p, 1)
+            // Cracks climb between the ribs, crooked, and never all the way round.
+            let crack = (angle * 2.5 + (y * 0.55).sin() * 0.45 + 0.8).sin().abs() < 0.13 && hash((angle * 1.2 + 9.0) as i32, p.y / 4, 21) > 0.3;
+            if burning && crack && r > wide - 1.3 { Mat::Ember } else { bark(p, 1) }
         })
     }));
     // Two dead branches, one broken short.
@@ -150,6 +166,26 @@ fn crown() -> Assembly {
             (q.length() < 1.0 - torn * 0.45).then(|| if torn > 0.5 || p.y < 3 { Mat::LeafDark } else { Mat::Ochre })
         });
         out.push(moved(leaves, tip.x, tip.y, tip.z));
+    }
+    out
+}
+
+/// Two bare horns that sweep out, forwards and up, with tips as pale as the mask.
+fn horns() -> Assembly {
+    let mut out = Assembly::default();
+    for side in [-1.0f32, 1.0] {
+        for i in 0..11 {
+            let t = i as f32 / 10.0;
+            let turn = Quat::from_rotation_z(-side * (1.35 - t * 1.75)) * Quat::from_rotation_x(-0.55 * t);
+            let thick = 2.5 - t * 1.9;
+            let link = piece([5, 5, 5], [2.5; 3], turn, |p| {
+                let q = p.as_vec3() - 2.0;
+                (q.x.hypot(q.z) < thick).then_some(if t > 0.62 { Mat::Flower } else if (i + p.y / 3) % 3 == 0 { Mat::Bark } else { Mat::BarkDark })
+            });
+            // Out first, then up.
+            let bend = t * 1.9;
+            out.push(moved(link, side * (0.1 + bend.sin() * 0.5), 0.1 + (1.0 - bend.cos()) * 0.48, -0.1 - t * t * 0.3));
+        }
     }
     out
 }
@@ -203,14 +239,14 @@ fn arm() -> Assembly {
 }
 
 /// Forearm, longer than it should be, with three claws.
-fn claw() -> Assembly {
+fn claw(burning: bool) -> Assembly {
     let long = (FOREARM / VOXEL) as i32 + 1;
     one(piece([9, long, 7], [4.5, long as f32 - 0.5, 3.5], Quat::IDENTITY, |p| {
         let (x, y, z) = (p.x as f32 - 4.0, p.y as f32, p.z as f32 - 3.0);
         if y < 6.0 {
             // Claws spread, then bend forwards.
             let finger = [-1.0f32, 0.0, 1.0].iter().any(|f| (x - f * (3.2 - y * 0.2)).abs() < 0.7 && (z + (4.0 - y).max(0.0) * 0.5).abs() < 0.8);
-            return finger.then_some(if y < 3.0 { Mat::Flower } else { Mat::BarkDark });
+            return finger.then_some(if y >= 3.0 { Mat::BarkDark } else if burning { Mat::Ember } else { Mat::Flower });
         }
         (x.hypot(z) < 1.5 + (y - 6.0) * 0.09).then(|| bark(p, 9))
     }))
@@ -218,11 +254,15 @@ fn claw() -> Assembly {
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     use Limb::*;
+    const ALL: &[Dweller] = &[Dweller::Hollow, Dweller::Elder, Dweller::Stalker];
+    const OLD: &[Dweller] = &[Dweller::Hollow, Dweller::Elder];
+    const BURNING: &[Dweller] = &[Dweller::Stalker];
     let shapes = [
-        (Trunk, trunk()), (Crown, crown()), (Mask, mask()), (Ember, ember()), (LeftLeg, leg()), (RightLeg, leg()),
-        (LeftArm, arm()), (RightArm, arm()), (LeftClaw, claw()), (RightClaw, claw()),
+        (Trunk, OLD, trunk(false)), (Trunk, BURNING, trunk(true)), (Crown, &[Dweller::Elder], crown()), (Horns, BURNING, horns()),
+        (Mask, ALL, mask()), (Ember, ALL, ember()), (LeftLeg, ALL, leg()), (RightLeg, ALL, leg()), (LeftArm, ALL, arm()), (RightArm, ALL, arm()),
+        (LeftClaw, OLD, claw(false)), (RightClaw, OLD, claw(false)), (LeftClaw, BURNING, claw(true)), (RightClaw, BURNING, claw(true)),
     ];
-    commands.insert_resource(Shapes(shapes.map(|(limb, shape)| (limb, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).into()));
+    commands.insert_resource(Shapes(shapes.map(|(limb, who, shape)| (limb, who, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).into()));
 }
 
 fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, shapes: Res<Shapes>, ink: Res<Ink>) {
@@ -230,18 +270,19 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, 
         let size = match kind {
             Dweller::Hollow => 1.0,
             Dweller::Elder => ELDER,
+            Dweller::Stalker => STALKER,
             _ => continue,
         };
         commands
             .entity(foe)
             .insert((
-                Drawn { height: body.at.y, size, ..default() },
+                Drawn { height: body.at.y, size, burning: *kind == Dweller::Stalker, ..default() },
                 Edge::default(),
                 Transform::from_translation(body.at),
                 Visibility::default(),
             ))
             .with_children(|foe| {
-                for (limb, mesh, crumbs) in shapes.0.iter().filter(|(limb, ..)| *kind == Dweller::Elder || !matches!(limb, Limb::Crown)) {
+                for (limb, _, mesh, crumbs) in shapes.0.iter().filter(|(_, who, ..)| who.contains(kind)) {
                     foe.spawn((*limb, crumbs.clone(), Mesh3d(mesh.clone()), MeshMaterial3d(ink.0.clone()), Transform::default()));
                 }
             });
@@ -280,8 +321,17 @@ fn animate(
         let breath = (t * 1.6).sin();
 
         // The whole body says when the blow comes: it rears up, waits, and lets go.
-        let both = fighter.swing == Some(Attack::Quake) || (fighter.swing.is_none() && drawn.swing.z == 0.0);
-        let (ready, through) = if both {
+        let pounce = fighter.swing == Some(Attack::Pounce);
+        let both = pounce || fighter.swing == Some(Attack::Quake) || (fighter.swing.is_none() && drawn.swing.z == 0.0);
+        if fighter.swing.is_some() {
+            drawn.left = fighter.swing == Some(Attack::Rake);
+        }
+        let (ready, through) = if pounce {
+            // Crouched with both claws behind, then thrown forwards.
+            (Vec4::new(0.55, -2.5, 0.0, -0.62), Vec4::new(0.12, -0.75, 0.0, -0.8))
+        } else if drawn.left {
+            (Vec4::new(-0.75, 1.0, 0.75, 0.25), Vec4::new(1.0, -0.55, -0.85, -0.5))
+        } else if both {
             // Both arms up to the sky, then into the ground.
             (Vec4::new(0.25, 1.3, 0.0, 0.4), Vec4::new(0.1, -1.05, 0.0, -0.75))
         } else {
@@ -294,11 +344,20 @@ fn animate(
             if fighter.since < blow.windup {
                 let t = fighter.since / blow.windup;
                 drawn.armed = drawn.armed.max(ramp(0.0, 0.65, t));
-                drawn.swing = ready + Vec4::new(0.0, 0.12, if both { 0.0 } else { -0.12 }, 0.06) * ramp(0.6, 1.0, t);
+                let wanted = ready + if pounce { Vec4::new(0.0, -0.15, 0.0, -0.12) } else { Vec4::new(0.0, 0.12, if both { 0.0 } else { -0.12 }, 0.06) } * ramp(0.6, 1.0, t);
+                // From one swipe to the next without a jump.
+                let gap = wanted - drawn.swing;
+                let quick = if fighter.since < 0.05 && drawn.armed < 0.35 { 1.0 } else { ease(18.0) };
+                drawn.swing += gap * quick;
                 heat = t;
             } else {
                 let t = ((fighter.since - blow.windup) / blow.strike).min(1.0);
-                drawn.swing = ready.lerp(through, 1.0 - (1.0 - t).powi(2));
+                drawn.swing = if pounce {
+                    // Claws up on the way, and down as it lands.
+                    ready.lerp(Vec4::new(0.35, 1.25, 0.0, 0.15), ramp(0.0, 0.45, t)).lerp(through, ramp(0.7, 1.0, t))
+                } else {
+                    ready.lerp(through, 1.0 - (1.0 - t).powi(2))
+                };
                 let after = (fighter.since - blow.windup - blow.strike) / blow.recover;
                 drawn.armed = 1.0 - ramp(0.45, 1.0, after);
                 heat = 1.0 - ramp(0.0, 0.5, after);
@@ -307,6 +366,15 @@ fn animate(
             drawn.armed -= drawn.armed * ease(8.0);
         }
         let armed = drawn.armed;
+        for (arm, leads) in [drawn.left || both, !drawn.left || both].into_iter().enumerate() {
+            let wanted = if leads { armed } else { 0.0 };
+            drawn.arms[arm] += (wanted - drawn.arms[arm]) * if leads && armed > drawn.arms[arm] { ease(30.0) } else { ease(14.0) };
+        }
+        // Up and over in one curve. Struck down on the way, it falls.
+        let flight = fighter.lands(body).map_or(0.0, |(_, share)| share.max(0.0));
+        let high = flight * (1.0 - flight) * 4.0 * LEAP;
+        drawn.aloft = if high > 0.0 { high } else { drawn.aloft - drawn.aloft * ease(22.0) };
+        let crouch = if pounce && fighter.winding_up() { armed * 0.24 } else { 0.0 };
         let heat = if angry { heat.max(0.45) } else { heat };
         let mix = |rest: f32, blow: f32| rest + (blow - rest) * armed;
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
@@ -315,7 +383,7 @@ fn animate(
         let lean = mix(-0.1 - running * 0.22 + breath * 0.02, drawn.swing.w) + flinch * 0.45;
         let sway = cos * 0.1 * moving;
         let upper = Quat::from_rotation_z(sway) * Quat::from_rotation_x(lean) * Quat::from_rotation_y(twist);
-        let bounce = sin.abs() * 0.05 * moving - armed * 0.05 + breath * 0.008;
+        let bounce = sin.abs() * 0.05 * moving - armed * 0.05 - crouch + breath * 0.008;
         let hips = Vec3::new(0.0, HIPS + bounce, 0.0);
         let on_trunk = |x: f32, y: f32, z: f32| hips + upper * Vec3::new(x, y, z);
 
@@ -324,27 +392,28 @@ fn animate(
         let trailing = -PI / 2.0 - running * 0.6;
         let arm_turns = [
             (upper * aim(-0.25, trailing - swing + armed * 0.5) * Quat::from_rotation_z(-0.22))
-                .slerp(aim(-drawn.swing.x, drawn.swing.y), if both { armed } else { 0.0 }),
-            (upper * aim(0.25, trailing + swing) * Quat::from_rotation_z(0.22)).slerp(aim(drawn.swing.x, drawn.swing.y), armed),
+                .slerp(aim(-drawn.swing.x, drawn.swing.y), drawn.arms[0]),
+            (upper * aim(0.25, trailing + swing) * Quat::from_rotation_z(0.22)).slerp(aim(drawn.swing.x, drawn.swing.y), drawn.arms[1]),
         ];
         let bend = 0.45 + running * 0.4;
         let claw_turns = [
-            arm_turns[0] * Quat::from_rotation_x(bend),
+            arm_turns[0] * Quat::from_rotation_x(bend + (0.25 + heat * 0.35 - bend) * drawn.arms[0]),
             arm_turns[1] * Quat::from_rotation_x(mix(bend, 0.25 + heat * 0.35)),
         ];
         let shoulders = [on_trunk(-0.42, SHOULDERS - 0.1, 0.0), on_trunk(0.42, SHOULDERS - 0.1, 0.0)];
         let elbows = [0, 1].map(|i| shoulders[i] + arm_turns[i] * Vec3::NEG_Y * UPPER_ARM);
 
-        root.translation = at.with_y(drawn.height);
+        root.translation = at.with_y(drawn.height + drawn.aloft);
         root.rotation = Quat::from_rotation_y(body.yaw);
         let squash = flinch * 0.12;
         root.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0 + squash) * drawn.size;
 
-        edge.at = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * (FOREARM + 0.05));
-        edge.inner = root.transform_point(elbows[1] + claw_turns[1] * Vec3::NEG_Y * FOREARM * 0.6);
+        let hand = if drawn.left { 0 } else { 1 };
+        edge.at = root.transform_point(elbows[hand] + claw_turns[hand] * Vec3::NEG_Y * (FOREARM + 0.05));
+        edge.inner = root.transform_point(elbows[hand] + claw_turns[hand] * Vec3::NEG_Y * FOREARM * 0.6);
         edge.cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
 
-        drawn.smoke += if angry { dt } else { 0.0 };
+        drawn.smoke += if vitals.is_down() || vitals.arriving > 0.0 { 0.0 } else if angry { dt } else if drawn.burning { dt * 0.45 } else { 0.0 };
         if drawn.smoke > 0.07 {
             drawn.smoke = 0.0;
             let dice = |salt: i32| hash((t * 100.0) as i32, salt, 61);
@@ -369,6 +438,7 @@ fn animate(
             *place = match limb {
                 Limb::Trunk => joint(hips, upper),
                 Limb::Crown => joint(on_trunk(0.0, 0.95, 0.08), upper * Quat::from_rotation_z((t * 0.9).sin() * 0.03 - twist * 0.1)),
+                Limb::Horns => joint(on_trunk(0.0, 1.0, -0.2), upper * Quat::from_rotation_z(-twist * 0.08)),
                 Limb::Mask => {
                     // Tilts to the side, as if listening.
                     let tilt = Quat::from_rotation_z(0.12 + (t * 0.7).sin() * 0.08 + heat * 0.2) * Quat::from_rotation_x(0.1 - heat * 0.2);
@@ -385,6 +455,61 @@ fn animate(
                 Limb::LeftClaw => joint(elbows[0], claw_turns[0]),
                 Limb::RightClaw => joint(elbows[1], claw_turns[1]),
             };
+        }
+    }
+}
+
+/// A ring of embers closes on the place where a leap comes down, then the ground bursts there.
+#[allow(clippy::too_many_arguments)]
+fn land(
+    mut commands: Commands,
+    time: Res<Time>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    place: Res<Place>,
+    mut orbit: ResMut<Orbit>,
+    heroes: Query<&Body, With<Player>>,
+    foes: Query<(Entity, &Body, &Fighter), With<Drawn>>,
+    mut aloft: Local<Vec<(Entity, Vec3)>>,
+    mut count: Local<i32>,
+) {
+    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
+    let Shape::Arc { reach, .. } = Attack::Pounce.blow().shape else { return };
+    for (foe, body, fighter) in &foes {
+        let coming = fighter.lands(body);
+        if let Some((at, share)) = coming {
+            let at = at.with_y(place.0.floor(at.x, at.z, at.y + 0.5) + 0.08);
+            aloft.retain(|(other, _)| *other != foe);
+            if share > 0.0 {
+                aloft.push((foe, at));
+            }
+            // Shown for as long as there is time to leave, and a second ring that closes says when.
+            if (t * 14.0) as i32 != ((t - dt) * 14.0) as i32 {
+                let left = 1.0 - ((fighter.since / (Attack::Pounce.blow().windup + Attack::Pounce.blow().strike)).min(1.0));
+                for (far, wide, pieces) in [(reach, 0.09, 26), (reach * left, 0.06, 18)] {
+                    for i in 0..pieces {
+                        let point = |i: f32| at + Quat::from_rotation_y((i + t * 0.8) * TAU / pieces as f32) * Vec3::Z * far;
+                        streak(&mut commands, &chips, &ink, Mat::Ember, point(i as f32), point(i as f32 + 0.55), wide, 0.12);
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(which) = aloft.iter().position(|(other, _)| *other == foe) else { continue };
+        let (_, at) = aloft.swap_remove(which);
+        // Struck down in the air, it does not land.
+        if fighter.swing != Some(Attack::Pounce) {
+            continue;
+        }
+        let near = heroes.iter().map(|hero| hero.at.distance(at)).fold(f32::MAX, f32::min);
+        orbit.shake = orbit.shake.max(0.8 * (1.0 - ramp(3.0, 12.0, near)));
+        ring(&mut commands, &chips, &ink, &[Mat::Ember, Mat::Flower], at + Vec3::Y * 0.1, Vec3::Y, 26, 9.0, 0.6, 0.3);
+        for i in 0..30 {
+            *count = (*count + 1) % 100_000;
+            let dice = |salt: i32| hash(*count, salt, 77);
+            let out = Quat::from_rotation_y(i as f32 * TAU / 30.0 + dice(1)) * Vec3::Z;
+            let mat = [Mat::Earth, Mat::MossDark, Mat::Path, Mat::BarkDark][i % 4];
+            spark(&mut commands, &chips, &ink, mat, at + out * (0.4 + dice(2)), out * (1.5 + dice(3) * 3.5) + Vec3::Y * (2.5 + dice(4) * 3.5), 12.0, 0.5 + dice(5) * 0.4, 0.07 + dice(6) * 0.1);
         }
     }
 }

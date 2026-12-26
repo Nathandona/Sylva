@@ -27,6 +27,8 @@ The forest's own things, woken up. At rest they pass for scenery. Whatever burns
 
 **The boulder** is a mossy rock like those around it, until its cracks light up. It rolls in a straight line, tears up the ground, and reels when a tree stops it.
 
+**The stalker** is a rare hollow that burns inside: fire shows through cracks in its bark, its claws are embers, and bare horns with pale tips sweep over its mask. It is almost half as large again, and it smokes even at rest, so that nobody takes it for an ordinary one. Before it leaps it crouches with both claws behind it, while a ring of embers on the ground shows where it will land and a second one closes to say when.
+
 **The elder** is the oldest hollow, almost twice as large, crowned with branches that still bear ochre leaves. It guards the heart-tree. Both arms raised means that roots are about to run out all around it, and once badly hurt it smokes with embers.
 
 ## What they leave

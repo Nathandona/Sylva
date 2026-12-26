@@ -60,6 +60,8 @@ pub enum Dweller {
     Boulder,
     /// The oldest stump. Guards the heart-tree.
     Elder,
+    /// A rare hollow, larger and burning inside. Pounces from afar.
+    Stalker,
 }
 
 /// The first playable place: a clearing in the old forest, a stream, and the heart-tree.
@@ -125,6 +127,8 @@ impl Clearing {
             (Dweller::Boulder, 13.0, -26.0),
             (Dweller::Thistle, 15.0, -30.0),
             (Dweller::Elder, 2.0, -39.0),
+            // Beside the second chest, well off the path: nobody meets it without wanting to.
+            (Dweller::Stalker, -15.0, -16.5),
         ]
         .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
         .into();

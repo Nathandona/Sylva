@@ -413,6 +413,7 @@ fn above(kind: Dweller) -> (f32, f32) {
         Dweller::Thistle => (1.75, 1.0),
         Dweller::Boulder => (1.65, 1.0),
         Dweller::Elder => (4.9, 2.2),
+        Dweller::Stalker => (3.5, 1.5),
     }
 }
 
