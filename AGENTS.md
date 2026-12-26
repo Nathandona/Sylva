@@ -7,6 +7,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 ## Commands
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame)
+- Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll and jump as numbered PNGs, from the side and from behind)
 - Tests: `cargo test --workspace`
 
 ## Structure

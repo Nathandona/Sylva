@@ -18,10 +18,14 @@ pub fn assets_dir() -> PathBuf {
 
 fn main() {
     let mut args = std::env::args().skip(1);
+    let mut motion = false;
     let folder = match args.next().as_deref() {
-        Some("--capture") => Some(PathBuf::from(args.next().unwrap_or("captures".into()))),
+        Some(option @ ("--capture" | "--motion")) => {
+            motion = option == "--motion";
+            Some(PathBuf::from(args.next().unwrap_or("captures".into())))
+        }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--capture <folder>]");
+            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder>]");
             std::process::exit(2);
         }
         None => None,
@@ -52,7 +56,11 @@ fn main() {
         hero::HeroPlugin,
     ));
     if let Some(folder) = folder {
-        capture::install(&mut app, folder);
+        if motion {
+            capture::install_motion(&mut app, folder);
+        } else {
+            capture::install(&mut app, folder);
+        }
     }
     app.run();
 }

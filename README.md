@@ -21,7 +21,7 @@ On Linux, install these first:
 - Fedora: `sudo dnf install gcc pkgconf wayland-devel libxkbcommon-devel`
 - Debian and Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev`
 
-Click in the window to look around with the mouse, and press Esc to release it.
+Click in the window to look around with the mouse, and press Esc to release it. The arrow keys turn the camera too, which helps on laptops that switch the touchpad off while a key is held.
 
 | Action | Key |
 |---|---|

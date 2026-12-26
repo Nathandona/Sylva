@@ -10,6 +10,7 @@ use bevy::{
         render_resource::{TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, save_to_disk},
     },
+    time::TimeUpdateStrategy,
     window::ExitCondition,
     winit::WinitPlugin,
 };
@@ -69,6 +70,69 @@ pub fn install(app: &mut App, folder: PathBuf) {
         .add_systems(Update, run);
 }
 
+/// `sylva --motion <folder>`: the hero seen from the side and from behind, a few frames
+/// apart, to judge an animation without playing.
+pub fn install_motion(app: &mut App, folder: PathBuf) {
+    std::fs::create_dir_all(&folder).expect("cannot create the capture folder");
+    app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+        // Every frame lasts one tick, however slow the drawing is.
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)));
+    let mut image = Image::new_target_texture(400, 400, TextureFormat::Rgba8UnormSrgb, None);
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+    app.insert_resource(Capture { folder, target, view: 0, frame: 0, started: 0.0 })
+        .add_systems(PostStartup, aim_at_image)
+        // After the keyboard, which would otherwise ask the hero to stand still.
+        .add_systems(PostUpdate, act);
+}
+
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump"];
+const SHOTS: u32 = 10;
+
+fn act(
+    mut commands: Commands,
+    mut capture: ResMut<Capture>,
+    mut orbit: ResMut<Orbit>,
+    mut hero: Single<(&mut Body, &mut Intent)>,
+    place: Res<Place>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let (side, frame) = (capture.view % 2 == 0, capture.frame);
+    capture.frame += 1;
+    let Some(name) = ACTS.get(capture.view / 2) else {
+        if frame == 20 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    let (body, intent) = &mut *hero;
+    // The first one also waits for shaders to compile.
+    let ready = if capture.view == 0 { 240 } else { 30 };
+    if frame < ready {
+        let start = place.0.spawn + Vec3::Z * 3.0;
+        **body = Body::new(start.with_y(place.0.terrain.surface(start.x, start.z)));
+        *orbit = Orbit { yaw: if side { 1.45 } else { 0.35 }, pitch: -0.12, distance: 3.6, untouched: 0.0 };
+        return;
+    }
+    let since = frame - ready;
+    intent.walk = if *name == "stand" { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.run = matches!(*name, "run" | "jump");
+    let warm = 24;
+    intent.roll |= *name == "roll" && since == warm;
+    intent.jump |= *name == "jump" && since == warm;
+    let every = if matches!(*name, "roll" | "jump") { 4 } else { 3 };
+    if since >= warm && (since - warm) % every == 0 {
+        let shot = (since - warm) / every;
+        if shot == SHOTS {
+            capture.view += 1;
+            capture.frame = 0;
+            return;
+        }
+        let path = capture.folder.join(format!("{name}-{}-{shot:02}.png", if side { "side" } else { "back" }));
+        commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
+    }
+}
+
 fn aim_at_image(mut commands: Commands, capture: Res<Capture>, camera: Single<Entity, With<Camera3d>>) {
     commands.entity(*camera).insert(RenderTarget::Image(capture.target.clone().into()));
 }
@@ -102,7 +166,7 @@ fn run(
     if frame == 0 {
         let y = place.0.terrain.surface(view.at.x, view.at.y);
         **body = Body::new(Vec3::new(view.at.x, y, view.at.y));
-        *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance };
+        *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, untouched: 0.0 };
     }
     intent.walk = view.walk;
     // The first view also waits for shaders to compile.

@@ -2,7 +2,7 @@
 
 use crate::{look::Ink, meshing::mesh_of};
 use bevy::prelude::*;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use sylva_sim::{Body, Player, SimSystems, movement::ROLL_TIME};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -13,17 +13,24 @@ pub struct HeroPlugin;
 impl Plugin for HeroPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(Update, (follow_body, animate).chain().after(SimSystems));
+            .add_systems(Update, animate.after(SimSystems));
     }
 }
 
-/// Drawn body of a player.
+/// Drawn body of a player, and what its animation remembers between frames.
 #[derive(Component)]
 pub struct Hero {
-    /// Smoothed height, so voxel steps do not shake the camera.
-    height: f32,
+    /// Where the feet are, without the bounce of the animation. The camera follows this.
+    pub feet: Vec3,
     stride: f32,
     pace: f32,
+    yaw: f32,
+    bank: f32,
+    air: f32,
+    /// Fastest fall since leaving the ground, to land harder from higher.
+    fall: f32,
+    /// How far the knees are bent, 0 to 1.
+    crouch: f32,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -31,6 +38,8 @@ enum Limb {
     Torso,
     LeftLeg,
     RightLeg,
+    LeftArm,
+    RightArm,
     Cloak,
     Head,
     Staff,
@@ -135,21 +144,27 @@ fn head() -> Assembly {
     out
 }
 
-fn staff() -> Assembly {
+/// Hangs straight down from the shoulder.
+fn arm() -> Assembly {
+    let mut arm = VoxelModel::new(3, 8, 3);
+    arm.fill([0, 2, 0], [3, 8, 3], Mat::Cloth);
+    arm.fill([0, 0, 0], [3, 2, 3], Mat::Skin);
     let mut out = Assembly::default();
-    let mut arm = VoxelModel::new(3, 3, 8);
-    arm.fill([0, 0, 2], [3, 3, 8], Mat::Cloth);
-    arm.fill([0, 0, 0], [3, 3, 2], Mat::Skin);
-    out.push(part(arm, Vec3::new(1.5, 1.5, 7.0), Vec3::ZERO, Quat::from_rotation_x(-0.45)));
-    let mut rod = VoxelModel::new(6, 31, 1);
-    for y in 0..29 {
-        let x = 1 + (y > 9) as i32 - (y > 20) as i32;
+    out.push(part(arm, Vec3::new(1.5, 7.5, 1.5), Vec3::ZERO, Quat::IDENTITY));
+    out
+}
+
+/// Held at its origin, a third of the way up.
+fn staff() -> Assembly {
+    let mut rod = VoxelModel::new(6, 28, 1);
+    for y in 0..26 {
+        let x = 1 + (y > 9) as i32 - (y > 19) as i32;
         rod.fill([x, y, 0], [x + 1, y + 1, 1], if y % 7 == 3 { Mat::BarkDark } else { Mat::Bark });
     }
-    rod.fill([1, 29, 0], [5, 30, 1], Mat::Bark);
-    rod.fill([4, 27, 0], [5, 29, 1], Mat::Bark);
-    let at = Vec3::new(0.0, -2.5, -6.6);
-    out.push(part(rod, Vec3::new(2.5, 14.0, 0.5), at, Quat::from_rotation_y(0.7)));
+    rod.fill([1, 26, 0], [5, 27, 1], Mat::Bark);
+    rod.fill([4, 24, 0], [5, 26, 1], Mat::Bark);
+    let mut out = Assembly::default();
+    out.push(part(rod, Vec3::new(2.5, 10.0, 0.5), Vec3::ZERO, Quat::IDENTITY));
     out
 }
 
@@ -161,85 +176,216 @@ fn spawn(
 ) {
     let at = place.0.spawn;
     let limbs = [
-        (Limb::Torso, torso(), Vec3::new(0.0, 5.5, 0.0)),
-        (Limb::LeftLeg, leg(), Vec3::new(-2.2, 6.0, 0.0)),
-        (Limb::RightLeg, leg(), Vec3::new(2.2, 6.0, 0.0)),
-        (Limb::Cloak, cloak(), Vec3::new(0.0, 14.6, 0.0)),
-        (Limb::Head, head(), Vec3::new(0.0, 15.6, -0.3)),
-        (Limb::Staff, staff(), Vec3::new(6.2, 12.5, -1.0)),
+        (Limb::Torso, torso()),
+        (Limb::LeftLeg, leg()),
+        (Limb::RightLeg, leg()),
+        (Limb::LeftArm, arm()),
+        (Limb::RightArm, arm()),
+        (Limb::Cloak, cloak()),
+        (Limb::Head, head()),
+        (Limb::Staff, staff()),
     ];
     commands
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { height: at.y, stride: 0.0, pace: 0.0 },
+            Hero { feet: at, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, fall: 0.0, crouch: 0.0 },
             Transform::from_translation(at),
             Visibility::default(),
         ))
         .with_children(|hero| {
-            for (limb, shape, joint) in limbs {
+            for (limb, shape) in limbs {
                 hero.spawn((
                     limb,
                     Mesh3d(meshes.add(mesh_of(&shape))),
                     MeshMaterial3d(ink.0.clone()),
-                    Transform::from_translation(joint * VOXEL),
+                    Transform::default(),
                 ));
             }
         });
 }
 
-fn follow_body(time: Res<Time>, fixed: Res<Time<Fixed>>, mut heroes: Query<(&Body, &mut Hero, &mut Transform)>) {
-    let dt = time.delta_secs();
-    for (body, mut hero, mut transform) in &mut heroes {
-        let at = body.before.lerp(body.at, fixed.overstep_fraction());
-        let speed = Vec2::new(body.velocity.x, body.velocity.z).length();
-        let gap = at.y - hero.height;
-        let catch_up = if body.grounded && gap.abs() < 1.0 { 1.0 - (-18.0 * dt).exp() } else { 1.0 };
-        hero.height += gap * catch_up;
-        hero.pace += (speed - hero.pace) * (1.0 - (-12.0 * dt).exp());
-        hero.stride = (hero.stride + speed * dt * 2.3) % TAU;
+/// Where each limb is, in voxels from the feet.
+struct Pose {
+    torso: Transform,
+    legs: [Transform; 2],
+    arms: [Transform; 2],
+    cloak: Transform,
+    head: Transform,
+    staff: Transform,
+}
 
-        transform.translation = at.with_y(hero.height);
-        transform.rotation = Quat::from_rotation_y(body.yaw);
-        if body.roll > 0.0 {
-            // Turn around the middle of the body, not the feet.
-            let turn = Quat::from_rotation_x(-TAU * (1.0 - body.roll / ROLL_TIME));
-            let middle = Vec3::Y * 0.6;
-            let shift = transform.rotation * (middle - turn * middle) - Vec3::Y * 0.1;
-            transform.translation += shift;
-            transform.rotation *= turn;
-        }
+/// What the pose depends on, all worked out from the simulated body.
+struct Motion {
+    time: f32,
+    stride: f32,
+    /// 0 standing, 1 walking or faster.
+    moving: f32,
+    /// 0 walking, 1 running.
+    running: f32,
+    bank: f32,
+    air: f32,
+    rising: f32,
+    crouch: f32,
+    /// 1 when curled into a ball.
+    tuck: f32,
+}
+
+fn joint(at: Vec3, rotation: Quat) -> Transform {
+    Transform::from_translation(at).with_rotation(rotation)
+}
+
+fn pose(m: &Motion) -> Pose {
+    let mix = |walk: f32, run: f32| walk + (run - walk) * m.running;
+    let grounded = 1.0 - m.air;
+    let (sin, cos) = m.stride.sin_cos();
+    let step = m.moving * grounded * (1.0 - m.tuck);
+    let breath = (m.time * 1.8).sin();
+
+    // A walk rises when the legs pass each other. A run leaves the ground when they are apart.
+    let hop = step * m.running * 1.7 * sin * sin;
+    let rise = step * (1.0 - m.running) * 0.6 * cos * cos;
+    let drop = m.crouch * 2.4;
+    let hips = Vec3::new(0.0, 5.5 + hop - drop, 0.0);
+
+    // Everything above the hips leans and turns together.
+    let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 + m.air * 0.05;
+    let twist = Quat::from_rotation_y(sin * mix(0.1, 0.2) * step);
+    let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
+    let upper = joint(hips + Vec3::Y * rise, tilt * Quat::from_rotation_x(lean) * twist);
+    let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, y - 5.5, z));
+
+    // A foot swings back along the ground and is lifted on its way forward.
+    let leg = |side: f32| {
+        let (sin, cos) = (sin * -side, cos * -side);
+        let swing = sin * mix(0.62, 1.0) * step + m.air * side * (0.45 + m.rising * 0.25) + m.tuck * 1.9;
+        let lift = cos.max(0.0) * mix(1.1, 2.0) * step + m.air * 1.2 + m.tuck * 1.5;
+        let hip = Vec3::new(2.2 * side, 6.0 + hop - drop + lift * 0.6, -0.4 * lift);
+        joint(hip, Quat::from_rotation_x(swing)).with_scale(Vec3::new(1.0, 1.0 - drop / 6.0, 1.0))
+    };
+
+    // Free arm: against the leg of its side. It lifts for balance in the air.
+    let left_swing = sin * -mix(0.55, 1.0) * step + mix(0.0, 0.25) * step + m.tuck * 1.7;
+    let left_out = -0.16 - breath * 0.015 - m.air * 0.9 * (1.0 - m.tuck);
+    let left = joint(
+        above(-5.6, 14.2, 0.0),
+        upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing),
+    );
+
+    // Staff arm: out to the side, so that the staff always passes clear of the hat.
+    let reach = Vec3::new(0.78, -0.42, -0.5)
+        .lerp(Vec3::new(0.72, -0.66, -0.12), m.running * m.moving)
+        .lerp(Vec3::new(0.25, -0.5, -0.8), m.tuck)
+        + Vec3::new(0.0, m.air * 0.25, sin * mix(0.16, 0.3) * step);
+    let right = joint(above(5.6, 14.2, 0.0), upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize()));
+    let hand = right.transform_point(Vec3::new(0.0, -6.5, 0.0));
+    let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
+    let carried = Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(-1.2 + sin * 0.12 * step);
+    // Curled up, the staff lies along the axis of the roll, so it never hits the ground.
+    let across = Quat::from_rotation_z(1.5);
+    let held = upright.slerp(carried, (m.running * m.moving).max(m.air * 0.5)).slerp(across, m.tuck);
+
+    let flap = (m.time * mix(6.0, 11.0)).sin() * 0.05 * m.moving + (m.time * 1.3).sin() * 0.015;
+    let stream = -mix(0.2, 0.62) * m.moving - m.air * (0.25 - m.rising * 0.35) + flap;
+    // The head stays level while the body moves under it.
+    let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
+    Pose {
+        torso: joint(above(0.0, 5.5, 0.0), upper.rotation),
+        legs: [leg(-1.0), leg(1.0)],
+        arms: [left, right],
+        cloak: joint(above(0.0, 14.6, 0.0), upper.rotation * Quat::from_rotation_x(stream * (1.0 - m.tuck) - lean * 0.6))
+            .with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
+        head: joint(above(0.0, 15.6 + breath * 0.1 - m.tuck * 4.5, -0.3), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.3)),
+        staff: joint(hand, held),
     }
+}
+
+/// Lowest point of the body once turned, so that a roll follows the ground.
+fn lowest(pose: &Pose, turn: Quat) -> f32 {
+    let feet = pose.legs.iter().flat_map(|leg| [-1.5, 1.5].map(|z| leg.transform_point(Vec3::new(0.0, -6.0, z))));
+    let back = [(0.0, -3.5), (0.0, 3.5), (10.0, -3.5), (10.0, 3.5)]
+        .map(|(y, z)| pose.torso.transform_point(Vec3::new(0.0, y, z)));
+    let hat = [(6.0, -9.0), (6.0, 9.0), (10.0, 0.0)].map(|(y, z)| pose.head.transform_point(Vec3::new(0.0, y, z)));
+    feet.chain(back).chain(hat).map(|p| (turn * p).y).fold(f32::MAX, f32::min)
+}
+
+fn ramp(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 fn animate(
     time: Res<Time>,
-    heroes: Query<(&Hero, &Body, &Children)>,
+    fixed: Res<Time<Fixed>>,
+    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &Children)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Hero>>,
 ) {
-    let t = time.elapsed_secs();
-    for (hero, body, children) in &heroes {
-        let effort = (hero.pace / 7.0).min(1.0);
-        let swing = hero.stride.sin() * effort.sqrt();
-        let bob = (hero.stride * 2.0).cos().abs() * effort * 0.05;
-        let breath = (t * 1.8).sin() * 0.006;
-        let air = if body.grounded { 0.0 } else { 1.0 };
+    let dt = time.delta_secs();
+    let ease = |rate: f32| 1.0 - (-rate * dt).exp();
+    for (body, mut hero, mut root, children) in &mut heroes {
+        let at = body.before.lerp(body.at, fixed.overstep_fraction());
+        let gap = at.y - hero.feet.y;
+        // Voxel steps are smoothed, so they shake neither the hero nor the camera.
+        let height = hero.feet.y + gap * if body.grounded && gap.abs() < 1.0 { ease(18.0) } else { 1.0 };
+        hero.feet = at.with_y(height);
+
+        let speed = body.velocity.xz().length();
+        hero.pace += (speed - hero.pace) * ease(12.0);
+        // Steps per second grow less than speed does: running also takes longer steps.
+        hero.stride = (hero.stride + (hero.pace * 0.5).min(1.05 + hero.pace * 0.25) * TAU * dt) % TAU;
+        let turned = (body.yaw - hero.yaw + PI).rem_euclid(TAU) - PI;
+        hero.yaw = body.yaw;
+        let bank = (turned / dt.max(0.001) * hero.pace * 0.006).clamp(-0.22, 0.22);
+        hero.bank += (bank - hero.bank) * ease(8.0);
+        hero.air += (if body.grounded { 0.0 } else { 1.0 } - hero.air) * ease(16.0);
+        if body.grounded {
+            hero.crouch = hero.crouch.max((-hero.fall - 3.0).max(0.0) / 7.0).min(1.0);
+            hero.fall = 0.0;
+        } else {
+            hero.fall = hero.fall.min(body.velocity.y);
+        }
+        hero.crouch *= (-9.0 * dt).exp();
+
+        let rolled = if body.roll > 0.0 { 1.0 - body.roll / ROLL_TIME } else { 0.0 };
+        let tuck = ramp(0.0, 0.22, rolled) * (1.0 - ramp(0.7, 1.0, rolled));
+        if rolled > 0.8 {
+            hero.crouch = hero.crouch.max(ramp(0.8, 1.0, rolled) * 0.7);
+        }
+        let pose = pose(&Motion {
+            time: time.elapsed_secs(),
+            stride: hero.stride,
+            moving: ramp(0.0, 3.0, hero.pace),
+            running: ramp(4.4, 7.2, hero.pace),
+            bank: hero.bank,
+            air: hero.air,
+            rising: (body.velocity.y / 7.0).clamp(-1.0, 1.0),
+            crouch: hero.crouch,
+            tuck,
+        });
+
+        root.translation = hero.feet;
+        root.rotation = Quat::from_rotation_y(body.yaw);
+        if rolled > 0.0 {
+            let turn = Quat::from_rotation_x(-TAU * ramp(0.02, 0.9, rolled));
+            let middle = Vec3::Y * 9.0;
+            let along = root.rotation * (middle - turn * middle).with_y(0.0);
+            root.translation += (along - Vec3::Y * lowest(&pose, turn)) * VOXEL;
+            root.rotation *= turn;
+        }
+
         for child in children.iter() {
-            let Ok((limb, mut joint)) = limbs.get_mut(child) else { continue };
-            let (height, rotation) = match limb {
-                Limb::LeftLeg => (6.0, Quat::from_rotation_x(swing * 0.95 + air * 0.5)),
-                Limb::RightLeg => (6.0, Quat::from_rotation_x(-swing * 0.95 - air * 0.35)),
-                Limb::Torso => (5.5, Quat::from_rotation_x(-0.16 * effort)),
-                Limb::Head => (15.6, Quat::from_rotation_x(-0.05 * effort) * Quat::from_rotation_z(swing * 0.035)),
-                Limb::Cloak => {
-                    let flap = (t * 7.0).sin() * 0.05 * effort + (t * 1.3).sin() * 0.015;
-                    (14.6, Quat::from_rotation_x(-0.42 * effort - air * 0.25 + flap))
-                }
-                Limb::Staff => (12.5, Quat::from_rotation_x(-swing * 0.3)),
+            let Ok((limb, mut drawn)) = limbs.get_mut(child) else { continue };
+            *drawn = match limb {
+                Limb::Torso => pose.torso,
+                Limb::LeftLeg => pose.legs[0],
+                Limb::RightLeg => pose.legs[1],
+                Limb::LeftArm => pose.arms[0],
+                Limb::RightArm => pose.arms[1],
+                Limb::Cloak => pose.cloak,
+                Limb::Head => pose.head,
+                Limb::Staff => pose.staff,
             };
-            let lift = if matches!(limb, Limb::LeftLeg | Limb::RightLeg) { 0.0 } else { bob + breath };
-            joint.translation.y = height * VOXEL + lift;
-            joint.rotation = rotation;
+            drawn.translation *= VOXEL;
         }
     }
 }
