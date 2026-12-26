@@ -1,6 +1,6 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
-use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}};
+use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
 use sylva_sim::{Body, arms::Seed, fight::{Fighter, Side, Vitals}};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
@@ -19,7 +19,7 @@ impl Plugin for CameraPlugin {
         app.init_resource::<Orbit>()
             .init_resource::<Lock>()
             .add_systems(Startup, spawn)
-            .add_systems(Update, (command_hero, grab_mouse, lock_on, look_around).chain())
+            .add_systems(Update, (command_hero, grab_mouse, lock_on, look_around).chain().run_if(menu::closed))
             .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
     }
 }
@@ -68,30 +68,27 @@ fn spawn(mut commands: Commands) {
 
 fn grab_mouse(
     buttons: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     let Ok(mut cursor) = cursor.single_mut() else { return };
     if buttons.just_pressed(MouseButton::Left) {
         cursor.grab_mode = CursorGrabMode::Locked;
         cursor.visible = false;
-    } else if keys.just_pressed(KeyCode::Escape) {
-        cursor.grab_mode = CursorGrabMode::None;
-        cursor.visible = true;
     }
 }
 
-/// Tab, L or the middle button: keep facing the enemy closest to the middle of the view, or let go.
+/// A key or the middle button: keep facing the enemy closest to the middle of the view, or let go.
 fn lock_on(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     orbit: Res<Orbit>,
     heroes: Query<(&Player, &Body, &Vitals)>,
     foes: Query<(Entity, &Body, &Fighter, &Vitals), Without<Player>>,
+    settings: Res<Settings>,
     mut lock: ResMut<Lock>,
 ) {
     let Some((_, hero, alive)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let pressed = keys.just_pressed(KeyCode::Tab) || keys.just_pressed(KeyCode::KeyL) || buttons.just_pressed(MouseButton::Middle);
+    let pressed = settings.just_pressed(&keys, Do::Lock) || buttons.just_pressed(MouseButton::Middle);
     let view = Vec2::new(-orbit.yaw.sin(), -orbit.yaw.cos());
     let closest = |reach: f32, least: f32| {
         foes.iter()
@@ -122,6 +119,10 @@ fn axis(keys: &ButtonInput<KeyCode>, plus: KeyCode, minus: KeyCode) -> f32 {
     keys.pressed(plus) as i32 as f32 - keys.pressed(minus) as i32 as f32
 }
 
+fn both(settings: &Settings, keys: &ButtonInput<KeyCode>, plus: Do, minus: Do) -> f32 {
+    settings.pressed(keys, plus) as i32 as f32 - settings.pressed(keys, minus) as i32 as f32
+}
+
 /// Mouse, or arrow keys: many laptops switch the touchpad off while a key is held.
 fn look_around(
     time: Res<Time>,
@@ -131,6 +132,7 @@ fn look_around(
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     lock: Res<Lock>,
     bodies: Query<(&Body, Option<&Player>)>,
+    settings: Res<Settings>,
     mut orbit: ResMut<Orbit>,
 ) {
     let dt = time.delta_secs();
@@ -139,7 +141,7 @@ fn look_around(
         axis(&keys, KeyCode::ArrowUp, KeyCode::ArrowDown) * 1.4 * dt,
     );
     if cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None) {
-        turn -= motion.delta * Vec2::new(0.0026, 0.0022);
+        turn -= motion.delta * Vec2::new(0.0026, 0.0022 * if settings.flip { -1.0 } else { 1.0 }) * settings.mouse;
     }
     orbit.untouched = if turn == Vec2::ZERO { orbit.untouched + dt } else { 0.0 };
     // Left alone, the camera comes round by itself when the hero walks sideways.
@@ -153,7 +155,7 @@ fn look_around(
             turn.x += (((off + PI).rem_euclid(TAU) - PI) * (1.0 - (-6.0 * dt).exp())).clamp(-3.6 * dt, 3.6 * dt);
         }
     } else if orbit.untouched > 0.8 {
-        turn.x += axis(&keys, KeyCode::KeyA, KeyCode::KeyD) * 0.9 * dt;
+        turn.x += both(&settings, &keys, Do::Left, Do::Right) * 0.9 * dt;
     }
     orbit.yaw += turn.x;
     orbit.pitch = (orbit.pitch + turn.y).clamp(-1.2, 0.6);
@@ -161,7 +163,7 @@ fn look_around(
 }
 
 /// The local player only writes an intent, in world space. The simulation does the rest.
-/// Reads physical key positions, so WASD on QWERTY is ZQSD on AZERTY.
+/// Keys go by their place, so WASD on QWERTY is ZQSD on AZERTY.
 fn command_hero(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -169,13 +171,15 @@ fn command_hero(
     orbit: Res<Orbit>,
     lock: Res<Lock>,
     bodies: Query<&Body>,
+    settings: Res<Settings>,
     mut players: Query<(&Player, &Body, &mut Intent)>,
 ) {
     // The click that takes the mouse is not a blow.
     let mouse = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     let clicked = |button| mouse && buttons.just_pressed(button);
     let foe = lock.0.and_then(|foe| bodies.get(foe).ok());
-    let (ahead, right) = (axis(&keys, KeyCode::KeyW, KeyCode::KeyS), axis(&keys, KeyCode::KeyD, KeyCode::KeyA));
+    let (ahead, right) = (both(&settings, &keys, Do::Ahead, Do::Back), both(&settings, &keys, Do::Right, Do::Left));
+    let (held, now) = (|what| settings.pressed(&keys, what), |what| settings.just_pressed(&keys, what));
     let (sin, cos) = orbit.yaw.sin_cos();
     let walk = Vec2::new(-sin, -cos) * ahead + Vec2::new(cos, -sin) * right;
     for (player, body, mut intent) in &mut players {
@@ -183,21 +187,21 @@ fn command_hero(
             continue;
         }
         intent.walk = walk.clamp_length_max(1.0);
-        intent.run = keys.pressed(KeyCode::ShiftLeft);
-        intent.jump_held = keys.pressed(KeyCode::Space);
-        intent.jump |= keys.just_pressed(KeyCode::Space);
-        intent.attack |= keys.just_pressed(KeyCode::KeyJ) || clicked(MouseButton::Left);
-        intent.heavy_held = keys.pressed(KeyCode::KeyK) || (mouse && buttons.pressed(MouseButton::Right));
+        intent.run = held(Do::Run);
+        intent.jump_held = held(Do::Jump);
+        intent.jump |= now(Do::Jump);
+        intent.attack |= now(Do::Light) || clicked(MouseButton::Left);
+        intent.heavy_held = held(Do::Heavy) || (mouse && buttons.pressed(MouseButton::Right));
         intent.look = Some(Vec2::new(-sin, -cos));
-        for (key, seed) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().zip(Seed::ALL) {
-            if keys.just_pressed(key) {
+        for seed in Seed::ALL {
+            if now(Do::plant(seed)) {
                 intent.plant = Some(seed);
             }
         }
-        intent.swap |= keys.just_pressed(KeyCode::KeyF);
-        intent.heavy |= keys.just_pressed(KeyCode::KeyK) || clicked(MouseButton::Right);
+        intent.reach_out |= now(Do::Reach);
+        intent.heavy |= now(Do::Heavy) || clicked(MouseButton::Right);
         intent.face = foe.map(|foe| (foe.at - body.at).xz().normalize_or(body.forward()));
-        intent.roll |= keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC);
+        intent.roll |= now(Do::Roll);
     }
 }
 
@@ -207,6 +211,7 @@ pub fn follow(
     mut orbit: ResMut<Orbit>,
     place: Res<Place>,
     heroes: Query<(&Player, &Hero, &Fighter)>,
+    settings: Res<Settings>,
     mut late: Local<(Vec3, Vec3)>,
     mut camera: Single<&mut Transform, With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
@@ -237,7 +242,7 @@ pub fn follow(
         distance += 0.1;
     }
     orbit.shake *= (-9.0 * time.delta_secs()).exp();
-    let (t, strength) = (time.elapsed_secs() * 47.0, orbit.shake * 0.02);
+    let (t, strength) = (time.elapsed_secs() * 47.0, if settings.shake { orbit.shake * 0.02 } else { 0.0 });
     let shaken = Quat::from_euler(EulerRot::YXZ, t.sin() * strength, (t * 1.31).cos() * strength, (t * 0.83).sin() * strength);
     camera.translation = shoulder + back * distance.min(orbit.distance);
     camera.rotation = rotation * shaken;

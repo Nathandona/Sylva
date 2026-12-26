@@ -2,7 +2,7 @@
 
 use crate::{
     Body, Gait, Intent, Place,
-    arms::{Arms, Attack, Seed, Seeds, Shape},
+    arms::{Arms, Attack, Knack, Seed, Seeds, Shape},
     magic,
     movement::{ROLL_TIME, heading, turn_towards},
 };
@@ -51,8 +51,14 @@ const PAST: f32 = 1.7;
 /// Where a cut brings its owner, in metres from the target, and how fast at most.
 const CLOSE: f32 = 1.35;
 const LEAP: f32 = 27.0;
-/// Weapons are swapped this close to the root that keeps them.
-pub const REST_REACH: f32 = 2.4;
+/// Below this share of its health someone is nearly dead, and a reaper hurts this much more.
+const NEARLY_DEAD: f32 = 0.35;
+const REAPS: f32 = 1.5;
+/// Health that a kill gives to a harvester.
+const HARVEST: f32 = 12.0;
+/// Share of a blow that an ember seed spreads around it, and damage of the blast of a kill by daggers.
+const BLASTS: f32 = 0.45;
+const LAST_BLAST: f32 = 18.0;
 /// How long it takes to come back from death.
 pub const ARRIVAL: f32 = 1.6;
 
@@ -236,6 +242,7 @@ pub(crate) struct Wound {
     pub by: Entity,
     pub attack: Attack,
     pub seeds: Seeds,
+    pub knack: Option<Knack>,
     pub damage: f32,
     pub towards: Vec2,
     /// Half the width of the victim.
@@ -256,13 +263,30 @@ impl Wound {
             true => 0.0,
             false => 0.25,
         };
-        if self.seeds.has(Seed::Bloom) { self.damage * share } else { 0.0 }
+        let drunk = if self.seeds.has(Seed::Bloom) { self.damage * share } else { 0.0 };
+        drunk + if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
+    }
+
+    /// Damage of the blast this sets off. Blasts only set off others by killing.
+    /// Daggers are quick: only their last cut and their kills do it.
+    pub fn blasts(&self, news: &Struck) -> Option<f32> {
+        let share = match self.attack {
+            _ if !self.seeds.has(Seed::Ember) => return None,
+            Attack::Blast => 0.0,
+            attack if attack.is_dagger() && !attack.ends_chain() => 0.0,
+            _ => BLASTS,
+        };
+        let kill = if news.deadly && (self.attack.is_dagger() || self.attack == Attack::Blast) { LAST_BLAST } else { 0.0 };
+        let damage = self.damage * share + kill;
+        (damage > 0.0).then_some(damage)
     }
 
     pub fn land(&self, victim: Entity, body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals) -> Struck {
         let (blow, towards) = (self.attack.blow(), self.towards);
         let behind = self.attack.is_dagger() && from_behind(body, towards);
-        vitals.health = (vitals.health - self.damage * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
+        let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
+        let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
+        vitals.health = (vitals.health - self.damage * reaped * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
         vitals.calm = 0.0;
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
@@ -281,6 +305,12 @@ impl Wound {
             if self.attack == Attack::Roots && !fighter.tough {
                 fighter.held = HOLD;
                 body.shove = Vec2::ZERO;
+            }
+        }
+        if self.knack == Some(Knack::Winter) && self.attack.ends_chain() {
+            fighter.chill = CHILL;
+            if !fighter.tough {
+                fighter.held = HOLD;
             }
         }
         if self.seeds.has(Seed::Thorn) && self.attack.is_dagger() {
@@ -303,7 +333,7 @@ fn angle_between(a: f32, b: f32) -> f32 {
     ((a - b + PI).rem_euclid(TAU) - PI).abs()
 }
 
-pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, &Gait)>, place: Res<Place>) {
+pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>, place: Res<Place>) {
     let dt = time.delta_secs();
     let standing: Vec<(Entity, Side, Vec2)> = everyone
         .iter()
@@ -312,12 +342,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
         .collect();
 
     for (entity, mut body, mut intent, mut fighter, mut vitals) in &mut everyone {
-        let Ok((mut arms, gait)) = arms.get_mut(entity) else { continue };
-        if let Some(seed) = intent.plant.take() {
-            if arms.found.has(seed) {
-                arms.seeds.toggle(seed);
-            }
-        }
+        let Ok((arms, gait)) = arms.get(entity) else { continue };
         if body.freeze > 0.0 {
             continue;
         }
@@ -362,14 +387,6 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
         if fighter.swing.is_some() {
             fighter.since += slowed;
         }
-        if intent.swap {
-            intent.swap = false;
-            let near = body.at.distance(place.0.rest) < REST_REACH;
-            if near && fighter.swing.is_none() && let Some(other) = arms.other {
-                arms.other = Some(std::mem::replace(&mut arms.weapon, other));
-                (fighter.step, fighter.wants_blow) = (0, None);
-            }
-        }
         if fighter.held > 0.0 {
             fighter.swing = None;
             body.driven = Some(Vec2::ZERO);
@@ -380,7 +397,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             let blow = attack.blow();
             if blow.charge > 0.0 && !fighter.released && fighter.since >= blow.windup && intent.heavy_held {
                 fighter.since = blow.windup - 0.0001;
-                fighter.charge = (fighter.charge + dt / blow.charge).min(1.0);
+                fighter.charge = (fighter.charge + dt / blow.charge * if arms.gear.knack == Some(Knack::Spring) { 2.0 } else { 1.0 }).min(1.0);
                 vitals.rested = 0.0;
             }
         }
@@ -438,7 +455,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
             if fighter.chain == 0.0 {
                 fighter.step = 0;
             }
-            let attack = arms.weapon.attack(heavy, fighter.step, close);
+            let attack = arms.weapon().attack(heavy, fighter.step, close);
             let blow = attack.blow();
             // Turns to the enemy closest to where the attack is aimed.
             let (reach, half) = match blow.shape {
@@ -453,7 +470,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, mut arms: Query<(&mut Arms, 
                 .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
             fighter.target = target.map(|(foe, ..)| foe);
             fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
-            vitals.spend(blow.stamina);
+            vitals.spend(blow.stamina * if arms.gear.knack == Some(Knack::Breath) { 0.5 } else { 1.0 });
             fighter.swing = Some(attack);
             fighter.since = 0.0;
             fighter.charge = 0.0;
@@ -532,11 +549,12 @@ pub fn strike(
         if !fighter.reaches() || vitals.is_down() || body.freeze > 0.0 {
             continue;
         }
-        let seeds = arms.get(by).map_or(Seeds::default(), |arms| arms.seeds);
+        let Ok(arms) = arms.get(by) else { continue };
+        let seeds = arms.seeds;
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge, arms.might(), arms.gear.knack));
         } else if !fighter.released {
-            magic::cast(&mut commands, by, &body, &fighter, seeds, attack);
+            magic::cast(&mut commands, by, &body, &fighter, arms, attack);
         }
         if attack == Attack::Dash && !fighter.released && seeds.has(Seed::Frost) {
             magic::freeze_path(&mut commands, by, fighter.side, seeds, fighter.dash_from, body.forward(), fighter.dash);
@@ -544,7 +562,7 @@ pub fn strike(
         fighter.released = true;
     }
 
-    for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge) in blows {
+    for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge, might, knack) in blows {
         let blow = attack.blow();
         let (mut landed, mut healed) = (Vec::new(), 0.0);
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
@@ -560,7 +578,7 @@ pub fn strike(
             }
             landed.push(victim);
             let towards = (gap.xz().normalize_or(forward) + forward).normalize_or(forward);
-            let wound = Wound { by, attack, seeds, damage: blow.damage, towards, girth };
+            let wound = Wound { by, attack, seeds, knack, damage: blow.damage * might, towards, girth };
             let mut wound = wound;
             if attack == Attack::Dash {
                 // Charged, it also cuts deeper.
@@ -571,6 +589,9 @@ pub fn strike(
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            if let Some(damage) = wound.blasts(&told) {
+                commands.spawn(magic::Blast::new(by, side, seeds, body.at, damage));
+            }
         }
         if !landed.is_empty()
             && let Ok((_, mut body, _, mut fighter, mut vitals)) = everyone.get_mut(by)

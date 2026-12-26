@@ -30,12 +30,14 @@ In order. Each step should be playable before the next one starts.
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
 - [x] A root of the heart-tree keeps the other weapon and swaps it (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
 - [ ] Playtest the enemies and the daggers (character of each enemy at the top of `foe.rs`, attacks in `arms.rs`, dash and back strikes at the top of `fight.rs`)
-- [ ] Panel that says what a seed does when it is picked up
-- [ ] Page of all seeds, with an outline for those not found
-- [ ] Weapons with a power, 1 to 3 seed slots, and a trait when rare. The hero starts with a worn one and one slot
-- [ ] Enemies and chests that leave weapons, a small inventory, and a different look for better weapons
-- [ ] Fourth seed: Ember
-- [ ] Pause menu and settings (mouse speed, volume, graphics, keys)
+- [x] Panel that says what a seed or a weapon does when it is picked up (`notice.rs`)
+- [x] Page of all seeds, with an outline and a clue for those not found (`menu.rs`, texts in `words.rs`)
+- [x] Weapons with a power, 1 to 3 seed slots, and a trait when rare. The hero starts with a worn one and one slot (`Gear` in `arms.rs`)
+- [x] Enemies and chests that leave weapons, a bag of 9, and a different look for better weapons (chances in `loot.rs`)
+- [x] Fourth seed: Ember
+- [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
+- [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
+- [ ] When the clearing stops being a test zone: chests stay open once opened (they fill up again at each start), Ember leaves the first chest for an enemy or a place of its own, and the root moves back
 
 ### 4. Test the hook: plant a seed in the world
 - [ ] Concept images of the clearing planted with Frost and with Bloom
@@ -98,11 +100,12 @@ Decided on 2026-12-26 unless marked as open.
 | Frost | Shots slow, roots hold | Dash leaves ice | Parry freezes the attacker |
 | Thorn | Shots and roots split in three | Cuts bleed | Block hurts the attacker |
 | Bloom | Hits heal, roots leave a healing patch | Strike from behind heals | Perfect parry heals |
-| Ember | Shots explode | Kills set off a blast | Charge leaves fire |
+| Ember | Shots and roots explode | Third cut and kills set off a blast | Charge leaves fire |
 
 - **Weapons have one power number, 1 to 3 seed slots, and a special trait when rare.** The hero starts with a worn one and a single slot. Better ones look better. No long lists of small percentages.
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
-- Next: the panel and page for seeds, then weapons with power and slots, then the endless world.
+- **A better weapon of the same kind can be taken from the bag anywhere.** Another kind waits at the root.
+- The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
 Hook, suggested and not decided: seeds change the world as they change a weapon. Beating a guardian leaves its heart-tree empty, and the seed planted there decides what the region becomes. Regions not yet planted are wild: stranger and more dangerous, never grey. Step 4 tests it before anything is built on it.
 

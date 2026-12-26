@@ -35,15 +35,17 @@ pub enum Mat {
     Sprout,
     Ice,
     Petal,
+    /// The fire of ember seeds: amber, so that it is never taken for a threat.
+    Flame,
 }
 
 impl Mat {
     #[rustfmt::skip]
-    pub const ALL: [Mat; 28] = [
+    pub const ALL: [Mat; 29] = [
         Mat::Moss, Mat::MossDark, Mat::Path, Mat::Earth, Mat::Bark, Mat::BarkDark, Mat::LeafLight, Mat::LeafMid,
         Mat::LeafDark, Mat::Ochre, Mat::Rock, Mat::RockDark, Mat::Water, Mat::Grass, Mat::Bamboo, Mat::Cinnabar,
         Mat::CinnabarDark, Mat::Glow, Mat::Skin, Mat::Ink, Mat::Cloth, Mat::Flower, Mat::Hair, Mat::ClothLight,
-        Mat::Ember, Mat::Sprout, Mat::Ice, Mat::Petal,
+        Mat::Ember, Mat::Sprout, Mat::Ice, Mat::Petal, Mat::Flame,
     ];
 }
 

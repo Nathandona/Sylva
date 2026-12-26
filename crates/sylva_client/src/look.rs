@@ -69,7 +69,7 @@ macro_rules! palette {
 palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
-    hair, cloth_light, ember, sprout, ice, petal,
+    hair, cloth_light, ember, sprout, ice, petal, flame,
 );
 
 #[derive(Clone, Default, ShaderType, Debug)]

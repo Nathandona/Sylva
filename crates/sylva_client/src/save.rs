@@ -2,11 +2,11 @@
 //! whenever something is gained. Only the game that hosts the hero saves.
 
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
     Player, SimSystems,
-    arms::{Arms, Seed, Seeds, Weapon},
+    arms::{Arms, BAG, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
     loot::HEALTH_LIMIT,
 };
@@ -15,7 +15,7 @@ pub struct SavePlugin;
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        let Some(file) = file() else {
+        let Some(file) = file("save.ron") else {
             warn!("no folder to save in: this game will not be remembered");
             return;
         };
@@ -29,9 +29,10 @@ enum Name {
     Frost,
     Thorn,
     Bloom,
+    Ember,
 }
 
-const NAMES: [(Name, Seed); 3] = [(Name::Frost, Seed::Frost), (Name::Thorn, Seed::Thorn), (Name::Bloom, Seed::Bloom)];
+const NAMES: [(Name, Seed); 4] = [(Name::Ember, Seed::Ember), (Name::Frost, Seed::Frost), (Name::Thorn, Seed::Thorn), (Name::Bloom, Seed::Bloom)];
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 enum Held {
@@ -39,43 +40,125 @@ enum Held {
     Daggers,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+enum Made {
+    Worn,
+    Fine,
+    Rare,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+enum Does {
+    Winter,
+    Reaper,
+    Spring,
+    Harvest,
+    Breath,
+}
+
+const DOES: [(Does, Knack); 5] =
+    [(Does::Winter, Knack::Winter), (Does::Reaper, Knack::Reaper), (Does::Spring, Knack::Spring), (Does::Harvest, Knack::Harvest), (Does::Breath, Knack::Breath)];
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+struct Tool {
+    kind: Held,
+    made: Made,
+    power: u32,
+    slots: usize,
+    does: Option<Does>,
+}
+
+impl Tool {
+    fn of(gear: &Gear) -> Self {
+        Self {
+            kind: if gear.kind == Weapon::Daggers { Held::Daggers } else { Held::Staff },
+            made: match gear.rank {
+                Rank::Worn => Made::Worn,
+                Rank::Fine => Made::Fine,
+                Rank::Rare => Made::Rare,
+            },
+            power: gear.power,
+            slots: gear.slots,
+            does: gear.knack.and_then(|knack| DOES.iter().find(|(_, other)| *other == knack)).map(|(does, _)| *does),
+        }
+    }
+
+    fn gear(self) -> Gear {
+        Gear {
+            kind: weapon(self.kind),
+            rank: match self.made {
+                Made::Worn => Rank::Worn,
+                Made::Fine => Rank::Fine,
+                Made::Rare => Rank::Rare,
+            },
+            power: self.power.clamp(1, POWER_LIMIT),
+            slots: self.slots.clamp(1, SLOTS_LIMIT),
+            knack: self.does.and_then(|does| DOES.iter().find(|(other, _)| *other == does)).map(|(_, knack)| *knack),
+        }
+    }
+}
+
+fn weapon(kind: Held) -> Weapon {
+    if kind == Held::Daggers { Weapon::Daggers } else { Weapon::Staff }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 struct Save {
     health_most: f32,
     found: Vec<Name>,
+    /// The oldest first.
     planted: Vec<Name>,
-    /// The other one waits at the heart-tree.
+    /// All that was known of weapons before they could be found.
+    #[serde(skip_serializing)]
     held: Held,
+    hand: Option<Tool>,
+    bag: Vec<Tool>,
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new() }
     }
 }
 
 impl Save {
     fn of(arms: &Arms, vitals: &Vitals) -> Self {
-        let names = |seeds: Seeds| NAMES.iter().filter(|(_, seed)| seeds.has(*seed)).map(|(name, _)| *name).collect();
-        let held = if arms.weapon == Weapon::Daggers { Held::Daggers } else { Held::Staff };
-        Self { health_most: vitals.health_most, found: names(arms.found), planted: names(arms.seeds), held }
+        let name = |seed: Seed| NAMES.iter().find(|(_, other)| *other == seed).map(|(name, _)| *name);
+        Self {
+            health_most: vitals.health_most,
+            found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name).collect(),
+            planted: arms.planted().filter_map(name).collect(),
+            held: Held::Staff,
+            hand: Some(Tool::of(&arms.gear)),
+            bag: arms.bag.iter().map(Tool::of).collect(),
+        }
     }
 
     /// Whatever the file says, nobody gets more than the game can give.
     fn give(&self, arms: &mut Arms, vitals: &mut Vitals) {
-        (arms.found, arms.seeds) = default();
-        for (_, seed) in NAMES.iter().filter(|(name, _)| self.found.contains(name)) {
-            arms.found.toggle(*seed);
+        let hand = self.hand.map_or(Gear::worn(weapon(self.held)), Tool::gear);
+        *arms = Arms::new(hand.kind);
+        arms.gear = hand;
+        arms.bag = self.bag.iter().take(BAG).map(|tool| tool.gear()).collect();
+        // Everyone has at least a worn one of each.
+        for kind in [Weapon::Staff, Weapon::Daggers] {
+            if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
+                arms.bag.truncate(BAG - 1);
+                arms.bag.push(Gear::worn(kind));
+            }
         }
-        for (_, seed) in NAMES.iter().filter(|(name, seed)| self.planted.contains(name) && arms.found.has(*seed)) {
-            arms.seeds.toggle(*seed);
+        let seed = |name: &Name| NAMES.iter().find(|(other, _)| other == name).map(|(_, seed)| *seed);
+        for seed in self.found.iter().filter_map(seed) {
+            if !arms.found.has(seed) {
+                arms.found.toggle(seed);
+            }
         }
-        let (weapon, other) = match self.held {
-            Held::Staff => (Weapon::Staff, Weapon::Daggers),
-            Held::Daggers => (Weapon::Daggers, Weapon::Staff),
-        };
-        (arms.weapon, arms.other) = (weapon, Some(other));
+        for seed in self.planted.iter().filter_map(seed) {
+            if !arms.seeds.has(seed) {
+                arms.plant(seed);
+            }
+        }
         vitals.health_most = if self.health_most.is_finite() { self.health_most.clamp(100.0, HEALTH_LIMIT) } else { 100.0 };
         vitals.health = vitals.health_most;
     }
@@ -87,24 +170,25 @@ struct Slot {
     last: Option<Save>,
 }
 
-fn file() -> Option<PathBuf> {
+/// Where one of the game's files goes.
+pub fn file(name: &str) -> Option<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let folder = if cfg!(windows) {
         set("APPDATA")
     } else {
         set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")))
     };
-    Some(folder?.join("sylva/save.ron"))
+    Some(folder?.join("sylva").join(name))
 }
 
-fn read(file: &Path) -> Save {
+pub fn read<T: DeserializeOwned + Default>(file: &Path) -> T {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
                 warn!("cannot read {}: {error}", file.display());
             }
-            return Save::default();
+            return T::default();
         }
     };
     ron::from_str(&text).unwrap_or_else(|error| {
@@ -114,12 +198,12 @@ fn read(file: &Path) -> Save {
         if let Err(error) = fs::rename(file, &aside) {
             warn!("could not move it: {error}");
         }
-        Save::default()
+        T::default()
     })
 }
 
 /// Writes beside the old file, then swaps them: a crash cannot leave half a save.
-fn write(file: &Path, save: &Save) -> io::Result<()> {
+pub fn write(file: &Path, save: &impl Serialize) -> io::Result<()> {
     let text = ron::ser::to_string_pretty(save, default()).map_err(io::Error::other)?;
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
@@ -131,7 +215,7 @@ fn write(file: &Path, save: &Save) -> io::Result<()> {
 
 fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>) {
     let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
-    read(&slot.file).give(&mut arms, &mut vitals);
+    read::<Save>(&slot.file).give(&mut arms, &mut vitals);
     slot.last = Some(Save::of(&arms, &vitals));
 }
 
@@ -170,15 +254,17 @@ mod tests {
         arms.found.toggle(Seed::Bloom);
         arms.seeds.toggle(Seed::Bloom);
         vitals.health_most = 140.0;
-        (arms.weapon, arms.other) = (Weapon::Daggers, Some(Weapon::Staff));
+        arms.gear = Gear { kind: Weapon::Daggers, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
+        arms.bag = vec![Gear { power: 12, ..Gear::worn(Weapon::Staff) }];
+        let gear = arms.gear;
         let save = Save::of(&arms, &vitals);
         write(&file, &save).unwrap();
 
         let (mut arms, mut vitals) = hero();
-        read(&file).give(&mut arms, &mut vitals);
+        read::<Save>(&file).give(&mut arms, &mut vitals);
         assert_eq!(Save::of(&arms, &vitals), save);
         assert_eq!(vitals.health, 140.0);
-        assert_eq!((arms.weapon, arms.other), (Weapon::Daggers, Some(Weapon::Staff)));
+        assert_eq!((arms.gear, arms.bag[0].power, arms.bag.len()), (gear, 12, 1));
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -186,13 +272,17 @@ mod tests {
     fn a_broken_save_is_kept_aside() {
         let folder = folder("broken");
         let file = folder.join("save.ron");
-        assert_eq!(read(&file), Save::default());
+        assert_eq!(read::<Save>(&file), Save::default());
         fs::write(&file, "(health_most: ").unwrap();
-        assert_eq!(read(&file), Save::default());
+        assert_eq!(read::<Save>(&file), Save::default());
         // From before there was a choice of weapons.
-        fs::write(&file, "(health_most: 120.0, found: [Frost])").unwrap();
-        let old = read(&file);
-        assert_eq!((old.health_most, old.held), (120.0, Held::Staff));
+        fs::write(&file, "(health_most: 120.0, found: [Frost, Bloom], planted: [Frost, Bloom], held: Daggers)").unwrap();
+        let old: Save = read(&file);
+        let (mut arms, mut vitals) = hero();
+        old.give(&mut arms, &mut vitals);
+        assert_eq!((vitals.health_most, arms.gear, arms.bag), (120.0, Gear::worn(Weapon::Daggers), vec![Gear::worn(Weapon::Staff)]));
+        // Worn daggers only have room for the last one.
+        assert!(arms.seeds.has(Seed::Bloom) && !arms.seeds.has(Seed::Frost));
         fs::remove_file(&file).unwrap();
         assert!(!file.exists() && folder.join("save.broken.ron").exists());
         fs::remove_dir_all(folder).unwrap();
@@ -201,9 +291,12 @@ mod tests {
     #[test]
     fn nobody_gets_more_than_the_game_gives() {
         let (mut arms, mut vitals) = hero();
-        Save { health_most: 9000.0, found: vec![Name::Frost], planted: vec![Name::Thorn], held: Held::Staff }.give(&mut arms, &mut vitals);
+        let cheat = Tool { kind: Held::Staff, made: Made::Rare, power: 900, slots: 40, does: None };
+        Save { health_most: 9000.0, found: vec![Name::Frost], planted: vec![Name::Thorn], hand: Some(cheat), bag: vec![cheat; 99], ..default() }.give(&mut arms, &mut vitals);
         assert_eq!(vitals.health_most, HEALTH_LIMIT);
         assert!(arms.found.has(Seed::Frost) && !arms.seeds.has(Seed::Thorn));
+        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, BAG));
+        assert!(arms.other().is_some());
     }
 
     #[test]

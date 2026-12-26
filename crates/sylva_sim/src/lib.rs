@@ -24,11 +24,13 @@ impl Plugin for SimPlugin {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
             .add_message::<magic::Fizzled>()
+            .add_message::<magic::Burst>()
             .add_message::<loot::Picked>()
-            .add_systems(Startup, foe::settle)
+            .init_resource::<loot::Luck>()
+            .add_systems(Startup, (foe::settle, loot::settle))
             .add_systems(
                 FixedUpdate,
-                (foe::think, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
+                (foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );
@@ -63,8 +65,11 @@ pub struct Intent {
     pub heavy_held: bool,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
-    /// Take the weapon left at the heart-tree, and leave this one there.
-    pub swap: bool,
+    /// Open the chest close by, or swap weapons at the root of the heart-tree.
+    pub reach_out: bool,
+    /// Hold, or throw away, a weapon of the bag.
+    pub hold: Option<usize>,
+    pub toss: Option<usize>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

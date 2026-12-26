@@ -104,6 +104,7 @@ pub fn shade(seed: Seed) -> Mat {
         Seed::Frost => Mat::Ice,
         Seed::Thorn => Mat::Sprout,
         Seed::Bloom => Mat::Petal,
+        Seed::Ember => Mat::Flame,
     }
 }
 
@@ -131,7 +132,7 @@ fn motes(
     let t = time.elapsed_secs();
     for (mote, mut drawn) in &mut motes {
         let Ok((arms, edge, vitals, body, hero)) = heroes.get(mote.owner) else { continue };
-        let angle = t * 2.2 + mote.seed as i32 as f32 * TAU / 3.0;
+        let angle = t * 2.2 + mote.seed as i32 as f32 * TAU / Seed::ALL.len() as f32;
         let round = Vec3::new(angle.cos(), (t * 1.7 + angle).sin() * 0.33, angle.sin());
         let chest = body.transform_point(Vec3::Y * 1.05) + round * Vec3::new(0.62, 0.4, 0.62);
         drawn.translation = (edge.at + round * 0.3).lerp(chest, hero.pair);

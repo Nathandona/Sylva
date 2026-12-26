@@ -1,24 +1,31 @@
 mod blades;
+mod board;
 mod boulder;
 mod camera;
 mod capture;
 mod cast;
+mod chest;
 mod cloth;
 mod effects;
 mod gifts;
 mod hero;
 mod hollow;
 mod hud;
+mod letters;
 mod look;
 mod magic;
+mod menu;
 mod meshing;
+mod notice;
 mod rest;
 mod save;
 mod scene;
 mod seeds;
+mod settings;
 mod shatter;
 mod thistle;
 mod wanderer;
+mod words;
 
 use bevy::{prelude::*, window::PresentMode};
 use std::path::PathBuf;
@@ -71,12 +78,15 @@ fn main() {
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin),
-        hud::HudPlugin,
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin),
+        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin),
+        settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
     ));
     if folder.is_none() {
-        app.add_plugins(save::SavePlugin);
+        // Every game finds something else.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
+        app.insert_resource(sylva_sim::loot::Luck::new(now)).add_plugins(save::SavePlugin);
     }
     if let Some(folder) = folder {
         if motion {

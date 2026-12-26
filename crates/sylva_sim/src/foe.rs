@@ -578,7 +578,7 @@ mod tests {
         calm_down(&mut app, foe);
         let at = app.world().get::<Body>(hero).unwrap().at;
         for eaten in 1..=5 {
-            app.world_mut().spawn(Fallen { gift: Gift::HeartFruit, at, age: 0.0 });
+            app.world_mut().spawn(Fallen::new(Gift::HeartFruit, at));
             (0..60).for_each(|_| app.update());
             assert_eq!(vitals(&app, hero).health, (100.0 + 20.0 * eaten as f32).min(HEALTH_LIMIT));
         }
@@ -602,7 +602,7 @@ mod tests {
     fn with_daggers(kind: Dweller, gap: f32) -> (App, Entity, Entity) {
         let (mut app, hero, foe) = against(kind, gap);
         calm_down(&mut app, foe);
-        app.world_mut().get_mut::<Arms>(hero).unwrap().weapon = Weapon::Daggers;
+        app.world_mut().get_mut::<Arms>(hero).unwrap().gear.kind = Weapon::Daggers;
         (app, hero, foe)
     }
 
@@ -695,9 +695,9 @@ mod tests {
         calm_down(&mut app, foe);
         app.world_mut().entity_mut(hero).insert(Arms::hero());
         let swap = |app: &mut App| {
-            wish(app, hero, |i| i.swap = true);
+            wish(app, hero, |i| i.reach_out = true);
             app.update();
-            app.world().get::<Arms>(hero).unwrap().weapon
+            app.world().get::<Arms>(hero).unwrap().weapon()
         };
         assert_eq!(swap(&mut app), Weapon::Staff);
         let rest = app.world().resource::<Place>().0.rest;
@@ -711,7 +711,7 @@ mod tests {
     fn a_careful_assassin_can_beat_everyone() {
         for which in 0..Clearing::new(7).lairs.len() {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
-            app.world_mut().get_mut::<Arms>(hero).unwrap().weapon = Weapon::Daggers;
+            app.world_mut().get_mut::<Arms>(hero).unwrap().gear.kind = Weapon::Daggers;
             let mut won = None;
             for tick in 0..60 * 150 {
                 let at = |app: &App, who| app.world().get::<Body>(who).unwrap().at;
@@ -739,5 +739,138 @@ mod tests {
             println!("daggers, {kind:?} of lair {which}: {won:?}");
             assert!(won.is_some_and(|(won, ..)| won), "{kind:?} of lair {which}: {won:?}");
         }
+    }
+
+    fn power(app: &mut App, hero: Entity, power: u32, knack: Option<crate::arms::Knack>) {
+        let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
+        (arms.gear.power, arms.gear.knack) = (power, knack);
+    }
+
+    #[test]
+    fn a_powerful_weapon_hurts_more() {
+        let (mut app, hero, foe) = duel(6.0);
+        calm_down(&mut app, foe);
+        power(&mut app, hero, 20, None);
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 14.0);
+    }
+
+    #[test]
+    fn ember_burns_those_beside_the_target() {
+        let (mut app, hero, near) = duel(6.0);
+        calm_down(&mut app, near);
+        let at = app.world().get::<Body>(near).unwrap().at;
+        let mut add = |x: f32| app.world_mut().spawn(foe(Dweller::Hollow, at + Vec3::X * x, 5)).remove::<Brain>().id();
+        let (beside, far) = (add(1.8), add(6.0));
+        sow(&mut app, hero, Seed::Ember);
+        wish(&mut app, hero, |i| i.attack = true);
+        (0..60).for_each(|_| app.update());
+        assert!(lost(&app, near) > 7.0 && lost(&app, beside) > 2.0);
+        assert_eq!((lost(&app, far), lost(&app, hero)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_kill_with_ember_daggers_blasts() {
+        let (mut app, hero, foe_) = with_daggers(Dweller::Hollow, 1.5);
+        let at = app.world().get::<Body>(foe_).unwrap().at;
+        let beside = app.world_mut().spawn(foe(Dweller::Hollow, at + Vec3::Z * -1.9, 5)).remove::<Brain>().id();
+        sow(&mut app, hero, Seed::Ember);
+        press(&mut app, hero, false, 25);
+        assert_eq!(lost(&app, beside), 0.0, "a light cut does not");
+        app.world_mut().get_mut::<Vitals>(foe_).unwrap().health = 1.0;
+        press(&mut app, hero, false, 40);
+        assert!(vitals(&app, foe_).is_down());
+        assert!(lost(&app, beside) >= 18.0);
+    }
+
+    #[test]
+    fn knacks_do_what_they_say() {
+        use crate::arms::Knack;
+        // Reaper: only near the end.
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+        turn(&mut app, foe, true);
+        power(&mut app, hero, 10, Some(Knack::Reaper));
+        let mut hurt = app.world_mut().get_mut::<Vitals>(foe).unwrap();
+        (hurt.health, hurt.calm) = (20.0, 0.0);
+        press(&mut app, hero, false, 25);
+        assert_eq!(vitals(&app, foe).health, 20.0 - 7.0 * 1.5);
+        // Harvest: a kill heals.
+        app.world_mut().get_mut::<Vitals>(foe).unwrap().health = 1.0;
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 50.0;
+        power(&mut app, hero, 10, Some(Knack::Harvest));
+        press(&mut app, hero, false, 25);
+        assert!(vitals(&app, foe).is_down() && vitals(&app, hero).health >= 62.0);
+        // Winter: the third cut holds.
+        let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
+        turn(&mut app, foe, true);
+        power(&mut app, hero, 10, Some(Knack::Winter));
+        press(&mut app, hero, false, 20);
+        press(&mut app, hero, false, 20);
+        assert_eq!(app.world().get::<Fighter>(foe).unwrap().held, 0.0);
+        press(&mut app, hero, false, 25);
+        assert!(app.world().get::<Fighter>(foe).unwrap().held > 0.0);
+        // Breath: half the effort.
+        let spent = |knack| {
+            let (mut app, hero, foe) = duel(9.0);
+            calm_down(&mut app, foe);
+            power(&mut app, hero, 10, knack);
+            wish(&mut app, hero, |i| i.heavy = true);
+            (0..3).for_each(|_| app.update());
+            100.0 - vitals(&app, hero).stamina
+        };
+        assert_eq!(spent(Some(Knack::Breath)) * 2.0, spent(None));
+    }
+
+    #[test]
+    fn a_chest_opens_once_and_fills_the_bag() {
+        use crate::{arms::BAG, loot::{Chest, Fallen, Gift}};
+        let mut app = App::new();
+        app.insert_resource(Place(Clearing::new(7)))
+            .add_plugins((TimePlugin, SimPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        app.update();
+        let (at, yaw) = app.world().resource::<Place>().0.chests[0];
+        let front = at + bevy_math::Quat::from_rotation_y(yaw) * Vec3::NEG_Z * 1.2;
+        let hero = app.world_mut().spawn((Player(0), Arms::hero(), Body::new(front), Fighter::new(Side::Heroes), Vitals::hero(front))).id();
+        for _ in 0..2 {
+            wish(&mut app, hero, |i| i.reach_out = true);
+            (0..200).for_each(|_| app.update());
+        }
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Chest>().iter(world).filter(|chest| chest.open).count(), 1);
+        let arms = world.get::<Arms>(hero).unwrap();
+        assert!(arms.found.has(Seed::Ember) && arms.seeds.has(Seed::Ember));
+        assert_eq!(arms.bag.len(), 2);
+        let found = arms.bag[0];
+        assert!(found.power > 14 && found.knack.is_some());
+
+        // Another weapon of the same kind can be held anywhere, another kind only at the root.
+        let kind = arms.weapon();
+        wish(&mut app, hero, |i| i.hold = Some(0));
+        app.world_mut().get_mut::<Body>(hero).unwrap().at = at + Vec3::Z * 9.0;
+        app.update();
+        assert_eq!(app.world().get::<Arms>(hero).unwrap().gear == found, found.kind == kind);
+
+        // With a full bag, weapons stay on the ground.
+        let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
+        arms.bag.resize(BAG, found);
+        let here = app.world().get::<Body>(hero).unwrap().at;
+        app.world_mut().spawn(Fallen::new(Gift::Gear(found), here));
+        (0..120).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Arms>(hero).unwrap().bag.len(), BAG);
+        wish(&mut app, hero, |i| i.toss = Some(BAG - 1));
+        (0..5).for_each(|_| app.update());
+        assert!(app.world_mut().query::<&Fallen>().iter(app.world()).all(|fallen| fallen.gift != Gift::Gear(found)));
+    }
+
+    #[test]
+    fn weapons_are_found_at_the_right_pace() {
+        use crate::{arms::Rank, loot::Luck};
+        let mut luck = Luck::new(99);
+        let found: Vec<_> = (0..2000).map(|_| luck.find(0.2)).collect();
+        let rare = found.iter().filter(|gear| gear.rank == Rank::Rare).count();
+        assert!((300..500).contains(&rare), "{rare} rare ones");
+        assert!(found.iter().all(|gear| (11..=20).contains(&gear.power) && (1..=3).contains(&gear.slots) && (gear.rank == Rank::Rare) == gear.knack.is_some()));
     }
 }

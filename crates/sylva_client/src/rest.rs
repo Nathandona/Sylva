@@ -6,19 +6,21 @@ use crate::{
     effects::{Chips, ring, shades, spark},
     hero::ramp,
     hollow::{one, piece},
+    letters,
     look::Ink,
     magic::Shines,
     meshing::mesh_of,
-    wanderer::{dagger, staff},
+    settings::{Do, Labels, Settings},
+    wanderer::shown,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
-    arms::{Arms, Weapon},
-    fight::REST_REACH,
+    arms::{Arms, Gear, Weapon},
+    loot::{CHEST_REACH, Chest, REST_REACH},
 };
-use sylva_worldgen::{Mat, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct RestPlugin;
 
@@ -77,52 +79,48 @@ fn far_wave(flat: Vec2, k: usize) -> f32 {
     (flat.length() * 0.45 + k as f32 * 2.0).sin() * 0.9
 }
 
-/// The key to press, cut in a slice of wood.
-fn key() -> Mesh {
-    const LETTER: [&str; 7] = ["#####", "#....", "#....", "####.", "#....", "#....", "#...."];
-    let mut slice = piece([17, 17, 3], [8.5, 8.5, 1.5], Quat::IDENTITY, |p| {
-        let r = (Vec2::new(p.x as f32, p.y as f32) - 8.0).length();
-        let (x, y) = (p.x - 6, 11 - p.y);
-        let drawn = (0..5).contains(&x) && (0..7).contains(&y) && LETTER[y as usize].as_bytes()[x as usize] == b'#';
+/// The key to press, cut in a slice of wood as wide as its name.
+fn key(label: &str) -> Mesh {
+    const VOXEL: f32 = 0.02;
+    let long = letters::width(label);
+    let (wide, high) = (long.max(7) + 10, 17);
+    let slice = VoxelModel::from_fn(IVec3::new(wide, high, 2), |p| {
+        // Round ends.
+        let x = (p.x - p.x.clamp(8, wide - 9)) as f32;
+        let r = Vec2::new(x, (p.y - 8) as f32).length();
         match () {
             _ if r > 8.4 => None,
             _ if r > 7.0 => Some(Mat::BarkDark),
-            _ if p.z == 1 => Some(Mat::Path),
-            // Nothing is written on the back, which nobody sees.
-            _ if p.z == 2 && drawn => Some(Mat::Ink),
-            _ => None,
+            _ => (p.z == 1).then_some(Mat::Path),
         }
     });
-    slice.transform = bevy::math::Affine3A::from_scale(Vec3::splat(0.4)) * slice.transform;
-    mesh_of(&one(slice))
+    let mut out = Assembly::default();
+    out.push(Part::new(slice, Vec3::new(wide as f32 / 2.0, 8.5, 1.0), Vec3::ZERO, Quat::IDENTITY, VOXEL));
+    let place = Transform::from_xyz(-long as f32 / 2.0 * VOXEL, -3.5 * VOXEL, VOXEL).with_scale(Vec3::splat(VOXEL)).compute_affine();
+    for mut part in letters::line(label, Mat::Ink).parts {
+        part.transform = place * part.transform;
+        out.push(part);
+    }
+    mesh_of(&out)
 }
 
-/// The weapon shown, and how much of it.
+/// The weapon drawn, and how much of it is there.
 #[derive(Component)]
-struct Kept(Weapon, f32);
+struct Kept(Option<Gear>, f32);
 
+/// What is written on it.
 #[derive(Component)]
-struct Hint;
+struct Hint(String);
 
-/// Height of the hand that would hold it.
+/// Height of the middle of a weapon.
 const HELD: f32 = 1.35;
 
 fn grow(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
     let at = place.0.rest;
     let ink = || MeshMaterial3d(ink.0.clone());
     commands.spawn((Mesh3d(meshes.add(root())), ink(), Transform::from_translation(at)));
-    commands.spawn((Kept(Weapon::Staff, 0.0), Transform::from_translation(at + Vec3::Y * HELD), Visibility::default(), Shines(2.4))).with_children(|kept| {
-        kept.spawn((Mesh3d(meshes.add(mesh_of(&staff()))), ink(), Transform::from_xyz(0.0, -0.1, 0.0)));
-    });
-    let blade = meshes.add(mesh_of(&dagger()));
-    commands.spawn((Kept(Weapon::Daggers, 0.0), Transform::from_translation(at + Vec3::Y * HELD), Visibility::default(), Shines(2.4))).with_children(|kept| {
-        for side in [-1.0, 1.0] {
-            // Crossed, points down.
-            let turn = Quat::from_rotation_z(std::f32::consts::PI + side * 0.5) * Quat::from_rotation_y(TAU / 4.0);
-            kept.spawn((Mesh3d(blade.clone()), ink(), Transform::from_xyz(side * 0.2, 0.18, side * 0.06).with_rotation(turn).with_scale(Vec3::splat(1.25))));
-        }
-    });
-    commands.spawn((Hint, Mesh3d(meshes.add(key())), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+    commands.spawn((Kept(None, 0.0), Mesh3d::default(), ink(), Transform::from_translation(at + Vec3::Y * HELD), Shines(0.0)));
+    commands.spawn((Hint(String::new()), Mesh3d::default(), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
 }
 
 fn own<'a>(heroes: &'a Query<(&Player, &Body, &Arms)>) -> Option<(&'a Body, &'a Arms)> {
@@ -136,16 +134,25 @@ fn show(
     heroes: Query<(&Player, &Body, &Arms)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
-    mut kept: Query<(&mut Kept, &mut Transform, &mut Shines)>,
+    mut kept: Query<(&mut Kept, &mut Mesh3d, &mut Transform, &mut Shines)>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut wait: Local<f32>,
     mut count: Local<i32>,
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let near = 1.0 - ramp(REST_REACH, REST_REACH + 2.5, body.at.distance(place.0.rest));
-    for (mut kept, mut drawn, mut shines) in &mut kept {
-        let wanted = (arms.other == Some(kept.0)) as i32 as f32;
-        kept.1 += (wanted - kept.1) * (1.0 - (-9.0 * dt).exp());
+    for (mut kept, mut mesh, mut drawn, mut shines) in &mut kept {
+        let waits = arms.other().map(|which| arms.bag[which]);
+        // The old one goes before the new one comes.
+        let wanted = (kept.0.is_some() && kept.0 == waits) as i32 as f32;
+        kept.1 += (wanted - kept.1) * (1.0 - (-14.0 * dt).exp());
+        if kept.0 != waits && kept.1 < 0.05 {
+            kept.0 = waits;
+            if let Some(gear) = waits {
+                mesh.0 = meshes.add(mesh_of(&shown(&gear)));
+            }
+        }
         drawn.translation = place.0.rest + Vec3::Y * (HELD + (t * 1.6).sin() * 0.05 + near * 0.08);
         drawn.rotation = Quat::from_rotation_y(t * 0.6);
         drawn.scale = Vec3::splat(kept.1.max(0.001));
@@ -174,7 +181,7 @@ fn swapped(
     mut last: Local<Option<Weapon>>,
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
-    let changed = last.replace(arms.weapon).is_some_and(|last| last != arms.weapon);
+    let changed = last.replace(arms.weapon()).is_some_and(|last| last != arms.weapon());
     if !changed || body.at.distance(place.0.rest) > REST_REACH + 1.0 {
         return;
     }
@@ -193,20 +200,37 @@ fn swapped(
     orbit.shake = orbit.shake.max(0.25);
 }
 
+/// Beside whatever the hero can reach: a chest that is still closed, or the root.
+#[allow(clippy::too_many_arguments)]
 fn hint(
     time: Res<Time>,
     place: Res<Place>,
     orbit: Res<Orbit>,
+    settings: Res<Settings>,
+    labels: Res<Labels>,
     heroes: Query<(&Player, &Body, &Arms)>,
-    mut hint: Single<&mut Transform, With<Hint>>,
+    chests: Query<&Chest>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
 ) {
     let Some((body, arms)) = own(&heroes) else { return };
-    let near = arms.other.is_some() && body.at.distance(place.0.rest) < REST_REACH;
-    let t = time.elapsed_secs();
-    let size = hint.scale.x + (near as i32 as f32 - hint.scale.x) * (1.0 - (-12.0 * time.delta_secs()).exp());
+    let chest = chests.iter().find(|chest| !chest.open && chest.at.distance(body.at) < CHEST_REACH).map(|chest| chest.at + Vec3::Y * 1.15);
     // On the right of the weapon, as seen from the camera.
     let facing = Quat::from_rotation_y(orbit.yaw);
-    hint.translation = place.0.rest + Vec3::Y * (1.5 + (t * 2.0).sin() * 0.03) + facing * Vec3::new(0.75, 0.0, 0.2);
-    hint.rotation = facing;
-    hint.scale = Vec3::splat(size.max(0.001));
+    let root = arms.other().is_some() && body.at.distance(place.0.rest) < REST_REACH;
+    let root = root.then(|| place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2));
+    let reached = chest.or(root);
+    let t = time.elapsed_secs();
+    let (hint, mesh, drawn) = &mut *hint;
+    let label = labels.of(settings.key(Do::Reach));
+    if hint.0 != label {
+        mesh.0 = meshes.add(key(&label));
+        hint.0 = label;
+    }
+    let size = drawn.scale.x + (reached.is_some() as i32 as f32 - drawn.scale.x) * (1.0 - (-12.0 * time.delta_secs()).exp());
+    if let Some(at) = reached {
+        drawn.translation = at + Vec3::Y * (t * 2.0).sin() * 0.03;
+    }
+    drawn.rotation = facing;
+    drawn.scale = Vec3::splat(size.max(0.001));
 }

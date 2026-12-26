@@ -30,10 +30,14 @@ The forest's own things, woken up. At rest they pass for scenery. Whatever burns
 **The elder** is the oldest hollow, almost twice as large, crowned with branches that still bear ochre leaves. It guards the heart-tree. Both arms raised means that roots are about to run out all around it, and once badly hurt it smokes with embers.
 
 ## What they leave
-A seed floats over the heap, in the shape it has in the staff's sockets, with a light and sparks of its own colour. Seeds are told apart by outline before colour: a snow crystal, a hooked burr, a lotus, each with a dark ink edge, and they always show their face. The elder leaves a heart-fruit, a golden gourd. Taking one winds its sparks around the hero.
+A seed floats over the heap, in the shape it has in the staff's sockets, with a light and sparks of its own colour. Seeds are told apart by outline before colour: a snow crystal, a hooked burr, a lotus, a curling flame, each with a dark ink edge, and they always show their face. The elder leaves a heart-fruit, a golden gourd. Taking one winds its sparks around the hero.
+
+Weapons lie in the air at a slant. The better they are, the more alive they look: a worn staff is dark, cracked and has lost half its crook, a carved one is pale, a rare one is in leaf with a thread of light wound up to its seed. That light has the colour of its trait. Threads of light rise from a rare one, to be seen from afar.
+
+**Chests** are hollow logs bound with split bamboo, with moss on the lid and an ochre knob. Light comes out when they open.
 
 ## Magic
-Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom. Planted seeds circle the crook.
+Living light, drawn from seeds: gold and young green, never red, which belongs to threats. Light attacks are seeds that fly, heavy ones wake the roots under the ground. Each seed planted in the staff changes the colour and the shape: pale ice crystals for frost, three branches for thorn, blossom for bloom, amber fire for ember. That fire is yellow and white, never the red of threats. Planted seeds circle the crook.
 
 Nothing magic is a loose cloud of cubes. A bolt is a pointed seed with fins and a comet's tail: a thick bright line with two threads wound close around it, a ring of splinters where it leaves and where it lands. A charge is told three times: a ring of light and roots closes on the ground, threads run up to a bud on the staff that opens, and a pulse says that it is full. Letting go breaks the ring outwards.
 
@@ -41,6 +45,11 @@ Daggers are a pair of pale bamboo leaves on red cord. At a run they swing low wi
 
 ## Bars and marks
 Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.
+
+There are as many sockets as the weapon holds seeds. Seeds that were found but are not planted wait beside them, small.
+
+## Boards
+Menus and messages are boards of pale wood with a rim of bark and moss that drop into the view. Letters are our own voxel alphabet, in dark ink (`letters.rs`). Ochre marks what is chosen, cinnabar only the weapon in hand and warnings. Whatever a board talks about is there as an object that turns, not as an icon. Full sentences, few of them.
 
 ## Death and return
 Nothing fades or shrinks away: bodies come apart into the voxels they are made of. The hero's fly into the camera and fill the view, hat at the top and boots at the bottom, then go back and build the hero again. Enemies crumble into a heap while their embers rise, and later gather from the ground.

@@ -1,7 +1,11 @@
 //! `sylva --capture <folder>`: draws a few fixed views to image files without opening a
 //! window, then measures the frame rate. Used to check the look after a change.
 
-use crate::camera::{Lock, Orbit};
+use crate::{
+    camera::{Lock, Orbit},
+    menu::{Menu, Page},
+    notice::{Notice, Notices},
+};
 use bevy::{
     app::ScheduleRunnerPlugin,
     camera::{RenderTarget, visibility::VisibleEntities},
@@ -19,10 +23,10 @@ use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_worldgen::Dweller;
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, Seed, Weapon},
+    arms::{Arms, BAG, Gear, Knack, Rank, Seed, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
-    loot::{Fallen, Gift},
+    loot::{Fallen, Gift, Luck},
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
@@ -31,7 +35,8 @@ const MEASURE: u32 = 150;
 
 struct View {
     name: &'static str,
-    /// Where the hero stands (x, z). From the root that keeps weapons, for "10-rest".
+    /// Where the hero stands (x, z). From the root that keeps weapons or the first chest,
+    /// for the views named after them.
     at: Vec2,
     yaw: f32,
     pitch: f32,
@@ -50,6 +55,15 @@ const VIEWS: &[View] = &[
     View { name: "8-boulder", at: Vec2::new(-9.4, -4.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
     View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
+    View { name: "11-chest", at: Vec2::new(-0.3, 1.5), yaw: 0.5, pitch: -0.3, distance: 3.2, walk: Vec2::ZERO },
+    View { name: "12-weapons", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "13-seeds", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: 6.2, walk: Vec2::ZERO },
+    // The same as the ninth: the frames that are counted have the elder in them.
+    View { name: "18-notice-gear", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
 ];
 
 #[derive(Resource)]
@@ -103,7 +117,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades"];
 
 fn act(
     mut commands: Commands,
@@ -132,17 +146,19 @@ fn act(
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
-        let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom");
+        let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember");
         let big = matches!(*name, "greatclaw" | "quake");
-        let magic = magic || big || *name == "dash";
-        let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap");
-        (arms.weapon, arms.other) = if daggers { (Weapon::Daggers, Some(Weapon::Staff)) } else { (Weapon::Staff, Some(Weapon::Daggers)) };
+        let magic = magic || big || matches!(*name, "dash" | "emberdash");
+        let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades");
+        let rare = name.starts_with("rare");
+        let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter) } } else { Gear { slots: 3, ..Gear::worn(kind) } };
+        (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
         let gap = if magic || matches!(*name, "spit" | "tumble") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
                 "claw" | "spit" | "tumble" | "greatclaw" | "quake" | "gift" => {
                     let kind = match *name {
                         "claw" => Dweller::Hollow,
@@ -153,9 +169,17 @@ fn act(
                     commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
                 }
                 "seeds" => {
-                    let gifts = [Gift::Seed(Seed::Frost), Gift::Seed(Seed::Thorn), Gift::Seed(Seed::Bloom), Gift::HeartFruit];
+                    let gifts = [Gift::Seed(Seed::Frost), Gift::Seed(Seed::Thorn), Gift::Seed(Seed::Bloom), Gift::Seed(Seed::Ember), Gift::HeartFruit];
                     for (i, gift) in gifts.into_iter().enumerate() {
-                        commands.spawn(Fallen { gift, at: on_ground(start + Vec3::new(i as f32 * 0.9 - 0.5, 0.0, -3.2)), age: 0.0 });
+                        commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 0.9 - 1.0, 0.0, -3.2))));
+                    }
+                }
+                "gear" => {
+                    for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
+                        for (row, kind) in [Weapon::Daggers, Weapon::Staff].into_iter().enumerate() {
+                            let gift = Gift::Gear(Gear { kind, rank, power: 12, slots: 1, knack: (rank == Rank::Rare).then_some(Knack::Reaper) });
+                            commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 1.1 - 1.1, 0.0, -2.4 - row as f32 * 1.4))));
+                        }
                     }
                 }
                 _ => {}
@@ -170,8 +194,8 @@ fn act(
     }
     let since = frame - ready;
     let warm = 24;
-    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap") { Vec2::ZERO } else { Vec2::NEG_Y };
-    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
+    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades") { Vec2::ZERO } else { Vec2::NEG_Y };
+    if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
     // Goes to take what the boulder left.
@@ -190,6 +214,7 @@ fn act(
         "frost" => Some(Seed::Frost),
         "thorn" => Some(Seed::Thorn),
         "bloom" => Some(Seed::Bloom),
+        "ember" | "emberdash" => Some(Seed::Ember),
         _ => None,
     };
     if since == 0 && *name != "gift" {
@@ -201,12 +226,12 @@ fn act(
         intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
     }
     intent.look = Some(Vec2::NEG_Y);
-    intent.attack |= (*name == "push" || wanted.is_some()) && since == warm;
-    intent.heavy |= wanted.is_some() && since == warm + 30;
+    intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
+    intent.heavy |= wanted.is_some() && *name != "emberdash" && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
-    intent.swap |= *name == "swap" && since == warm;
+    intent.reach_out |= *name == "swap" && since == warm;
     // Charged for the leap, not for the dash, which goes on with cuts in the back.
-    intent.heavy |= matches!(*name, "dash" | "leap") && since == warm;
+    intent.heavy |= matches!(*name, "dash" | "leap" | "emberdash") && since == warm;
     intent.heavy_held |= *name == "leap" && since < warm + 50;
     intent.attack |= *name == "dash" && since > warm + 20 && since % 10 == 0 && since < warm + 60;
     intent.attack |= *name == "cuts" && since >= warm && since % 8 == 0 && since < warm + 40;
@@ -228,8 +253,8 @@ fn act(
         vitals.health = 0.0;
     }
     let every = match *name {
-        "roll" | "jump" | "combo" | "push" | "dash" | "swap" => 4,
-        "heavy" | "frost" | "thorn" | "bloom" | "leap" => 6,
+        "roll" | "jump" | "combo" | "push" | "dash" | "swap" | "emberdash" => 4,
+        "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" => 6,
         "claw" | "spit" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" => 8,
         "death" => 11,
@@ -238,7 +263,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" => 16, "combo" | "death" | "kill" | "cuts" | "dash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -256,7 +281,8 @@ fn run(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals), With<Player>>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
+    (mut menu, mut notices): (ResMut<Menu>, ResMut<Notices>),
     place: Res<Place>,
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
@@ -294,12 +320,50 @@ fn run(
         }
         return;
     };
-    let (body, intent, vitals) = &mut *hero;
+    let (body, intent, vitals, arms) = &mut *hero;
     if frame == 0 {
-        let at = if view.name == "10-rest" { place.0.rest.xz() + view.at } else { view.at };
+        let from = match view.name {
+            "10-rest" => place.0.rest.xz(),
+            "11-chest" => place.0.chests[0].0.xz(),
+            _ => Vec2::ZERO,
+        };
+        let at = from + view.at;
         **body = Body::new(Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y));
         *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, ..default() };
     }
+    if frame == 0 {
+        menu.page = match view.name {
+            "12-weapons" => Some(Page::Weapons),
+            "13-seeds" => Some(Page::Seeds),
+            "14-pause" => Some(Page::Pause),
+            "15-settings" => Some(Page::Settings),
+            "16-keys" => Some(Page::Keys),
+            _ => None,
+        };
+        let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
+        match view.name {
+            // A bag with something in it, and all seeds but one.
+            "12-weapons" => {
+                let mut luck = Luck::new(3);
+                arms.gear = Gear { rank: Rank::Fine, power: 12, slots: 2, ..Gear::worn(Weapon::Staff) };
+                arms.bag = vec![rare];
+                arms.bag.extend((2..BAG).map(|_| luck.find(0.3)));
+                Seed::ALL.into_iter().filter(|seed| *seed != Seed::Bloom && !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
+                for seed in [Seed::Frost, Seed::Ember] {
+                    if !arms.seeds.has(seed) {
+                        arms.plant(seed);
+                    }
+                }
+                menu.focus = 3;
+            }
+            "13-seeds" => menu.focus = 5,
+            "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
+            "17-notice" => notices.0 = [Notice::Seed(Seed::Ember)].into(),
+            "18-notice-gear" => notices.0 = [Notice::Gear(rare)].into(),
+            _ => {}
+        }
+    }
+    intent.reach_out |= view.name == "11-chest" && frame == 6;
     // Enemies only pose.
     for foe in &brains {
         commands.entity(foe).remove::<Brain>();

@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Player, SimSystems,
-    arms::{Arms, Attack, Weapon},
+    arms::{Arms, Attack, Gear, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
     movement::ROLL_TIME,
 };
@@ -15,7 +15,7 @@ pub struct HeroPlugin;
 impl Plugin for HeroPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(Update, (cloth::dress, animate, cloth::flow).chain().after(SimSystems));
+            .add_systems(Update, (cloth::dress, rearm, animate, cloth::flow).chain().after(SimSystems));
     }
 }
 
@@ -48,6 +48,8 @@ pub struct Hero {
     since: f32,
     /// 0 with the staff in hand, 1 with the daggers. In between, one goes and the other comes.
     pub pair: f32,
+    /// The weapon as it is drawn.
+    holds: Option<Gear>,
 }
 
 /// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
@@ -122,7 +124,7 @@ impl Stance {
                 stance([11.0, 26.0, 2.0], 0.4, 2.0, -0.6, 0.18, 0.25),
                 stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
             ],
-            Attack::Push | Attack::Claw | Attack::Tumble | Attack::GreatClaw => [
+            Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],
@@ -184,15 +186,15 @@ fn spawn(
         (Limb::RightArm, arm(0.0)),
         (Limb::Scarf, scarf()),
         (Limb::Head, head()),
-        (Limb::Staff, staff()),
-        (Limb::RightBlade, dagger()),
-        (Limb::LeftBlade, dagger()),
+        (Limb::Staff, staff(&Gear::worn(Weapon::Staff))),
+        (Limb::RightBlade, dagger(&Gear::worn(Weapon::Daggers))),
+        (Limb::LeftBlade, dagger(&Gear::worn(Weapon::Daggers))),
     ];
     commands
         .spawn((
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0 },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
@@ -211,6 +213,34 @@ fn spawn(
                 ));
             }
         });
+}
+
+/// Puts the weapon that was just taken in the hero's hands. One of another kind keeps its look
+/// while it goes away.
+fn rearm(
+    mut heroes: Query<(&Arms, &mut Hero, &Children), Changed<Arms>>,
+    mut limbs: Query<(&Limb, &mut Mesh3d, &mut Crumbs)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (arms, mut hero, children) in &mut heroes {
+        if hero.holds == Some(arms.gear) {
+            continue;
+        }
+        hero.holds = Some(arms.gear);
+        let shape = if arms.weapon() == Weapon::Daggers { dagger(&arms.gear) } else { staff(&arms.gear) };
+        let (new, crumbs) = (meshes.add(mesh_of(&shape)), Crumbs::of(&shape));
+        for child in children.iter() {
+            let Ok((limb, mut mesh, mut pieces)) = limbs.get_mut(child) else { continue };
+            let held = match limb {
+                Limb::Staff => arms.weapon() == Weapon::Staff,
+                Limb::RightBlade | Limb::LeftBlade => arms.weapon() == Weapon::Daggers,
+                _ => false,
+            };
+            if held {
+                (mesh.0, *pieces) = (new.clone(), crumbs.clone());
+            }
+        }
+    }
 }
 
 /// Where each limb is, in `UNIT`s from the feet.
@@ -493,7 +523,7 @@ pub fn animate(
         if rolled > 0.6 {
             hero.crouch = hero.crouch.max(ramp(0.6, 0.85, rolled) * 0.8);
         }
-        let pair = (arms.weapon == Weapon::Daggers) as i32 as f32;
+        let pair = (arms.weapon() == Weapon::Daggers) as i32 as f32;
         hero.pair += (pair - hero.pair).clamp(-dt * 3.2, dt * 3.2);
         take_stance(&mut hero, fighter, ease(9.0));
         // Holding a charge back takes the whole body.
@@ -538,7 +568,7 @@ pub fn animate(
         let cuts = fighter.striking() && fighter.swing.is_some_and(Attack::is_swing);
         let [right, left] = &pose.blades;
         edge.second = None;
-        if arms.weapon == Weapon::Daggers {
+        if arms.weapon() == Weapon::Daggers {
             (edge.at, edge.inner) = (along(right, DAGGER), along(right, 2.5));
             edge.second = Some((along(left, DAGGER), along(left, 2.5), cuts && fighter.swing != Some(Attack::Slash)));
             edge.cuts = cuts && fighter.swing != Some(Attack::BackSlash);

@@ -10,7 +10,7 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
     Body, Player, SimSystems,
-    arms::{Arms, Seed, Seeds},
+    arms::{Arms, SLOTS_LIMIT, Seed, Seeds},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
     loot::HEALTH_LIMIT,
@@ -63,9 +63,13 @@ struct Bars {
     changed: f32,
 }
 
-/// A seed in its socket.
+/// A seed in its socket, or waiting beside them.
 #[derive(Component)]
 struct Planted(Seed);
+
+/// A hollow for a seed, by its place in the row.
+#[derive(Component)]
+struct Socket(usize);
 
 /// The laid-down staff, and how many berries it has room for.
 #[derive(Component)]
@@ -200,7 +204,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     }));
     let pips = [false, true].map(|stamina| meshes.add(pip(stamina)));
     let whole = meshes.add(frame(PIPS));
-    // Three knots in the wood, in the order of the keys that fill them.
+    // Knots in the wood, as many as the weapon holds seeds.
     let socket = meshes.add(carved([19, 19, 3], [9.5, 9.5, 0.0], VOXEL, |p| {
         let r = Vec2::new(p.x as f32 - 9.0, p.y as f32 - 9.0).length();
         match () {
@@ -214,10 +218,11 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
         camera.spawn((Bars::default(), Transform::default(), Visibility::default())).with_children(|bars| {
             bars.spawn((Carved(PIPS), drawn(whole)));
             bars.spawn((Heart, drawn(seed)));
-            for (i, (kind, mesh)) in Seed::ALL.into_iter().zip(sockets).enumerate() {
-                let at = Transform::from_translation(Vec3::new(31.0 + i as f32 * 21.0, 31.0, 0.0) * VOXEL);
-                bars.spawn((drawn(socket.clone()), Visibility::Inherited)).insert(at);
-                bars.spawn((Planted(kind), drawn(mesh))).insert(at.with_translation(at.translation + Vec3::Z * 6.0 * VOXEL).with_scale(Vec3::ZERO));
+            for i in 0..SLOTS_LIMIT {
+                bars.spawn((Socket(i), drawn(socket.clone()))).insert(Transform::from_translation(row(i as f32)).with_scale(Vec3::ZERO));
+            }
+            for (kind, mesh) in Seed::ALL.into_iter().zip(sockets) {
+                bars.spawn((Planted(kind), drawn(mesh))).insert(Transform::from_translation(row(0.0)).with_scale(Vec3::ZERO));
             }
             for (stamina, count) in [(false, (HEALTH_LIMIT / BERRY) as i32), (true, PIPS)] {
                 for index in 0..count {
@@ -253,6 +258,11 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     commands.insert_resource(Shapes { frame: meshes.add(frame), fill, lost });
 }
 
+/// A place in the row of sockets.
+fn row(i: f32) -> Vec3 {
+    Vec3::new(31.0 + i * 21.0, 31.0, 0.0) * VOXEL
+}
+
 /// Half of the view's width and height, one metre away.
 pub fn view_size(projection: &Projection) -> Vec2 {
     let Projection::Perspective(view) = projection else { return Vec2::ONE };
@@ -270,6 +280,7 @@ fn own_bars(
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
     mut seed: Single<&mut Transform, (With<Heart>, Without<Bars>, Without<Pip>)>,
     mut planted: Query<(&Planted, &mut Transform), (Without<Heart>, Without<Bars>, Without<Pip>)>,
+    mut sockets: Query<(&Socket, &mut Transform), (Without<Planted>, Without<Heart>, Without<Bars>, Without<Pip>)>,
     mut beat: Local<f32>,
 ) {
     let Some((_, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
@@ -282,11 +293,22 @@ fn own_bars(
         bars.changed = 2.5;
     }
     for (Planted(kind), mut drawn) in &mut planted {
-        // One that waits outside the staff is small.
-        let wanted = if arms.seeds.has(*kind) { 1.0 } else if arms.found.has(*kind) { 0.45 } else { 0.0 };
+        // One that waits outside the weapon is small, and stands after the sockets.
+        let within = arms.planted().position(|seed| seed == *kind);
+        let waits = || Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed) && !arms.seeds.has(*seed));
+        let wanted = if within.is_some() { 1.0 } else if arms.found.has(*kind) { 0.5 } else { 0.0 };
+        let place = within.map(|i| i as f32).or_else(|| Some(arms.gear.slots as f32 - 0.1 + waits().position(|seed| seed == *kind)? as f32 * 0.6));
+        if let Some(place) = place {
+            let at = row(place) + Vec3::Z * 6.0 * VOXEL;
+            drawn.translation = if drawn.scale.x < 0.01 { at } else { drawn.translation.lerp(at, ease(14.0)) };
+        }
         let size = drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0);
         drawn.scale = Vec3::splat(size.max(0.001));
         drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.25, (time.elapsed_secs() * 1.3).sin() * 0.6, 0.0);
+    }
+    for (Socket(i), mut drawn) in &mut sockets {
+        let wanted = (*i < arms.gear.slots) as i32 as f32;
+        drawn.scale = Vec3::splat((drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0)).max(0.001));
     }
     // Out of the way when there is nothing to tell.
     let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most;

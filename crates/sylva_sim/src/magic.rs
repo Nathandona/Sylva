@@ -2,7 +2,7 @@
 
 use crate::{
     Body, Gait, Place,
-    arms::{Attack, CHARGED, Seed, Seeds, Shape},
+    arms::{Arms, Attack, CHARGED, Knack, Seed, Seeds, Shape},
     fight::{Everyone, Fighter, Side, Struck, Wound},
 };
 use bevy_ecs::prelude::*;
@@ -30,6 +30,7 @@ pub struct Shot {
     pub side: Side,
     pub attack: Attack,
     pub seeds: Seeds,
+    knack: Option<Knack>,
     damage: f32,
     pub at: Vec3,
     pub before: Vec3,
@@ -45,6 +46,7 @@ pub struct Roots {
     pub side: Side,
     pub attack: Attack,
     pub seeds: Seeds,
+    knack: Option<Knack>,
     damage: f32,
     speed: f32,
     charge: f32,
@@ -71,8 +73,9 @@ pub struct Fizzled {
 }
 
 /// Lets go of what `attack` makes. `charge` goes from 0 to 1.
-pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter, seeds: Seeds, attack: Attack) {
+pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter, arms: &Arms, attack: Attack) {
     let blow = attack.blow();
+    let (seeds, knack) = (arms.seeds, arms.gear.knack);
     let (angles, share): (&[f32], f32) =
         if seeds.has(Seed::Thorn) { (&[-SPLIT, 0.0, SPLIT], SPLIT_SHARE) } else { (&[0.0], 1.0) };
     // The elder wakes the ground all around, with gaps to stand in.
@@ -92,7 +95,8 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     side: fighter.side,
                     attack,
                     seeds,
-                    damage: blow.damage * share,
+                    knack,
+                    damage: blow.damage * share * arms.might(),
                     at,
                     before: at,
                     way: Vec3::new(way.x, 0.0, way.y),
@@ -107,7 +111,8 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     attack,
                     speed,
                     seeds,
-                    damage: blow.damage * (1.0 + (CHARGED * fighter.charge)) * share,
+                    knack,
+                    damage: blow.damage * arms.might() * (1.0 + (CHARGED * fighter.charge)) * share,
                     charge: fighter.charge,
                     from: body.at,
                     way,
@@ -128,6 +133,7 @@ pub fn freeze_path(commands: &mut Commands, by: Entity, side: Side, seeds: Seeds
         side,
         attack: Attack::Roots,
         seeds,
+        knack: None,
         damage: 4.0,
         speed: 26.0,
         charge: 0.0,
@@ -138,6 +144,67 @@ pub fn freeze_path(commands: &mut Commands, by: Entity, side: Side, seeds: Seeds
         age: 0.0,
         struck: Vec::new(),
     });
+}
+
+/// Seconds between what sets it off and the blast itself, so that both are seen.
+const FUSE: f32 = 0.09;
+
+/// Fire that an ember seed lets out, once, all around.
+#[derive(Component, Debug)]
+pub struct Blast {
+    by: Entity,
+    side: Side,
+    seeds: Seeds,
+    pub at: Vec3,
+    damage: f32,
+    fuse: f32,
+}
+
+impl Blast {
+    pub fn new(by: Entity, side: Side, seeds: Seeds, at: Vec3, damage: f32) -> Self {
+        Self { by, side, seeds, at, damage, fuse: FUSE }
+    }
+}
+
+/// A blast that just went off.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Burst {
+    pub at: Vec3,
+    pub strong: bool,
+}
+
+pub fn burst(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut blasts: Query<(Entity, &mut Blast)>,
+    mut everyone: Everyone,
+    gaits: Query<&Gait>,
+    mut news: MessageWriter<Struck>,
+    mut bursts: MessageWriter<Burst>,
+) {
+    let Shape::Arc { reach, .. } = Attack::Blast.blow().shape else { return };
+    for (entity, mut blast) in &mut blasts {
+        blast.fuse -= time.delta_secs();
+        if blast.fuse > 0.0 {
+            continue;
+        }
+        commands.entity(entity).despawn();
+        bursts.write(Burst { at: blast.at, strong: blast.damage > 10.0 });
+        for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
+            let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
+            let gap = body.at - blast.at;
+            if gap.xz().length() > reach + girth || gap.y.abs() > 2.5 || !fighter.can_be_hurt_by(blast.side, &body, &vitals) {
+                continue;
+            }
+            let towards = gap.xz().normalize_or(-body.forward());
+            let wound = Wound { by: blast.by, attack: Attack::Blast, seeds: blast.seeds, knack: None, damage: blast.damage, towards, girth };
+            let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
+            news.write(told);
+            if let Some(damage) = wound.blasts(&told) {
+                commands.spawn(Blast::new(blast.by, blast.side, blast.seeds, body.at, damage));
+            }
+        }
+    }
 }
 
 pub fn fly(
@@ -186,10 +253,13 @@ pub fn fly(
             if !touches || !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
                 continue;
             }
-            let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
+            let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, knack: shot.knack, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed = wound.heals(&told);
+            if let Some(damage) = wound.blasts(&told) {
+                commands.spawn(Blast::new(shot.by, shot.side, shot.seeds, body.at, damage));
+            }
             hit = true;
             break;
         }
@@ -241,10 +311,13 @@ pub fn spread(
                 continue;
             }
             line.struck.push(someone);
-            let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, damage: line.damage, towards: line.way, girth };
+            let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, knack: line.knack, damage: line.damage, towards: line.way, girth };
             let told = wound.land(someone, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            if let Some(damage) = wound.blasts(&told) {
+                commands.spawn(Blast::new(line.by, line.side, line.seeds, body.at, damage));
+            }
             // Thrown in the air, unless ice holds them down.
             if !line.seeds.has(Seed::Frost) && !fighter.tough {
                 body.velocity.y = 5.5 + 3.0 * line.charge;

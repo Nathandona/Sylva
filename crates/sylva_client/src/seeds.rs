@@ -1,5 +1,5 @@
 //! Shapes of the seeds and of the light they turn into. Seeds must be told apart by their outline
-//! alone: a snow crystal, a burr, a lotus.
+//! alone: a snow crystal, a burr, a lotus, a flame.
 
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
@@ -22,6 +22,7 @@ pub fn seed_shape(kind: Seed, voxel: f32) -> Assembly {
         Seed::Frost => (crystal, Mat::Cloth),
         Seed::Thorn => (burr, Mat::BarkDark),
         Seed::Bloom => (lotus, Mat::Cloth),
+        Seed::Ember => (flame, Mat::BarkDark),
     };
     carved(IVec3::splat(ACROSS), Vec3::splat(ACROSS as f32 / 2.0), voxel, move |p| {
         let q = (p - MIDDLE).as_vec3();
@@ -87,6 +88,29 @@ fn lotus(q: Vec3) -> Option<Mat> {
     if heart { Some(Mat::Glow) } else { leaf.then_some(Mat::LeafMid) }
 }
 
+/// A round belly under a tip that curls, with a small tongue on each side, around a kernel.
+fn flame(q: Vec3) -> Option<Mat> {
+    let flat = q.xy();
+    // Where it starts, how far up it goes, how wide it gets, and where its middle is on the way.
+    let tongue = |foot: f32, tall: f32, wide: f32, middle: &dyn Fn(f32) -> f32| {
+        let t = (flat.y - foot) / tall;
+        if !(0.0..=1.0).contains(&t) {
+            return 0.0;
+        }
+        let half = wide * (t.powf(0.5) * PI).sin().max(0.0).powf(0.8);
+        1.0 - (flat.x - middle(t)).abs() / half.max(0.01)
+    };
+    let body = tongue(-9.5, 19.5, 6.2, &|t| (t * PI * 1.5).sin() * 1.9 - 0.4);
+    let sides = tongue(-6.5, 11.5, 2.5, &|t| -4.6 - t * t * 2.6).max(tongue(-6.5, 9.0, 2.4, &|t| 5.0 + t * t * 2.2));
+    let thick = if body > 0.0 { 1.4 + body * 1.6 } else { 1.2 };
+    let deep = body.max(sides);
+    (deep > 0.0 && q.z.abs() < thick).then(|| match () {
+        _ if (flat - Vec2::new(0.4, -4.6)).length() < 2.3 => Mat::Flower,
+        _ if body > 0.42 && flat.y < 3.0 => Mat::Glow,
+        _ => Mat::Flame,
+    })
+}
+
 /// What a bolt looks like. With several seeds planted, one gives the shape and all give colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Head {
@@ -94,16 +118,18 @@ pub enum Head {
     Ice,
     Barb,
     Blossom,
+    Fire,
     /// Thrown by an enemy.
     Burning,
 }
 
 impl Head {
-    pub const ALL: [Head; 5] = [Head::Light, Head::Ice, Head::Barb, Head::Blossom, Head::Burning];
+    pub const ALL: [Head; 6] = [Head::Light, Head::Ice, Head::Barb, Head::Blossom, Head::Fire, Head::Burning];
 
     pub fn of(seeds: Seeds) -> Self {
         match () {
             _ if seeds.has(Seed::Frost) => Head::Ice,
+            _ if seeds.has(Seed::Ember) => Head::Fire,
             _ if seeds.has(Seed::Bloom) => Head::Blossom,
             _ if seeds.has(Seed::Thorn) => Head::Barb,
             _ => Head::Light,
@@ -116,6 +142,7 @@ impl Head {
             Head::Ice => [Mat::Flower, Mat::Ice, Mat::Ice],
             Head::Barb => [Mat::Flower, Mat::Sprout, Mat::LeafMid],
             Head::Blossom => [Mat::Flower, Mat::Petal, Mat::Glow],
+            Head::Fire => [Mat::Flower, Mat::Flame, Mat::Flame],
             Head::Burning => [Mat::Ember, Mat::Cinnabar, Mat::CinnabarDark],
         }
     }

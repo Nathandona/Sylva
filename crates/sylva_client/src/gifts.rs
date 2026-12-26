@@ -1,19 +1,20 @@
-//! What enemies leave: a seed or a heart-fruit that floats, shines, and bursts when picked up.
+//! What enemies and chests leave: a seed, a weapon or a heart-fruit that floats, shines, and bursts when picked up.
 
 use crate::{
-    effects::{Chip, Chips},
+    effects::{Chip, Chips, streak},
     look::Ink,
     magic::{Shines, shade},
     hollow::{one, piece},
     meshing::mesh_of,
     camera::Orbit,
     seeds::seed_shape,
+    wanderer::shown,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, SimSystems,
-    arms::Seed,
+    arms::{Rank, Seed},
     loot::{Fallen, Gift, Picked},
 };
 use sylva_worldgen::{Mat, noise::hash};
@@ -57,20 +58,23 @@ fn shades(gift: Gift) -> [Mat; 2] {
     match gift {
         Gift::Seed(seed) => [shade(seed), Mat::Flower],
         Gift::HeartFruit => [Mat::Glow, Mat::Sprout],
+        Gift::Gear(gear) if gear.rank == Rank::Rare => [Mat::Glow, Mat::Flower],
+        Gift::Gear(_) => [Mat::Ochre, Mat::Glow],
     }
 }
 
-fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, shapes: Res<Shapes>, ink: Res<Ink>) {
+fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
     for (entity, fallen) in &new {
         let mesh = match fallen.gift {
-            Gift::Seed(seed) => &shapes.seeds[seed as usize],
-            Gift::HeartFruit => &shapes.fruit,
+            Gift::Seed(seed) => shapes.seeds[seed as usize].clone(),
+            Gift::HeartFruit => shapes.fruit.clone(),
+            Gift::Gear(gear) => meshes.add(mesh_of(&shown(&gear))),
         };
         commands.entity(entity).insert((
-            Mesh3d(mesh.clone()),
+            Mesh3d(mesh),
             MeshMaterial3d(ink.0.clone()),
             Transform::from_translation(fallen.at).with_scale(Vec3::ZERO),
-            Shines(2.6),
+            Shines(if matches!(fallen.gift, Gift::Gear(gear) if gear.rank == Rank::Rare) { 3.8 } else { 2.6 }),
         ));
     }
 }
@@ -105,6 +109,19 @@ fn float(
         drawn.translation = fallen.at + Vec3::Y * up;
         drawn.rotation = Quat::from_rotation_y(orbit.yaw + (t * 1.5).sin() * 0.45) * Quat::from_rotation_x(0.15);
         drawn.scale = Vec3::splat(size.max(0.001));
+        if let Gift::Gear(gear) = fallen.gift {
+            // Leans like something lost, whole or nearly.
+            drawn.translation.y += 0.15;
+            drawn.rotation *= Quat::from_rotation_z(-0.45);
+            drawn.scale *= if gear.kind == sylva_sim::arms::Weapon::Staff { 0.7 } else { 1.0 };
+            // A rare one sends threads of light up, to be seen from afar.
+            if gear.rank == Rank::Rare && sparks {
+                *count = (*count + 1) % 100_000;
+                let around = Vec2::from_angle(hash(*count, 7, 43) * TAU) * 0.35;
+                let foot = fallen.at + Vec3::new(around.x, 0.1, around.y);
+                streak(&mut commands, &chips, &ink, Mat::Glow, foot, foot + Vec3::Y * (1.6 + hash(*count, 8, 43) * 1.4), 0.035, 0.5);
+            }
+        }
         if sparks {
             *count = (*count + 1) % 100_000;
             let dice = |salt: i32| hash(*count, salt, 43);

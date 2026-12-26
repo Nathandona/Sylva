@@ -10,7 +10,7 @@ import super::look::{Look, hash3, noise2, steps};
 
 const WATER: u32 = 13u;
 const GLOW: u32 = 18u;
-// This one and those after it: ember, sprout, ice, petal.
+// This one and those after it: ember, sprout, ice, petal, flame.
 const EMBER: u32 = 25u;
 const GROUND_VOXEL: f32 = 0.25;
 

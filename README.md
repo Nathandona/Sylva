@@ -2,7 +2,7 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is very early: one forest clearing to explore, two weapons (a mage's staff and an assassin's daggers), three kinds of enemies that carry seeds of magic, and an elder that guards the heart-tree. [NOTES.md](NOTES.md) says what comes next.
+It is very early: one forest clearing to explore, two weapons (a mage's staff and an assassin's daggers), three kinds of enemies, four seeds of magic that change how a weapon behaves, better weapons to find, and an elder that guards the heart-tree. [NOTES.md](NOTES.md) says what comes next.
 
 ![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
 
@@ -21,7 +21,7 @@ On Linux, install these first:
 - Fedora: `sudo dnf install gcc pkgconf wayland-devel libxkbcommon-devel`
 - Debian and Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev`
 
-Click in the window to look around with the mouse, and press Esc to release it. The arrow keys turn the camera too, which helps on laptops that switch the touchpad off while a key is held.
+Click in the window to look around with the mouse, and press Esc to pause. The arrow keys turn the camera too, which helps on laptops that switch the touchpad off while a key is held.
 
 | Action | Key |
 |---|---|
@@ -32,13 +32,17 @@ Click in the window to look around with the mouse, and press Esc to release it. 
 | Staff: send roots through the ground (hold to charge) | Right click or K |
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
-| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom | 1, 2, 3 |
-| Swap weapons, at the open root next to where you start | F |
+| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom, ember | 1, 2, 3, 4 |
+| Open a chest, or change to your other kind of weapon at the open root next to where you start | F |
+| Bag: your weapons and seeds, and what they do | I |
+| Pause and settings | Esc |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
 | Zoom | Mouse wheel |
 
-The seeds you find, the health you gain and the weapon you carry are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over.
+Every key can be changed in the settings.
+
+The seeds and weapons you find and the health you gain are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over. Settings are in `settings.ron` beside it.
 
 ## Contribute
 

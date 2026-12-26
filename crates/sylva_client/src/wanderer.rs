@@ -4,6 +4,7 @@
 //! units of `UNIT`, voxels are finer.
 
 use bevy::prelude::*;
+use sylva_sim::arms::{Gear, Knack, Rank, Weapon};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 /// The length poses are measured in.
@@ -331,25 +332,53 @@ pub fn head() -> Assembly {
     out
 }
 
+/// The light in a weapon: a rare one shows what it does.
+fn heart(gear: &Gear) -> Mat {
+    match gear.knack {
+        Some(Knack::Winter) => Mat::Ice,
+        Some(Knack::Reaper) => Mat::Petal,
+        Some(Knack::Spring) => Mat::Sprout,
+        Some(Knack::Harvest) => Mat::Flame,
+        Some(Knack::Breath) => Mat::Flower,
+        None => Mat::Glow,
+    }
+}
+
 /// Pale driftwood, to stand out against trunks. Held at its origin. The crook grew around a glowing seed.
-pub fn staff() -> Assembly {
+/// A worn one is dark, cracked and has lost half its crook. A rare one has a thread of light wound up
+/// to a wider crook, and it is in leaf.
+pub fn staff(gear: &Gear) -> Assembly {
+    let (worn, rare) = (gear.rank == Rank::Worn, gear.rank == Rank::Rare);
+    let light = heart(gear);
     // Voxel y of the hand.
     let hand = 18.0;
     let centre = Vec2::new(9.0, 48.0);
-    let rod = solid(15, 54, 3, |p| {
+    let rod = solid(18, 58, 5, |p| {
         let at = Vec2::new(p.x as f32, p.y as f32);
-        let z = p.z as f32 - 1.0;
+        let z = p.z as f32 - 2.0;
         let bend = 5.0 + (at.y * 0.15).sin() * 0.9;
         let knot = if p.y % 13 == 6 { 0.5 } else { 0.0 };
-        let straight = at.y < 48.0 && Vec2::new(at.x - bend, z).length() < 0.9 + knot;
+        let off = Vec2::new(at.x - bend, z);
+        let crack = worn && (30..34).contains(&p.y) && off.x > 0.3;
+        let straight = at.y < 48.0 && off.length() < 0.9 + knot && !crack;
         let from = at - centre;
         let around = from.y.atan2(-from.x);
-        let hook = around > -0.3 && (from.length() - 3.9).hypot(z) < 1.1 - around.max(0.0) * 0.12;
+        let (opens, wide) = if worn { (1.1, 3.9) } else if rare { (-0.9, 4.5) } else { (-0.3, 3.9) };
+        let hook = around > opens && (from.length() - wide).hypot(z) < 1.1 - around.max(0.0) * 0.12 + if rare { 0.25 } else { 0.0 };
         if !straight && !hook {
-            return None;
+            // The thread goes round the rod, up from the hand.
+            let turn = at.y * 0.55;
+            let thread = rare && (24.0..47.0).contains(&at.y) && off.distance(Vec2::from_angle(turn) * 1.7) < 0.75;
+            return thread.then_some(light);
         }
         Some(if straight && (at.y - hand).abs() < 4.0 {
-            if p.y % 3 == 0 { Mat::ClothLight } else { Mat::Cloth }
+            match () {
+                _ if worn => if p.y % 3 == 0 { Mat::Bark } else { Mat::Earth },
+                _ if rare => if p.y % 3 == 0 { Mat::Ochre } else { Mat::Cloth },
+                _ => if p.y % 3 == 0 { Mat::ClothLight } else { Mat::Cloth },
+            }
+        } else if worn {
+            if hash(p.x, p.y / 4, p.z) > 0.55 { Mat::BarkDark } else { Mat::Bark }
         } else if p.y > 41 {
             // The seed's light has soaked into the wood around it.
             Mat::Ochre
@@ -360,53 +389,97 @@ pub fn staff() -> Assembly {
         })
     });
     let mut out = Assembly::default();
-    out.push(part(rod, [5.5, hand, 1.5], [0.0; 3], Quat::IDENTITY));
-    let seed = solid(3, 4, 3, |p| {
-        let corner = p.x != 1 && p.z != 1;
-        (!corner || (1..3).contains(&p.y)).then_some(Mat::Glow)
-    });
+    out.push(part(rod, [5.5, hand, 2.5], [0.0; 3], Quat::IDENTITY));
+    let seed = if rare {
+        solid(5, 6, 5, |p| (Vec3::new(p.x as f32 - 2.0, (p.y as f32 - 2.5) * 0.8, p.z as f32 - 2.0).length() < 2.3).then_some(light))
+    } else {
+        solid(3, 4, 3, |p| {
+            let corner = p.x != 1 && p.z != 1;
+            (!corner || (1..3).contains(&p.y)).then_some(if worn && p.y < 2 { Mat::Ochre } else { light })
+        })
+    };
+    let middle = seed.size.as_vec3() / 2.0;
     let seed_at = [(centre.x + 0.5 - 5.5) / 1.5, (centre.y - hand) / 1.5, 0.0];
-    out.push(part(seed, [1.5, 2.0, 1.5], seed_at, Quat::from_rotation_z(0.3)));
+    out.push(part(seed, middle.into(), seed_at, Quat::from_rotation_z(0.3)));
+    if rare {
+        for (x, y, turn, lean) in [(2.4, 22.6, 0.6f32, 0.9f32), (-0.3, 18.6, 3.4, 1.0), (-0.3, 15.0, 1.9, 0.8)] {
+            let leaf = solid(5, 10, 1, |p| {
+                let t = p.y as f32 / 9.0;
+                ((p.x as f32 - 2.0).abs() < (t.powf(0.7) * std::f32::consts::PI).sin() * 2.2 + 0.3).then_some(if p.x == 2 { Mat::LeafMid } else { Mat::LeafLight })
+            });
+            out.push(part(leaf, [2.5, 0.0, 0.5], [x, y, 0.0], Quat::from_rotation_y(turn) * Quat::from_rotation_x(lean)));
+        }
+    }
     out
 }
 
 /// A blade shaped like a bamboo leaf, with a pale edge. The seed sits where the leaf meets the stem.
-/// Held at its origin, it points up and its edge looks ahead.
-pub fn dagger() -> Assembly {
-    let (hand, neck, tip) = (4.0, 8.0, 20.0);
-    let blade = solid(3, 21, 7, |p| {
-        let (x, y, z) = (p.x as f32 - 1.0, p.y as f32, p.z as f32 - 3.0);
+/// Held at its origin, it points up and its edge looks ahead. A worn one is dull and chipped, and a
+/// rare one carries its light all along the spine.
+pub fn dagger(gear: &Gear) -> Assembly {
+    let (worn, rare) = (gear.rank == Rank::Worn, gear.rank == Rank::Rare);
+    let light = heart(gear);
+    let (hand, neck, tip) = (4.0, 8.0, if worn { 18.0 } else { 20.0 });
+    let blade = solid(3, 21, 9, |p| {
+        let (x, y, z) = (p.x as f32 - 1.0, p.y as f32, p.z as f32 - 4.0);
         if y < neck {
-            // Wrapped in red cord, with a knot of wood at the end.
+            // Wrapped in cord, with a knot of wood at the end.
             let thick = if y < 1.0 { 1.5 } else { 1.05 };
+            let cord = if worn { [Mat::BarkDark, Mat::Earth] } else { [Mat::CinnabarDark, Mat::Cinnabar] };
             return (x.hypot(z) < thick).then_some(match p.y {
-                0 => Mat::Path,
-                y if y % 3 == 0 => Mat::CinnabarDark,
-                _ => Mat::Cinnabar,
+                0 => if rare { Mat::Ochre } else { Mat::Path },
+                y => cord[(y % 3 != 0) as usize],
             });
         }
         let t = (y - neck) / (tip - neck);
         // Widest a third of the way up, and swept back towards the tip.
         let middle = t * t * 1.6;
-        let half = (t.powf(0.7) * std::f32::consts::PI).sin().max(0.0) * 2.1 + 0.55 * (1.0 - t);
+        let half = (t.powf(0.7) * std::f32::consts::PI).sin().max(0.0) * if rare { 2.7 } else { 2.1 } + 0.55 * (1.0 - t);
         let across = z - middle;
-        if across.abs() > half || x.abs() > if t < 0.45 && across.abs() < 0.8 { 1.0 } else { 0.0 } {
+        let chipped = worn && across < -half + 1.0 && matches!(p.y, 11 | 15);
+        if t > 1.0 || chipped || across.abs() > half || x.abs() > if t < 0.45 && across.abs() < 0.8 { 1.0 } else { 0.0 } {
             return None;
         }
         Some(match () {
             // Pale, to stand out against leaves.
-            _ if across.abs() < 0.6 => Mat::LeafMid,
+            _ if across.abs() < 0.6 => if worn { Mat::RockDark } else if rare { light } else { Mat::LeafMid },
+            _ if worn => Mat::Rock,
             _ => Mat::Flower,
         })
     });
-    let guard = solid(3, 2, 7, |p| {
-        let z = p.z as f32 - 3.0;
-        (z.abs() + (p.x as f32 - 1.0).abs() < 3.6).then_some(if p.z % 6 == 0 { Mat::Sprout } else { Mat::Ochre })
+    let guard = solid(3, 2, if rare { 9 } else { 7 }, |p| {
+        let z = p.z as f32 - if rare { 4.0 } else { 3.0 };
+        let end = z.abs() > if rare { 3.5 } else { 2.5 };
+        let mat = if worn { Mat::Bark } else if end { if rare { light } else { Mat::Sprout } } else { Mat::Ochre };
+        (z.abs() + (p.x as f32 - 1.0).abs() < if rare { 4.6 } else { 3.6 }).then_some(mat)
     });
-    let seed = solid(5, 3, 3, |p| (Vec3::new((p.x - 2) as f32 * 0.7, (p.y - 1) as f32, (p.z - 1) as f32).length() < 1.5).then_some(Mat::Glow));
     let mut out = Assembly::default();
-    out.push(part(blade, [1.5, hand, 3.5], [0.0; 3], Quat::IDENTITY));
-    out.push(part(guard, [1.5, 1.0, 3.5], [0.0, (neck - hand) / 1.5, 0.0], Quat::IDENTITY));
-    out.push(part(seed, [2.5, 1.5, 1.5], [0.0, (neck - hand) / 1.5 + 0.2, 0.0], Quat::IDENTITY));
+    out.push(part(blade, [1.5, hand, 4.5], [0.0; 3], Quat::IDENTITY));
+    let middle = guard.size.as_vec3() / 2.0;
+    out.push(part(guard, middle.into(), [0.0, (neck - hand) / 1.5, 0.0], Quat::IDENTITY));
+    if !worn {
+        let seed = solid(5, 3, 3, |p| (Vec3::new((p.x - 2) as f32 * 0.7, (p.y - 1) as f32, (p.z - 1) as f32).length() < 1.5).then_some(light));
+        out.push(part(seed, [2.5, 1.5, 1.5], [0.0, (neck - hand) / 1.5 + 0.2, 0.0], Quat::IDENTITY));
+    }
+    out
+}
+
+/// A weapon by itself, around its middle: a staff upright, or both daggers crossed, points down.
+pub fn shown(gear: &Gear) -> Assembly {
+    let mut out = Assembly::default();
+    let mut put = |shape: Assembly, place: Transform| {
+        for mut part in shape.parts {
+            part.transform = place.compute_affine() * part.transform;
+            out.push(part);
+        }
+    };
+    if gear.kind == Weapon::Daggers {
+        for side in [-1.0, 1.0] {
+            let turn = Quat::from_rotation_z(std::f32::consts::PI + side * 0.5) * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+            put(dagger(gear), Transform::from_xyz(side * 0.2, 0.18, side * 0.06).with_rotation(turn).with_scale(Vec3::splat(1.25)));
+        }
+    } else {
+        put(staff(gear), Transform::from_xyz(-0.05, -0.45, 0.0));
+    }
     out
 }

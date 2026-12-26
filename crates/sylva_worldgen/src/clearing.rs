@@ -72,6 +72,8 @@ pub struct Clearing {
     pub heart_tree: Vec3,
     /// A root of the heart-tree that keeps the weapon one does not carry.
     pub rest: Vec3,
+    /// Chests, and where they face.
+    pub chests: Vec<(Vec3, f32)>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
 }
@@ -96,6 +98,7 @@ impl Clearing {
             bridge: vec3(bridge_x, 0.45, bridge_z),
             heart_tree: vec3(tree_x, ground(tree_x, tree_z), tree_z),
             rest: Vec3::ZERO,
+            chests: Vec::new(),
             lairs: Vec::new(),
         };
         for side in [-1.0, 1.0] {
@@ -108,6 +111,12 @@ impl Clearing {
         // Beside the spawn while the clearing is a test zone. It belongs in front of the heart-tree.
         clearing.rest = clearing.free_spot(vec2(2.6, -1.8), 0.8);
         clearing.solids.push(Circle { at: vec2(clearing.rest.x, clearing.rest.z), radius: 0.35 });
+        // One beside the spawn, for tests, then one behind each half of the glade.
+        for (x, z, yaw) in [(-2.7, -1.6, -2.2f32), (-17.0, -18.0, -1.9), (17.5, -36.0, 2.4)] {
+            let at = clearing.free_spot(vec2(x, z), 1.0);
+            clearing.solids.push(Circle { at: vec2(at.x, at.z), radius: 0.5 });
+            clearing.chests.push((at, yaw));
+        }
         clearing.lairs = [
             (Dweller::Hollow, 9.5, -8.0),
             (Dweller::Boulder, -10.5, -7.0),

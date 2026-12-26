@@ -1,0 +1,185 @@
+//! A small board that says what was just picked up, and what it is good for.
+
+use crate::{
+    board::{Carved, Sheet, What, hang, hung, view_of},
+    effects::Chips,
+    letters,
+    look::HudInk,
+    menu::Menu,
+    settings::{Do, Labels, Settings},
+    words,
+};
+use bevy::prelude::*;
+use std::collections::VecDeque;
+use sylva_sim::{
+    Body, Player, SimSystems,
+    arms::{Arms, BAG, Gear, Seed},
+    loot::{Fallen, Gift, Picked},
+};
+use sylva_worldgen::Mat;
+
+pub struct NoticePlugin;
+
+impl Plugin for NoticePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Notices>().add_systems(PostStartup, spawn).add_systems(Update, (listen, show).chain().after(SimSystems));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Notice {
+    Seed(Seed),
+    Gear(Gear),
+    Fruit,
+    Full,
+}
+
+#[derive(Resource, Default)]
+pub struct Notices(pub VecDeque<Notice>);
+
+#[derive(Component, Default)]
+struct Hung {
+    now: Option<Notice>,
+    age: f32,
+    shown: f32,
+}
+
+const WIDE: f32 = 330.0;
+const TALL: f32 = 72.0;
+const LASTS: f32 = 7.0;
+
+fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>) {
+    commands.spawn((Hung::default(), Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera)));
+}
+
+fn listen(
+    mut news: MessageReader<Picked>,
+    heroes: Query<(&Player, &Body, &Arms)>,
+    fallen: Query<&Fallen>,
+    mut notices: ResMut<Notices>,
+    mut told: Local<bool>,
+    players: Query<&Player>,
+) {
+    for picked in news.read() {
+        if !picked.new || players.get(picked.by) != Ok(&Player(0)) {
+            continue;
+        }
+        notices.0.push_back(match picked.gift {
+            Gift::Seed(seed) => Notice::Seed(seed),
+            Gift::Gear(gear) => Notice::Gear(gear),
+            Gift::HeartFruit => Notice::Fruit,
+        });
+    }
+    // Said once for each time the bag is too full to take something.
+    let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let refused = arms.bag.len() >= BAG && fallen.iter().any(|fallen| matches!(fallen.gift, Gift::Gear(_)) && fallen.at.distance(body.at) < 2.0);
+    if refused && !*told {
+        notices.0.push_back(Notice::Full);
+    }
+    *told = refused;
+}
+
+fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> Sheet<()> {
+    let mut out = Sheet::default();
+    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, TALL)));
+    let (x, top) = (-WIDE / 2.0 + 70.0, TALL / 2.0 - 24.0);
+    let wide = WIDE - 88.0;
+    let bag = labels.of(settings.key(Do::Bag));
+    let (title, text, help) = match notice {
+        Notice::Seed(seed) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
+            let key = labels.of(settings.key(Do::plant(seed)));
+            let help = if arms.seeds.has(seed) { format!("Planted. {key} takes it out.") } else { format!("Your weapon is full. {key} plants it instead.") };
+            (format!("{} seed", words::seed(seed)), words::effect(seed, arms.weapon()).to_string(), help)
+        }
+        Notice::Gear(gear) => {
+            out.add(-WIDE / 2.0 + 38.0, if gear.kind == sylva_sim::arms::Weapon::Staff { -4.0 } else { 0.0 }, 20.0, What::Gear(gear, 42.0));
+            let seeds = if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) };
+            let text = gear.knack.map_or(String::new(), |knack| format!(" {}", words::knack(knack)));
+            (words::gear(&gear), format!("Power {}, holds {seeds}.{text}", gear.power), format!("{bag} opens your bag."))
+        }
+        Notice::Fruit => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
+            ("Heart-fruit".into(), "You have more health, for good.".into(), String::new())
+        }
+        Notice::Full => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
+            ("Your bag is full".into(), "Throw a weapon away to make room for this one.".into(), format!("{bag} opens your bag."))
+        }
+    };
+    out.text(x, top, 1.0, Mat::Ink, title);
+    let y = out.wrapped(x, top - 14.0, wide, Mat::Ink, &text);
+    // Beside the title when the text needs the room.
+    if y > -TALL / 2.0 + 11.0 {
+        out.text(x, y - 1.0, 1.0, Mat::Bark, help);
+    } else {
+        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::Bark, help);
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    settings: Res<Settings>,
+    labels: Res<Labels>,
+    heroes: Query<(&Player, &Arms)>,
+    projection: Single<&Projection, With<Camera3d>>,
+    mut board: Single<(Entity, &mut Hung, &mut Transform)>,
+    mut notices: ResMut<Notices>,
+    mut carved: ResMut<Carved>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    chips: Res<Chips>,
+    ink: Res<HudInk>,
+) {
+    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let (root, board, drawn) = &mut *board;
+    let dt = time.delta_secs().min(0.05);
+    if !menu.is_open() {
+        board.age += dt;
+    }
+    // Others are waiting: each one stays long enough to be read.
+    let lasts = if notices.0.is_empty() { LASTS } else { 4.5 };
+    let up = board.now.is_some() && board.age < lasts && !menu.is_open();
+    board.shown += (up as i32 as f32 - board.shown) * (1.0 - (-11.0 * dt).exp());
+    if !up && board.shown < 0.02 && !menu.is_open() {
+        if board.now.take().is_some() {
+            commands.entity(*root).despawn_related::<Children>();
+        }
+        if let Some(notice) = notices.0.pop_front() {
+            hang(&mut commands, *root, &sheet(notice, arms, &settings, &labels), &mut carved, &mut meshes, &chips, &ink);
+            (board.now, board.age) = (Some(notice), 0.0);
+        }
+    }
+    let y = 180.0 - TALL / 2.0 - 10.0 + (1.0 - board.shown) * (TALL + 30.0);
+    **drawn = hung(view_of(&projection), Vec2::new(0.0, y), WIDE + 20.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sylva_sim::arms::{Knack, Weapon};
+
+    #[test]
+    fn every_notice_fits() {
+        let mut arms = Arms::hero();
+        let mut all = vec![Notice::Fruit, Notice::Full];
+        for kind in [Weapon::Staff, Weapon::Daggers] {
+            all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind })));
+        }
+        all.extend(Seed::ALL.map(Notice::Seed));
+        for kind in [Weapon::Staff, Weapon::Daggers] {
+            arms.gear.kind = kind;
+            for notice in &all {
+                let sheet = sheet(*notice, &arms, &Settings::default(), &Labels::default());
+                for (at, what) in &sheet.things {
+                    if let What::Text(text, ..) = what {
+                        assert!(at.x + letters::width(text) as f32 <= WIDE / 2.0 - 9.0 && at.y > -TALL / 2.0 + 9.0, "{notice:?}: {text} at {at}");
+                    }
+                }
+            }
+        }
+    }
+}

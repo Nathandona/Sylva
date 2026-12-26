@@ -46,7 +46,7 @@ fn dash(
     for (who, fighter, edge, arms, hero, body, player) in &heroes {
         let going = before.entry(who).or_default();
         let last = std::mem::replace(going, Going { at: hero.feet, charge: fighter.charge, dashing: fighter.dashing() && fighter.striking(), gone: 0.0 });
-        if arms.weapon != Weapon::Daggers || fighter.swing != Some(Attack::Dash) {
+        if arms.weapon() != Weapon::Daggers || fighter.swing != Some(Attack::Dash) {
             continue;
         }
         *count = (*count + 1) % 100_000;

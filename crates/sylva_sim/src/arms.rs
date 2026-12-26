@@ -1,4 +1,4 @@
-//! What someone fights with. The weapon decides the attacks, seeds planted in it change them.
+//! What someone fights with. The kind of weapon decides the attacks, seeds planted in it change them.
 //!
 //! To add a weapon: a `Weapon`, its line in `Weapon::attack`, and a `Blow` for each new `Attack`.
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
@@ -30,10 +30,12 @@ pub enum Seed {
     Thorn,
     /// Gives health back.
     Bloom,
+    /// Bursts, and burns whoever is close.
+    Ember,
 }
 
 impl Seed {
-    pub const ALL: [Seed; 3] = [Seed::Frost, Seed::Thorn, Seed::Bloom];
+    pub const ALL: [Seed; 4] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,25 +51,139 @@ impl Seeds {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug)]
+/// How well a weapon is made. It shows on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rank {
+    Worn,
+    Fine,
+    Rare,
+}
+
+/// What a rare weapon does by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knack {
+    /// The third hit of a chain freezes on the spot.
+    Winter,
+    /// Hurts more those who are nearly dead.
+    Reaper,
+    /// Charges twice as fast.
+    Spring,
+    /// Each kill gives health back.
+    Harvest,
+    /// Attacks cost half as much breath.
+    Breath,
+}
+
+impl Knack {
+    pub const ALL: [Knack; 5] = [Knack::Winter, Knack::Reaper, Knack::Spring, Knack::Harvest, Knack::Breath];
+}
+
+/// Power of a weapon that hurts exactly as much as `Attack::blow` says, and the most there is.
+pub const PLAIN: u32 = 10;
+pub const POWER_LIMIT: u32 = 20;
+pub const SLOTS_LIMIT: usize = 3;
+
+/// One weapon, as found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gear {
+    pub kind: Weapon,
+    pub rank: Rank,
+    pub power: u32,
+    /// How many seeds it holds.
+    pub slots: usize,
+    pub knack: Option<Knack>,
+}
+
+impl Gear {
+    pub fn worn(kind: Weapon) -> Self {
+        Self { kind, rank: Rank::Worn, power: PLAIN, slots: 1, knack: None }
+    }
+}
+
+/// Weapons that can be carried besides the one in hand.
+pub const BAG: usize = 9;
+
+#[derive(Component, Clone, Debug)]
 pub struct Arms {
-    pub weapon: Weapon,
-    /// Seeds planted in it, among those found.
+    pub gear: Gear,
+    /// The others. The one that waits at the heart-tree is the last of another kind.
+    pub bag: Vec<Gear>,
+    /// Seeds planted in the weapon, among those found.
     pub seeds: Seeds,
     pub found: Seeds,
-    /// Left at the heart-tree, where the two can be swapped.
-    pub other: Option<Weapon>,
+    /// When each was planted, compared to the others.
+    planted: [u32; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { weapon, seeds: Seeds::default(), found: Seeds::default(), other: None }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), seeds: Seeds::default(), found: Seeds::default(), planted: default_order() }
     }
 
     /// What a hero sets out with.
     pub fn hero() -> Self {
-        Self { other: Some(Weapon::Daggers), ..Self::new(Weapon::Staff) }
+        Self { bag: vec![Gear::worn(Weapon::Daggers)], ..Self::new(Weapon::Staff) }
     }
+
+    pub fn weapon(&self) -> Weapon {
+        self.gear.kind
+    }
+
+    /// The weapon of another kind that was held last.
+    pub fn other(&self) -> Option<usize> {
+        self.bag.iter().rposition(|gear| gear.kind != self.gear.kind)
+    }
+
+    /// Seeds planted, the oldest first.
+    pub fn planted(&self) -> impl Iterator<Item = Seed> {
+        let mut all: Vec<Seed> = Seed::ALL.into_iter().filter(|seed| self.seeds.has(*seed)).collect();
+        all.sort_by_key(|seed| self.planted[*seed as usize]);
+        all.into_iter()
+    }
+
+    /// Plants a seed that was found, or takes it out. A full weapon gives up its oldest one.
+    pub fn plant(&mut self, seed: Seed) {
+        if !self.found.has(seed) {
+            return;
+        }
+        self.seeds.toggle(seed);
+        if self.seeds.has(seed) {
+            self.planted[seed as usize] = self.planted.iter().max().map_or(1, |last| last + 1);
+            self.fit();
+        }
+    }
+
+    /// Takes out what the weapon has no room for.
+    fn fit(&mut self) {
+        let over = self.planted().count().saturating_sub(self.gear.slots);
+        let out: Vec<Seed> = self.planted().take(over).collect();
+        out.into_iter().for_each(|seed| self.seeds.toggle(seed));
+    }
+
+    /// Takes a weapon out of the bag and puts the one in hand there.
+    pub fn hold(&mut self, which: usize) {
+        if which < self.bag.len() {
+            let new = self.bag.remove(which);
+            self.bag.push(std::mem::replace(&mut self.gear, new));
+            self.fit();
+        }
+    }
+
+    /// Nobody may be left without one weapon of each kind they had.
+    pub fn may_toss(&self, which: usize) -> bool {
+        self.bag.get(which).is_some_and(|gear| {
+            self.gear.kind == gear.kind || self.bag.iter().filter(|other| other.kind == gear.kind).count() > 1
+        })
+    }
+
+    /// How much harder than plain it hits.
+    pub fn might(&self) -> f32 {
+        self.gear.power as f32 / PLAIN as f32
+    }
+}
+
+fn default_order() -> [u32; Seed::ALL.len()] {
+    std::array::from_fn(|i| i as u32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +211,8 @@ pub enum Attack {
     /// The elder's swipe, and the roots it wakes all around.
     GreatClaw,
     Quake,
+    /// What an ember seed sets off where something lands.
+    Blast,
 }
 
 /// What an attack does once it is let go.
@@ -187,6 +305,10 @@ impl Attack {
                 windup: 0.16, strike: 0.17, recover: 0.28, shape: Shape::Arc { reach: 0.9, half: PI }, damage: 14.0,
                 shove: 0.0, lunge: 24.0, glide: 0.3, stamina: 24.0, freeze: 0.05, staggers: false, breaks: false, charge: 0.6,
             },
+            Attack::Blast => &Blow {
+                windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Arc { reach: 2.3, half: PI }, damage: 0.0,
+                shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.03, staggers: true, breaks: false, charge: 0.0,
+            },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,
                 shove: 7.0, lunge: 5.5, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
@@ -214,8 +336,43 @@ impl Attack {
         matches!(self, Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Dash)
     }
 
+    /// The third of a chain.
+    pub fn ends_chain(self) -> bool {
+        matches!(self, Attack::GreatBolt | Attack::CrossCut)
+    }
+
     /// Whether the weapon itself touches the enemy.
     pub fn is_swing(self) -> bool {
         matches!(self.blow().shape, Shape::Arc { .. })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_weapon_gives_up_its_oldest_seed() {
+        let mut arms = Arms::hero();
+        arms.plant(Seed::Frost);
+        assert_eq!(arms.planted().count(), 0, "not found yet");
+        Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
+        arms.gear.slots = 2;
+        [Seed::Bloom, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.plant(seed));
+        assert_eq!(arms.planted().collect::<Vec<_>>(), [Seed::Frost, Seed::Thorn]);
+        // The daggers in the bag only hold one.
+        arms.hold(0);
+        assert_eq!((arms.weapon(), arms.planted().collect::<Vec<_>>()), (Weapon::Daggers, vec![Seed::Thorn]));
+        arms.plant(Seed::Thorn);
+        assert_eq!(arms.planted().count(), 0);
+    }
+
+    #[test]
+    fn the_last_weapon_of_a_kind_stays() {
+        let mut arms = Arms::hero();
+        assert!(!arms.may_toss(0));
+        arms.bag.push(Gear::worn(Weapon::Staff));
+        arms.bag.push(Gear::worn(Weapon::Daggers));
+        assert!(arms.may_toss(0) && arms.may_toss(1) && !arms.may_toss(9));
     }
 }

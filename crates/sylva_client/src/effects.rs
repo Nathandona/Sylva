@@ -8,6 +8,7 @@ use sylva_sim::{
     arms::{Arms, Attack, Seed, Seeds},
     fight::{Fighter, Side, Struck},
     foe::Foe,
+    magic::Burst,
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -16,7 +17,7 @@ pub struct EffectsPlugin;
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, prepare)
-            .add_systems(Update, (burst.after(SimSystems), fly))
+            .add_systems(Update, ((burst, blast).after(SimSystems), fly))
             .add_systems(PostUpdate, trail);
     }
 }
@@ -53,6 +54,9 @@ pub fn shades(seeds: Seeds) -> Vec<Mat> {
     }
     if seeds.has(Seed::Bloom) {
         out.push(Mat::Petal);
+    }
+    if seeds.has(Seed::Ember) {
+        out.push(Mat::Flame);
     }
     out
 }
@@ -201,6 +205,29 @@ fn burst(
             let turn = Quat::from_rotation_arc(Vec3::Z, towards) * Quat::from_rotation_z(i as f32 * TAU / 7.0 + *count as f32);
             let long = if strong { 0.5 } else { 0.32 };
             throw(&mut commands, Mat::Flower, turn * Vec3::Y * 5.0, 0.0, 0.11, Vec3::new(0.035, long, 0.035), turn);
+        }
+    }
+}
+
+/// An ember seed lets its fire out: a low ring, tongues that rise, and sparks that fall.
+fn blast(mut commands: Commands, mut news: MessageReader<Burst>, chips: Res<Chips>, ink: Res<Ink>, mut orbit: ResMut<Orbit>, mut count: Local<i32>) {
+    for burst in news.read() {
+        let at = burst.at + Vec3::Y * 0.7;
+        let large = if burst.strong { 1.0 } else { 0.7 };
+        orbit.shake = orbit.shake.max(0.3 * large);
+        ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Flame], at, Vec3::Y, 24, 9.5 * large, 0.7 * large, 0.32);
+        ring(&mut commands, &chips, &ink, &[Mat::Flame, Mat::Glow], burst.at + Vec3::Y * 0.12, Vec3::Y, 28, 7.5, 0.5, 0.38);
+        for i in 0..(16.0 * large) as i32 {
+            *count = (*count + 1) % 100_000;
+            let dice = |salt: i32| hash(*count, salt, 19);
+            let around = Vec2::from_angle(i as f32 * 2.4 + dice(1));
+            let out = Vec3::new(around.x, 0.5 + dice(2) * 1.5, around.y).normalize();
+            let far = 0.7 + dice(3) * 0.9;
+            // Short thick tongues in the middle, white first.
+            let mat = [Mat::Flower, Mat::Flame, Mat::Glow, Mat::Flame][i as usize % 4];
+            streak(&mut commands, &chips, &ink, mat, at + out * 0.15, at + out * far * large, 0.24 * large, 0.24 + dice(4) * 0.16);
+            let speed = out * (4.0 + dice(5) * 4.0);
+            spark(&mut commands, &chips, &ink, if i % 3 == 0 { Mat::Glow } else { Mat::Flame }, at + out * 0.3, speed, 9.0, 0.45 + dice(6) * 0.5, 0.06 + dice(7) * 0.07);
         }
     }
 }
