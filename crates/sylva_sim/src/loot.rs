@@ -5,6 +5,7 @@ use crate::{
     arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Seeds, Weapon},
     fight::{Fighter, Struck, Vitals},
     foe::Foe,
+    region::{Region, TREE_REACH},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
@@ -27,6 +28,8 @@ pub enum Gift {
     /// Raises the most health one can have.
     HeartFruit,
     Gear(Gear),
+    /// Planted in a heart-tree, it changes the region.
+    HeartSeed,
 }
 
 #[derive(Component, Debug)]
@@ -54,14 +57,18 @@ pub enum Near {
     Chest(Entity),
     Gift(Entity),
     Root,
+    /// The heart-tree, for whoever carries a heart-seed.
+    Tree,
 }
 
-/// The closest thing in reach. The client asks the same question, to show what the key will do.
-pub fn in_reach<'a>(at: Vec3, rest: Vec3, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>) -> Option<Near> {
+/// The closest thing in reach. `tree` is where a heart-seed can be planted, if there is one to plant
+/// (see `Region::awaits`). The client asks the same question, to show what the key will do.
+pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>) -> Option<Near> {
     let chests = chests.filter(|(_, chest)| !chest.open).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
     let gifts = gifts.filter(|(_, gift)| gift.age >= gift.waits && gift.called_by.is_none()).map(|(entity, gift)| (Near::Gift(entity), gift.at, CHEST_REACH));
     let root = std::iter::once((Near::Root, rest, REST_REACH));
-    chests.chain(gifts).chain(root).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
+    let tree = tree.map(|tree| (Near::Tree, tree, TREE_REACH));
+    chests.chain(gifts).chain(root).chain(tree).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -193,6 +200,7 @@ pub fn settle(mut commands: Commands, place: Res<Place>, mut luck: ResMut<Luck>)
 pub fn handle(
     mut commands: Commands,
     place: Res<Place>,
+    region: Res<Region>,
     mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Fighter, &Vitals), With<Player>>,
     mut chests: Query<(Entity, &mut Chest)>,
     mut fallen: Query<(Entity, &mut Fallen)>,
@@ -226,7 +234,7 @@ pub fn handle(
         if !reaches {
             continue;
         }
-        let near = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter());
+        let near = in_reach(body.at, place.0.rest, region.awaits(&arms, &place), chests.iter(), fallen.iter());
         if let Some(Near::Chest(chest)) = near && let Ok((_, mut chest)) = chests.get_mut(chest) {
             chest.open = true;
             let ahead = Quat::from_rotation_y(chest.yaw);
@@ -256,13 +264,27 @@ fn carried(kind: Dweller) -> Gift {
     }
 }
 
-pub fn leave(mut commands: Commands, mut news: MessageReader<Struck>, mut luck: ResMut<Luck>, foes: Query<(&Foe, &Body)>, heroes: Query<&Arms, With<Player>>) {
+pub fn leave(
+    mut commands: Commands,
+    mut news: MessageReader<Struck>,
+    mut luck: ResMut<Luck>,
+    region: Res<Region>,
+    foes: Query<(&Foe, &Body)>,
+    heroes: Query<&Arms, With<Player>>,
+    fallen: Query<&Fallen>,
+) {
     for hit in news.read().filter(|hit| hit.deadly) {
         let Ok((Foe(kind), body)) = foes.get(hit.victim) else { continue };
         let gift = carried(*kind);
         // Whoever beats a stalker never leaves with nothing.
         if *kind == Dweller::Stalker || !matches!(gift, Gift::Seed(seed) if !luck.sheds(heroes.iter().all(|arms| arms.found.has(seed)))) {
             commands.spawn(Fallen::new(gift, body.at));
+        }
+        // One for each region: as long as it is wild, and nobody has one to plant.
+        let sown = region.planted.is_some() || heroes.iter().any(|arms| arms.heart) || fallen.iter().any(|fallen| fallen.gift == Gift::HeartSeed);
+        if *kind == Dweller::Elder && !sown {
+            let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 1.4;
+            commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));
         }
         // Whether there is a weapon, and the chance that it is rare.
         let (left, rare) = match kind {
@@ -287,8 +309,8 @@ pub fn pick(
     let dt = time.delta_secs();
     for (entity, mut fallen) in &mut gifts {
         fallen.age += dt;
-        // What a hero put down stays.
-        if fallen.age > LASTS && !fallen.dropped && fallen.called_by.is_none() {
+        // What a hero put down stays, and so does what a guardian only gives once.
+        if fallen.age > LASTS && !fallen.dropped && fallen.gift != Gift::HeartSeed && fallen.called_by.is_none() {
             commands.entity(entity).despawn();
             continue;
         }
@@ -322,6 +344,7 @@ pub fn pick(
                     arms.bag.push(gear);
                     !fallen.dropped
                 }
+                Gift::HeartSeed => !std::mem::replace(&mut arms.heart, true),
                 Gift::HeartFruit => {
                     let new = vitals.health_most < HEALTH_LIMIT;
                     vitals.health_most = (vitals.health_most + FRUIT).min(HEALTH_LIMIT);

@@ -13,11 +13,17 @@ struct Look {
     glow: vec4<f32>,
     // Azurite tint start and end, then mist start and end, in metres.
     distances: vec4<f32>,
-    // Low and high edge of the valley mist.
+    // Low and high edge of the valley mist, then where the heart-tree stands (x, z).
     mist_height: vec4<f32>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,
     palette: array<vec4<f32>, 32>,
+    // What a planted seed lays on things, and on which share of the ground.
+    cover: vec4<f32>,
+    // Colour of some leaves around the heart-tree, and how far from it.
+    crown: vec4<f32>,
+    // How loose the cover is, share of grass tips it takes, if it caps leaves, if water is ice.
+    growth: vec4<f32>,
 }
 
 fn hash3(p: vec3<f32>) -> f32 {

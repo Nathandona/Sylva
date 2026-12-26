@@ -78,6 +78,12 @@ pub struct Clearing {
     pub chests: Vec<(Vec3, f32)>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
+    /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
+    pub crystals: Vec<(Vec3, f32)>,
+    /// Where great lotuses open if it is planted with bloom.
+    pub lotuses: Vec<Vec3>,
+    /// The stream carries whoever walks on it.
+    pub frozen: bool,
 }
 
 /// How far the player may walk from the middle, until the world streams in.
@@ -102,6 +108,9 @@ impl Clearing {
             rest: Vec3::ZERO,
             chests: Vec::new(),
             lairs: Vec::new(),
+            crystals: Vec::new(),
+            lotuses: Vec::new(),
+            frozen: false,
         };
         for side in [-1.0, 1.0] {
             clearing.solids.push(Circle {
@@ -132,7 +141,37 @@ impl Clearing {
         ]
         .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
         .into();
+        // Around the feet of the heart-tree, a few on the way to it, and one near the spawn.
+        clearing.crystals = [
+            (tree_x - 6.4, tree_z + 1.0, 1.5),
+            (tree_x - 8.0, tree_z - 1.8, 1.1),
+            (tree_x + 6.5, tree_z + 1.2, 1.35),
+            (tree_x + 8.2, tree_z - 1.0, 1.6),
+            (tree_x - 5.2, tree_z + 4.2, 0.8),
+            (tree_x + 5.6, tree_z + 4.6, 0.9),
+            (7.5, -11.0, 1.0),
+            (-7.5, -12.0, 0.9),
+        ]
+        .map(|(x, z, size)| (clearing.free_spot(vec2(x, z), 0.6 * size), size))
+        .into();
+        clearing.lotuses = [(-4.6, -37.5), (8.0, -40.0), (-3.0, -31.0), (6.6, -31.5), (4.6, -8.0), (-5.6, -4.0), (5.5, terrain.stream_z(5.5)), (-9.0, terrain.stream_z(-9.0))]
+            .map(|(x, z)| clearing.free_spot(vec2(x, z), 1.0))
+            // Two of them float.
+            .map(|at| at.with_y(at.y.max(WATER_LEVEL)))
+            .into();
         clearing
+    }
+
+    /// Frost takes this place: the stream carries, and ice stands in the way.
+    pub fn freeze(&mut self) {
+        if !std::mem::replace(&mut self.frozen, true) {
+            self.solids.extend(self.crystals.iter().map(|(at, size)| Circle { at: vec2(at.x, at.z), radius: 0.55 * size }));
+        }
+    }
+
+    /// Whether someone whose feet are at `feet` stands on the frozen stream.
+    pub fn on_ice(&self, x: f32, z: f32, feet: f32) -> bool {
+        self.frozen && self.terrain.surface(x, z) < WATER_LEVEL && (feet - WATER_LEVEL).abs() < 0.1
     }
 
     /// Closest place to `p`, roughly, with nothing solid within `room` metres.
@@ -281,6 +320,7 @@ impl Clearing {
     /// only if they are on it, not under it.
     pub fn floor(&self, x: f32, z: f32, feet: f32) -> f32 {
         let ground = self.terrain.surface(x, z);
+        let ground = if self.frozen { ground.max(WATER_LEVEL) } else { ground };
         if self.on_bridge(vec2(x, z), 0.0) {
             let deck = self.bridge.y + bridge_deck(z - self.bridge.z);
             if feet > deck - 0.6 {

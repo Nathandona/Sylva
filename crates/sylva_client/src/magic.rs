@@ -4,6 +4,7 @@
 use crate::{
     camera::Orbit,
     effects::{Chip, Chips, Edge, ring, shades, streak},
+    grown::Wave,
     hero::Hero,
     seeds::{Head, seed_shape},
     look::{Ink, MAX_FLASHES, flashes},
@@ -370,6 +371,7 @@ fn cold(
 pub fn light(
     lights: Query<(&Transform, &Shines)>,
     lines: Query<&Roots>,
+    wave: Res<Wave>,
     camera: Single<(&Transform, &mut DistanceFog), With<Camera3d>>,
 ) {
     let (camera, mut fog) = camera.into_inner();
@@ -386,5 +388,5 @@ pub fn light(
         away(a).total_cmp(&away(b))
     });
     all.resize(MAX_FLASHES, Vec4::ZERO);
-    *fog = flashes([all[0], all[1], all[2]]);
+    *fog = flashes([all[0], all[1], all[2]], wave.told());
 }

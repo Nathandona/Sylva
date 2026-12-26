@@ -8,14 +8,15 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
+- Try a planted region: `cargo run -- --try frost` (or `bloom`, or `wild` to start with a heart-seed to plant). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named
 - Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game)
 - Tests: `cargo test --workspace`
 
 ## Structure
 - `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
-- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave. A new seed also needs a name in `save.rs`, texts in `words.rs`, a shape in `seeds.rs` and a key in `settings.rs` (client).
+- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave, `region.rs` what a seed planted in the heart-tree changes. A new seed also needs a name in `save.rs`, texts in `words.rs`, a shape in `seeds.rs` and a key in `settings.rs` (client).
 - `crates/sylva_client`: rendering, camera, animation, input. `menu.rs`, `notice.rs` and `tips.rs` lay out boards drawn by `board.rs` with the alphabet of `letters.rs`. Keys go through `Do` in `settings.rs`, never through a `KeyCode` in a system, and are shown with `Labels`. What cannot be undone asks twice.
-- `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
+- `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `_frost` and `_bloom` are what a planted seed turns it into. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 
 ## Rules
 - Nathan works alone: commit straight to `main`, no branches or pull requests unless asked. Run the tests first.

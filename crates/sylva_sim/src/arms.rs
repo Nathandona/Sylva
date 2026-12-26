@@ -36,20 +36,40 @@ pub enum Seed {
     Ember,
 }
 
+/// What planting a seed in the world adds to it.
+pub const DEEPER: f32 = 1.5;
+
 impl Seed {
     pub const ALL: [Seed; 4] = [Seed::Frost, Seed::Thorn, Seed::Bloom, Seed::Ember];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Seeds([bool; Seed::ALL.len()]);
+pub struct Seeds {
+    has: [bool; Seed::ALL.len()],
+    /// Those that grow in a heart-tree are stronger in every weapon.
+    deep: [bool; Seed::ALL.len()],
+}
 
 impl Seeds {
     pub fn has(self, seed: Seed) -> bool {
-        self.0[seed as usize]
+        self.has[seed as usize]
     }
 
     pub fn toggle(&mut self, seed: Seed) {
-        self.0[seed as usize] ^= true;
+        self.has[seed as usize] ^= true;
+    }
+
+    pub fn deepen(&mut self, seed: Seed) {
+        self.deep[seed as usize] = true;
+    }
+
+    pub fn is_deep(self, seed: Seed) -> bool {
+        self.deep[seed as usize]
+    }
+
+    /// How much more a seed does once it grows in a heart-tree.
+    pub fn depth(self, seed: Seed) -> f32 {
+        if self.is_deep(seed) { DEEPER } else { 1.0 }
     }
 }
 
@@ -117,13 +137,15 @@ pub struct Arms {
     /// Seeds planted in the weapon, among those found.
     pub seeds: Seeds,
     pub found: Seeds,
+    /// Carries a heart-seed, which waits to be planted in a heart-tree.
+    pub heart: bool,
     /// When each was planted, compared to the others.
     planted: [u32; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), heart: false, planted: default_order() }
     }
 
     /// What a hero sets out with.

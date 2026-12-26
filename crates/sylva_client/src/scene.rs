@@ -1,11 +1,12 @@
 //! Builds the clearing: ground, water, trees, props and the heart-tree.
 
 use crate::{
+    grown::Gourds,
     look::{Glows, Ink, MAX_GLOWS, SUN_ONLY},
     meshing::{MeshBuilder, mesh_of, placed},
 };
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, platform::collections::HashMap, prelude::*, tasks::ComputeTaskPool};
-use sylva_sim::Place;
+use sylva_sim::{Place, arms::Seed, region::Region};
 use sylva_worldgen::{Assembly, Clearing, Kind, Mat, clearing::CENTRE, flora, props, terrain::WATER_LEVEL};
 
 const SEED: i32 = 7;
@@ -18,7 +19,7 @@ impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Place(Clearing::new(SEED)))
             .add_systems(Startup, (ground, water, plants, landmarks, drifting_leaves))
-            .add_systems(Update, drift);
+            .add_systems(Update, (drift, turn_leaves));
     }
 }
 
@@ -175,8 +176,16 @@ fn landmarks(
     let heart = flora::heart_tree(11);
     let at = place.0.heart_tree;
     glows.0 = heart.lights.iter().take(MAX_GLOWS).map(|l| (*l + at).extend(8.0)).collect();
+    // The gourds apart: a planted seed changes their light.
+    let is_gourd = |part: &sylva_worldgen::Part| {
+        let size = part.model.size;
+        (0..size.x).any(|x| part.model.get(IVec3::new(x, 4, size.z / 2)) == Mat::Cinnabar as u8)
+    };
+    let (gourds, wood) = heart.assembly.parts.into_iter().partition(is_gourd);
+    let (gourds, wood) = (Assembly { parts: gourds }, Assembly { parts: wood });
+    commands.spawn((Mesh3d(meshes.add(mesh_of(&gourds))), Gourds(gourds), MeshMaterial3d(ink.0.clone()), Transform::from_translation(at)));
     commands.spawn((
-        Mesh3d(meshes.add(mesh_of(&heart.assembly))),
+        Mesh3d(meshes.add(mesh_of(&wood))),
         MeshMaterial3d(ink.0.clone()),
         Transform::from_translation(at),
     ));
@@ -206,6 +215,28 @@ fn drifting_leaves(mut commands: Commands, ink: Res<Ink>, mut meshes: ResMut<Ass
             Transform::default(),
             NotShadowCaster,
         ));
+    }
+}
+
+/// Snow or petals fall in their place once something is planted.
+fn turn_leaves(region: Res<Region>, mut leaves: Query<(&Leaf, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
+    let Some(seed) = region.planted.filter(|_| region.is_changed()) else { return };
+    let mut shape = |mat: Mat| {
+        let model = if seed == Seed::Frost {
+            sylva_worldgen::VoxelModel::from_fn(IVec3::ONE, |_| Some(mat))
+        } else {
+            // A petal: round at one end, pointed at the other, and bent.
+            sylva_worldgen::VoxelModel::from_fn(IVec3::new(4, 2, 3), |p| ((p.x < 3 || p.z == 1) && (p.x > 0 || p.z != 2) && p.y == (p.x == 3 || p.x == 0) as i32).then_some(mat))
+        };
+        let middle = model.size.as_vec3() / 2.0;
+        let mut leaf = Assembly::default();
+        leaf.push(sylva_worldgen::Part::new(model, middle, Vec3::ZERO, Quat::IDENTITY, if seed == Seed::Frost { 0.05 } else { 0.04 }));
+        meshes.add(mesh_of(&leaf))
+    };
+    let shapes = if seed == Seed::Frost { [shape(Mat::Flower), shape(Mat::Ice)] } else { [shape(Mat::Petal), shape(Mat::Flower)] };
+    for (Leaf(i), mut mesh) in &mut leaves {
+        // Mostly pink.
+        mesh.0 = shapes[(*i as usize % 4 == 0) as usize].clone();
     }
 }
 

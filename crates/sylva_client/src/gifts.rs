@@ -2,6 +2,7 @@
 //! light, and bursts when picked up. The colour of the light says how rare it is.
 
 use crate::{
+    grown::heart_seed,
     effects::{Chip, Chips, streak},
     look::Ink,
     magic::{Shines, shade},
@@ -16,8 +17,9 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
-    arms::{Rank, Seed},
+    arms::{Arms, Rank, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
+    region::Region,
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -33,6 +35,7 @@ impl Plugin for GiftPlugin {
 struct Shapes {
     seeds: Vec<Handle<Mesh>>,
     fruit: Handle<Mesh>,
+    heart: Handle<Mesh>,
     rings: Vec<(Mat, Handle<Mesh>)>,
 }
 
@@ -72,7 +75,7 @@ fn fruit() -> Mesh {
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let rings = [Mat::Flower, Mat::Ice, Mat::Sprout, Mat::Petal, Mat::Flame].map(|mat| (mat, meshes.add(ring(mat)))).into();
-    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, 0.032)))).into(), fruit: meshes.add(fruit()), rings });
+    commands.insert_resource(Shapes { seeds: Seed::ALL.map(|kind| meshes.add(mesh_of(&seed_shape(kind, 0.032)))).into(), fruit: meshes.add(fruit()), heart: meshes.add(mesh_of(&heart_seed(0.036))), rings });
 }
 
 fn shades(gift: Gift) -> [Mat; 2] {
@@ -87,6 +90,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, s
         let mesh = match fallen.gift {
             Gift::Seed(seed) => shapes.seeds[seed as usize].clone(),
             Gift::HeartFruit => shapes.fruit.clone(),
+            Gift::HeartSeed => shapes.heart.clone(),
             Gift::Gear(gear) => meshes.add(mesh_of(&shown(&gear))),
         };
         if let Some((_, ring)) = shapes.rings.iter().find(|(mat, _)| *mat == light(fallen.gift)) {
@@ -107,12 +111,13 @@ fn circle(
     mut commands: Commands,
     time: Res<Time>,
     place: Res<Place>,
-    heroes: Query<(&Player, &Body)>,
+    region: Res<Region>,
+    heroes: Query<(&Player, &Body, &Arms)>,
     chests: Query<(Entity, &Chest)>,
     gifts: Query<(Entity, &Fallen)>,
     mut rings: Query<(Entity, &Ring, &mut Transform)>,
 ) {
-    let near = heroes.iter().find(|(player, _)| **player == Player(0)).and_then(|(_, body)| in_reach(body.at, place.0.rest, chests.iter(), gifts.iter()));
+    let near = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), gifts.iter()));
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, ring, mut drawn) in &mut rings {
         let Ok((gift, fallen)) = gifts.get(ring.0) else {
@@ -136,6 +141,7 @@ fn beam(gift: Gift) -> Option<(i32, f32)> {
             Rank::Rare => Some((1, 1.9)),
         },
         Gift::HeartFruit => Some((1, 1.9)),
+        Gift::HeartSeed => Some((1, 3.2)),
         Gift::Seed(_) => Some((3, 0.9)),
     }
 }

@@ -20,6 +20,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Weapon},
     loot::{Chest, Fallen, Near, REST_REACH, in_reach},
+    region::Region,
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -225,6 +226,7 @@ fn hint(
     settings: Res<Settings>,
     labels: Res<Labels>,
     heroes: Query<(&Player, &Body, &Arms)>,
+    region: Res<Region>,
     chests: Query<(Entity, &Chest)>,
     fallen: Query<(Entity, &Fallen)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -234,11 +236,12 @@ fn hint(
     let facing = Quat::from_rotation_y(orbit.yaw);
     // Not under the hero's hat, whatever lies at their feet.
     let left = facing * Vec3::X * 0.35;
-    let reached = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter()).and_then(|near| match near {
+    let reached = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter()).and_then(|near| match near {
         Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| (chest.at + Vec3::Y * 1.15 - left, "Open".to_string(), Mat::BarkDark)),
         Near::Gift(gift) => fallen.get(gift).ok().map(|(_, fallen)| (fallen.at + Vec3::Y * 1.75 - left, words::sign(fallen.gift, arms), words::light(fallen.gift))),
         // On the right of the weapon, as seen from the camera.
         Near::Root => arms.other().map(|_| (place.0.rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons".into(), Mat::BarkDark)),
+        Near::Tree => Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Plant the heart-seed".into(), Mat::Sprout)),
     });
     let t = time.elapsed_secs();
     let (hint, mesh, drawn) = &mut *hint;

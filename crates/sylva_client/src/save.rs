@@ -9,9 +9,13 @@ use sylva_sim::{
     arms::{Arms, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
     loot::{Chest, HEALTH_LIMIT, Luck, SPARED},
+    region::Region,
 };
 
-pub struct SavePlugin;
+/// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
+pub struct SavePlugin {
+    pub keeps: bool,
+}
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
@@ -19,7 +23,10 @@ impl Plugin for SavePlugin {
             warn!("no folder to save in: this game will not be remembered");
             return;
         };
-        app.insert_resource(Slot { file, last: None }).add_systems(PostStartup, load).add_systems(Update, keep.after(SimSystems));
+        app.insert_resource(Slot { file, last: None }).add_systems(PostStartup, load);
+        if self.keeps {
+            app.add_systems(Update, keep.after(SimSystems));
+        }
     }
 }
 
@@ -33,6 +40,14 @@ enum Name {
 }
 
 const NAMES: [(Name, Seed); 4] = [(Name::Ember, Seed::Ember), (Name::Frost, Seed::Frost), (Name::Thorn, Seed::Thorn), (Name::Bloom, Seed::Bloom)];
+
+fn name_of(seed: Seed) -> Option<Name> {
+    NAMES.iter().find(|(_, other)| *other == seed).map(|(name, _)| *name)
+}
+
+fn seed_of(name: Name) -> Option<Seed> {
+    NAMES.iter().find(|(other, _)| *other == name).map(|(_, seed)| *seed)
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 enum Held {
@@ -118,28 +133,32 @@ struct Save {
     rested: Option<Tool>,
     /// Chests already opened, by their place in the clearing.
     opened: Vec<usize>,
+    /// A heart-seed that waits to be planted, and what grows in the heart-tree.
+    heart: bool,
+    region: Option<Name>,
     /// Enemies and stalkers beaten since the last weapon.
     awaited: (u32, u32),
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), awaited: (0, SPARED) }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, opened: Vec::new(), heart: false, region: None, awaited: (0, SPARED) }
     }
 }
 
 impl Save {
     fn of(arms: &Arms, vitals: &Vitals) -> Self {
-        let name = |seed: Seed| NAMES.iter().find(|(_, other)| *other == seed).map(|(name, _)| *name);
         Self {
             health_most: vitals.health_most,
-            found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name).collect(),
-            planted: arms.planted().filter_map(name).collect(),
+            found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name_of).collect(),
+            planted: arms.planted().filter_map(name_of).collect(),
             held: Held::Staff,
             hand: Some(Tool::of(&arms.gear)),
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
             opened: Vec::new(),
+            heart: arms.heart,
+            region: None,
             awaited: (0, SPARED),
         }
     }
@@ -155,19 +174,19 @@ impl Save {
             }
         }
         arms.rested = self.rested.map(Tool::gear);
+        arms.heart = self.heart;
         // Everyone has at least a worn one of each.
         for kind in [Weapon::Staff, Weapon::Daggers] {
             if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
                 arms.bag.push(Gear::worn(kind));
             }
         }
-        let seed = |name: &Name| NAMES.iter().find(|(other, _)| other == name).map(|(_, seed)| *seed);
-        for seed in self.found.iter().filter_map(seed) {
+        for seed in self.found.iter().copied().filter_map(seed_of) {
             if !arms.found.has(seed) {
                 arms.found.toggle(seed);
             }
         }
-        for seed in self.planted.iter().filter_map(seed) {
+        for seed in self.planted.iter().copied().filter_map(seed_of) {
             if !arms.seeds.has(seed) {
                 arms.plant(seed);
             }
@@ -178,7 +197,7 @@ impl Save {
 }
 
 #[derive(Resource)]
-struct Slot {
+pub struct Slot {
     file: PathBuf,
     last: Option<Save>,
 }
@@ -230,7 +249,15 @@ fn which(place: &Place, chest: &Chest) -> Option<usize> {
     place.0.chests.iter().position(|(at, _)| *at == chest.at)
 }
 
-fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>, mut chests: Query<&mut Chest>, place: Option<Res<Place>>, luck: Option<ResMut<Luck>>) {
+#[allow(clippy::too_many_arguments)]
+pub fn load(
+    mut slot: ResMut<Slot>,
+    mut heroes: Query<(&Player, &mut Arms, &mut Vitals)>,
+    mut chests: Query<&mut Chest>,
+    place: Option<Res<Place>>,
+    luck: Option<ResMut<Luck>>,
+    region: Option<ResMut<Region>>,
+) {
     let Some((_, mut arms, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file);
     save.give(&mut arms, &mut vitals);
@@ -242,10 +269,15 @@ fn load(mut slot: ResMut<Slot>, mut heroes: Query<(&Player, &mut Arms, &mut Vita
     if let Some(mut luck) = luck {
         luck.resume(save.awaited);
     }
-    slot.last = Some(Save { opened: save.opened, awaited: (save.awaited.0, save.awaited.1.min(SPARED)), ..Save::of(&arms, &vitals) });
+    if let Some(mut region) = region
+        && save.region.is_some()
+    {
+        region.planted = save.region.and_then(seed_of);
+    }
+    slot.last = Some(Save { region: save.region, opened: save.opened, awaited: (save.awaited.0, save.awaited.1.min(SPARED)), ..Save::of(&arms, &vitals) });
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>, luck: Option<Res<Luck>>) {
+fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests: Query<&Chest>, place: Option<Res<Place>>, luck: Option<Res<Luck>>, region: Option<Res<Region>>) {
     let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     // Those opened before stay so, even if a seed waits in them again.
     let mut opened = slot.last.as_ref().map_or(Vec::new(), |last| last.opened.clone());
@@ -254,7 +286,8 @@ fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, chests
         opened.sort_unstable();
         opened.dedup();
     }
-    let now = Save { opened, awaited: luck.map_or((0, SPARED), |luck| luck.awaited()), ..Save::of(arms, vitals) };
+    let region = region.and_then(|region| region.planted).and_then(name_of);
+    let now = Save { region, opened, awaited: luck.map_or((0, SPARED), |luck| luck.awaited()), ..Save::of(arms, vitals) };
     if slot.last.as_ref() == Some(&now) {
         return;
     }
@@ -368,6 +401,7 @@ mod tests {
             app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
                 .insert_resource(Place(sylva_worldgen::clearing::Clearing::new(7)))
                 .init_resource::<Luck>()
+                .init_resource::<Region>()
                 .add_systems(Startup, (settle, |mut commands: Commands| drop(commands.spawn((Player(0), hero())))))
                 .add_systems(PostStartup, load)
                 .add_systems(Update, keep);
@@ -386,6 +420,7 @@ mod tests {
         assert_eq!(open(&mut game()), [false, false, false]);
         let mut third = game();
         third.world_mut().resource_mut::<Luck>().resume((12, 3));
+        third.world_mut().resource_mut::<Region>().planted = Some(Seed::Bloom);
         let world = third.world_mut();
         let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
         [Seed::Ember, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.found.toggle(seed));
@@ -393,6 +428,7 @@ mod tests {
         let mut fourth = game();
         assert_eq!(open(&mut fourth), [true, true, true]);
         assert_eq!(fourth.world().resource::<Luck>().awaited(), (12, 3));
+        assert_eq!(fourth.world().resource::<Region>().planted, Some(Seed::Bloom));
         fs::remove_dir_all(&folder).unwrap();
     }
 }

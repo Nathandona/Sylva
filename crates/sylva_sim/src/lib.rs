@@ -8,6 +8,7 @@ pub mod foe;
 pub mod loot;
 pub mod magic;
 pub mod movement;
+pub mod region;
 
 use bevy_app::{App, FixedUpdate, Plugin, Startup};
 use bevy_ecs::prelude::*;
@@ -26,11 +27,13 @@ impl Plugin for SimPlugin {
             .add_message::<magic::Fizzled>()
             .add_message::<magic::Burst>()
             .add_message::<loot::Picked>()
+            .add_message::<region::Planted>()
+            .init_resource::<region::Region>()
             .init_resource::<loot::Luck>()
             .add_systems(Startup, (foe::settle, loot::settle))
             .add_systems(
                 FixedUpdate,
-                (foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
+                (region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, magic::fly, magic::spread, magic::burst, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step)
                     .chain()
                     .in_set(SimSystems),
             );
@@ -65,6 +68,8 @@ pub struct Intent {
     pub heavy_held: bool,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
+    /// What the heart-seed becomes, once and for all.
+    pub grow: Option<arms::Seed>,
     /// Open or take the closest thing in reach.
     pub reach_out: bool,
     /// Hold a weapon of the bag, or put it down.

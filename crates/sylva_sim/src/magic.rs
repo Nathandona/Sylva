@@ -303,7 +303,7 @@ pub fn spread(
                 continue;
             }
             if line.seeds.has(Seed::Bloom) && fighter.side == line.side && !vitals.is_down() {
-                vitals.heal(BLOOM_HEALS * dt);
+                vitals.heal(BLOOM_HEALS * line.seeds.depth(Seed::Bloom) * dt);
             }
             // They hurt where they come out, not once they stand there: whoever lets the wave pass is safe.
             let growing = line.age * line.speed + 0.4 - along < line.speed * WAVE;

@@ -4,6 +4,7 @@
 
 use crate::{
     effects::Chips,
+    grown::heart_seed,
     hud::view_size,
     letters,
     look::HudMaterial,
@@ -53,6 +54,8 @@ pub enum What {
     /// A seed nobody has found: only its outline.
     Shade(Seed, f32),
     Gear(Gear, f32),
+    /// What a guardian leaves for the heart-tree.
+    HeartSeed(f32),
     /// The same at a slant, and still: to fill a cell of the bag.
     Item(Gear, f32),
     /// The wood itself, around its middle.
@@ -209,6 +212,11 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 place.scale = Vec3::splat(high / 21.0);
                 turns = Some(Turns(Quat::IDENTITY));
                 cut(format!("seed {seed:?}"), &|| seed_shape(*seed, 1.0))
+            }
+            What::HeartSeed(high) => {
+                place.scale = Vec3::splat(high / 21.0);
+                turns = Some(Turns(Quat::IDENTITY));
+                cut("heart-seed".into(), &|| heart_seed(1.0))
             }
             What::Kept(seed, high) => {
                 place.scale = Vec3::new(1.0, 1.0, 0.3) * (high / 21.0);

@@ -43,10 +43,13 @@ In order. Each step should be playable before the next one starts.
 - [ ] When the clearing stops being a test zone: the first chest and the root move away from the spawn, and new seeds come from guardians
 
 ### 4. Test the hook: plant a seed in the world
-- [ ] Concept images of the clearing planted with Frost and with Bloom
-- [ ] The elder leaves a heart-seed the first time. Plant it in the heart-tree and choose which seed it becomes, among those found
-- [ ] The clearing changes around the hero: colours, one or two plants, one rule. Frost and Bloom only
-- [ ] Playtest, then keep it as the heart of the game or drop it
+- [x] Concept images of the clearing planted with Frost and with Bloom (`~/Pictures/sylva-directions/planted`)
+- [x] The elder leaves a heart-seed as long as the region is wild. F at the heart-tree plants it, and the player chooses Frost or Bloom, if found (`region.rs` in the simulation)
+- [x] What the player gains: that seed is stronger for good, in every weapon (half as much again, `DEEPER` in `arms.rs`)
+- [x] The clearing changes around the hero: a wave of colour (`old_forest_frost.ron`, `old_forest_bloom.ron`, `grown.rs`), ice crystals or great lotuses, and one rule each. Frost: the stream is ice, and everyone slides on it. Bloom: lotuses heal whoever stands in them, enemies too, until they are empty
+- [x] The price: with Frost, enemies slow whom they hit. With Bloom, a hit on a hero heals the enemies around
+- [ ] Weapons, then armor, that only a planted region gives (with step 5)
+- [ ] Playtest (`cargo run -- --try wild`, `frost` or `bloom`, nothing is saved), then keep it as the heart of the game or drop it
 
 ### 5. Armor
 - [ ] Settle the numbers of the three styles (see the plan for the classes), one at a time in the test zone
@@ -123,7 +126,7 @@ Decided on 2026-12-26 unless marked as open.
 
 - **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
 
-Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
+Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian (not built yet). Each region planted makes its seed stronger for every hero, so the choice is part of a build: the same seed everywhere, or a mix. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
 
 Open: on death, drop the seeds that are not planted?
 

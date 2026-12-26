@@ -21,6 +21,9 @@ const TOP_FALL: f32 = 24.0;
 /// How late or how early a jump may be pressed around leaving or touching the ground.
 const LATE_JUMP: f32 = 0.1;
 const EARLY_JUMP: f32 = 0.12;
+/// How well feet hold on ice, compared to 14 on the ground, and how fast a push fades there.
+const ICE_GRIP: f32 = 2.4;
+const ICE_FADES: f32 = 3.5;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
 
@@ -72,24 +75,26 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &Clearing, dt: 
     }
 
     let current = body.velocity.xz();
+    let on_ice = body.grounded && world.on_ice(body.at.x, body.at.z, body.at.y);
     let speed = if body.roll > 0.0 {
         let (dive, rise) = ROLL_SPEED;
         body.forward() * (rise + (dive - rise) * body.roll / ROLL_TIME)
     } else if let Some(driven) = body.driven {
-        driven
+        // Nobody stops at once on ice. Only an attack that leaps does as it wants.
+        if on_ice && driven.length() < current.length() { current.lerp(driven, 1.0 - (-ICE_GRIP * dt).exp()) } else { driven }
     } else {
         let ahead = if intent.run && walk.length_squared() > 0.01 { walk } else { intent.face.unwrap_or(walk) };
         if ahead.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
         let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace;
-        let grip = if body.grounded { 14.0 } else { 5.0 };
+        let grip = if on_ice { ICE_GRIP } else if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
     body.velocity.x = speed.x;
     body.velocity.z = speed.y;
     let speed = speed + body.shove;
-    body.shove *= (-9.0 * dt).exp();
+    body.shove *= (-if on_ice { ICE_FADES } else { 9.0 } * dt).exp();
 
     body.footing = if body.grounded { LATE_JUMP } else { (body.footing - dt).max(0.0) };
     body.jump_asked = if intent.jump { EARLY_JUMP } else { (body.jump_asked - dt).max(0.0) };
@@ -219,6 +224,32 @@ mod tests {
             body.velocity.y > 0.0
         });
         assert!(jumped);
+    }
+
+    #[test]
+    fn a_frozen_stream_carries_and_slides() {
+        let mut world = Clearing::new(7);
+        let (x, z) = (12.0, world.terrain.stream_z(12.0));
+        let glide = |world: &Clearing| {
+            let mut body = Body::new(bevy_math::Vec3::new(x, world.floor(x, z, 1.0), z));
+            let go = Intent { walk: Vec2::X, run: true, ..Default::default() };
+            (0..30).for_each(|_| advance(&mut body, &go, &Gait::default(), world, DT));
+            let from = body.at;
+            (0..60).for_each(|_| advance(&mut body, &Intent::default(), &Gait::default(), world, DT));
+            (body.at.y, body.at.distance(from))
+        };
+        let (wet, stops) = glide(&world);
+        world.freeze();
+        let (dry, slides) = glide(&world);
+        assert!(dry > wet + 0.2, "stands at {dry}, waded at {wet}");
+        assert!(slides > stops * 2.0 && slides < 3.0, "slides {slides} m, stops in {stops} m");
+        // Both banks can still be climbed.
+        for way in [Vec2::Y, Vec2::NEG_Y] {
+            let mut body = Body::new(bevy_math::Vec3::new(x, world.floor(x, z, 1.0), z));
+            let go = Intent { walk: way, ..Default::default() };
+            (0..180).for_each(|_| advance(&mut body, &go, &Gait::default(), &world, DT));
+            assert!(body.at.y > 0.2, "stuck at {}", body.at);
+        }
     }
 
     #[test]

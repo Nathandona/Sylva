@@ -8,6 +8,7 @@ mod chest;
 mod cloth;
 mod effects;
 mod gifts;
+mod grown;
 mod hero;
 mod hollow;
 mod hud;
@@ -42,7 +43,7 @@ pub fn assets_dir() -> PathBuf {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let (mut motion, mut monkey) = (false, None);
+    let (mut motion, mut monkey, mut tried) = (false, None, None);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
@@ -52,8 +53,12 @@ fn main() {
             monkey = Some(args.next().and_then(|seed| seed.parse().ok()).unwrap_or(1));
             Some(PathBuf::new())
         }
+        Some("--try") => {
+            tried = Some(args.next().unwrap_or_default());
+            None
+        }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try wild|frost|bloom | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -84,7 +89,7 @@ fn main() {
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin),
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
@@ -92,7 +97,10 @@ fn main() {
     if folder.is_none() {
         // Every game finds something else.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
-        app.insert_resource(sylva_sim::loot::Luck::new(now)).add_plugins(save::SavePlugin);
+        app.insert_resource(sylva_sim::loot::Luck::new(now)).add_plugins(save::SavePlugin { keeps: tried.is_none() });
+        if let Some(tried) = tried {
+            app.add_systems(PostStartup, grown::try_out(&tried).after(save::load));
+        }
     }
     if let Some(folder) = folder {
         if let Some(seed) = monkey {
@@ -101,7 +109,11 @@ fn main() {
             app.insert_resource(capture::Acts(args.collect()));
             capture::install_motion(&mut app, folder);
         } else {
-            capture::install(&mut app, folder);
+            let mut rest: Vec<String> = args.collect();
+            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "bloom"].contains(&word.as_str())) {
+                app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
+            }
+            capture::install(&mut app, folder, rest);
         }
     }
     app.run();

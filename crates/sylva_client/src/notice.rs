@@ -15,6 +15,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
+    region::{Planted, Region},
 };
 use sylva_worldgen::Mat;
 
@@ -31,6 +32,9 @@ pub enum Notice {
     Seed(Seed),
     Gear(Gear),
     Fruit,
+    HeartSeed,
+    /// What the region was just planted with.
+    Grown(Seed),
     Full,
 }
 
@@ -48,6 +52,8 @@ struct Hung {
 const WIDE: f32 = 330.0;
 const TALL: f32 = 72.0;
 const LASTS: f32 = 7.0;
+/// Seconds left to look at a region that changes, before the board says what it means.
+const AFTER: f32 = 4.0;
 
 fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut huds: ResMut<Assets<HudMaterial>>) {
     commands.spawn((Hung { ink: huds.add(HudMaterial::default()), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera)));
@@ -57,7 +63,8 @@ fn listen(
     mut news: MessageReader<Picked>,
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>),
-    (keys, settings, place): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>),
+    (keys, settings, place, region): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Region>),
+    (mut planted, mut grown, time): (MessageReader<Planted>, Local<Option<(Seed, f32)>>, Res<Time>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
@@ -73,14 +80,26 @@ fn listen(
                 Notice::Gear(gear)
             }
             Gift::HeartFruit => Notice::Fruit,
+            Gift::HeartSeed => Notice::HeartSeed,
         });
+    }
+    if let Some(planted) = planted.read().last() {
+        *grown = Some((planted.seed, 0.0));
+    }
+    // The change is worth more than words: they come after it.
+    if let Some((seed, age)) = &mut *grown {
+        *age += time.delta_secs();
+        if *age > AFTER {
+            notices.0.push_back(Notice::Grown(*seed));
+            *grown = None;
+        }
     }
     // Reached for a weapon there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.0.contains(&Notice::Full) {
         return;
     }
-    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter())
+    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter())
         && fallen.get(gift).is_ok_and(|(_, fallen)| matches!(fallen.gift, Gift::Gear(gear) if !arms.has_room(gear.kind)))
     {
         notices.0.push_back(Notice::Full);
@@ -113,6 +132,15 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Fruit => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
             ("Heart-fruit".into(), "You have more health, for good.".into(), String::new())
+        }
+        Notice::HeartSeed => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::HeartSeed(44.0));
+            ("Heart-seed".into(), "Plant it in the great tree with the round gate, and choose what this forest becomes.".into(), String::new())
+        }
+        Notice::Grown(seed) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
+            let name = words::seed(seed);
+            (format!("{name} grows in the heart-tree"), format!("Your {name} seed is stronger for good, in every weapon. Beware: the enemies here have changed too."), String::new())
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
@@ -182,7 +210,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Fruit, Notice::Full];
+        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind })));
         }

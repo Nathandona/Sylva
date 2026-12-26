@@ -58,7 +58,7 @@ fn spawn(mut commands: Commands, settings: Res<Settings>, mut orbit: ResMut<Orbi
         Camera3d::default(),
         // The palette is chosen by eye, so colours reach the screen untouched.
         Tonemapping::None,
-        flashes([Vec4::ZERO; MAX_FLASHES]),
+        flashes([Vec4::ZERO; MAX_FLASHES], Vec2::ZERO),
         Msaa::Sample4,
         // Crisp edges suit flat light, and they are the cheapest.
         ShadowFilteringMethod::Hardware2x2,

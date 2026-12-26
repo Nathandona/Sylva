@@ -28,6 +28,22 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
     }
 }
 
+/// What the region becomes if this is planted in its heart-tree.
+pub fn region(seed: Seed) -> [(&'static str, &'static str); 3] {
+    match seed {
+        Seed::Frost => [
+            ("The forest", "The stream freezes. You can cross it anywhere, but everyone slides on it."),
+            ("Your Frost seed", "Slows and holds for half as long again, in every weapon."),
+            ("The enemies", "Their hits slow you down."),
+        ],
+        _ => [
+            ("The forest", "Great lotuses open. They heal anyone who stands in them, enemies too."),
+            ("Your Bloom seed", "Heals half as much again, in every weapon."),
+            ("The enemies", "When one hurts you, those around it heal."),
+        ],
+    }
+}
+
 /// Where to look for a seed that was not found yet.
 pub fn clue(seed: Seed) -> &'static str {
     match seed {
@@ -78,6 +94,7 @@ pub fn light(gift: Gift) -> Mat {
     match gift {
         Gift::Seed(seed) => crate::magic::shade(seed),
         Gift::HeartFruit => Mat::Flame,
+        Gift::HeartSeed => Mat::Sprout,
         Gift::Gear(gear) => match gear.rank {
             Rank::Worn => Mat::Flower,
             Rank::Fine => Mat::Ice,
@@ -92,6 +109,7 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
         Gift::Seed(kind) if arms.found.has(kind) => format!("{} seed (heals you)", seed(kind)),
         Gift::Seed(kind) => format!("{} seed", seed(kind)),
         Gift::HeartFruit => "Heart-fruit".into(),
+        Gift::HeartSeed => "Heart-seed".into(),
         Gift::Gear(found) => format!("{} ({})", gear(&found), rank(found.rank).to_lowercase()),
     }
 }

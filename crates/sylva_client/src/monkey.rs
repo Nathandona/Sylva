@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Player, fight::Vitals, foe::Foe, loot::{Chest, Luck}};
+use sylva_sim::{Body, Intent, Place, Player, arms::Arms, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::GROWS};
 use sylva_worldgen::noise::hash;
 
 const TICKS: i32 = 60 * 60;
@@ -40,7 +40,8 @@ fn press(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     settings: Res<Settings>,
     menu: Res<Menu>,
-    mut hero: Single<(&mut Body, &mut Vitals), With<Player>>,
+    mut hero: Single<(&mut Body, &mut Vitals, &mut Arms, &mut Intent), With<Player>>,
+    place: Res<Place>,
     mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
     chests: Query<&Chest>,
     mut exit: MessageWriter<AppExit>,
@@ -81,7 +82,20 @@ fn press(
         keys.release(KeyCode::Space);
         keys.clear_just_pressed(KeyCode::Space);
     }
-    let (body, vitals) = &mut *hero;
+    let (body, vitals, arms, intent) = &mut *hero;
+    // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
+    if tick == TICKS / 4 {
+        arms.heart = true;
+        GROWS.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
+    }
+    if arms.heart && tick % 400 == 60 {
+        **body = Body::new(place.0.heart_tree + Vec3::Z * 2.0);
+    }
+    if arms.heart && tick > TICKS / 2 && !vitals.is_down() && vitals.arriving == 0.0 {
+        **body = Body::new(place.0.heart_tree + Vec3::Z * 2.0);
+        intent.grow = Some(GROWS[seed as usize % 2]);
+        println!("monkey {seed}: plants {:?}", GROWS[seed as usize % 2]);
+    }
     let mut news = 0;
     for (foe, _, mut vitals) in &mut foes {
         let known = monkey.down.contains(&foe);

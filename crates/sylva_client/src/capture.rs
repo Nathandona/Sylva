@@ -1,5 +1,6 @@
 //! `sylva --capture <folder>`: draws a few fixed views to image files without opening a
-//! window, then measures the frame rate. Used to check the look after a change.
+//! window, then measures the frame rate. Used to check the look after a change. Named views are
+//! drawn alone: `sylva --capture <folder> frost 1-spawn 6-stream`.
 
 use crate::{
     camera::{AWAY, Lock, Orbit},
@@ -46,6 +47,9 @@ struct View {
     walk: Vec2,
 }
 
+/// The last view, in which frames are counted.
+const HEAVIEST: &str = "18-notice-gear";
+
 const VIEWS: &[View] = &[
     View { name: "1-spawn", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: AWAY, walk: Vec2::new(0.0, -1.0) },
@@ -66,8 +70,11 @@ const VIEWS: &[View] = &[
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-plant", at: Vec2::new(0.6, 3.4), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     // The same as the ninth: the frames that are counted have the elder in them.
-    View { name: "18-notice-gear", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
+    View { name: HEAVIEST, at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
 ];
 
 #[derive(Resource)]
@@ -75,6 +82,8 @@ struct Capture {
     folder: PathBuf,
     target: Handle<Image>,
     view: usize,
+    /// Only those, when some are named. Then only the heaviest is measured.
+    only: Vec<String>,
     frame: u32,
     started: f64,
 }
@@ -90,13 +99,13 @@ pub fn headless(plugins: bevy::app::PluginGroupBuilder) -> bevy::app::PluginGrou
         .disable::<WinitPlugin>()
 }
 
-pub fn install(app: &mut App, folder: PathBuf) {
+pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
     std::fs::create_dir_all(&folder).expect("cannot create the capture folder");
     app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
     let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Capture { folder, target, view: 0, frame: 0, started: 0.0 })
+    app.insert_resource(Capture { folder, target, view: 0, only, frame: 0, started: 0.0 })
         .add_systems(PostStartup, aim_at_image)
         .add_systems(Update, run);
 }
@@ -111,7 +120,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
     let mut image = Image::new_target_texture(400, 400, TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Capture { folder, target, view: 0, frame: 0, started: 0.0 })
+    app.insert_resource(Capture { folder, target, view: 0, only: Vec::new(), frame: 0, started: 0.0 })
         .add_systems(PostStartup, aim_at_image)
         // After the keyboard, which would otherwise ask the hero to stand still.
         .add_systems(PostUpdate, act);
@@ -121,7 +130,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop"];
+const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom"];
 
 fn act(
     mut commands: Commands,
@@ -147,7 +156,7 @@ fn act(
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
-        let start = if *name == "chest" { let (at, yaw) = place.0.chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "swap" { place.0.rest + Vec3::Z * 1.7 } else { place.0.spawn + Vec3::Z * 3.0 };
+        let start = if *name == "chest" { let (at, yaw) = place.0.chests[0]; at - Quat::from_rotation_y(yaw) * Vec3::Z * 2.6 } else if *name == "heart" || name.starts_with("plant") { place.0.heart_tree + Vec3::new(1.0, 0.0, 4.2) } else if *name == "swap" { place.0.rest + Vec3::Z * 1.7 } else { place.0.spawn + Vec3::Z * 3.0 };
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
@@ -180,6 +189,7 @@ fn act(
                         commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 0.9 - 1.0, 0.0, -3.2))));
                     }
                 }
+                "heart" => drop(commands.spawn(Fallen::new(Gift::HeartSeed, on_ground(start - Vec3::Z * 1.6)))),
                 "gear" => {
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
                         for (row, kind) in [Weapon::Daggers, Weapon::Staff].into_iter().enumerate() {
@@ -195,7 +205,7 @@ fn act(
             foe.at = on_ground(start - Vec3::Z * gap);
             foe.yaw = PI;
         }
-        *orbit = Orbit { yaw, pitch: -0.12, distance: if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: if name.starts_with("plant") { 11.0 } else if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
         return;
     }
     let since = frame - ready;
@@ -211,7 +221,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantbloom") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift") {
         intent.walk = Vec2::ZERO;
     }
@@ -243,6 +253,10 @@ fn act(
         intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
     }
     intent.look = Some(Vec2::NEG_Y);
+    if name.starts_with("plant") && since == warm {
+        arms.heart = true;
+        intent.grow = Some(if *name == "plantfrost" { Seed::Frost } else { Seed::Bloom });
+    }
     intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
     intent.heavy |= wanted.is_some() && *name != "emberdash" && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
@@ -295,11 +309,13 @@ fn act(
         "kill" => 8,
         "menu" => 2,
         "chest" | "drop" => 8,
+        "heart" => 12,
+        "plantfrost" | "plantbloom" => 15,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantbloom" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -331,7 +347,14 @@ fn run(
 ) {
     let frame = capture.frame;
     capture.frame += 1;
-    let Some(view) = VIEWS.get(capture.view) else {
+    let view = VIEWS.iter().filter(|view| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name)).nth(capture.view);
+    let Some(view) = view else {
+        if !capture.only.is_empty() && !capture.only.iter().any(|name| name == HEAVIEST) {
+            if frame == 20 {
+                exit.write(AppExit::Success);
+            }
+            return;
+        }
         // Last view stays up while we count frames: calm first, then in the elder's quake, which
         // is the heaviest moment there is.
         let counted = |started: f64| (time.elapsed_secs_f64() - started) / MEASURE as f64 * 1000.0;
@@ -361,6 +384,7 @@ fn run(
         let from = match view.name {
             "10-rest" => place.0.rest.xz(),
             "11-chest" => place.0.chests[0].0.xz(),
+            "17-plant" => place.0.heart_tree.xz(),
             _ => Vec2::ZERO,
         };
         let at = from + view.at;
@@ -374,6 +398,7 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
+            "17-grow" => Some(Page::Grow),
             _ => None,
         };
         let rare = Gear { kind: Weapon::Staff, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring) };
@@ -396,6 +421,7 @@ fn run(
             "13-seed" => menu.focus = 5,
             "13-tree" => menu.focus = 6,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
+            "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
             "17-notice" => notices.0 = [Notice::Seed(Seed::Ember)].into(),
             "18-notice-gear" => notices.0 = [Notice::Gear(rare)].into(),
             _ => {}

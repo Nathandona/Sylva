@@ -30,6 +30,61 @@ pub fn boulder(seed: u32) -> Assembly {
     rock
 }
 
+/// Splinters of ice that lean apart, the longest in the middle.
+pub fn crystals(seed: u32) -> Assembly {
+    let mut rng = Rng::new(seed);
+    let mut out = Assembly::default();
+    for i in 0..8 {
+        let far = if i == 0 { 0.0 } else { rng.range(0.15, 0.5) };
+        let high = if i == 0 { 26.0 } else { rng.range(9.0, 20.0) * (1.2 - far) };
+        let wide = 1.6 + high * 0.09;
+        let size = ivec3(9, high as i32, 9);
+        let model = VoxelModel::from_fn(size, |p| {
+            let t = p.y as f32 / high;
+            let at = vec3(p.x as f32 - 4.0, 0.0, p.z as f32 - 4.0).abs();
+            // Six flat sides, then a point.
+            let r = (at.x + at.z * 0.5).max(at.z);
+            let edge = wide * ((1.0 - t) * 3.2).min(1.0);
+            (r < edge + 0.3).then(|| match hash(p.x, p.y / 7, p.z + i) {
+                v if v > 0.88 => Mat::Flower,
+                v if v < 0.34 && t < 0.86 => Mat::ClothLight,
+                _ => Mat::Ice,
+            })
+        });
+        let angle = i as f32 * 2.4 + rng.range(-0.3, 0.3);
+        let around = vec3(angle.cos(), 0.0, angle.sin());
+        let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + around * far * 1.5).normalize());
+        out.push(Part::new(model, vec3(4.5, 1.0, 4.5), around * far, lean * Quat::from_rotation_y(angle), 0.085));
+    }
+    out
+}
+
+/// A lotus large enough to stand in: three rows of petals around a heart of light, on its leaves.
+pub fn lotus() -> Assembly {
+    let mut out = Assembly::default();
+    for (row, (count, long, lean)) in [(8, 15, 1.22f32), (7, 13, 0.8), (5, 10, 0.36)].into_iter().enumerate() {
+        for i in 0..count {
+            let model = VoxelModel::from_fn(ivec3(9, long, 4), |p| {
+                let t = (p.y as f32 + 0.5) / long as f32;
+                let half = (t.powf(0.75) * std::f32::consts::PI).sin().max(0.0).powf(0.7) * 4.0 + 0.4;
+                let x = (p.x as f32 - 4.0).abs();
+                // Hollow like a spoon.
+                let deep = 2.4 - (1.0 - (x / 4.5).powi(2)) * (t * std::f32::consts::PI).sin() * 1.8;
+                (x < half && (p.z as f32 - deep).abs() < 0.8).then_some(if t > 0.66 || half - x < 1.1 { Mat::Petal } else { Mat::Flower })
+            });
+            let turn = Quat::from_rotation_y((i as f32 + row as f32 * 0.5) / count as f32 * std::f32::consts::TAU);
+            let foot = turn * vec3(0.0, 0.1 + row as f32 * 0.05, 0.3 - row as f32 * 0.07);
+            out.push(Part::new(model, vec3(4.5, 0.0, 2.0), foot, turn * Quat::from_rotation_x(lean), 0.075));
+        }
+    }
+    let heart = VoxelModel::from_fn(ivec3(7, 4, 7), |p| {
+        let r = (p.x as f32 - 3.0).hypot(p.z as f32 - 3.0);
+        (r < 3.4).then_some(if p.y == 3 && (p.x + p.z) % 2 == 0 { Mat::Ochre } else { Mat::Glow })
+    });
+    out.push(Part::new(heart, vec3(3.5, 0.0, 3.5), Vec3::Y * 0.08, Quat::IDENTITY, 0.075));
+    out
+}
+
 /// Scholar's rock: tall, twisted, eaten through by water, as kept in Chinese gardens.
 pub fn scholar_rock(seed: u32) -> Assembly {
     let s = seed as i32 * 17;

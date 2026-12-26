@@ -40,6 +40,8 @@ const PUSHED: f32 = 1.1;
 const CHILL: f32 = 2.2;
 const HOLD: f32 = 1.5;
 const CHILLED_PACE: f32 = 0.5;
+/// Heroes shake the cold off sooner than enemies do.
+const HERO_CHILL: f32 = 1.3;
 /// A blade in the back hurts this much more.
 pub const FROM_BEHIND: f32 = 2.0;
 /// Share of it that a bloom seed gives back.
@@ -280,7 +282,7 @@ impl Wound {
             true => 0.0,
             false => 0.25,
         };
-        let drunk = if self.seeds.has(Seed::Bloom) { self.damage * share } else { 0.0 };
+        let drunk = if self.seeds.has(Seed::Bloom) { self.damage * share * self.seeds.depth(Seed::Bloom) } else { 0.0 };
         drunk + if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
     }
 
@@ -318,9 +320,10 @@ impl Wound {
             body.shove = towards * blow.shove * if fighter.tough { 0.05 } else if stands_firm { 0.3 } else { 1.0 };
         }
         if self.seeds.has(Seed::Frost) {
-            fighter.chill = CHILL;
+            let depth = self.seeds.depth(Seed::Frost);
+            fighter.chill = if fighter.side == Side::Heroes { HERO_CHILL } else { CHILL * depth };
             if self.attack == Attack::Roots && !fighter.tough {
-                fighter.held = HOLD;
+                fighter.held = HOLD * depth;
                 body.shove = Vec2::ZERO;
             }
         }

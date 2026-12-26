@@ -10,8 +10,10 @@ use bevy::{
 };
 use serde::Deserialize;
 use std::{fs, path::PathBuf, time::SystemTime};
+use sylva_sim::{Place, arms::Seed, region::Region};
 
-const BIOME: &str = "biomes/old_forest.ron";
+/// Wild, then as frost and bloom make it.
+const BIOMES: [&str; 3] = ["biomes/old_forest.ron", "biomes/old_forest_frost.ron", "biomes/old_forest_bloom.ron"];
 pub const MAX_GLOWS: usize = 8;
 pub const MAX_FLASHES: usize = 3;
 /// Render layer seen by the sun but not by the camera.
@@ -49,7 +51,28 @@ struct Biome {
     sun: String,
     sun_direction: (f32, f32, f32),
     glow: String,
+    #[serde(default)]
+    growth: Option<Growth>,
     palette: Palette,
+}
+
+/// What a planted seed lays over things, beyond their colours.
+#[derive(Deserialize)]
+struct Growth {
+    /// Falls on the ground, on rocks and leaves, and on this share of the ground.
+    cover: String,
+    cover_share: f32,
+    /// Wide patches at 0, loose petals at 1.
+    cover_grain: f32,
+    /// Share of the grass whose tips take the same colour.
+    tips: f32,
+    /// Also lies on the leaves, high up.
+    caps: bool,
+    /// Colour of some of the leaves around the heart-tree, and how far from it, in metres.
+    crown: String,
+    crown_reach: f32,
+    /// The stream is ice.
+    frozen: bool,
 }
 
 macro_rules! palette {
@@ -87,10 +110,13 @@ pub struct LookUniform {
     mist_height: Vec4,
     glows: [Vec4; MAX_GLOWS],
     palette: [Vec4; 32],
+    cover: Vec4,
+    crown: Vec4,
+    growth: Vec4,
 }
 
 fn color(name: &str, hex: &str) -> Result<Vec4, String> {
-    let color = Srgba::hex(hex).map_err(|e| format!("{BIOME}: {name} is not a colour ({hex}): {e}"))?;
+    let color = Srgba::hex(hex).map_err(|e| format!("{name} is not a colour ({hex}): {e}"))?;
     Ok(LinearRgba::from(color).to_vec4())
 }
 
@@ -115,34 +141,46 @@ impl Biome {
             mist_height: Vec4::new(self.mist_height.0, self.mist_height.1, 0.0, 0.0),
             glows: [Vec4::ZERO; MAX_GLOWS],
             palette,
+            cover: match &self.growth {
+                Some(growth) => color("cover", &growth.cover)?.with_w(growth.cover_share),
+                None => Vec4::ZERO,
+            },
+            crown: match &self.growth {
+                Some(growth) => color("crown", &growth.crown)?.with_w(growth.crown_reach),
+                None => Vec4::ZERO,
+            },
+            growth: self.growth.as_ref().map_or(Vec4::ZERO, |growth| Vec4::new(growth.cover_grain, growth.tips, growth.caps as i32 as f32, growth.frozen as i32 as f32)),
         })
     }
 }
 
 #[derive(Resource)]
 pub struct BiomeFile {
-    look: LookUniform,
+    looks: [LookUniform; BIOMES.len()],
     saved: SystemTime,
 }
 
 impl BiomeFile {
     pub fn color(&self, mat: sylva_worldgen::Mat) -> LinearRgba {
-        LinearRgba::from_vec4(self.look.palette[mat as usize])
+        LinearRgba::from_vec4(self.looks[0].palette[mat as usize])
     }
 
-    fn path() -> PathBuf {
-        crate::assets_dir().join(BIOME)
+    fn path(biome: &str) -> PathBuf {
+        crate::assets_dir().join(biome)
     }
 
     fn saved() -> SystemTime {
-        fs::metadata(Self::path()).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
+        BIOMES.iter().filter_map(|biome| fs::metadata(Self::path(biome)).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
     }
 
     fn load() -> Result<Self, String> {
         let saved = Self::saved();
-        let text = fs::read_to_string(Self::path()).map_err(|e| format!("{BIOME}: {e}"))?;
-        let biome: Biome = ron::from_str(&text).map_err(|e| format!("{BIOME}: {e}"))?;
-        Ok(Self { look: biome.uniform()?, saved })
+        let read = |name: &str| {
+            let text = fs::read_to_string(Self::path(name)).map_err(|e| format!("{name}: {e}"))?;
+            let biome: Biome = ron::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
+            biome.uniform().map_err(|e| format!("{name}: {e}"))
+        };
+        Ok(Self { looks: [read(BIOMES[0])?, read(BIOMES[1])?, read(BIOMES[2])?], saved })
     }
 }
 
@@ -153,14 +191,17 @@ pub struct Glows(pub Vec<Vec4>);
 /// The same for magic, which changes every frame. Changing the material would send it again for
 /// each of the thousands of things that share it (7 ms a frame), so these lights travel in the
 /// camera's fog settings, which Sylva has no other use for. `ink.wesl` unpacks them.
-pub fn flashes(lights: [Vec4; MAX_FLASHES]) -> DistanceFog {
+///
+/// `wave` travels with them: how far from the heart-tree a planted seed has changed the world, in
+/// metres, and how much the sky and the light have followed, 0 to 1.
+pub fn flashes(lights: [Vec4; MAX_FLASHES], wave: Vec2) -> DistanceFog {
     let [a, b, c] = lights;
     let raw = |v: Vec4| Color::LinearRgba(LinearRgba::from_vec4(v));
     DistanceFog {
         color: raw(a),
         directional_light_color: raw(b),
         directional_light_exponent: c.w,
-        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: Vec3::ZERO },
+        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: wave.extend(0.0) },
     }
 }
 
@@ -168,6 +209,9 @@ pub fn flashes(lights: [Vec4; MAX_FLASHES]) -> DistanceFog {
 pub struct InkMaterial {
     #[uniform(0)]
     look: LookUniform,
+    /// What the seed planted in the region turns it into.
+    #[uniform(1)]
+    next: LookUniform,
 }
 
 impl Material for InkMaterial {
@@ -188,6 +232,8 @@ impl Material for InkMaterial {
 pub struct SkyMaterial {
     #[uniform(0)]
     look: LookUniform,
+    #[uniform(1)]
+    next: LookUniform,
 }
 
 impl Material for SkyMaterial {
@@ -312,24 +358,33 @@ fn reload(time: Res<Time<Real>>, mut wait: Local<f32>, mut file: ResMut<BiomeFil
 fn apply(
     file: Res<BiomeFile>,
     glows: Res<Glows>,
+    (place, region): (Res<Place>, Res<Region>),
     mut inks: ResMut<Assets<InkMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut huds: ResMut<Assets<HudMaterial>>,
     mut sun: Single<&mut Transform, With<Sun>>,
 ) {
-    if !file.is_changed() && !glows.is_changed() {
+    if !file.is_changed() && !glows.is_changed() && !region.is_changed() {
         return;
     }
-    let mut look = file.look.clone();
+    let mut look = file.looks[0].clone();
     for (slot, glow) in look.glows.iter_mut().zip(&glows.0) {
         *slot = *glow;
     }
+    // Where the change starts from.
+    let tree = place.0.heart_tree;
+    (look.mist_height.z, look.mist_height.w) = (tree.x, tree.z);
+    let next = match region.planted {
+        Some(Seed::Frost) => file.looks[1].clone(),
+        Some(Seed::Bloom) => file.looks[2].clone(),
+        _ => look.clone(),
+    };
     sun.look_to(-look.sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
-        material.look = look.clone();
+        (material.look, material.next) = (look.clone(), next.clone());
     }
     for (_, material) in skies.iter_mut() {
-        material.look = look.clone();
+        (material.look, material.next) = (look.clone(), next.clone());
     }
     for (_, material) in huds.iter_mut() {
         material.look = look.clone();
@@ -344,7 +399,7 @@ mod tests {
     #[test]
     fn biome_file_matches_the_materials() {
         BiomeFile::load().map(|_| ()).unwrap();
-        let text = fs::read_to_string(BiomeFile::path()).unwrap();
+        let text = fs::read_to_string(BiomeFile::path(BIOMES[0])).unwrap();
         let biome: Biome = ron::from_str(&text).unwrap();
         let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
         assert_eq!(names.len(), Mat::ALL.len());

@@ -19,6 +19,7 @@ use sylva_sim::{
     arms::{Arms, BAG, Gear, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
+    region::{GROWS, Region},
 };
 use sylva_worldgen::Mat;
 
@@ -37,6 +38,8 @@ pub enum Page {
     Bag,
     /// What the heart-tree keeps: weapons of the other kinds.
     Tree,
+    /// What the heart-seed becomes.
+    Grow,
     Pause,
     Settings,
     Keys,
@@ -64,6 +67,10 @@ pub struct Menu {
     seeks: bool,
     /// Reached for it.
     asked: bool,
+    /// The same for the heart-tree, with a heart-seed to plant.
+    plants: bool,
+    /// Chosen for the heart-seed, but not planted yet: that cannot be undone.
+    pub sure: Option<Seed>,
     buttons: Vec<(Vec2, Vec2, Act)>,
 }
 
@@ -73,7 +80,7 @@ impl Menu {
     }
 
     fn go(&mut self, page: Option<Page>) {
-        (self.page, self.focus, self.listens) = (page, 0, None);
+        (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         self.buttons.clear();
     }
@@ -90,6 +97,9 @@ enum Act {
     Quit,
     Hold(usize),
     Plant(Seed),
+    /// Picks what the heart-seed becomes, then plants it.
+    Choose(Seed),
+    Grow(Seed),
     Mouse,
     Flip,
     Shake,
@@ -218,6 +228,39 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             if seen.at_root {
                 let (name, other) = if tree { ("Bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
                 button(&mut out, Vec2::new(WIDE / 2.0 - 115.0, top + 5.0), Vec2::new(72.0, 17.0), name, Act::Go(other));
+            }
+        }
+        Page::Grow => {
+            out.text(left, top, 2.0, Mat::Ink, "What will this forest become?");
+            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
+            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            for (i, seed) in GROWS.into_iter().enumerate() {
+                let (size, wide) = (Vec2::new(192.0, 156.0), 172.0);
+                let at = Vec2::new((i as f32 - 0.5) * 202.0, top - 98.0);
+                let found = seen.arms.found.has(seed);
+                let rim = if menu.sure == Some(seed) { Mat::Ochre } else { Mat::Earth };
+                cell(&mut out, at, size, rim, if found { Act::Choose(seed) } else { Act::Look });
+                let (x, y) = (at.x - wide / 2.0, at.y + size.y / 2.0);
+                out.add(x + 13.0, y - 22.0, 14.0, if found { What::Kept(seed, 28.0) } else { What::Shade(seed, 28.0) });
+                if !found {
+                    out.text(x + 36.0, y - 26.0, 1.0, Mat::Ink, "Unknown seed");
+                    out.wrapped(x, y - 54.0, wide, Mat::BarkDark, words::clue(seed));
+                    continue;
+                }
+                out.text(x + 36.0, y - 29.0, 2.0, Mat::Ink, words::seed(seed));
+                let mut y = y - 52.0;
+                for (name, says) in words::region(seed) {
+                    out.text(x, y, 1.0, Mat::BarkDark, name);
+                    y = out.wrapped(x, y - 11.0, wide, Mat::Ink, says) - 3.0;
+                }
+            }
+            let low = -TALL / 2.0 + 27.0;
+            match menu.sure {
+                Some(seed) => {
+                    out.text(left, low - 3.5, 1.0, Mat::BarkDark, "This cannot be undone. You keep your seed.");
+                    button(&mut out, Vec2::new(WIDE / 2.0 - 97.0, low), Vec2::new(148.0, 20.0), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
+                }
+                None => out.centred(0.0, low - 3.5, 1.0, Mat::BarkDark, "Choose one of the seeds you have found. You will keep it."),
             }
         }
         Page::Pause => {
@@ -388,6 +431,9 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
         out.text(x, y, 1.0, Mat::BarkDark, name);
         y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, kind)) - 6.0;
     }
+    if arms.seeds.is_deep(seed) {
+        y = out.wrapped(x, y, wide, Mat::BarkDark, "Stronger: it grows in a heart-tree.") - 6.0;
+    }
     let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
     let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
     out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time."));
@@ -412,17 +458,19 @@ fn next(buttons: &[(Vec2, Vec2, Act)], focus: usize, way: Vec2) -> usize {
 fn at_root(
     keys: Res<ButtonInput<KeyCode>>,
     settings: Res<Settings>,
-    place: Res<Place>,
-    heroes: Query<(&Player, &Body, &Vitals)>,
+    (place, region): (Res<Place>, Res<Region>),
+    heroes: Query<(&Player, &Body, &Vitals, &Arms)>,
     chests: Query<(Entity, &Chest)>,
     fallen: Query<(Entity, &Fallen)>,
     mut menu: ResMut<Menu>,
 ) {
-    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     menu.at_root = body.at.distance(place.0.rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
-    let near = in_reach(body.at, place.0.rest, chests.iter(), fallen.iter());
-    menu.asked = menu.at_root && near == Some(Near::Root) && !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
+    let near = in_reach(body.at, place.0.rest, region.awaits(arms, &place), chests.iter(), fallen.iter());
+    let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
+    menu.asked = asked && menu.at_root && near == Some(Near::Root);
+    menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -465,6 +513,10 @@ fn steer(
             menu.go(Some(Page::Tree));
             menu.focus = HAND + 1 + Seed::ALL.len();
         }
+        None if menu.plants => {
+            menu.go(Some(Page::Grow));
+            menu.focus = 1;
+        }
         None if bag => {
             menu.go(Some(Page::Bag));
             menu.focus = HAND;
@@ -475,7 +527,7 @@ fn steer(
             Page::Keys => Some(Page::Settings),
             _ => None,
         }),
-        Some(Page::Bag | Page::Tree) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
+        Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(page) => {
             let ways = [(KeyCode::ArrowUp, Vec2::Y), (KeyCode::ArrowDown, Vec2::NEG_Y), (KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X)];
             let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
@@ -538,6 +590,12 @@ fn steer(
         }
         Some(Act::Hold(_)) => {}
         Some(Act::Plant(seed)) => own(&mut heroes, |intent| intent.plant = Some(seed)),
+        // On to the button that plants it.
+        Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + GROWS.len()),
+        Some(Act::Grow(seed)) => {
+            own(&mut heroes, |intent| intent.grow = Some(seed));
+            menu.go(None);
+        }
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
         Some(Act::Flip) => settings.flip ^= true,
         Some(Act::Shake) => settings.shake ^= true,
@@ -705,7 +763,7 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some());
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some());
     let waits = menu.is_open() && !asked;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
@@ -720,11 +778,12 @@ mod tests {
     fn everything_fits_on_the_board() {
         let mut arms = Arms::hero();
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
+        GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5)).collect();
-        for page in [Page::Bag, Page::Tree, Page::Pause, Page::Settings, Page::Keys] {
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Pause, Page::Settings, Page::Keys] {
             for focus in 0..18 {
-                let menu = Menu { page: Some(page), focus, ..default() };
+                let menu = Menu { page: Some(page), focus, sure: (focus > 9).then_some(Seed::Frost), ..default() };
                 let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
                 for (at, what) in &sheet.things {
                     let (from, to) = match what {
