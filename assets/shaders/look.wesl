@@ -17,7 +17,7 @@ struct Look {
     mist_height: vec4<f32>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,
-    palette: array<vec4<f32>, 24>,
+    palette: array<vec4<f32>, 32>,
 }
 
 fn hash3(p: vec3<f32>) -> f32 {

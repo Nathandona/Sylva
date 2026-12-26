@@ -27,6 +27,8 @@ pub enum Mat {
     Ink,
     Cloth,
     Flower,
+    Hair,
+    ClothLight,
 }
 
 /// A dense block of voxels. 0 is empty, anything else is a `Mat`.

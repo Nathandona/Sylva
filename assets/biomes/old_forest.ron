@@ -44,9 +44,11 @@
         cinnabar: "#f04a30",
         cinnabar_dark: "#c43a34",
         glow: "#ffd08a",
-        skin: "#fbe0bd",
+        skin: "#f3c79c",
         ink: "#38405a",
         cloth: "#41719a",
         flower: "#f6efda",
+        hair: "#5a3f45",
+        cloth_light: "#7fb0c4",
     ),
 )

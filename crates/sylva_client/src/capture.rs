@@ -70,8 +70,8 @@ pub fn install(app: &mut App, folder: PathBuf) {
         .add_systems(Update, run);
 }
 
-/// `sylva --motion <folder>`: the hero seen from the side and from behind, a few frames
-/// apart, to judge an animation without playing.
+/// `sylva --motion <folder>`: the hero seen from the side, from behind and from the front, a few
+/// frames apart, to judge an animation without playing.
 pub fn install_motion(app: &mut App, folder: PathBuf) {
     std::fs::create_dir_all(&folder).expect("cannot create the capture folder");
     app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
@@ -97,9 +97,10 @@ fn act(
     place: Res<Place>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (side, frame) = (capture.view % 2 == 0, capture.frame);
+    let (angle, yaw) = [("side", 1.45), ("back", 0.35), ("front", 2.75)][capture.view % 3];
+    let frame = capture.frame;
     capture.frame += 1;
-    let Some(name) = ACTS.get(capture.view / 2) else {
+    let Some(name) = ACTS.get(capture.view / 3) else {
         if frame == 20 {
             exit.write(AppExit::Success);
         }
@@ -111,7 +112,7 @@ fn act(
     if frame < ready {
         let start = place.0.spawn + Vec3::Z * 3.0;
         **body = Body::new(start.with_y(place.0.terrain.surface(start.x, start.z)));
-        *orbit = Orbit { yaw: if side { 1.45 } else { 0.35 }, pitch: -0.12, distance: 3.6, untouched: 0.0 };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: 3.6, untouched: 0.0 };
         return;
     }
     let since = frame - ready;
@@ -129,7 +130,7 @@ fn act(
             capture.frame = 0;
             return;
         }
-        let path = capture.folder.join(format!("{name}-{}-{shot:02}.png", if side { "side" } else { "back" }));
+        let path = capture.folder.join(format!("{name}-{angle}-{shot:02}.png"));
         commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
     }
 }

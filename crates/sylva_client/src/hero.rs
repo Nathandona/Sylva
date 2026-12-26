@@ -1,12 +1,9 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{look::Ink, meshing::mesh_of};
+use crate::{look::Ink, meshing::mesh_of, wanderer::{SHIN, THIGH, UNIT, arm, cloak, head, shin, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{Body, Player, SimSystems, movement::ROLL_TIME};
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
-
-const VOXEL: f32 = 0.06;
 
 pub struct HeroPlugin;
 
@@ -40,136 +37,15 @@ pub struct Hero {
 #[derive(Component, Clone, Copy)]
 enum Limb {
     Torso,
-    LeftLeg,
-    RightLeg,
+    LeftThigh,
+    RightThigh,
+    LeftShin,
+    RightShin,
     LeftArm,
     RightArm,
     Cloak,
     Head,
     Staff,
-}
-
-fn solid(size: IVec3, f: impl FnMut(IVec3) -> Option<Mat>) -> VoxelModel {
-    VoxelModel::from_fn(size, f)
-}
-
-fn part(model: VoxelModel, pivot: Vec3, at: Vec3, rotation: Quat) -> Part {
-    Part::new(model, pivot, at * VOXEL, rotation, VOXEL)
-}
-
-fn torso() -> Assembly {
-    let mut body = Assembly::default();
-    let mut coat = VoxelModel::new(9, 10, 7);
-    coat.fill([0, 0, 0], [9, 10, 7], Mat::Cloth);
-    coat.fill([0, 3, 0], [9, 4, 7], Mat::Ochre);
-    coat.fill([4, 4, 0], [5, 10, 1], Mat::Flower);
-    body.push(part(coat, Vec3::new(4.5, 0.0, 3.5), Vec3::ZERO, Quat::IDENTITY));
-    let mut bag = VoxelModel::new(3, 4, 4);
-    bag.fill([0, 0, 0], [3, 4, 4], Mat::Bark);
-    bag.fill([0, 2, 0], [3, 4, 4], Mat::Ochre);
-    body.push(part(bag, Vec3::ZERO, Vec3::new(4.3, 0.0, 0.0), Quat::from_rotation_z(-0.1)));
-    body
-}
-
-fn leg() -> Assembly {
-    let mut leg = VoxelModel::new(3, 6, 4);
-    leg.fill([0, 2, 1], [3, 6, 4], Mat::Cloth);
-    leg.fill([0, 0, 0], [3, 2, 4], Mat::Ink);
-    let mut out = Assembly::default();
-    out.push(part(leg, Vec3::new(1.5, 6.0, 2.5), Vec3::ZERO, Quat::IDENTITY));
-    out
-}
-
-/// Hangs from the shoulders, open at the front, ragged at the hem.
-fn cloak() -> Assembly {
-    let size = IVec3::new(19, 14, 15);
-    let model = solid(size, |p| {
-        let down = (13 - p.y) as f32;
-        let (x, z) = (p.x as f32 - 9.0, p.z as f32 - 6.0);
-        let r = (x / (5.4 + down * 0.27)).hypot(z / (4.4 + down * 0.3));
-        let hem = p.y as f32 >= hash(p.x / 2, 5, p.z / 2) * 3.0;
-        let open = z < -2.0 && x.abs() < 4.0 + down * 0.1 && p.y < 11;
-        let shell = r < 1.0 && (r > 0.76 || p.y >= 12);
-        (shell && hem && !open).then_some(if p.y == 3 || (hash(p.x / 3, 2, p.z / 3) > 0.8 && p.y < 9) {
-            Mat::CinnabarDark
-        } else {
-            Mat::Cinnabar
-        })
-    });
-    let mut out = Assembly::default();
-    out.push(part(model, Vec3::new(9.5, 13.0, 6.5), Vec3::ZERO, Quat::IDENTITY));
-    out
-}
-
-fn head() -> Assembly {
-    let mut out = Assembly::default();
-    let mut face = VoxelModel::new(9, 8, 8);
-    face.fill([0, 0, 0], [9, 8, 8], Mat::Skin);
-    face.fill([0, 0, 2], [9, 8, 8], Mat::Ink);
-    face.fill([0, 6, 0], [9, 8, 8], Mat::Ink);
-    face.fill([2, 2, 0], [3, 5, 1], Mat::Ink);
-    face.fill([6, 2, 0], [7, 5, 1], Mat::Ink);
-    out.push(part(face, Vec3::new(4.5, 0.0, 4.0), Vec3::ZERO, Quat::IDENTITY));
-
-    // Overlapping bark plates in the middle, a rim of living leaves.
-    let hat = solid(IVec3::new(23, 7, 23), |p| {
-        let (x, z) = (p.x as f32 - 11.0, p.z as f32 - 11.0);
-        let r = x.hypot(z);
-        let petal = 1.0 + 0.09 * (z.atan2(x) * 8.0).cos();
-        let top = 5.4 - r * 0.44;
-        let y = p.y as f32;
-        if r > 11.0 * petal || y > top + 0.6 || y < top - 1.6 {
-            return None;
-        }
-        Some(match r {
-            r if r > 7.4 => if hash(p.x / 2, 1, p.z / 2) > 0.5 { Mat::LeafLight } else { Mat::LeafMid },
-            r if (r as i32) % 3 == 0 => Mat::BarkDark,
-            _ => Mat::Bark,
-        })
-    });
-    let tilt = Quat::from_rotation_x(0.1) * Quat::from_rotation_z(-0.06);
-    out.push(part(hat, Vec3::new(11.5, 1.6, 11.5), Vec3::Y * 6.6, tilt));
-
-    let mut stem = VoxelModel::new(5, 7, 3);
-    stem.fill([2, 0, 1], [3, 4, 2], Mat::Bark);
-    stem.fill([3, 3, 1], [4, 7, 2], Mat::Bark);
-    stem.fill([1, 3, 1], [2, 6, 2], Mat::Bark);
-    out.push(part(stem, Vec3::new(2.5, 0.0, 1.5), Vec3::new(0.0, 10.4, 0.0), tilt));
-    for (at, size) in [(Vec3::new(2.0, 18.0, 0.3), 3), (Vec3::new(-2.2, 16.6, -0.6), 2), (Vec3::new(0.4, 16.0, 2.2), 2)] {
-        let n = size * 2 + 1;
-        let pad = solid(IVec3::new(n, 3, n), |p| {
-            let r = Vec2::new((p.x - size) as f32, (p.z - size) as f32).length();
-            (r + p.y as f32 * 0.8 < size as f32 + 0.6 && hash(p.x, p.y + size, p.z) > 0.12)
-                .then_some(if p.y > 0 { Mat::LeafLight } else { Mat::LeafMid })
-        });
-        let pivot = Vec3::new(n as f32 / 2.0, 1.0, n as f32 / 2.0);
-        out.push(part(pad, pivot, at, Quat::IDENTITY).swaying(0.012));
-    }
-    out
-}
-
-/// Hangs straight down from the shoulder.
-fn arm() -> Assembly {
-    let mut arm = VoxelModel::new(3, 8, 3);
-    arm.fill([0, 2, 0], [3, 8, 3], Mat::Cloth);
-    arm.fill([0, 0, 0], [3, 2, 3], Mat::Skin);
-    let mut out = Assembly::default();
-    out.push(part(arm, Vec3::new(1.5, 7.5, 1.5), Vec3::ZERO, Quat::IDENTITY));
-    out
-}
-
-/// Held at its origin, a third of the way up.
-fn staff() -> Assembly {
-    let mut rod = VoxelModel::new(6, 28, 1);
-    for y in 0..26 {
-        let x = 1 + (y > 9) as i32 - (y > 19) as i32;
-        rod.fill([x, y, 0], [x + 1, y + 1, 1], if y % 7 == 3 { Mat::BarkDark } else { Mat::Bark });
-    }
-    rod.fill([1, 26, 0], [5, 27, 1], Mat::Bark);
-    rod.fill([4, 24, 0], [5, 26, 1], Mat::Bark);
-    let mut out = Assembly::default();
-    out.push(part(rod, Vec3::new(2.5, 10.0, 0.5), Vec3::ZERO, Quat::IDENTITY));
-    out
 }
 
 fn spawn(
@@ -181,10 +57,12 @@ fn spawn(
     let at = place.0.spawn;
     let limbs = [
         (Limb::Torso, torso()),
-        (Limb::LeftLeg, leg()),
-        (Limb::RightLeg, leg()),
-        (Limb::LeftArm, arm()),
-        (Limb::RightArm, arm()),
+        (Limb::LeftThigh, thigh()),
+        (Limb::RightThigh, thigh()),
+        (Limb::LeftShin, shin()),
+        (Limb::RightShin, shin()),
+        (Limb::LeftArm, arm(0.45)),
+        (Limb::RightArm, arm(0.0)),
         (Limb::Cloak, cloak()),
         (Limb::Head, head()),
         (Limb::Staff, staff()),
@@ -209,10 +87,11 @@ fn spawn(
         });
 }
 
-/// Where each limb is, in voxels from the feet.
+/// Where each limb is, in `UNIT`s from the feet.
 struct Pose {
     torso: Transform,
-    legs: [Transform; 2],
+    thighs: [Transform; 2],
+    shins: [Transform; 2],
     arms: [Transform; 2],
     cloak: Transform,
     head: Transform,
@@ -239,6 +118,11 @@ fn joint(at: Vec3, rotation: Quat) -> Transform {
     Transform::from_translation(at).with_rotation(rotation)
 }
 
+/// Heights when standing, in units.
+const HIPS: f32 = 9.6;
+const SHOULDERS: f32 = 19.4;
+const NECK: f32 = 20.6;
+
 fn pose(m: &Motion) -> Pose {
     let mix = |walk: f32, run: f32| walk + (run - walk) * m.running;
     let grounded = 1.0 - m.air;
@@ -249,46 +133,62 @@ fn pose(m: &Motion) -> Pose {
     let step = m.moving * grounded * (1.0 - m.tuck);
     let breath = (m.time * 1.8).sin();
 
-    // A walk rises when the legs pass each other. A run leaves the ground when they are apart.
-    let hop = step * m.running * 1.7 * sin * sin;
-    let rise = step * (1.0 - m.running) * 0.6 * cos * cos;
-    let drop = m.crouch * 2.4;
-    let hips = Vec3::new(0.0, 5.5 + hop - drop, 0.0);
+    // Angle of a thigh, forward, and how much its knee is bent.
+    let leg = |side: f32| {
+        let (sin, cos) = (sin * -side, cos * -side);
+        let swing = sin * mix(0.5, 0.85) * step
+            // The knee leads when the foot is lifted on its way forward.
+            + cos.max(0.0) * mix(0.25, 0.6) * step
+            // Running, a jump is a long stride. On the spot, both knees come up.
+            + m.moving * side * (up * 0.6 + top * 0.85 + down * 0.35)
+            + (1.0 - m.moving) * (up * -0.1 + top * 0.9 + down * 0.3)
+            + m.crouch * 0.75
+            + m.tuck * 2.1;
+        let knee = 0.06
+            + cos.max(0.0) * mix(0.75, 1.7) * step
+            + top * (1.0 - side * 0.35 * m.moving)
+            + down * 0.35
+            + m.crouch * 1.4
+            + m.tuck * 2.2;
+        (swing, knee)
+    };
+    let legs = [leg(-1.0), leg(1.0)];
+    // The hips are as high as the leg that carries them allows, so feet stay on the ground.
+    let reach = legs.map(|(swing, knee)| THIGH * swing.cos() + SHIN * (swing - knee).cos());
+    let carried_by = reach[0].max(reach[1]) * grounded + (THIGH + SHIN) * 0.96 * m.air;
+    let hop = step * m.running * 1.5 * sin * sin;
+    let hips = Vec3::new(0.0, HIPS - (THIGH + SHIN) + carried_by + hop, 0.0);
 
     // Everything above the hips leans and turns together.
     let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 - top * 0.12 + down * 0.1;
-    let twist = Quat::from_rotation_y(sin * mix(0.1, 0.2) * step);
+    let twist = Quat::from_rotation_y(sin * mix(0.08, 0.16) * step);
     let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
-    let upper = joint(hips + Vec3::Y * rise, tilt * Quat::from_rotation_x(lean) * twist);
-    let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, y - 5.5, z));
+    let upper = joint(hips, tilt * Quat::from_rotation_x(lean) * twist);
+    let above = |x: f32, y: f32, z: f32| upper.transform_point(Vec3::new(x, y - HIPS, z));
 
-    // A foot swings back along the ground and is lifted on its way forward.
-    let leg = |side: f32| {
-        let (sin, cos) = (sin * -side, cos * -side);
-        let swing = sin * mix(0.62, 1.0) * step + m.tuck * 1.9
-            // Running, a jump is a long stride. On the spot, both knees come up.
-            + m.moving * side * (up * 0.7 + top * 0.95 + down * 0.35)
-            + (1.0 - m.moving) * (up * -0.15 + top * 0.8 + down * 0.25);
-        let lift = cos.max(0.0) * mix(1.1, 2.0) * step + top * 2.4 + down * 0.4 + m.tuck * 1.5;
-        let hip = Vec3::new(2.2 * side, 6.0 + hop - drop + lift * 0.6, -0.4 * lift);
-        joint(hip, Quat::from_rotation_x(swing)).with_scale(Vec3::new(1.0, 1.0 - drop / 6.0, 1.0))
-    };
+    let thighs = [0, 1].map(|i| {
+        let side = i as f32 * 2.0 - 1.0;
+        joint(hips + Vec3::new(1.9 * side, 0.4, 0.0), Quat::from_rotation_x(legs[i].0))
+    });
+    let shins = [0, 1].map(|i| {
+        joint(thighs[i].transform_point(Vec3::NEG_Y * THIGH), Quat::from_rotation_x(legs[i].0 - legs[i].1))
+    });
 
     // Free arm: against the leg of its side. It lifts for balance in the air.
     let left_swing = sin * -mix(0.55, 1.0) * step + mix(0.0, 0.25) * step + m.tuck * 1.7;
     let left_out = -0.16 - breath * 0.015 - (up * 0.3 + top * 0.8 + down * 1.5) * (1.0 - m.tuck);
     let left = joint(
-        above(-5.6, 14.2, 0.0),
+        above(-5.0, SHOULDERS, 0.0),
         upper.rotation * Quat::from_rotation_z(left_out) * Quat::from_rotation_x(left_swing),
     );
 
     // Staff arm: out to the side, so that the staff always passes clear of the hat.
-    let reach = Vec3::new(0.78, -0.42, -0.5)
-        .lerp(Vec3::new(0.72, -0.66, -0.12), m.running * m.moving)
+    let reach = Vec3::new(0.62, -0.62, -0.48)
+        .lerp(Vec3::new(0.42, -0.9, -0.1), m.running * m.moving)
         .lerp(Vec3::new(0.25, -0.5, -0.8), m.tuck)
         + Vec3::new(0.0, top * 0.25 + down * 0.55, sin * mix(0.16, 0.3) * step);
-    let right = joint(above(5.6, 14.2, 0.0), upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize()));
-    let hand = right.transform_point(Vec3::new(0.0, -6.5, 0.0));
+    let right = joint(above(5.0, SHOULDERS, 0.0), upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize()));
+    let hand = right.transform_point(Vec3::new(0.0, -9.0, 0.0));
     let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
     let carried = Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(-1.2 + sin * 0.12 * step);
     // Curled up, the staff lies along the axis of the roll, so it never hits the ground.
@@ -300,20 +200,21 @@ fn pose(m: &Motion) -> Pose {
     // The head stays level while the body moves under it.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
     Pose {
-        torso: joint(above(0.0, 5.5, 0.0), upper.rotation),
-        legs: [leg(-1.0), leg(1.0)],
+        torso: joint(above(0.0, HIPS, 0.0), upper.rotation),
+        thighs,
+        shins,
         arms: [left, right],
-        cloak: joint(above(0.0, 14.6, 0.0), upper.rotation * Quat::from_rotation_x(stream * (1.0 - m.tuck) - lean * 0.6))
+        cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation * Quat::from_rotation_x(stream * (1.0 - m.tuck) - lean * 0.6))
             .with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
-        head: joint(above(0.0, 15.6 + breath * 0.1 - m.tuck * 4.5, -0.3), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.3)),
+        head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 5.0, -0.3), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.3)),
         staff: joint(hand, held),
     }
 }
 
 /// Lowest point of the body once turned, so that a roll follows the ground.
 fn lowest(pose: &Pose, turn: Quat) -> f32 {
-    let feet = pose.legs.iter().flat_map(|leg| [-1.5, 1.5].map(|z| leg.transform_point(Vec3::new(0.0, -6.0, z))));
-    let back = [(0.0, -3.5), (0.0, 3.5), (10.0, -3.5), (10.0, 3.5)]
+    let feet = pose.shins.iter().flat_map(|shin| [-3.0, 1.5].map(|z| shin.transform_point(Vec3::new(0.0, -SHIN, z))));
+    let back = [(0.0, -3.5), (0.0, 3.5), (11.0, -3.0), (11.0, 3.0)]
         .map(|(y, z)| pose.torso.transform_point(Vec3::new(0.0, y, z)));
     let hat = [(6.0, -9.0), (6.0, 9.0), (10.0, 0.0)].map(|(y, z)| pose.head.transform_point(Vec3::new(0.0, y, z)));
     feet.chain(back).chain(hat).map(|p| (turn * p).y).fold(f32::MAX, f32::min)
@@ -344,7 +245,7 @@ fn animate(
         let speed = body.velocity.xz().length();
         hero.pace += (speed - hero.pace) * ease(12.0);
         // Steps per second grow less than speed does: running also takes longer steps.
-        hero.stride = (hero.stride + (hero.pace * 0.5).min(1.05 + hero.pace * 0.25) * TAU * dt) % TAU;
+        hero.stride = (hero.stride + (hero.pace * 0.43).min(0.95 + hero.pace * 0.21) * TAU * dt) % TAU;
         if hero.air > 0.8 {
             // Land on the leg that is in front.
             hero.stride = 0.75 * TAU;
@@ -387,9 +288,9 @@ fn animate(
         root.scale = Vec3::new(1.0 - stretch * 0.5, 1.0 + stretch, 1.0 - stretch * 0.5);
         if rolled > 0.0 {
             let turn = Quat::from_rotation_x(-TAU * ramp(0.02, 0.9, rolled));
-            let middle = Vec3::Y * 9.0;
+            let middle = Vec3::Y * 10.0;
             let along = root.rotation * (middle - turn * middle).with_y(0.0);
-            root.translation += (along - Vec3::Y * lowest(&pose, turn)) * VOXEL;
+            root.translation += (along - Vec3::Y * lowest(&pose, turn)) * UNIT;
             root.rotation *= turn;
         }
 
@@ -397,15 +298,17 @@ fn animate(
             let Ok((limb, mut drawn)) = limbs.get_mut(child) else { continue };
             *drawn = match limb {
                 Limb::Torso => pose.torso,
-                Limb::LeftLeg => pose.legs[0],
-                Limb::RightLeg => pose.legs[1],
+                Limb::LeftThigh => pose.thighs[0],
+                Limb::RightThigh => pose.thighs[1],
+                Limb::LeftShin => pose.shins[0],
+                Limb::RightShin => pose.shins[1],
                 Limb::LeftArm => pose.arms[0],
                 Limb::RightArm => pose.arms[1],
                 Limb::Cloak => pose.cloak,
                 Limb::Head => pose.head,
                 Limb::Staff => pose.staff,
             };
-            drawn.translation *= VOXEL;
+            drawn.translation *= UNIT;
         }
     }
 }

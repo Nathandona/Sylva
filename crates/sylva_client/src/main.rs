@@ -4,6 +4,7 @@ mod hero;
 mod look;
 mod meshing;
 mod scene;
+mod wanderer;
 
 use bevy::{prelude::*, window::PresentMode};
 use std::path::PathBuf;

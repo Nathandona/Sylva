@@ -67,6 +67,7 @@ macro_rules! palette {
 palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
+    hair, cloth_light,
 );
 
 #[derive(Clone, Default, ShaderType, Debug)]
@@ -83,7 +84,7 @@ pub struct LookUniform {
     distances: Vec4,
     mist_height: Vec4,
     glows: [Vec4; MAX_GLOWS],
-    palette: [Vec4; 24],
+    palette: [Vec4; 32],
 }
 
 fn color(name: &str, hex: &str) -> Result<Vec4, String> {
@@ -93,7 +94,7 @@ fn color(name: &str, hex: &str) -> Result<Vec4, String> {
 
 impl Biome {
     fn uniform(&self) -> Result<LookUniform, String> {
-        let mut palette = [Vec4::ZERO; 24];
+        let mut palette = [Vec4::ZERO; 32];
         for (slot, (name, hex)) in palette[1..].iter_mut().zip(self.palette.colors()) {
             *slot = color(name, hex)?;
         }
@@ -289,8 +290,8 @@ mod tests {
         let text = fs::read_to_string(BiomeFile::path()).unwrap();
         let biome: Biome = ron::from_str(&text).unwrap();
         let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
-        assert_eq!(names.len(), Mat::Flower as usize);
-        for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::Flower, "flower")] {
+        assert_eq!(names.len(), Mat::ClothLight as usize);
+        for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::ClothLight, "cloth_light")] {
             assert_eq!(names[mat as usize - 1], name);
         }
         // The shader names these two by number.

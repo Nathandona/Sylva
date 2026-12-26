@@ -10,13 +10,13 @@
 3. **Distance is mist.** Far things turn azurite, then dissolve. Mountains lose their feet before their tops. Empty space is part of the picture.
 4. **Cinnabar means something.** Red is only for the hero, gourd lights, and what matters in play (threats, goals).
 5. **Nothing stands straight.** Trunks lean, foliage gathers in cloud shapes, rocks twist.
-6. **Fine voxels.** Ground 25 cm, foliage about 17 cm, small plants and characters 6 to 9 cm.
+6. **Fine voxels.** Ground 25 cm, foliage about 17 cm, small plants 6 to 9 cm, characters 4 cm.
 
 ## Chinese touch, lightly
 Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, round moon gates, single-arch bridges, scrolling-cloud foliage, gourds as lights. Sylva stays its own world: no temples, dragons, writing or paper lanterns used as shorthand, and nothing sacred used as decoration.
 
 ## The wanderer
-Small and stocky, cinnabar cloak, hat of bark plates and leaves, a living sapling growing from it. The sapling is the game's emblem.
+A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to the nose, eyes in the shadow of a hat of bark plates and leaves, a staff that grew around a glowing seed. A living sapling, bent by the wind, grows from the hat. The sapling is the game's emblem.
 
 ## Heart-trees
 One per region, seen from far away. Each has its own strange silhouette. The old forest's grew around a full circle, then twisted two trunks into one. Never heart-shaped.
