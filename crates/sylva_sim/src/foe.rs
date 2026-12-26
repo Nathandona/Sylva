@@ -16,6 +16,9 @@ const GIVES_UP: f32 = 17.0;
 const LEASH: f32 = 26.0;
 /// Seconds between two quakes of the elder.
 const QUAKE_REST: f32 = 6.0;
+/// Share of its health an enemy gets back each second once it has given up the hunt, so that
+/// nobody wins by dying again and again.
+const MENDS: f32 = 0.2;
 
 /// The character of each kind. Distances in metres, times in seconds.
 struct Ways {
@@ -101,10 +104,10 @@ pub fn settle(mut commands: Commands, place: Res<Place>) {
 pub fn think(
     time: Res<Time>,
     heroes: Query<(&Body, &Vitals), (With<Player>, Without<Brain>)>,
-    mut foes: Query<(&Foe, &mut Brain, &mut Intent, &Body, &Fighter, &Vitals)>,
+    mut foes: Query<(&Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
 ) {
     let dt = time.delta_secs();
-    for (Foe(kind), mut brain, mut intent, body, fighter, vitals) in &mut foes {
+    for (Foe(kind), mut brain, mut intent, body, fighter, mut vitals) in &mut foes {
         let ways = ways(*kind);
         brain.quake -= dt;
         if vitals.is_down() {
@@ -135,6 +138,9 @@ pub fn think(
                     brain.mood = Mood::Hunt;
                     continue;
                 }
+                if !hurt && vitals.health < vitals.health_most {
+                    vitals.health = (vitals.health + vitals.health_most * MENDS * dt).min(vitals.health_most);
+                }
                 let back = brain.home.xz() - here;
                 if back.length() > if ways.strolls { 5.0 } else { 0.6 } {
                     intent.walk = back.normalize();
@@ -155,7 +161,7 @@ pub fn think(
             Mood::Hunt => {
                 intent.face = Some(ahead);
                 if let Some(attack) = fighter.swing {
-                    let calm = if fighter.is_angry(vitals) { 0.4 } else { 1.0 };
+                    let calm = if fighter.is_angry(&vitals) { 0.4 } else { 1.0 };
                     let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm;
                     brain.mood = Mood::Circle(pause);
                     if attack == Attack::Quake {
@@ -576,5 +582,20 @@ mod tests {
             (0..60).for_each(|_| app.update());
             assert_eq!(vitals(&app, hero).health, (100.0 + 20.0 * eaten as f32).min(HEALTH_LIMIT));
         }
+    }
+
+    #[test]
+    fn an_enemy_mends_once_its_prey_is_dead() {
+        let (mut app, hero, foe) = against(Dweller::Elder, 4.0);
+        (0..30).for_each(|_| app.update());
+        let mut wounded = app.world_mut().get_mut::<Vitals>(foe).unwrap();
+        (wounded.health, wounded.calm) = (100.0, 0.0);
+        (0..60).for_each(|_| app.update());
+        assert!(vitals(&app, foe).health <= 100.0, "not during the fight");
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 0.0;
+        // Kept away, as after a return to a distant place.
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().down = -20.0;
+        (0..60 * 6).for_each(|_| app.update());
+        assert_eq!(lost(&app, foe), 0.0);
     }
 }
