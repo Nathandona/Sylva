@@ -1,0 +1,122 @@
+//! `sylva --monkey <seed>`: presses keys at random without a window, for one minute of
+//! play, to find what makes the game stop.
+
+use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
+use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
+use std::time::Duration;
+use sylva_sim::{Body, Player, fight::Vitals, foe::Foe, loot::{Chest, Luck}};
+use sylva_worldgen::noise::hash;
+
+const TICKS: i32 = 60 * 60;
+
+#[derive(Resource)]
+struct Monkey {
+    seed: i32,
+    tick: i32,
+    fallen: i32,
+    beaten: i32,
+    down: Vec<Entity>,
+}
+
+pub fn install(app: &mut App, seed: i32) {
+    app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)));
+    let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
+    app.insert_resource(Monkey { seed, tick: 0, fallen: 0, beaten: 0, down: Vec::new() })
+        .insert_resource(Luck::new(seed as u32 * 7919))
+        .add_systems(PostStartup, move |mut commands: Commands, cameras: Query<Entity, With<Camera3d>>| {
+            for camera in &cameras {
+                commands.entity(camera).insert(bevy::camera::RenderTarget::from(target.clone()));
+            }
+        })
+        // In place of the hands on the keyboard.
+        .add_systems(PreUpdate, press.in_set(InputSystems));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn press(
+    mut monkey: ResMut<Monkey>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    settings: Res<Settings>,
+    menu: Res<Menu>,
+    mut hero: Single<(&mut Body, &mut Vitals), With<Player>>,
+    mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
+    chests: Query<&Chest>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    monkey.tick += 1;
+    let (seed, tick) = (monkey.seed, monkey.tick);
+    let dice = |salt: i32| hash(tick, salt, seed);
+    keys.clear();
+    mouse.clear();
+    for (i, (what, ..)) in Do::ALL.into_iter().enumerate() {
+        let (key, salt) = (settings.key(what), i as i32 * 2);
+        let often = match what {
+            Do::Bag => 0.004,
+            Do::Reach => 0.05,
+            Do::Light | Do::Heavy => 0.12,
+            _ => 0.02,
+        };
+        if keys.pressed(key) && dice(salt) < 0.06 {
+            keys.release(key);
+        } else if dice(salt + 1) < often {
+            keys.press(key);
+        }
+    }
+    // Looks around while dead, as players do.
+    if hero.1.is_down() {
+        keys.press(settings.key(if monkey.fallen % 2 == 0 { Do::Left } else { Do::Right }));
+    }
+    let menus = [KeyCode::Escape, KeyCode::Enter, KeyCode::KeyX, KeyCode::ArrowDown, KeyCode::ArrowUp, KeyCode::ArrowLeft, KeyCode::ArrowRight];
+    for (i, key) in menus.into_iter().enumerate() {
+        keys.release(key);
+        // Anywhere but on the way out of the game.
+        let safe = key != KeyCode::Enter || menu.page != Some(Page::Pause) || menu.focus < 2;
+        if safe && dice(60 + i as i32) < if menu.is_open() { 0.1 } else { 0.002 } {
+            keys.press(key);
+        }
+    }
+    if menu.page == Some(Page::Pause) && menu.focus >= 2 {
+        keys.release(KeyCode::Space);
+        keys.clear_just_pressed(KeyCode::Space);
+    }
+    let (body, vitals) = &mut *hero;
+    let mut news = 0;
+    for (foe, _, mut vitals) in &mut foes {
+        let known = monkey.down.contains(&foe);
+        if vitals.is_down() && !known {
+            monkey.down.push(foe);
+            news += 1;
+        } else if !vitals.is_down() && known {
+            monkey.down.retain(|other| *other != foe);
+        }
+        // Random blows seldom beat anyone. Back sooner, too.
+        if !vitals.is_down() && dice(80 + foe.index_u32() as i32 % 50) < 0.002 {
+            vitals.health = 0.0;
+        }
+        if vitals.is_down() {
+            vitals.down += 0.1;
+        }
+    }
+    monkey.beaten += news;
+    // Dying is where most happens on the screen: it does not wait for luck.
+    if !vitals.is_down() && vitals.arriving == 0.0 && tick % 400 == 200 {
+        vitals.health = 0.0;
+        monkey.fallen += 1;
+    }
+    // On to somebody else, or to a chest.
+    if !vitals.is_down() && tick % 400 == 1 {
+        let places: Vec<Vec3> = foes.iter().map(|(_, foe, _)| foe.at).chain(chests.iter().map(|chest| chest.at)).collect();
+        if let Some(at) = places.get((dice(90) * places.len() as f32) as usize) {
+            **body = Body::new(*at + Vec3::new(1.5, 0.3, 1.5));
+        }
+    }
+    if tick % 600 == 0 {
+        println!("monkey {seed}: {} seconds, {} beaten, fell {} times", tick / 60, monkey.beaten, monkey.fallen);
+    }
+    if tick == TICKS {
+        println!("monkey {seed}: still standing");
+        exit.write(AppExit::Success);
+    }
+}

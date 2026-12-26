@@ -8,6 +8,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
+- Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game)
 - Tests: `cargo test --workspace`
 
 ## Structure
@@ -26,6 +27,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Target machine: Intel Iris Xe at 1080p. Measure with `cargo run -- --capture captures` before adding anything heavy.
 - Detailed trees never cast shadows themselves (it cost 34 ms a frame). Rough stand-ins on the `SUN_ONLY` layer do.
 - Never change the shared `InkMaterial` every frame: it is sent again for every object (7 ms a frame). Lights that move go through `flashes` in `look.rs`.
+- Never swap an entity from one type of material to another: spawn a new one instead. It crashed the renderer when the hero died.
 - Bevy is pinned. Upgrade only between milestones.
 - Sylva is GPL-3.0-or-later. Learn from Veloren, but do not copy its code or assets: Sylva stays its own game.
 

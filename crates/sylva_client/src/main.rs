@@ -16,6 +16,7 @@ mod look;
 mod magic;
 mod menu;
 mod meshing;
+mod monkey;
 mod notice;
 mod rest;
 mod save;
@@ -41,14 +42,18 @@ pub fn assets_dir() -> PathBuf {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let mut motion = false;
+    let (mut motion, mut monkey) = (false, None);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
             Some(PathBuf::from(args.next().unwrap_or("captures".into())))
         }
+        Some("--monkey") => {
+            monkey = Some(args.next().and_then(|seed| seed.parse().ok()).unwrap_or(1));
+            Some(PathBuf::new())
+        }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder> [act...]]");
+            eprintln!("unknown option {other}. Usage: sylva [--capture <folder> | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -90,7 +95,9 @@ fn main() {
         app.insert_resource(sylva_sim::loot::Luck::new(now)).add_plugins(save::SavePlugin);
     }
     if let Some(folder) = folder {
-        if motion {
+        if let Some(seed) = monkey {
+            monkey::install(&mut app, seed);
+        } else if motion {
             app.insert_resource(capture::Acts(args.collect()));
             capture::install_motion(&mut app, folder);
         } else {

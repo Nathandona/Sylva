@@ -99,7 +99,7 @@ struct Broken {
 }
 
 /// A piece that belongs to a place on a body, and goes there or comes from there.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct Piece {
     owner: Entity,
     limb: Entity,
@@ -111,6 +111,7 @@ struct Piece {
     spin: Vec3,
 }
 
+#[derive(Clone)]
 enum Away {
     /// Place in the wall in front of the camera, from its middle, and its size, one metre away.
     Wall(Vec2, f32),
@@ -276,6 +277,7 @@ fn fly(
     camera: Single<&Transform, (With<Camera3d>, Without<Piece>)>,
     ink: Res<Ink>,
     hud: Res<HudInk>,
+    chips: Res<Chips>,
     mut commands: Commands,
     mut pieces: Query<(Entity, &Piece, &mut Transform, Has<MeshMaterial3d<HudMaterial>>)>,
 ) {
@@ -316,10 +318,17 @@ fn fly(
 
         // Close to the camera the forest's shadows would stain them.
         let near = matches!(piece.away, Away::Wall(..)) && along > 0.7;
-        if near && !on_wall {
-            commands.entity(entity).remove::<MeshMaterial3d<crate::look::InkMaterial>>().insert(MeshMaterial3d(hud.0.clone()));
-        } else if !near && on_wall {
-            commands.entity(entity).remove::<MeshMaterial3d<HudMaterial>>().insert(MeshMaterial3d(ink.0.clone()));
+        if near != on_wall {
+            // Another voxel takes its place. One that changes from one type of material to another
+            // is drawn for a frame with the settings of the first and the shader of the second,
+            // and the graphics card stops the game.
+            let twin = (piece.clone(), chips.of(piece.crumb.mat), *drawn, NotShadowCaster);
+            if near {
+                commands.spawn((twin, MeshMaterial3d(hud.0.clone())));
+            } else {
+                commands.spawn((twin, MeshMaterial3d(ink.0.clone())));
+            }
+            commands.entity(entity).despawn();
         }
     }
 }
