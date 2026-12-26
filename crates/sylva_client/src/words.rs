@@ -5,7 +5,7 @@ use sylva_sim::{
     loot::Gift,
     wear::{self, Charm, Piece, Wear},
 };
-use sylva_worldgen::Mat;
+use sylva_worldgen::{Biome, Mat};
 
 pub fn seed(seed: Seed) -> &'static str {
     match seed {
@@ -29,6 +29,13 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
         (Seed::Ember, _) => "Bolts and roots explode, and hurt every enemy close by.",
         (Seed::Gale, Weapon::Daggers) => "Your third cut sends a blade of wind ahead, and your cuts throw enemies back.",
         (Seed::Gale, _) => "Bolts fly through enemies and throw them back, and roots run further.",
+    }
+}
+
+pub fn biome(biome: Biome) -> &'static str {
+    match biome {
+        Biome::OldForest => "Old forest",
+        Biome::CloudSea => "Sea of clouds",
     }
 }
 

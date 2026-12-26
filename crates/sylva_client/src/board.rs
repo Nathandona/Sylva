@@ -3,6 +3,7 @@
 //! is always 360 points high, and a board is only built again when its sheet changes.
 
 use crate::{
+    chart::{Sign, drawn},
     clothes,
     effects::Chips,
     grown::heart_seed,
@@ -65,6 +66,14 @@ pub enum What {
     Unworn(Wear, f32),
     /// The wood itself, around its middle.
     Wood(Vec2),
+    /// The map, which was put among what is carved. The number says that it was drawn again.
+    Map(u32),
+    /// How many times larger than one point to a voxel.
+    Sign(Sign, f32),
+}
+
+impl What {
+    pub const MAP: &str = "map";
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +116,17 @@ impl<A> Sheet<A> {
 /// Everything that was cut once, to be hung again.
 #[derive(Resource, Default)]
 pub struct Carved(HashMap<String, Handle<Mesh>>);
+
+impl Carved {
+    pub fn cut(&mut self, name: String, meshes: &mut Assets<Mesh>, shape: impl FnOnce() -> Assembly) -> Handle<Mesh> {
+        self.0.entry(name).or_insert_with(|| meshes.add(mesh_of(&shape()))).clone()
+    }
+
+    /// Made elsewhere, to be hung by its name.
+    pub fn put(&mut self, name: &str, mesh: Handle<Mesh>) {
+        self.0.insert(name.into(), mesh);
+    }
+}
 
 /// How much of a board is there. It fades in while it grows a little, quickly, because menus are
 /// opened all the time. It can be called back at any moment.
@@ -204,7 +224,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
     commands.entity(root).despawn_related::<Children>();
     // Menus say few different things, but nobody knows which.
     if carved.0.len() > 400 {
-        carved.0.clear();
+        carved.0.retain(|name, _| name == What::MAP);
     }
     for (at, what) in &sheet.things {
         let mut cut = |name: String, shape: &dyn Fn() -> Assembly| Mesh3d(carved.0.entry(name).or_insert_with(|| meshes.add(mesh_of(&shape()))).clone());
@@ -220,6 +240,14 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
             What::Slab(size, mat) => {
                 place.scale = size.extend(1.0);
                 chips.of(*mat)
+            }
+            What::Map(_) => {
+                place.scale.z = 0.09;
+                cut(What::MAP.into(), &Assembly::default)
+            }
+            What::Sign(sign, size) => {
+                place.scale = Vec3::splat(*size);
+                cut(format!("sign {sign:?}"), &|| drawn(*sign))
             }
             What::Wood(size) => cut(format!("wood {size}"), &|| wood(*size)),
             What::Seed(seed, high) => {

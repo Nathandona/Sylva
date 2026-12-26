@@ -2,6 +2,7 @@
 //! lets one tick through whenever something was asked of it.
 
 use crate::{
+    chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, trees},
     board::{Carved, Fade, Sheet, What, hang, hung, pointed, seen_at, view_of},
     effects::Chips,
     letters,
@@ -10,6 +11,7 @@ use crate::{
     tips, words,
 };
 use bevy::{
+    input::mouse::AccumulatedMouseScroll,
     light::NotShadowCaster,
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
@@ -21,8 +23,9 @@ use sylva_sim::{
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
     region::{GROWS, Regions},
     wear::{Piece, Spot, Wear},
+    wild,
 };
-use sylva_worldgen::Mat;
+use sylva_worldgen::{Mat, RegionId, World};
 
 pub struct MenuPlugin;
 
@@ -42,6 +45,8 @@ pub enum Page {
     Tree,
     /// What the heart-seed becomes.
     Grow,
+    /// What was seen of the world, and the way to other heart-trees.
+    Map,
     Pause,
     Settings,
     Keys,
@@ -74,6 +79,8 @@ pub struct Menu {
     plants: bool,
     /// Chosen for the heart-seed, but not planted yet: that cannot be undone.
     pub sure: Option<Seed>,
+    /// Heart-trees one can travel to from here.
+    leads: Vec<RegionId>,
     buttons: Vec<(Vec2, Vec2, Act)>,
 }
 
@@ -109,6 +116,8 @@ enum Act {
     /// Holds, puts on or takes off.
     Use(Own),
     Plant(Seed),
+    Travel(RegionId),
+    Zoom(i32),
     /// Picks what the heart-seed becomes, then plants it.
     Choose(Seed),
     Grow(Seed),
@@ -119,6 +128,7 @@ enum Act {
     Smooth,
     Fullscreen,
     Lively,
+    Round,
     Tips,
     Bind(Do),
     ResetKeys,
@@ -133,6 +143,8 @@ const WORN: usize = HAND + 1;
 const SEEDS: usize = WORN + Spot::ALL.len();
 const SHELF: usize = SEEDS + Seed::ALL.len();
 const COLUMNS: usize = 6;
+/// Buttons of the map before its heart-trees.
+const TREES: usize = 3;
 
 #[derive(Component, Default)]
 struct Hung {
@@ -173,7 +185,7 @@ const TALL: f32 = 264.0;
 
 /// The bag holds more than any other page.
 fn tall(page: Page) -> f32 {
-    if matches!(page, Page::Bag | Page::Tree) { 320.0 } else { TALL }
+    if matches!(page, Page::Bag | Page::Tree | Page::Map) { 320.0 } else { TALL }
 }
 
 fn spawn(
@@ -216,6 +228,47 @@ struct Seen<'a> {
     may_take: bool,
     settings: &'a Settings,
     labels: &'a Labels,
+    map: Option<&'a Map>,
+}
+
+/// All that the map shows, in points from the middle of the board.
+#[derive(Default)]
+struct Map {
+    picture: u32,
+    trees: Vec<(RegionId, Vec2, Known)>,
+    /// Friends, the hero, and where they were beaten.
+    signs: Vec<(Sign, Vec2)>,
+    /// The region the hero is in, and whether they can leave for another one.
+    here: RegionId,
+    may: bool,
+    /// Names of the regions, and metres to their heart-tree, in the order of `trees`.
+    names: Vec<(&'static str, f32)>,
+    widest: bool,
+    closest: bool,
+}
+
+/// Where the map is on its board, above two lines of text.
+const MAP: Vec2 = Vec2::new(0.0, -1.0);
+
+fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), friends: &[Vec3]) -> Map {
+    let (body, vitals) = hero;
+    let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
+    let to_board = |p: Vec2| MAP + (p - at) * Vec2::new(1.0, -1.0) / scale;
+    let inside = |p: &Vec2| ((*p - MAP).abs() * 2.0 + 14.0).cmplt(WINDOW).all();
+    let known: Vec<_> = trees(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
+    let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|friend| (Sign::Friend, friend.xz())).collect();
+    signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
+    signs.push((facing(body.yaw), at));
+    Map {
+        picture: chart.count,
+        names: known.iter().map(|(id, heart, _)| (words::biome(place.terrain.biome(*id)), heart.distance(at))).collect(),
+        trees: known.into_iter().map(|(id, heart, known)| (id, to_board(heart), known)).collect(),
+        signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).collect(),
+        here: place.around(body.at).id,
+        may: wild::may_travel(place, regions, body, vitals),
+        widest: chart.zoom + 1 == ZOOMS.len(),
+        closest: chart.zoom == 0,
+    }
 }
 
 fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
@@ -272,10 +325,49 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 None => out.centred(0.0, low - 3.5, 1.0, Mat::BarkDark, "Choose one of the seeds you have found. You will keep it."),
             }
         }
+        Page::Map => {
+            let Some(map) = seen.map else { return out };
+            out.text(left, top, 2.0, Mat::Ink, "Map");
+            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
+            button(&mut out, Vec2::new(WIDE / 2.0 - 87.0, top + 5.0), Vec2::new(17.0, 17.0), "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
+            button(&mut out, Vec2::new(WIDE / 2.0 - 108.0, top + 5.0), Vec2::new(17.0, 17.0), "-", if map.widest { Act::Look } else { Act::Zoom(1) });
+            out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::Earth));
+            out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Path));
+            out.add(MAP.x, MAP.y, 6.25, What::Map(map.picture));
+            for (id, at, known) in &map.trees {
+                out.add(at.x, at.y, 10.0, match known {
+                    Known::Afar => What::Sign(Sign::Afar, 1.2),
+                    Known::Reached => What::Sign(Sign::Tree, 1.2),
+                    Known::Planted(seed) => What::Kept(*seed, 15.0),
+                });
+                out.buttons.push((*at, Vec2::splat(17.0), Act::Travel(*id)));
+            }
+            for (i, (sign, at)) in map.signs.iter().enumerate() {
+                out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.0));
+            }
+            let low = MAP.y - WINDOW.y / 2.0 - 14.0;
+            let Some(((id, _, known), (name, far))) = menu.focus.checked_sub(TREES).and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
+                out.text(left, low, 1.0, Mat::Ink, "Heart-trees you have reached lead to each other.");
+                out.text(left, low - 12.0, 1.0, Mat::BarkDark, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
+                return out;
+            };
+            let grows = match known {
+                Known::Planted(seed) => format!(", where {} grows", words::seed(*seed)),
+                _ => String::new(),
+            };
+            out.text(left, low, 1.0, Mat::Ink, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
+            let (mat, help) = match known {
+                _ if *id == map.here && map.may => (Mat::BarkDark, "You are here."),
+                Known::Afar => (Mat::BarkDark, "You have not been to this heart-tree yet."),
+                _ if map.may => (Mat::Ink, "Click to travel there."),
+                _ => (Mat::BarkDark, "To travel there, stand at a heart-tree you know, out of a fight."),
+            };
+            out.text(left, low - 12.0, 1.0, mat, help);
+        }
         Page::Pause => {
             out.centred(0.0, top - 14.0, 3.0, Mat::Ink, "Paused");
-            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Settings", Act::Go(Page::Settings)), ("Quit the game", Act::Quit)].into_iter().enumerate() {
-                button(&mut out, Vec2::new(0.0, top - 52.0 - i as f32 * 28.0), Vec2::new(150.0, 21.0), label, act);
+            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings)), ("Quit the game", Act::Quit)].into_iter().enumerate() {
+                button(&mut out, Vec2::new(0.0, top - 46.0 - i as f32 * 25.0), Vec2::new(150.0, 20.0), label, act);
             }
             out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::BarkDark, "Your progress is always saved.");
         }
@@ -293,14 +385,15 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Smooth edges (the game runs faster without)", word(set.smooth), Act::Smooth),
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
+                ("Small round map in the corner", word(set.round), Act::Round),
                 ("Teach the keys while playing", word(set.taught < tips::COUNT), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
-                let y = top - 29.0 - i as f32 * 20.5;
+                let y = top - 28.0 - i as f32 * 18.5;
                 out.text(left, y, 1.0, Mat::Ink, label);
-                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 18.0), &value, act);
+                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 16.5), &value, act);
             }
-            button(&mut out, Vec2::new(0.0, -TALL / 2.0 + 26.0), Vec2::new(150.0, 20.0), "Change the keys", Act::Go(Page::Keys));
+            button(&mut out, Vec2::new(0.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Change the keys", Act::Go(Page::Keys));
         }
         Page::Keys => {
             out.text(left, top, 2.0, Mat::Ink, "Keys");
@@ -575,12 +668,14 @@ fn steer(
     mut moved: MessageReader<CursorMoved>,
     projection: Single<&Projection, With<Camera3d>>,
     mut heroes: Query<(&Player, &mut Intent)>,
+    (mut chart, wheel): (ResMut<Chart>, Res<AccumulatedMouseScroll>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let menu = &mut *menu;
     let was = menu.page;
     (menu.just_closed, menu.pressed) = (false, false);
     let bag = settings.just_pressed(&keys, Do::Bag);
+    let maps = settings.just_pressed(&keys, Do::Map);
     let escape = keys.just_pressed(KeyCode::Escape);
 
     // A key is being chosen: nothing else listens.
@@ -613,6 +708,7 @@ fn steer(
             menu.go(Some(Page::Bag));
             menu.focus = HAND;
         }
+        None if maps => menu.go(Some(Page::Map)),
         None => {}
         Some(page) if escape => menu.go(match page {
             Page::Settings => Some(Page::Pause),
@@ -620,7 +716,11 @@ fn steer(
             _ => None,
         }),
         Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
+        Some(Page::Map) if maps => menu.go(None),
         Some(page) => {
+            if page == Page::Map && wheel.delta.y != 0.0 {
+                chosen = Some(Act::Zoom(if wheel.delta.y > 0.0 { -1 } else { 1 }));
+            }
             let ways = [(KeyCode::ArrowUp, Vec2::Y), (KeyCode::ArrowDown, Vec2::NEG_Y), (KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X)];
             let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
             for (key, way) in ways {
@@ -684,6 +784,13 @@ fn steer(
         }
         Some(Act::Use(_)) => {}
         Some(Act::Plant(seed)) => wish(&mut heroes, |intent| intent.plant = Some(seed)),
+        Some(Act::Zoom(way)) => chart.zoom = chart.zoom.saturating_add_signed(way as isize).min(ZOOMS.len() - 1),
+        Some(Act::Travel(to)) => {
+            if menu.leads.contains(&to) {
+                wish(&mut heroes, |intent| intent.travel = Some(to));
+                menu.go(None);
+            }
+        }
         // On to the button that plants it.
         Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + GROWS.len()),
         Some(Act::Grow(seed)) => {
@@ -697,6 +804,7 @@ fn steer(
         Some(Act::Smooth) => settings.smooth ^= true,
         Some(Act::Fullscreen) => settings.fullscreen ^= true,
         Some(Act::Lively) => settings.lively ^= true,
+        Some(Act::Round) => settings.round ^= true,
         Some(Act::Tips) => settings.taught = if settings.taught < tips::COUNT { tips::COUNT } else { 0 },
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),
@@ -729,7 +837,8 @@ fn draw(
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
-    heroes: Query<(&Player, &Arms)>,
+    heroes: Query<(&Player, &Arms, &Body, &Vitals)>,
+    (mut chart, place, regions): (ResMut<Chart>, Res<Place>, Res<Regions>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
     leaf: Single<Entity, With<Leaf>>,
@@ -740,8 +849,14 @@ fn draw(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels };
+    let Some((_, arms, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let map = (menu.page == Some(Page::Map)).then(|| {
+        chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
+        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != Player(0)).map(|(_, _, friend, _)| friend.at).collect();
+        map(&chart, &place.0, &regions, (body, vitals), &friends)
+    });
+    menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref() };
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
     let mut jumps = !lively;
 
@@ -860,7 +975,7 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some());
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some());
     let waits = menu.is_open() && !asked;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
@@ -893,10 +1008,16 @@ mod tests {
             dressed.push(arms);
         }
         dressed.extend([arms, bare]);
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Pause, Page::Settings, Page::Keys] {
+        let known = [Known::Afar, Known::Reached, Known::Planted(Seed::Bloom)];
+        let map = Map {
+            trees: known.into_iter().enumerate().map(|(i, known)| (RegionId::new(i as i32, 0), Vec2::ZERO, known)).collect(),
+            names: vec![("Sea of clouds", 3120.0); 3],
+            ..default()
+        };
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys] {
             for (focus, arms) in (0..SHELF + BAG).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let menu = Menu { page: Some(page), focus, sure: (focus > 9).then_some(Seed::Frost), ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default() });
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map) });
                 for (at, what) in &sheet.things {
                     let (from, to) = match what {
                         What::Text(text, size, _) => (at.x, at.x + letters::width(text) as f32 * size),
@@ -919,6 +1040,8 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Menu>()
             .init_resource::<Settings>()
+            .init_resource::<Chart>()
+            .init_resource::<AccumulatedMouseScroll>()
             .add_systems(Update, steer);
         app.world_mut().spawn((Camera3d::default(), Projection::default()));
         let hero = app.world_mut().spawn((Player(0), Intent::default())).id();
@@ -935,7 +1058,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -954,8 +1077,9 @@ mod tests {
         assert_eq!((taken.0, taken.3), (None, Some(Own::Gear(0))));
         assert!(taken.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
-        press(KeyCode::ArrowDown);
-        press(KeyCode::ArrowDown);
+        for _ in 0..3 {
+            press(KeyCode::ArrowDown);
+        }
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Settings));
         press(KeyCode::ArrowUp);
         for _ in 0..12 {

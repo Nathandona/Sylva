@@ -3,6 +3,7 @@
 //! drawn alone: `sylva --capture <folder> frost 1-spawn 6-stream`.
 
 use crate::{
+    chart::Chart,
     camera::{AWAY, Lock, Orbit},
     menu::{Menu, Page},
     notice::{Notice, Notices},
@@ -31,6 +32,7 @@ use sylva_sim::{
     fight::Vitals,
     foe::{Brain, Foe, foe},
     loot::{Fallen, Gift, Luck},
+    region::Regions,
     wear::{Charm, Outfit, Piece, Wear},
     wild,
 };
@@ -91,8 +93,11 @@ const VIEWS: &[View] = &[
     View { name: "16-bark-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "17-map", at: Vec2::new(1.0, -41.0), yaw: 0.6, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-notice-reached", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-plant", at: Vec2::new(0.6, 3.4), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
@@ -389,7 +394,7 @@ fn run(
     mut orbit: ResMut<Orbit>,
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
-    (place, stream): (Res<Place>, Res<Stream>),
+    (place, stream, mut chart, mut regions): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>),
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
@@ -460,6 +465,7 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
+            "17-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
@@ -501,17 +507,30 @@ fn run(
                 menu.focus = 9;
                 menu.fresh_clothes = arms.folded[3..].to_vec();
             }
-            "17-notice-wear" => notices.0 = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
+            "17-notice-wear" => notices.waiting = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
             "13-seed" => menu.focus = 8,
             "13-tree" => menu.focus = 9,
             "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
+            // After a walk to the north and a little to the east.
+            "17-map" | "17-round" => {
+                for i in 0..12 {
+                    chart.learn(Vec2::new((i as f32 * 0.5).sin() * 60.0, i as f32 * -45.0), 90.0);
+                    chart.learn(Vec2::new(i as f32 * 38.0, (i as f32 * 0.6).cos() * 30.0), 70.0);
+                }
+                chart.fell = Some(Vec3::new(60.0, 0.0, -90.0));
+                regions.reached.extend([IVec2::ZERO, IVec2::new(0, -1)]);
+                menu.focus = 4;
+                chart.zoom = 1;
+            }
             "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
-            "17-notice" => notices.0 = [Notice::Seed(Seed::Ember)].into(),
-            "18-notice-gear" => notices.0 = [Notice::Gear(rare)].into(),
+            "17-notice" => notices.waiting = [Notice::Seed(Seed::Ember)].into(),
+            "17-notice-reached" => notices.waiting = [Notice::Reached(sylva_worldgen::Biome::CloudSea, 2)].into(),
+            "18-notice-gear" => notices.waiting = [Notice::Gear(rare)].into(),
             _ => {}
         }
     }
     if frame == 0 {
+        settings.round = view.name == "17-round";
         settings.taught = match view.name {
             "17-notice" => 0,
             "10-rest" => 2,

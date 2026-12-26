@@ -53,11 +53,12 @@ pub enum Do {
     Seed3,
     Seed4,
     Seed5,
+    Map,
 }
 
 impl Do {
     #[rustfmt::skip]
-    pub const ALL: [(Do, &str, KeyCode); 17] = [
+    pub const ALL: [(Do, &str, KeyCode); 18] = [
         (Do::Ahead, "Walk forwards", KeyCode::KeyW), (Do::Back, "Walk backwards", KeyCode::KeyS),
         (Do::Left, "Walk left", KeyCode::KeyA), (Do::Right, "Walk right", KeyCode::KeyD),
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
@@ -66,7 +67,7 @@ impl Do {
         (Do::Reach, "Open or take", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
         (Do::Seed1, "Frost seed", KeyCode::Digit1), (Do::Seed2, "Thorn seed", KeyCode::Digit2),
         (Do::Seed3, "Bloom seed", KeyCode::Digit3), (Do::Seed4, "Ember seed", KeyCode::Digit4),
-        (Do::Seed5, "Gale seed", KeyCode::Digit5),
+        (Do::Seed5, "Gale seed", KeyCode::Digit5), (Do::Map, "Map", KeyCode::KeyM),
     ];
 
     pub fn plant(seed: Seed) -> Self {
@@ -111,6 +112,8 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Boards swing and turn over. Without it they are just there.
     pub lively: bool,
+    /// A small round map in a corner.
+    pub round: bool,
     /// How many tips were understood. See `tips.rs`.
     pub taught: usize,
     /// Only those that were changed, by the name of the key.
@@ -119,7 +122,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, taught: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, keys: Vec::new() }
     }
 }
 

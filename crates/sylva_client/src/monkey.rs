@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::GROWS, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -41,7 +41,7 @@ fn press(
     settings: Res<Settings>,
     menu: Res<Menu>,
     mut hero: Single<(&mut Body, &mut Vitals, &mut Arms, &mut Intent), With<Player>>,
-    place: Res<Place>,
+    (place, mut regions): (Res<Place>, ResMut<Regions>),
     mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
     chests: Query<&Chest>,
     mut exit: MessageWriter<AppExit>,
@@ -109,6 +109,16 @@ fn press(
         let which = (dice(96) * 14.0) as usize;
         let own = if which < 3 { Own::Worn(Spot::ALL[which]) } else if which < 6 { Own::Gear(which - 3) } else { Own::Folded(which - 6) };
         *if dice(97) < 0.2 { &mut intent.toss } else { &mut intent.hold } = Some(own);
+    }
+    // Goes back and forth between two heart-trees.
+    if tick % 900 == 700 && !vitals.is_down() {
+        let ends = [RegionId::new(0, 0), RegionId::new(0, -1)];
+        regions.reached.extend(ends);
+        let here = place.0.terrain.region(Vec2::new(body.at.x, body.at.z));
+        **body = Body::new(root);
+        (vitals.calm, vitals.arriving) = (9.0, 0.0);
+        intent.travel = ends.into_iter().find(|end| *end != here);
+        println!("monkey {seed}: leaves {here} for {:?}", intent.travel);
     }
     let mut news = 0;
     for (foe, _, mut vitals) in &mut foes {

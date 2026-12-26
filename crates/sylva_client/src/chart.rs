@@ -1,0 +1,470 @@
+//! What the player has seen of the world, and the pictures drawn from it: the map of the menu
+//! and the small round one. The land itself is never stored, only which part of it was seen.
+
+use crate::{
+    board::{Carved, What, hung, view_of},
+    effects::Chips,
+    look::HudInk,
+    menu::Menu,
+    meshing::mesh_of,
+    save,
+    settings::Settings,
+};
+use bevy::{
+    light::NotShadowCaster,
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, path::PathBuf};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions};
+use sylva_worldgen::{Assembly, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
+
+/// The chart is read in every game, and written only by those that are remembered.
+pub struct ChartPlugin {
+    pub reads: bool,
+    pub keeps: bool,
+}
+
+impl Plugin for ChartPlugin {
+    fn build(&self, app: &mut App) {
+        let file = if self.reads { save::file("map.ron") } else { None };
+        let seen = file.as_deref().map(|file| save::read::<Saved>(file).cells()).unwrap_or_default();
+        app.insert_resource(Chart { file: file.filter(|_| self.keeps), saved: seen.len(), seen, ..default() })
+            .add_systems(PostStartup, spawn)
+            .add_systems(Update, (look_around, keep, round).chain().after(SimSystems));
+    }
+}
+
+/// Side of the squares in which the land is remembered, and how far a hero sees it, in metres.
+const CELL: f32 = 24.0;
+const SIGHT: f32 = 84.0;
+/// Heart-trees this close are known, even if nobody has been there: they can be seen from afar.
+pub const TOLD: f32 = 480.0;
+
+/// Metres to a point of the board, from the closest to the widest.
+pub const ZOOMS: [f32; 5] = [0.8, 1.6, 3.2, 6.4, 12.8];
+/// Size of the map on its board, in points, and of one of its voxels.
+pub const WINDOW: Vec2 = Vec2::new(396.0, 226.0);
+const GRAIN: f32 = 2.0;
+
+#[derive(Resource)]
+pub struct Chart {
+    seen: HashSet<IVec2>,
+    /// Where the hero was last beaten, until they come back to it.
+    pub fell: Option<Vec3>,
+    pub zoom: usize,
+    /// What the picture on the board shows, and how many were drawn.
+    drawn: Option<(IVec2, usize, usize)>,
+    pub count: u32,
+    last: Option<IVec2>,
+    file: Option<PathBuf>,
+    saved: usize,
+    wait: f32,
+}
+
+impl Default for Chart {
+    fn default() -> Self {
+        Self { seen: HashSet::new(), fell: None, zoom: 2, drawn: None, count: 0, last: None, file: None, saved: 0, wait: 0.0 }
+    }
+}
+
+fn cell_of(p: Vec2) -> IVec2 {
+    (p / CELL).floor().as_ivec2()
+}
+
+impl Chart {
+    /// Learns what can be seen from here.
+    pub fn learn(&mut self, p: Vec2, sight: f32) {
+        let (middle, wide) = (cell_of(p), (sight / CELL).ceil() as i32);
+        for z in -wide..=wide {
+            for x in -wide..=wide {
+                let cell = middle + IVec2::new(x, z);
+                if ((cell.as_vec2() + 0.5) * CELL).distance(p) < sight {
+                    self.seen.insert(cell);
+                }
+            }
+        }
+    }
+
+    pub fn knows(&self, p: Vec2) -> bool {
+        self.seen.contains(&cell_of(p))
+    }
+
+    /// The edge of what is known wanders, like the edge of a stain.
+    fn shows(&self, p: Vec2) -> bool {
+        let at = (p / 5.0).floor().as_ivec2();
+        let stray = Vec2::new(hash(at.x, 71, at.y), hash(at.x, 72, at.y)) - 0.5;
+        self.knows(p + stray * 15.0)
+    }
+
+    /// Draws the map again if it is not of here any more. Says which picture is right.
+    pub fn draw(&mut self, terrain: Terrain, at: Vec2, carved: &mut Carved, meshes: &mut Assets<Mesh>) -> u32 {
+        let wanted = (at.round().as_ivec2(), self.zoom, self.seen.len());
+        if self.drawn != Some(wanted) {
+            self.drawn = Some(wanted);
+            self.count += 1;
+            let step = ZOOMS[self.zoom] * GRAIN;
+            let size = (WINDOW / GRAIN).as_ivec2();
+            let shape = picture(terrain, at, step, size, |p, _| self.shows(p));
+            carved.put(What::MAP, meshes.add(mesh_of(&shape)));
+        }
+        self.count
+    }
+}
+
+/// The middle of one voxel of a picture, as a place in the world.
+fn spot(at: Vec2, step: f32, size: IVec2, x: i32, y: i32) -> Vec2 {
+    at + (Vec2::new(x as f32, (size.y - 1 - y) as f32) - (size - 1).as_vec2() / 2.0) * step
+}
+
+const LAYERS: i32 = 6;
+
+/// The land from above, as a low relief: north is up. `shown` is asked for each voxel.
+fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, shown: impl Fn(Vec2, IVec2) -> bool + Sync) -> Assembly {
+    let rows: Vec<i32> = (0..size.y).collect();
+    let share = rows.len().div_ceil(8).max(1);
+    let one = |x: i32, y: i32| {
+        let p = spot(at, step, size, x, y);
+        shown(p, IVec2::new(x, y)).then(|| {
+            let shape = terrain.shape(p.x, p.y);
+            let height = shape.height;
+            let high = ((height + 2.0) / 7.0) as i32;
+            // Large strokes, as a painter would: the ground itself is too speckled for a map.
+            let woods = value(p.x * 0.022, p.y * 0.022, terrain.seed + 90);
+            match () {
+                _ if shape.clouds > 0.5 && height < CLOUD_LEVEL => (0, if hash(x / 5, 4, y / 2) > 0.8 { Mat::Flower } else { Mat::Cloud }),
+                _ if height < WATER_LEVEL => (0, Mat::Water),
+                // A road is thinner than a voxel of the widest maps, and still has to be found.
+                _ if shape.road < (step * 0.6).max(2.4) => (high, Mat::Earth),
+                _ if shape.bare > 0.6 => (high, Mat::Rock),
+                _ if shape.clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
+                _ if woods > 0.5 => (high, Mat::LeafMid),
+                _ => (high, Mat::MossDark),
+            }
+        })
+    };
+    let ground: Vec<Option<(i32, Mat)>> = std::thread::scope(|scope| {
+        let parts: Vec<_> = rows.chunks(share).map(|rows| scope.spawn(|| rows.iter().flat_map(|y| (0..size.x).map(|x| one(x, *y))).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|part| part.join().expect("land can always be drawn")).collect()
+    });
+    let mut model = VoxelModel::new(size.x, size.y, LAYERS);
+    for (i, ground) in ground.iter().enumerate() {
+        let Some((high, mat)) = ground else { continue };
+        let (x, y) = (i as i32 % size.x, i as i32 / size.x);
+        for z in 0..=(*high).clamp(0, LAYERS - 2) {
+            model.set(IVec3::new(x, y, z), *mat);
+        }
+    }
+    // The great peaks stand on it.
+    let reach = size.as_vec2() * step / 2.0 + RANGE;
+    let (least, most) = (((at - reach) / RANGE).floor().as_ivec2(), ((at + reach) / RANGE).ceil().as_ivec2());
+    for cell in (least.y..=most.y).flat_map(|z| (least.x..=most.x).map(move |x| IVec2::new(x, z))) {
+        let Some(peak) = terrain.peak(cell) else { continue };
+        let Some(solid) = peak.solid() else { continue };
+        let middle = (peak.at.xz() - at) / step * Vec2::new(1.0, -1.0) + (size - 1).as_vec2() / 2.0;
+        let wide = solid.radius / step;
+        for y in (middle.y - wide) as i32..=(middle.y + wide) as i32 + 1 {
+            for x in (middle.x - wide) as i32..=(middle.x + wide) as i32 + 1 {
+                let away = Vec2::new(x as f32, y as f32).distance(middle);
+                if away < wide.max(0.7) && model.get(IVec3::new(x, y, 0)) != 0 {
+                    let mat = if away < wide * 0.55 { Mat::LeafMid } else if hash(x, 5, y) > 0.5 { Mat::Rock } else { Mat::RockDark };
+                    (0..LAYERS).for_each(|z| model.set(IVec3::new(x, y, z), mat));
+                }
+            }
+        }
+    }
+    let mut out = Assembly::default();
+    out.push(Part::new(model, (size.as_vec2() / 2.0).extend(0.0), Vec3::ZERO, Quat::IDENTITY, GRAIN));
+    out
+}
+
+/// What is known of a heart-tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Known {
+    /// Seen from afar only.
+    Afar,
+    Reached,
+    Planted(Seed),
+}
+
+/// Heart-trees that the player knows of within `reach` metres, the closest first.
+pub fn trees(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, reach: f32) -> Vec<(RegionId, Vec2, Known)> {
+    let near = terrain.regions_near(at, reach).into_iter().filter_map(|id| {
+        let heart = terrain.heart(id);
+        let known = match regions.planted(id) {
+            Some(seed) => Known::Planted(seed),
+            None if regions.reached.contains(&id) => Known::Reached,
+            None if heart.distance(at) < TOLD || chart.knows(heart) => Known::Afar,
+            None => return None,
+        };
+        Some((id, heart, known))
+    });
+    near.collect()
+}
+
+/// Small drawings for the map and the compass, dark around so that they show on any land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sign {
+    /// A heart-tree nobody has reached, and one that was.
+    Afar,
+    Tree,
+    Friend,
+    Fell,
+    /// The hero, seen from above, and how many eighths of a turn they made to the left.
+    Hero(u8),
+}
+
+const TREE: [&str; 9] = ["..###..", ".#####.", "#######", ".#####.", "...o...", "..o.o..", "..o.o..", ".oo.oo.", "......."];
+const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
+const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
+const HEROES: [[&str; 9]; 2] = [
+    ["....#....", "...###...", "...###...", "..#####..", "..#####..", ".#######.", ".###.###.", "##.....##", "........."],
+    ["#######..", "######...", "#####....", "######...", "#######..", "##.####..", "#...##...", ".........", "........."],
+];
+
+pub fn drawn(sign: Sign) -> Assembly {
+    let (rows, mats, turns): (&[&str], [Mat; 2], u8) = match sign {
+        Sign::Afar => (&TREE, [Mat::Flower, Mat::RockDark], 0),
+        Sign::Tree => (&TREE, [Mat::LeafLight, Mat::Bark], 0),
+        Sign::Friend => (&FRIEND, [Mat::ClothLight, Mat::Cloth], 0),
+        Sign::Fell => (&FELL, [Mat::CinnabarDark, Mat::CinnabarDark], 0),
+        Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
+    };
+    let (wide, high) = (rows[0].len() as i32, rows.len() as i32);
+    let at = |x: i32, y: i32| rows.get((high - 1 - y) as usize).filter(|_| y >= 0 && y < high).and_then(|row| row.as_bytes().get(x as usize)).map_or(b'.', |dot| *dot);
+    let model = VoxelModel::from_fn(IVec3::new(wide + 2, high + 2, 2), |p| {
+        let (x, y) = (p.x - 1, p.y - 1);
+        match at(x, y) {
+            b'#' => Some(mats[0]),
+            b'o' => Some(mats[1]),
+            _ => (p.z == 0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(i, j)| at(x + i, y + j) != b'.')).then_some(Mat::Ink),
+        }
+    });
+    let mut out = Assembly::default();
+    let turn = Quat::from_rotation_z(turns as f32 * std::f32::consts::FRAC_PI_2);
+    out.push(Part::new(model, Vec3::new(wide as f32 / 2.0 + 1.0, high as f32 / 2.0 + 1.0, 0.0), Vec3::ZERO, turn, 1.0));
+    out
+}
+
+/// The arrow that looks the way of a heading in radians.
+pub fn facing(yaw: f32) -> Sign {
+    Sign::Hero((yaw / std::f32::consts::FRAC_PI_4).round().rem_euclid(8.0) as u8)
+}
+
+fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)>) {
+    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let here = cell_of(body.at.xz());
+    if chart.last != Some(here) {
+        chart.last = Some(here);
+        // Further from above.
+        let sight = SIGHT + (body.at.y * 1.2).clamp(0.0, 40.0);
+        chart.learn(body.at.xz(), sight);
+    }
+    if vitals.is_down() {
+        if vitals.down < 0.2 {
+            chart.fell = Some(body.at);
+        }
+    } else if chart.fell.is_some_and(|fell| fell.distance(body.at) < 5.0) {
+        chart.fell = None;
+    }
+}
+
+/// Runs of squares, row by row: a long journey stays a small file.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Saved {
+    rows: Vec<(i32, Vec<(i32, i32)>)>,
+}
+
+impl Saved {
+    fn of(seen: &HashSet<IVec2>) -> Self {
+        let mut cells: Vec<(i32, i32)> = seen.iter().map(|cell| (cell.y, cell.x)).collect();
+        cells.sort_unstable();
+        let mut rows: Vec<(i32, Vec<(i32, i32)>)> = Vec::new();
+        for (z, x) in cells {
+            if rows.last().is_none_or(|(row, _)| *row != z) {
+                rows.push((z, Vec::new()));
+            }
+            let runs = &mut rows.last_mut().unwrap().1;
+            match runs.last_mut() {
+                Some((from, long)) if *from + *long == x => *long += 1,
+                _ => runs.push((x, 1)),
+            }
+        }
+        Self { rows }
+    }
+
+    fn cells(self) -> HashSet<IVec2> {
+        // A broken file must not fill the memory.
+        self.rows.into_iter().flat_map(|(z, runs)| runs.into_iter().flat_map(move |(from, long)| (0..long.min(4096)).map(move |i| IVec2::new(from.saturating_add(i), z)))).take(4_000_000).collect()
+    }
+}
+
+/// Not at every step: every few seconds, and when a menu opens.
+fn keep(mut chart: ResMut<Chart>, time: Res<Time<Real>>, menu: Res<Menu>) {
+    chart.wait += time.delta_secs();
+    if chart.saved == chart.seen.len() || chart.file.is_none() || (chart.wait < 8.0 && !menu.is_open()) {
+        return;
+    }
+    (chart.saved, chart.wait) = (chart.seen.len(), 0.0);
+    if let Some(file) = &chart.file
+        && let Err(error) = save::write(file, &Saved::of(&chart.seen))
+    {
+        warn!("could not save to {}: {error}", file.display());
+    }
+}
+
+/// Voxels across the small round map, and the metres each one covers.
+const ACROSS: i32 = 37;
+const STEP: f32 = 4.5;
+const ROUND: f32 = ACROSS as f32 * GRAIN;
+
+/// The small round map, and where the land under it was drawn from.
+#[derive(Component, Default)]
+struct Round {
+    shown: f32,
+    from: Option<Vec2>,
+    coming: Option<(Task<Mesh>, Vec2)>,
+}
+
+#[derive(Component)]
+struct Land;
+
+#[derive(Component)]
+struct Pin(Option<Sign>);
+
+fn rim() -> Assembly {
+    let wide = ACROSS + 6;
+    let model = VoxelModel::from_fn(IVec3::new(wide, wide, 3), |p| {
+        let from = Vec2::new(p.x as f32, p.y as f32) - (wide - 1) as f32 / 2.0;
+        let r = from.length();
+        let edge = ACROSS as f32 / 2.0;
+        match () {
+            _ if r < edge => (p.z == 0).then_some(Mat::Path),
+            _ if r < edge + 2.4 => Some(match hash(p.x / 3, 6, p.y / 3) {
+                v if v > 0.86 => Mat::MossDark,
+                v if v > 0.5 => Mat::Bark,
+                _ => Mat::BarkDark,
+            }),
+            _ => None,
+        }
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, Vec3::new(wide as f32 / 2.0, wide as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, GRAIN));
+    out
+}
+
+fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Res<HudInk>, mut meshes: ResMut<Assets<Mesh>>, chips: Res<Chips>) {
+    let drawn = |mesh: Mesh3d| (mesh, MeshMaterial3d(ink.0.clone()), NotShadowCaster);
+    let rim = Mesh3d(meshes.add(mesh_of(&rim())));
+    commands.spawn((Round::default(), Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|map| {
+        map.spawn((drawn(rim), Transform::default()));
+        map.spawn((Land, drawn(chips.of(Mat::Path)), Transform::from_xyz(0.0, 0.0, 1.0).with_scale(Vec3::ZERO)));
+        for _ in 0..8 {
+            map.spawn((Pin(None), drawn(chips.of(Mat::Path)), Transform::from_scale(Vec3::ZERO)));
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn round(
+    time: Res<Time<Real>>,
+    settings: Res<Settings>,
+    menu: Res<Menu>,
+    (place, regions, chart): (Res<Place>, Res<Regions>, Res<Chart>),
+    heroes: Query<(&Player, &Body)>,
+    projection: Single<&Projection, With<Camera3d>>,
+    mut map: Single<(&mut Round, &mut Transform)>,
+    mut land: Single<(&mut Mesh3d, &mut Transform), (With<Land>, Without<Round>)>,
+    mut pins: Query<(&mut Pin, &mut Mesh3d, &mut Transform), (Without<Land>, Without<Round>)>,
+    mut carved: ResMut<Carved>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let (map, drawn) = &mut *map;
+    let on = settings.round && !menu.is_open();
+    map.shown = (map.shown + time.delta_secs() * if on { 7.0 } else { -9.0 }).clamp(0.0, 1.0);
+    if map.shown == 0.0 {
+        drawn.scale = Vec3::ZERO;
+        return;
+    }
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let at = body.at.xz();
+    let view = view_of(&projection);
+    // From the top right corner, whatever the shape of the window.
+    let corner = Vec2::new(180.0 * view.x / view.y - ROUND / 2.0 - 14.0, 180.0 - ROUND / 2.0 - 14.0);
+    **drawn = hung(view, corner, 1.0);
+    drawn.scale *= Vec3::new(1.0, 1.0, 0.4) * map.shown;
+
+    // Drawn on another thread, before the hero has walked far on the old one.
+    if let Some((task, from)) = &mut map.coming {
+        if let Some(mesh) = block_on(poll_once(task)) {
+            let from = *from;
+            meshes.remove(land.0.0.id());
+            land.0.0 = meshes.add(mesh);
+            (map.from, map.coming) = (Some(from), None);
+        }
+    } else if map.from.is_none_or(|from| from.distance(at) > STEP) {
+        let (terrain, seen) = (place.0.terrain, Chart { seen: near(&chart.seen, at), ..default() });
+        let task = AsyncComputeTaskPool::get().spawn(async move {
+            let edge = ACROSS as f32 / 2.0;
+            let inside = |q: IVec2| (q.as_vec2() - (ACROSS - 1) as f32 / 2.0).length() < edge;
+            mesh_of(&picture(terrain, at, STEP, IVec2::splat(ACROSS), |p, q| inside(q) && seen.shows(p)))
+        });
+        map.coming = Some((task, at));
+    }
+    let to_map = |p: Vec2| (p - at) * Vec2::new(1.0, -1.0) / STEP * GRAIN;
+    land.1.scale = if map.from.is_some() { Vec3::ONE } else { Vec3::ZERO };
+    // It slides by less than a voxel, which the rim hides.
+    land.1.translation = to_map(map.from.unwrap_or(at)).extend(2.0);
+
+    let mut signs = vec![(facing(body.yaw), Vec2::ZERO)];
+    let friends = heroes.iter().filter(|(player, _)| **player != Player(0)).map(|(_, friend)| (Sign::Friend, to_map(friend.at.xz())));
+    signs.extend(friends);
+    signs.extend(chart.fell.map(|fell| (Sign::Fell, to_map(fell.xz()))));
+    signs.extend(trees(&place.0.terrain, &regions, &chart, at, STEP * ACROSS as f32).into_iter().map(|(_, heart, known)| (if known == Known::Afar { Sign::Afar } else { Sign::Tree }, to_map(heart))));
+    let mut signs = signs.into_iter();
+    for (mut pin, mut mesh, mut shown) in &mut pins {
+        let Some((sign, at)) = signs.next() else {
+            shown.scale = Vec3::ZERO;
+            continue;
+        };
+        if pin.0 != Some(sign) {
+            pin.0 = Some(sign);
+            mesh.0 = carved.cut(format!("sign {sign:?}"), &mut meshes, || self::drawn(sign));
+        }
+        // What is further waits at the rim.
+        let at = at.clamp_length_max(ROUND / 2.0 - 1.0);
+        *shown = Transform::from_translation(at.extend(if matches!(sign, Sign::Hero(_)) { 18.0 } else { 15.0 })).with_scale(Vec3::splat(if matches!(sign, Sign::Hero(_)) { 0.9 } else { 1.0 }));
+    }
+}
+
+/// Only what the small map can show, so that little is copied.
+fn near(seen: &HashSet<IVec2>, at: Vec2) -> HashSet<IVec2> {
+    let (middle, wide) = (cell_of(at), (STEP * ACROSS as f32 / 2.0 / CELL).ceil() as i32 + 1);
+    (-wide..=wide).flat_map(|z| (-wide..=wide).map(move |x| middle + IVec2::new(x, z))).filter(|cell| seen.contains(cell)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chart_is_remembered() {
+        let mut chart = Chart::default();
+        chart.learn(Vec2::new(100.0, -300.0), SIGHT);
+        chart.learn(Vec2::new(-900.0, 40.0), SIGHT);
+        assert!(chart.knows(Vec2::new(150.0, -300.0)) && !chart.knows(Vec2::new(300.0, -300.0)));
+        let text = ron::to_string(&Saved::of(&chart.seen)).unwrap();
+        assert_eq!(ron::from_str::<Saved>(&text).unwrap().cells(), chart.seen);
+    }
+
+    #[test]
+    fn north_is_up() {
+        let (at, size) = (Vec2::new(10.0, 20.0), IVec2::new(5, 5));
+        assert_eq!(spot(at, 2.0, size, 2, 2), at);
+        // North is -z, east is +x.
+        assert_eq!(spot(at, 2.0, size, 4, 4), at + Vec2::new(4.0, -4.0));
+        assert_eq!((facing(0.0), facing(-0.1), facing(std::f32::consts::FRAC_PI_2)), (Sign::Hero(0), Sign::Hero(0), Sign::Hero(2)));
+    }
+}

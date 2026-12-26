@@ -4,9 +4,11 @@ mod boulder;
 mod camera;
 mod capture;
 mod cast;
+mod chart;
 mod chest;
 mod cloth;
 mod clothes;
+mod compass;
 mod effects;
 mod gifts;
 mod grown;
@@ -94,6 +96,7 @@ fn main() {
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
+        (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
     ));

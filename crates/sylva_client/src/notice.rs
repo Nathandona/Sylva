@@ -1,6 +1,7 @@
 //! A small board that says what was just picked up, and what it is good for.
 
 use crate::{
+    chart::Sign,
     board::{Carved, Fade, Sheet, What, hang, hung, view_of},
     effects::Chips,
     letters,
@@ -17,8 +18,9 @@ use sylva_sim::{
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::{Planted, Regions},
     wear::Piece,
+    wild::Reached,
 };
-use sylva_worldgen::Mat;
+use sylva_worldgen::{Biome, Mat};
 
 pub struct NoticePlugin;
 
@@ -38,10 +40,16 @@ pub enum Notice {
     /// What the region was just planted with.
     Grown(Seed),
     Full,
+    /// Came to a heart-tree for the first time, and how far from the start it is.
+    Reached(Biome, u32),
 }
 
 #[derive(Resource, Default)]
-pub struct Notices(pub VecDeque<Notice>);
+pub struct Notices {
+    pub waiting: VecDeque<Notice>,
+    /// One hangs at the top of the view.
+    pub up: bool,
+}
 
 #[derive(Component, Default)]
 struct Hung {
@@ -66,7 +74,7 @@ fn listen(
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>),
     (keys, settings, place, regions): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Regions>),
-    (mut planted, mut grown, time): (MessageReader<Planted>, Local<Option<(Seed, f32)>>, Res<Time>),
+    (mut planted, mut reached, mut grown, time): (MessageReader<Planted>, MessageReader<Reached>, Local<Option<(Seed, f32)>>, Res<Time>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
@@ -75,7 +83,7 @@ fn listen(
         if !picked.new || players.get(picked.by) != Ok(&Player(0)) {
             continue;
         }
-        notices.0.push_back(match picked.gift {
+        notices.waiting.push_back(match picked.gift {
             Gift::Seed(seed) => Notice::Seed(seed),
             Gift::Gear(gear) => {
                 menu.fresh.push(gear);
@@ -89,6 +97,12 @@ fn listen(
             Gift::HeartSeed => Notice::HeartSeed,
         });
     }
+    for reached in reached.read() {
+        if players.get(reached.by) == Ok(&Player(0)) {
+            let land = place.0.terrain;
+            notices.waiting.push_back(Notice::Reached(land.biome(reached.region), land.far(reached.region)));
+        }
+    }
     if let Some(planted) = planted.read().last() {
         *grown = Some((planted.seed, 0.0));
     }
@@ -96,19 +110,19 @@ fn listen(
     if let Some((seed, age)) = &mut *grown {
         *age += time.delta_secs();
         if *age > AFTER {
-            notices.0.push_back(Notice::Grown(*seed));
+            notices.waiting.push_back(Notice::Grown(*seed));
             *grown = None;
         }
     }
     // Reached for something there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.0.contains(&Notice::Full) {
+    if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.waiting.contains(&Notice::Full) {
         return;
     }
     if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter())
         && fallen.get(gift).is_ok_and(|(_, fallen)| !fallen.gift.fits(arms))
     {
-        notices.0.push_back(Notice::Full);
+        notices.waiting.push_back(Notice::Full);
     }
 }
 
@@ -157,6 +171,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             let name = words::seed(seed);
             (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), String::new())
         }
+        Notice::Reached(biome, far) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Tree, 4.0));
+            let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
+            (words::biome(biome).into(), format!("You wake here after a fall, and can travel here.{foes}"), format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+        }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
             ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
@@ -196,7 +215,7 @@ fn show(
         board.age += dt;
     }
     // Others are waiting: each one stays long enough to be read.
-    let lasts = if notices.0.is_empty() { LASTS } else { 4.5 };
+    let lasts = if notices.waiting.is_empty() { LASTS } else { 4.5 };
     let up = board.now.is_some() && board.age < lasts && !menu.is_open();
     board.fade.go(up, settings.lively, dt);
     board.fade.paint(&board.ink, &mut huds);
@@ -204,11 +223,12 @@ fn show(
         if board.now.take().is_some() {
             commands.entity(*root).despawn_related::<Children>();
         }
-        if let Some(notice) = notices.0.pop_front() {
+        if let Some(notice) = notices.waiting.pop_front() {
             hang(&mut commands, *root, &sheet(notice, arms, &settings, &labels), None, &mut carved, &mut meshes, &chips, &board.ink);
             (board.now, board.age) = (Some(notice), 0.0);
         }
     }
+    notices.up = board.now.is_some();
     let y = 180.0 - TALL / 2.0 - 10.0;
     **drawn = hung(view_of(&projection), Vec2::new(0.0, y), WIDE + 20.0);
     drawn.scale *= board.fade.size();
@@ -225,7 +245,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full];
+        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full, Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
