@@ -20,6 +20,7 @@ mod finale;
 mod gardenerfolk;
 mod finds;
 mod firsttree;
+mod flash;
 mod flask;
 mod gifts;
 mod grown;
@@ -93,7 +94,7 @@ fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
     let mut args = std::env::args().skip(1);
-    let (mut motion, mut monkey, mut tried, mut walks) = (false, None, None, false);
+    let (mut motion, mut monkey, mut tried, mut walks, mut flashes) = (false, None, None, false, false);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
@@ -102,6 +103,7 @@ fn main() {
         Some("--monkey") => {
             let which = args.next();
             walks = which.as_deref() == Some("title");
+            flashes = which.as_deref() == Some("flash");
             monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
             Some(PathBuf::new())
         }
@@ -110,7 +112,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash]]");
             std::process::exit(2);
         }
         None => None,
@@ -198,6 +200,8 @@ fn main() {
     if let Some(folder) = folder {
         if walks {
             title::walk::install(&mut app, root.expect("checked above"));
+        } else if flashes {
+            flash::install(&mut app);
         } else if let Some(seed) = monkey {
             monkey::install(&mut app, seed);
         } else if motion {

@@ -12,6 +12,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Title screen without a window: `cargo run -- --capture captures title title-journeys title-new` (also `title-clouds`, `title-canyon`, and `night title`)
 - Look at the end of the game without a window: `cargo run -- --capture captures ending` (the First Tree from afar, the way in, the chambers, the phases of the Gardener, the ending; add names to draw only those)
 - Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game at another hour, odd ones in the rain, from 100 on in the sea of clouds from 200 on in the red canyon and from 400 on in the arena of the Gardener)
+- Look for flashes without a window: `cargo run -- --monkey flash` (runs along a road and compares each picture with the one before and after; it must end with "nothing flashes". `SYLVA_FLASH=<folder>` keeps the pictures of those it finds)
 - Check the title screen and the journeys without a window: `XDG_DATA_HOME=<folder> cargo run -- --monkey title` (continue, leave, begin, erase, with real files: `<folder>/sylva/` must hold a copy of a save, never the real one. It must end with "still standing")
 - Hear the sound without speakers: `SYLVA_WAV=/some/folder cargo test -p sylva_client write_wavs -- --ignored` (every sound, a few scenes, a minute of each music). `--monkey` prints what mixing cost, `--capture` and `--motion` are silent
 - Tests: `cargo test --workspace`
@@ -36,6 +37,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Everything else that has a mesh is hidden beyond 120 to 240 m (`hide_far` in `stream.rs`), unless it carries `Landmark`.
 - The fragment shader runs four times for each pixel of the screen, because the forest hides itself: test distances before doing anything dear there. Asking every lamp at every pixel cost 5.6 ms a frame.
 - Never change the shared `InkMaterial` every frame: it is sent again for every object (7 ms a frame). Lights that move, the hour and the rain go through `flashes` in `look.rs`.
+- What takes the place of something on the screen is spawned before `TransformSystems::Propagate` and `AssetEventSystems` of the same frame, or there is a hole for one frame (`follow` in `stream.rs`).
 - Never swap an entity from one type of material to another: spawn a new one instead. It crashed the renderer when the hero died.
 - Bevy is pinned. Upgrade only between milestones.
 - Sylva is GPL-3.0-or-later. Learn from Veloren, but do not copy its code or assets: Sylva stays its own game.
