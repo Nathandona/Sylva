@@ -35,7 +35,7 @@ use sylva_sim::{
     fight::{Fighter, Side, Struck, Vitals},
     finds::{Lantern, Solved},
     foe::Foe,
-    gardener::{Hex, HexKind},
+    gardener::{Gardener, Hex, HexKind, Stroke, Work},
     hours::Clock,
     loot::{Chest, Picked},
     magic::{Blast, Burst, Fizzled},
@@ -87,7 +87,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, threats, ground, garden, feet, places, boards, titles, stakes, ambience, crossing));
+            .add_systems(Update, (blows, finds, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -553,7 +553,6 @@ fn threats(
         }
         if lands && !landed && before.is_some() {
             match blow.shape {
-                _ if matches!(attack, Attack::Snip | Attack::Sweep | Attack::Cleave) => ears.at(Snd::Shears, body.at, 0.95, if attack == Attack::Cleave { 0.75 } else { 1.0 }, 2),
                 _ if attack == Attack::Burrow => ears.at(Snd::Slam, body.at, 0.6, 1.1, 2),
                 _ if attack == Attack::Tumble => ears.at(Snd::Roll, body.at, 0.9, 0.6, 2),
                 _ if matches!(attack, Attack::Pincer | Attack::Snap) => ears.at(Snd::Clack, body.at, 0.85, 1.0, 2),
@@ -575,6 +574,118 @@ fn threats(
             ears.at(Snd::Fuse, blast.at, 0.7, 1.0, 2);
         }
     }
+}
+
+/// What is remembered of the Gardener from one frame to the next.
+#[derive(Default)]
+struct Colossus {
+    /// Whether each stroke still warns.
+    strokes: HashMap<Entity, bool>,
+    awake: f32,
+    phase: usize,
+    fallen: bool,
+    down: f32,
+    step: f32,
+}
+
+/// The colossus itself: waking, each stroke told and landing, its roots on the gravel, its mask
+/// cracking and falling.
+fn colossus(
+    mut ears: Ears,
+    time: Res<Time>,
+    keepers: Query<(&Body, &Gardener, &Vitals)>,
+    strokes: Query<(Entity, &Stroke)>,
+    mut was: Local<Colossus>,
+) {
+    let dt = time.delta_secs();
+    let Some((body, keeper, vitals)) = keepers.iter().next() else {
+        *was = Colossus::default();
+        return;
+    };
+    let head = body.at + Vec3::Y * 5.0;
+    let passed = |before: f32, now: f32, at: f32| before < at && now >= at;
+    if vitals.is_down() {
+        // It stops, its mask falls, then its pads flower one by one.
+        let before = was.down;
+        was.down += dt;
+        if before == 0.0 {
+            ears.at(Snd::Groan, head, 1.0, 0.55, 3);
+        }
+        if passed(before, was.down, 1.55) {
+            ears.at(Snd::Crack, head, 1.0, 0.7, 3);
+            ears.at(Snd::Scree, body.at, 0.8, 0.8, 2);
+        }
+        for i in 0..7 {
+            if passed(before, was.down, 2.5 + i as f32 * 0.45) {
+                ears.at(Snd::Bloom, head, 0.8, 0.8 + i as f32 * 0.09, 2);
+            }
+        }
+        return;
+    }
+    was.down = 0.0;
+    // Coming awake: the roots close, then its lamp, then it straightens.
+    let before = was.awake;
+    was.awake = keeper.awake;
+    if before == 0.0 && keeper.waking() {
+        ears.at(Snd::RootsRise, body.at, 1.0, 0.6, 3);
+    }
+    if passed(before, keeper.awake, 1.2) && keeper.waking() {
+        ears.at(Snd::Arrive, head, 0.8, 0.6, 3);
+    }
+    if passed(before, keeper.awake, 2.2) && keeper.waking() {
+        ears.at(Snd::Groan, head, 1.0, 0.7, 3);
+    }
+    if keeper.phase > was.phase {
+        ears.at(Snd::Crack, head, 1.0, if keeper.phase == 2 { 0.75 } else { 1.0 }, 3);
+        ears.at(Snd::Groan, head, 1.0, 0.6, 3);
+    }
+    was.phase = keeper.phase;
+    if keeper.fallen && !was.fallen {
+        // The great moment: heard over everything.
+        ears.here(Snd::Crack, 0.8, 0.85, 3);
+        ears.at(Snd::Slam, body.at, 1.0, 0.6, 3);
+        ears.at(Snd::Scree, body.at, 1.0, 0.7, 3);
+    }
+    was.fallen = keeper.fallen;
+    // Its roots on the gravel.
+    let pace = body.velocity.xz().length();
+    was.step -= dt * pace;
+    if pace > 0.4 && was.step <= 0.0 {
+        was.step = 1.1;
+        ears.at(Snd::Scree, body.at, 0.28, 0.75, 1);
+    }
+    for (which, stroke) in &strokes {
+        let warning = stroke.warning();
+        let before = was.strokes.insert(which, warning);
+        let at = if matches!(stroke.work, Work::Stab | Work::Snap) { stroke.at } else { body.at };
+        match (before, warning) {
+            (None, true) => match stroke.work {
+                // What has a sign over its head sounds like every other of that sign.
+                Work::Shear | Work::Stamp => signal(&mut ears, Snd::Sweep, at, 0.8, 0.9),
+                Work::Stab => signal(&mut ears, Snd::Delayed, at, 0.75, 0.85),
+                Work::Lamp => signal(&mut ears, Snd::Ring, at, 0.8, 0.85),
+                Work::Snap => signal(&mut ears, Snd::Combo, at, 0.7, 0.85),
+                Work::Flare => ears.at(Snd::Rumble, at, 0.9, 1.2, 3),
+                Work::Rake | Work::Grab => ears.at(Snd::Groan, head, 1.0, 1.25, 3),
+                Work::Topiary => ears.at(Snd::Shears, head, 0.8, 1.25, 3),
+            },
+            (Some(true), false) => {
+                let (snd, rate) = match stroke.work {
+                    Work::Shear | Work::Snap | Work::Grab => (Snd::Shears, 0.8),
+                    Work::Stab | Work::Stamp => (Snd::Slam, 0.7),
+                    Work::Flare | Work::Topiary => (Snd::Rumble, 1.3),
+                    Work::Rake => (Snd::Scree, 1.1),
+                    Work::Lamp => (Snd::Ember, 0.6),
+                };
+                ears.at(snd, at, 1.0, rate, 3);
+                if !matches!(stroke.work, Work::Rake | Work::Lamp) {
+                    ears.at(Snd::Scree, at, 0.8, 0.85, 2);
+                }
+            }
+            _ => {}
+        }
+    }
+    was.strokes.retain(|which, _| strokes.contains(*which));
 }
 
 /// The spells of the Gardener: the ground that is marked, then what comes out of it. Several come
@@ -938,6 +1049,7 @@ fn ambience(
     (mut wait, mut fighting): (Local<f32>, Local<f32>),
     title: Option<Res<AtTitle>>,
     (remnants, walls, tides): (Res<Remnants>, Query<&Spoke>, Query<&Tide>),
+    keepers: Query<(&Gardener, &Vitals)>,
 ) {
     let dt = time.delta_secs();
     let at = ears.listener.at;
@@ -999,7 +1111,8 @@ fn ambience(
     }
     let fight = alive && *fighting > 0.0;
     let guardian = fight && near(28.0).any(|(foe, ..)| matches!(foe.0, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener));
-    ears.out.tell(Cmd::Music { mode: mode_of(biome), fight, guardian, title });
+    let boss = keepers.iter().find(|(_, vitals)| !vitals.is_down() && alive && !title).map(|(keeper, _)| if keeper.waking() { 0 } else { keeper.phase as u8 + 1 });
+    ears.out.tell(Cmd::Music { mode: mode_of(biome), fight, guardian, boss, title });
 }
 
 #[cfg(test)]

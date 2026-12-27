@@ -17,7 +17,10 @@ mod effects;
 mod endtry;
 mod fauna;
 mod finale;
+mod bossbar;
+mod garden;
 mod gardenerfolk;
+mod gardenermarks;
 mod finds;
 mod firsttree;
 mod flash;
@@ -175,7 +178,7 @@ fn main() {
         settings::SettingsPlugin { remembered: folder.is_none() },
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
         (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
-        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, glider::GliderPlugin),
+        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
     ));
     // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.
     if folder.is_none() || monkey.is_some() {

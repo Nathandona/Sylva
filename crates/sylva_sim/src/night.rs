@@ -41,6 +41,10 @@ pub struct Beaten(HashSet<(RegionId, u32)>);
 /// Where the strider of a region prowls on a night. The same for everyone in a world.
 pub fn haunt(world: &World, region: RegionId, night: u32) -> Option<Vec3> {
     let land = world.terrain;
+    // Nothing prowls the garden of the First Tree.
+    if region == land.first_tree() {
+        return None;
+    }
     let heart = land.heart(region);
     let roll = |i: i32, what: i32| hash(region.x * 613 + i, land.seed.wrapping_add(8800 + what + night as i32 * 17), region.y * 331);
     (0..200).find_map(|i| {

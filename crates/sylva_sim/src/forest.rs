@@ -31,8 +31,8 @@ pub enum Tell {
 pub fn tell(attack: Attack) -> Option<Tell> {
     use Attack::*;
     match attack {
-        Reap | Bristle | Stomp | Wingsweep | Lash | Swat | Sweep => Some(Tell::Sweep),
-        Fell | Maul | Trample | Crush | Sting | Cleave => Some(Tell::Delayed),
+        Reap | Bristle | Stomp | Wingsweep | Lash | Swat => Some(Tell::Sweep),
+        Fell | Maul | Trample | Crush | Sting => Some(Tell::Delayed),
         Twin | Respit | Peck | Redart | Rake | Backswing => Some(Tell::Combo),
         Toll | Halo => Some(Tell::Ring),
         _ => None,

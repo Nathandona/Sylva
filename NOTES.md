@@ -142,7 +142,7 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
 - [x] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
   - Built: massifs 56 to 82 m where four regions meet (cliffs of up to about 14 m with ledges, faces never above 21 m), 5 to 9 islands in one or two chains above each cloud region with an arch, one more chest a region (crown or highest island), 3 to 6 drafts a region. Rock overhead stops whoever rises (`raised` in `movement.rs`). To playtest: the climbs and the glides between islands
-- [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
+- [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
 - [ ] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play
@@ -150,6 +150,8 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 ### 10c. The order from here (2026-12-27)
 Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
 1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
+   - Each new journey starts somewhere else, by its seed (asked by Nathan): always a calm place, the same for every player of that world. A death still brings back to a heart-tree
+   - The chest and the root for tests leave the start, and the stalker and the elder are no longer 40 m from it
 2. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 3. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
 4. [ ] Step 11, then step 14
@@ -178,6 +180,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
 - [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
 - [x] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The last fight rebuilt** (2026-12-27): a colossus of pruned wood in a sunk stone garden between the roots, reached by an avenue of clipped trees. Nine blows, each with one answer, the mask brought down by a broken balance, its name and a wide bar, three layers of music, and a death that leaves a living tree
 - [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 
