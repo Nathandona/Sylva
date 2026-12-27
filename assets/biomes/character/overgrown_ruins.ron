@@ -1,0 +1,24 @@
+// Overgrown ruins: an afternoon that is warm on old stone, violet in its shadows.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ffe7bc"),
+    shadow_ink: Some("#aab2dc"),
+    far_ink: Some("#9ca6bc"),
+    mist: Some("#f3e0be"),
+    sky_top: Some("#7a98b6"),
+    sky_low: Some("#f8dfba"),
+    far_tint: Some((30.0, 200.0)),
+    mist_fade: Some((110.0, 900.0)),
+    palette: {
+        "moss": "#b6bd74",
+        "moss_dark": "#85a674",
+        "path": "#dbc6a0",
+        "rock": "#ddd3b8",
+        "rock_dark": "#a9a6ae",
+        "leaf_light": "#c9cb74",
+        "leaf_mid": "#7ea661",
+        "leaf_dark": "#4d8074",
+        "grass": "#c6c470",
+    },
+)

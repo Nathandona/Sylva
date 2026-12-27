@@ -1,7 +1,10 @@
 //! Everything that grows or stands in the wild. Each square of land finds its own plants from the
 //! seed alone, so neighbours agree without asking each other.
 
+use crate::character::Character;
+use crate::landmark::CLEAR;
 use crate::noise::{Rng, fbm, hash, smoothstep};
+use crate::groves;
 use crate::props;
 use crate::site::{GROVE, LAWN};
 use crate::terrain::{CENTRE, CLOUD_LEVEL, SPREAD, Shape, Terrain, WATER_LEVEL};
@@ -48,6 +51,32 @@ pub enum Kind {
     Ribbons,
     Cloudbloom,
     Fall,
+    /// Of the regions with a character (see `groves.rs`): a patch of tall bamboo and a stone
+    /// lantern, willows and what floats on water, a colossus and roots over the road, a dead tree,
+    /// giant mushrooms and planks, walls, columns and round gates of ruins.
+    Culms,
+    Lantern,
+    Willow,
+    Reeds,
+    Pads,
+    Stepping,
+    Colossus,
+    RootArch,
+    DeadTree,
+    Toadstool,
+    Planks,
+    Wall,
+    Column,
+    Gate,
+    /// Above the clouds: needles and arches of rock, the roofs of a drowned temple, white flowers.
+    Needle,
+    SkyArch,
+    Roof,
+    Drift,
+    /// Of the canyon: stones cut by the wind, pillars and palms.
+    Ventifact,
+    Spire,
+    Palm,
 }
 
 impl Kind {
@@ -78,6 +107,17 @@ impl Kind {
             Kind::Ribbons => 4,
             Kind::Cloudbloom => 6,
             Kind::Fall => 2,
+            Kind::Culms => 4,
+            Kind::Lantern => 1,
+            Kind::Willow | Kind::DeadTree => 4,
+            Kind::Reeds | Kind::Pads | Kind::Drift => 4,
+            Kind::Stepping | Kind::Planks => 2,
+            Kind::Colossus | Kind::RootArch => 3,
+            Kind::Toadstool | Kind::Roof | Kind::SkyArch => 3,
+            Kind::Wall | Kind::Column => 4,
+            Kind::Gate => 2,
+            Kind::Needle | Kind::Spire | Kind::Palm => 4,
+            Kind::Ventifact => 4,
         }
     }
 }
@@ -113,6 +153,23 @@ impl Placement {
             Kind::Butte => props::BUTTE,
             // One leg here, the other in `other_solid`.
             Kind::Arch => return Some(Solid::round(self.leg(-1.0), props::LEG * self.scale)),
+            Kind::Willow => 0.55,
+            Kind::Colossus => 2.9,
+            Kind::DeadTree => 0.42,
+            Kind::Lantern => 0.3,
+            Kind::Toadstool => 0.35,
+            Kind::Culms => 1.9,
+            Kind::Column => 0.62,
+            Kind::Needle => 1.3,
+            Kind::Spire => 1.5,
+            Kind::Palm => 0.35,
+            Kind::Ventifact => 0.9,
+            // A wall is long: three rounds in a row (see `other_solids`).
+            Kind::Wall => 0.6,
+            Kind::Gate | Kind::RootArch | Kind::SkyArch => {
+                let (span, foot) = self.legs();
+                return Some(Solid::round(self.leg_at(-span), foot * self.scale));
+            }
             Kind::Peak => return Some(props::pillar(self.seed()).foot(at, self.yaw, self.scale)),
             _ => return None,
         };
@@ -124,9 +181,36 @@ impl Placement {
         vec2(self.at.x, self.at.z) + vec2(self.yaw.cos(), -self.yaw.sin()) * props::SPAN * self.scale * side
     }
 
+    /// Half the span and the width of the legs of what stands across a road.
+    fn legs(&self) -> (f32, f32) {
+        match self.kind {
+            Kind::Gate => (groves::GATE_SPAN, groves::GATE_FOOT),
+            Kind::RootArch => (groves::ROOT_SPAN, groves::ROOT_FOOT),
+            _ => (groves::SKY_SPAN, groves::SKY_FOOT),
+        }
+    }
+
+    /// So many metres to one side.
+    fn leg_at(&self, side: f32) -> Vec2 {
+        vec2(self.at.x, self.at.z) + vec2(self.yaw.cos(), -self.yaw.sin()) * side * self.scale
+    }
+
     /// The second solid part of what has two.
     pub fn other_solid(&self) -> Option<Solid> {
-        (self.kind == Kind::Arch).then(|| Solid::round(self.leg(1.0), props::LEG * self.scale))
+        match self.kind {
+            Kind::Arch => Some(Solid::round(self.leg(1.0), props::LEG * self.scale)),
+            Kind::Gate | Kind::RootArch | Kind::SkyArch => {
+                let (span, foot) = self.legs();
+                Some(Solid::round(self.leg_at(span), foot * self.scale))
+            }
+            Kind::Wall => Some(Solid::round(self.leg_at(-1.7), 0.6 * self.scale)),
+            _ => None,
+        }
+    }
+
+    /// And the third, of what has three.
+    pub fn third_solid(&self) -> Option<Solid> {
+        (self.kind == Kind::Wall).then(|| Solid::round(self.leg_at(1.7), 0.6 * self.scale))
     }
 
     /// What its shape grows from.
@@ -168,7 +252,7 @@ impl Solid {
 
 /// Grids on which trees may stand. Few places are taken, and none is where it would be expected.
 const GIANTS: f32 = TILE / 3.0;
-const BUSHES: f32 = TILE / 4.0;
+pub(crate) const BUSHES: f32 = TILE / 4.0;
 /// And places along the edges of the land above the clouds: how far apart, how close to the void
 /// the edge must be, and the share of them with a pine, stones or a stream.
 const BRINKS: f32 = TILE / 6.0;
@@ -177,7 +261,7 @@ const BRINK_PINES: f32 = 0.34;
 const BRINK_STONES: f32 = 0.46;
 const BRINK_FALLS: f32 = 0.54;
 
-fn cells(square: IVec2, side: f32, cell: f32) -> impl Iterator<Item = IVec2> {
+pub(crate) fn cells(square: IVec2, side: f32, cell: f32) -> impl Iterator<Item = IVec2> {
     let count = (side / cell).round() as i32;
     (0..count).flat_map(move |z| (0..count).map(move |x| square * count + ivec2(x, z)))
 }
@@ -188,7 +272,7 @@ fn arched(scale: f32) -> f32 {
 }
 
 impl Terrain {
-    fn dice(&self, cell: IVec2, salt: i32) -> Rng {
+    pub(crate) fn dice(&self, cell: IVec2, salt: i32) -> Rng {
         Rng::new((hash(cell.x, self.seed * 31 + salt, cell.y) * 16_000_000.0) as u32 + salt as u32)
     }
 
@@ -207,8 +291,8 @@ impl Terrain {
     }
 
     /// Room for a trunk this far from roads, rivers and heart-trees, on ground that is not too steep.
-    fn roots(&self, p: Vec2, off_road: f32, glade: f32) -> Option<Shape> {
-        if p.distance(CENTRE) < GROVE || self.last().hallowed(p) > 0.4 || self.near_crown(p, CROWN) {
+    pub(crate) fn roots(&self, p: Vec2, off_road: f32, glade: f32) -> Option<Shape> {
+        if p.distance(CENTRE) < GROVE || self.last().hallowed(p) > 0.4 || self.near_crown(p, CROWN) || self.near_landmark(p, CLEAR) {
             return None;
         }
         let shape = self.shape(p.x, p.y);
@@ -265,7 +349,18 @@ impl Terrain {
         let row = if cell.y & 1 == 0 { 0.25 } else { 0.75 };
         let p = (cell.as_vec2() + vec2(row + dice.range(-0.25, 0.25), 0.5 + dice.range(-0.3, 0.3))) * GIANTS;
         let shape = (dice.unit() < self.thick(p) * 0.8).then(|| self.roots(p, 4.5, 18.0))??;
-        (shape.bare < 0.2 && shape.clouds < 0.45 && shape.canyon < 0.4).then_some(p)
+        let grain = self.grain(p);
+        if shape.bare >= 0.2 || shape.clouds > grain * 0.8 + 0.1 || shape.canyon > grain * 0.8 + 0.1 {
+            return None;
+        }
+        // Bamboo, water and ruins leave less room for giants.
+        let kept = match self.character_at(p) {
+            Character::OldWood => 1.0,
+            Character::Ruins => 0.4,
+            Character::BambooValley => 0.1,
+            _ => 0.0,
+        };
+        (dice.unit() < kept).then_some(p)
     }
 
     fn stand(&self, dice: &mut Rng, kind: Kind, p: Vec2, scale: f32) -> Placement {
@@ -294,8 +389,17 @@ impl Terrain {
             let Some(shape) = self.roots(p, 3.2, 15.0) else { continue };
             let near = (p / GIANTS).floor().as_ivec2();
             let crowded = || (-1..=1).any(|z| (-1..=1).any(|x| self.giant(near + ivec2(x, z)).is_some_and(|giant| giant.distance(p) < 3.8)));
+            let grain = self.grain(p);
+            // Of the biome that has this place, the character that has it.
+            let character = self.character_at(p);
+            if !crowded()
+                && let Some(planted) = self.grove(character, &mut dice, chance, p, &shape)
+            {
+                found.extend(planted);
+                continue;
+            }
             let scale = dice.range(0.85, 1.2);
-            if shape.canyon > 0.45 {
+            if shape.canyon > grain {
                 let (kind, scale) = match () {
                     _ if chance < 0.17 => (Kind::Snag, scale * dice.range(0.8, 1.35)),
                     _ if chance < 0.22 => (Kind::Hoodoo, scale * dice.range(0.7, 1.4)),
@@ -303,7 +407,7 @@ impl Terrain {
                     _ => continue,
                 };
                 found.push(self.stand(&mut dice, kind, p, scale));
-            } else if shape.clouds > 0.45 {
+            } else if shape.clouds > grain * 0.8 + 0.1 {
                 // Few and apart, so that the void and the far peaks are seen between them.
                 let (kind, scale) = match () {
                     _ if chance < 0.16 => (Kind::Pine, scale * dice.range(0.8, 1.2)),
@@ -326,6 +430,7 @@ impl Terrain {
                 found.push(self.stand(&mut dice, Kind::Stump, p, scale));
             }
         }
+        self.features(tile, &mut found);
         self.brinks(tile, &mut found);
         self.lamps(tile, &mut found);
         for cell in cells(tile, TILE, BUSHES) {
@@ -356,16 +461,28 @@ impl Terrain {
             if Self::dry(&shape) && shape.road > 2.0 && shape.bare < 0.3 && shape.river > 4.8 && !shape.pool {
                 let scale = dice.range(0.7, 1.35);
                 // The canyon is dry: a few clumps of straw, and grey bushes.
-                let red = shape.canyon > 0.5;
+                let grain = self.grain(p);
+                let character = self.character_at(p);
+                let red = shape.canyon > grain && character != Character::Oasis;
                 if red && i % 4 != 0 && !fern {
                     continue;
                 }
                 // Stone and moss show between the tufts above the clouds.
-                if shape.clouds > 0.5 && i % 3 == 1 {
+                let high = shape.clouds > grain;
+                // Salt grows nothing, marsh and pillars little.
+                if match character {
+                    Character::SaltFlats => i % 23 != 0,
+                    Character::Marsh | Character::Pillars => i % 2 == 0,
+                    Character::Lakes => i % 3 == 0,
+                    _ => false,
+                } {
+                    continue;
+                }
+                if high && i % 3 == 1 {
                     continue;
                 }
                 let kind = match () {
-                    _ if fern && shape.clouds > 0.5 => Kind::Cloudbloom,
+                    _ if fern && high => Kind::Cloudbloom,
                     _ if red && fern => Kind::Sage,
                     _ if fern => Kind::Fern,
                     _ => Kind::Tuft,
@@ -384,7 +501,10 @@ impl Terrain {
                 continue;
             }
             let shape = self.shape(p.x, p.y);
-            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > 0.4 {
+            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > self.grain(p) {
+                continue;
+            }
+            if matches!(self.character_at(p), Character::SaltFlats | Character::Marsh | Character::BambooValley) {
                 continue;
             }
             // Cloud flowers grow in smaller drifts than the meadows below.

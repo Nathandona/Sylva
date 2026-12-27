@@ -25,6 +25,7 @@ use sylva_sim::{
     magic::Blast,
     region::{LOTUS_REACH, Lotus, Planted, Regions},
 };
+use sylva_worldgen::{Biome, Character};
 use sylva_worldgen::{Assembly, HOME, Mat, RegionId, Part, VoxelModel, noise::hash, props};
 
 pub struct GrownPlugin;
@@ -60,6 +61,9 @@ pub struct Air {
     from: usize,
     to: usize,
     share: f32,
+    /// The two regions it is between, and how far a planting has turned the sky, up to 1.
+    pair: [RegionId; 2],
+    turning: f32,
     reach: f32,
     begun: bool,
     /// 0 by day, 1 when the sun is on the horizon, 2 at night, and how hard it rains.
@@ -76,7 +80,8 @@ impl Air {
     /// For the camera (see `flashes` in `look.rs`).
     pub fn told(&self) -> Vec3 {
         // Thousandths of the hour, then the rain after the point.
-        Vec3::new(self.reach, ramp(0.0, 1.0, self.share), (self.dark * 1000.0).round() + self.rain.clamp(0.0, 0.99))
+        let share = if self.turning < 1.0 { ramp(0.0, 1.0, self.turning) } else { self.share };
+        Vec3::new(self.reach, share, (self.dark * 1000.0).round() + self.rain.clamp(0.0, 0.99))
     }
 
     /// The looks it is between.
@@ -84,36 +89,53 @@ impl Air {
         (self.from, self.to)
     }
 
+    /// The look there is more of.
+    fn most(&self) -> usize {
+        if self.turning >= 1.0 && self.share < 0.5 { self.from } else { self.to }
+    }
+
     /// Whether one stands among the peaks, where rain falls below.
     pub fn above(&self) -> bool {
-        (STATES..2 * STATES).contains(&self.to)
+        Character::ALL[self.most() / STATES].biome() == Biome::CloudSea
     }
 
     /// What was planted here decides what falls: leaves, snow, petals.
     pub fn falls(&self) -> Option<Seed> {
-        Seed::ALL.get((self.to % STATES).checked_sub(1)?).copied()
+        Seed::ALL.get((self.most() % STATES).checked_sub(1)?).copied()
     }
 }
 
 pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, clock: Res<Clock>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>, mut held: Local<Option<f32>>) {
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
-    let region = place.0.terrain.region(body.at.xz());
-    let wanted = look_of(place.0.terrain.biome(region), regions.planted(region));
+    let terrain = place.0.terrain;
+    let region = terrain.region(body.at.xz());
+    // The sky, the light and the mist glide with the walk, by the same field as the ground.
+    let between = terrain.between(body.at.xz());
+    let pair = [between.a, between.b];
+    let looks = pair.map(|id| look_of(terrain.character(id), regions.planted(id)));
     // Whoever travels far at once arrives under the sky of that place.
-    let rain = clock.rain(place.0.terrain.seed, region);
+    let rain = clock.rain(terrain.seed, region);
     let step = time.delta_secs() / CLOUDS_OVER;
     air.rain += (rain - air.rain).clamp(-step, step);
     air.dark = clock.dark();
     if std::mem::replace(&mut *held, clock.held) != clock.held {
         air.rain = rain;
     }
-    if std::mem::replace(&mut *last, body.at).distance(body.at) > 40.0 || !std::mem::replace(&mut air.begun, true) {
-        (air.from, air.to, air.share) = (wanted, wanted, 1.0);
+    let jumped = std::mem::replace(&mut *last, body.at).distance(body.at) > 40.0 || !std::mem::replace(&mut air.begun, true);
+    if jumped {
         air.rain = rain;
+        (air.pair, air.turning) = (pair, 1.0);
     }
-    air.share = (air.share + time.delta_secs() / TURNS).min(1.0);
-    if air.share == 1.0 && air.to != wanted {
-        (air.from, air.to, air.share) = (air.to, wanted, 0.0);
+    air.turning = (air.turning + time.delta_secs() / TURNS).min(1.0);
+    // A planting turns the sky in its own time.
+    let planted = !jumped && air.pair == pair && air.turning >= 1.0 && (air.from, air.to) != (looks[0], looks[1]);
+    if planted {
+        let was = air.most();
+        (air.from, air.to, air.turning) = (was, looks[(between.share >= 0.5) as usize], 0.0);
+    }
+    air.pair = pair;
+    if air.turning >= 1.0 {
+        (air.from, air.to, air.share) = (looks[0], looks[1], between.share);
     }
     air.reach = wave.reach();
 }

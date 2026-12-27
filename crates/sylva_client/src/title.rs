@@ -530,7 +530,7 @@ fn many(count: usize, one: &str) -> String {
 
 fn place_of(card: &Card) -> &'static str {
     let id = RegionId::new(card.facts.rests_in.0, card.facts.rests_in.1);
-    words::biome(Terrain { seed: card.seed }.biome(id))
+    words::land(Terrain { seed: card.seed }.character(id))
 }
 
 /// Where the hero is, for how long, and with what.
@@ -955,7 +955,9 @@ mod tests {
         let front = Front { cards: [None, Some(card()), None], ..default() };
         let sheet = sheet(&front, Some(2));
         assert_eq!(sheet.buttons[0].2, Act::Continue);
-        assert_eq!(short(&card()), "Old forest, 1 h 12, staff 9");
+        // The first glade has one of the calm characters, by the seed of the world.
+        let home = words::land(Terrain { seed: 7 }.character(IVec2::ZERO));
+        assert_eq!(short(&card()), format!("{home}, 1 h 12, staff 9"));
         assert_eq!(sheet.buttons.len(), 5);
         let empty = self::sheet(&Front::default(), None);
         assert_eq!((empty.buttons[0].2, empty.buttons.len()), (Act::New, 4));

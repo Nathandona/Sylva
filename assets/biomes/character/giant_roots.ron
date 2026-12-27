@@ -1,0 +1,24 @@
+// Under giants: deep cool shade, red bark and shafts of warm light.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ffe8b4"),
+    shadow_ink: Some("#82abc6"),
+    far_ink: Some("#5d9ca8"),
+    mist: Some("#d6e3c0"),
+    sky_top: Some("#4f918e"),
+    sky_low: Some("#e6ebc6"),
+    far_tint: Some((20.0, 130.0)),
+    mist_fade: Some((80.0, 800.0)),
+    mist_height: Some((4.0, 40.0)),
+    palette: {
+        "moss": "#79a866",
+        "moss_dark": "#4c866a",
+        "path": "#c8ad84",
+        "bark": "#b87a58",
+        "bark_dark": "#7c4f4c",
+        "leaf_light": "#6cba8a",
+        "leaf_mid": "#33907c",
+        "leaf_dark": "#28647e",
+    },
+)

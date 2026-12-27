@@ -13,6 +13,7 @@ mod chest;
 mod cloth;
 mod clothes;
 mod compass;
+mod countries;
 mod effects;
 mod endtry;
 mod fauna;

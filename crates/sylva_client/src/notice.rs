@@ -22,7 +22,7 @@ use sylva_sim::{
     wear::Piece,
     wild::Reached,
 };
-use sylva_worldgen::{Biome, Dweller, FindKind, Mat};
+use sylva_worldgen::{Character, Dweller, FindKind, Mat};
 
 pub struct NoticePlugin;
 
@@ -45,7 +45,7 @@ pub enum Notice {
     /// A guardian fell, and the bag now holds this much.
     Bag(usize),
     /// Came to a heart-tree for the first time, and how far from the start it is.
-    Reached(Biome, u32),
+    Reached(Option<Character>, u32),
     /// A waystone told where everything is.
     Told,
     /// How an enemy takes a spell, told once.
@@ -119,7 +119,7 @@ fn listen(
     for reached in reached.read() {
         if players.get(reached.by) == Ok(&Player(0)) {
             let land = place.0.terrain;
-            notices.waiting.push_back(Notice::Reached(land.biome(reached.region), land.far(reached.region)));
+            notices.waiting.push_back(Notice::Reached(land.character(reached.region), land.far(reached.region)));
         }
     }
     if solved.read().any(|found| found.kind == FindKind::Waystone) {
@@ -197,10 +197,13 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             let name = words::seed(seed);
             (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), None)
         }
-        Notice::Reached(biome, far) => {
+        Notice::Reached(character, far) => {
             picture = (9.0, What::Sign(Sign::Tree, 3.0));
             let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
-            (words::biome(biome).into(), format!("You wake here after a fall, and can travel here.{foes}"), key(Do::Map, "open the map"))
+            // The biome in small, under a name of its own.
+            let land = character.map(|character| words::biome(character.biome())).filter(|name| *name != words::land(character));
+            let land = land.map(|name| format!("{name}. ")).unwrap_or_default();
+            (words::land(character).into(), format!("{land}You wake here after a fall, and can travel here.{foes}"), key(Do::Map, "open the map"))
         }
         Notice::Told => {
             picture = (9.0, What::Sign(Sign::Waystone, 3.0));
@@ -325,7 +328,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }

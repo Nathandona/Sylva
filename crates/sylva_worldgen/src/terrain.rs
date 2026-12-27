@@ -1,8 +1,11 @@
 //! The ground, the regions and the roads between their heart-trees. All of it is a pure function
 //! of the seed and of the place: nothing to store, nothing to save, and the same for everyone.
 
+use crate::character::Character;
+use crate::country::Lie;
 use crate::first_tree::{LEAST_HIGH, Last};
 use crate::massif::Massif;
+use crate::mingle::share;
 use crate::noise::{fbm, hash, lerp, smoothstep, value};
 use crate::voxel::Mat;
 use glam::{IVec2, Vec2, ivec2, vec2};
@@ -21,6 +24,8 @@ const VOID_HALF: f32 = 0.66;
 const VOID_TO: f32 = 130.0;
 /// The terraces of the canyon, in metres: low enough to be walked up.
 const TERRACE: f32 = 0.5;
+/// How far on each side of a border the land keeps rising to the clouds, counted as `MINGLE` is.
+const CLIMBS: f32 = 210.0;
 /// Its cliffs rise in steps: how far from the middle of a gorge each begins, and how much it adds.
 const TIERS: [(f32, f32); 4] = [(0.05, 3.0), (0.066, 2.5), (0.125, 5.5), (0.215, 6.0)];
 /// How steep a cliff is, then where it can be climbed, in the same measure.
@@ -91,6 +96,7 @@ struct Heart {
     id: RegionId,
     at: Vec2,
     biome: Biome,
+    character: Option<Character>,
     /// On which side of the closest river it stands.
     side: f32,
 }
@@ -229,6 +235,21 @@ impl Terrain {
         around.hearts.iter().min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p))).map_or(HOME, |heart| heart.id)
     }
 
+    /// The two heart-trees closest to a bent point, with how far each is from it.
+    pub(crate) fn two_closest(&self, p: Vec2, bent: Vec2) -> [(RegionId, f32); 2] {
+        let around = self.around(p);
+        let mut found = [(HOME, f32::MAX); 2];
+        for heart in &around.hearts {
+            let away = heart.at.distance(bent);
+            if away < found[0].1 {
+                found = [(heart.id, away), found[0]];
+            } else if away < found[1].1 {
+                found[1] = (heart.id, away);
+            }
+        }
+        found
+    }
+
     /// How many regions away from the start this one is.
     pub fn far(&self, id: RegionId) -> u32 {
         id.abs().max_element() as u32
@@ -290,7 +311,7 @@ impl Terrain {
         let mut hearts: Vec<Heart> = cells()
             .map(|id| {
                 let at = self.heart(id);
-                Heart { id, at, biome: self.biome(id), side: self.wild_river(at).0.signum() }
+                Heart { id, at, biome: self.biome(id), character: self.character(id), side: self.wild_river(at).0.signum() }
             })
             .collect();
         hearts.sort_by(|a, b| a.at.distance(middle).total_cmp(&b.at.distance(middle)));
@@ -333,12 +354,30 @@ impl Terrain {
         let wild = smoothstep(HAND_LAID.0, HAND_LAID.1, from_middle);
         let road = around.roads.iter().map(|road| road.distance(p)).fold(f32::MAX, f32::min);
 
-        // How much closer the clouds are than the rest.
-        let closest = |biome: Biome, is: bool| around.hearts.iter().filter(|heart| (heart.biome == biome) == is).map(|heart| heart.at.distance(p)).fold(900.0, f32::min);
-        let ragged = (fbm(x * 0.012, z * 0.012, self.seed + 50) - 0.5) * 120.0 + (value(x * 0.0071 + z * 0.0033, z * 0.0071 - x * 0.0033, self.seed + 51) - 0.5) * 230.0;
-        let clouds = if wild > 0.0 { smoothstep(-90.0, 90.0, closest(Biome::CloudSea, false) - closest(Biome::CloudSea, true) + ragged) * wild } else { 0.0 };
-        let torn = (fbm(x * 0.02, z * 0.02, self.seed + 53) - 0.5) * 100.0;
-        let canyon = if wild > 0.0 { smoothstep(-60.0, 60.0, closest(Biome::RedCanyon, false) - closest(Biome::RedCanyon, true) + torn) * wild * smoothstep(0.4, 0.05, clouds) } else { 0.0 };
+        // How much of each biome and character is here: all by the same field (see `mingle.rs`),
+        // over bent distances to the heart-trees. The climb to the clouds takes longer.
+        let bent = if wild > 0.0 { self.bent(p) } else { p };
+        let closer = |is: &dyn Fn(&Heart) -> bool| {
+            let closest = |want: bool| around.hearts.iter().filter(|heart| is(heart) == want).map(|heart| heart.at.distance(bent)).fold(900.0, f32::min);
+            closest(false) - closest(true)
+        };
+        let weight = |is: &dyn Fn(&Heart) -> bool| if wild > 0.0 && around.hearts.iter().any(|heart| is(heart)) { share(closer(is)) * wild } else { 0.0 };
+        let clouds = if wild > 0.0 { smoothstep(-CLIMBS, CLIMBS, closer(&|heart| heart.biome == Biome::CloudSea)) * wild } else { 0.0 };
+        let canyon = weight(&|heart| heart.biome == Biome::RedCanyon) * smoothstep(0.5, 0.1, clouds);
+        let of = |character: Character| weight(&|heart| heart.character == Some(character));
+        let lie = if wild > 0.0 {
+            Lie {
+                bamboo: of(Character::BambooValley),
+                lakes: of(Character::Lakes),
+                marsh: of(Character::Marsh),
+                salt: of(Character::SaltFlats) * smoothstep(0.5, 0.1, clouds),
+                gorge: of(Character::DeepGorge) * smoothstep(0.5, 0.1, clouds),
+                oasis: of(Character::Oasis) * smoothstep(0.5, 0.1, clouds),
+                white: of(Character::WhiteFields),
+            }
+        } else {
+            Lie::default()
+        };
 
         let heart = around.hearts[0];
         let from_heart = heart.at.distance(p);
@@ -398,19 +437,27 @@ impl Terrain {
         let dry = smoothstep(lerp(1.3, 3.2, wild), bank, river).max(smoothstep(0.1, 0.5, clouds));
         // The rock is nothing beside water and roads, so it goes on top of everything else.
         let mut height = lerp(-0.7, ground, dry) + crag;
-        if canyon > 0.5 && height > 0.0 {
+        if canyon > 0.3 && height > 0.0 {
             // Slopes are cut in terraces, down to the river.
             let terrace = (height / TERRACE).round() * TERRACE - if pool { TERRACE } else { 0.0 };
-            height = lerp(height, terrace, smoothstep(0.5, 0.75, canyon));
+            height = lerp(height, terrace, smoothstep(0.3, 0.75, canyon));
+        }
+        let mut river = river;
+        if wild > 0.0 {
+            // The rock of a massif stands out of whatever lies around it.
+            height = self.mould(&lie, p, height - crag, road, from_heart) + crag;
+            // Flats and wide waters have no river of their own.
+            river = lerp(river, river.max(40.0), lie.salt.max(lie.oasis));
         }
         if clouds > 0.55 {
             // Land stands in the clouds like pieces of a broken plateau, with roads between them.
             let n = fbm(x * 0.0125 + 7.0, z * 0.0125, self.seed + 60);
             let edge = smoothstep(0.505, 0.53, n).max(smoothstep(5.2, 3.4, road)).max(smoothstep(33.0, 30.0, from_heart));
-            let gap = (1.0 - edge) * smoothstep(0.55, 0.75, clouds);
+            // The sea opens well inside, so that no white strip runs along the border.
+            let gap = (1.0 - edge) * smoothstep(0.72, 0.9, clouds) * (1.0 - lie.white);
             height = lerp(height, DEEP, gap);
             let brink = smoothstep(0.555, 0.53, n) * smoothstep(3.0, 4.0, road) * smoothstep(28.0, 31.0, from_heart);
-            bare = bare.max(brink * smoothstep(0.6, 0.75, clouds)).max(gap);
+            bare = bare.max(brink * smoothstep(0.75, 0.9, clouds) * (1.0 - lie.white)).max(gap);
         }
         if clouds > 0.55 {
             // Stone terraces, low enough to walk up.
@@ -428,7 +475,7 @@ impl Terrain {
             }
         }
         // The First Tree has ground of its own.
-        let (mut clouds, mut canyon, mut river) = (clouds, canyon, river);
+        let (mut clouds, mut canyon) = (clouds, canyon);
         let own = around.last.map_or(0.0, |last| last.hallowed(p));
         if own > 0.0 {
             height = lerp(height, around.last.map_or(height, |last| self.level_of(last) + last.lie(p, bumps * 0.1)), own);
@@ -497,7 +544,7 @@ impl Terrain {
     /// Ground of the wild, and whether it is a bare ledge.
     fn wild_ground(&self, p: Vec2, rough: f32, road: f32, from_heart: f32, heart: Vec2, clouds: f32) -> (f32, f32) {
         let swell = |p: Vec2| self.swell(p);
-        let base = swell(p) + smoothstep(0.0, 0.55, clouds) * 24.0;
+        let base = swell(p) + smoothstep(0.02, 0.8, clouds) * 24.0;
         let cliffs = fbm(p.x * 0.0105 + 60.0, p.y * 0.0105, self.seed + 72);
         let mut land = base + rough + smoothstep(0.55, 0.585, cliffs) * 7.5 + smoothstep(0.66, 0.69, cliffs) * 6.0;
         let ledge = |a: f32, b: f32| smoothstep(a - 0.004, a + 0.004, cliffs) * smoothstep(b + 0.012, b, cliffs);
@@ -507,7 +554,7 @@ impl Terrain {
         bare *= open;
         // A calm glade around the heart-tree.
         let calm = smoothstep(17.0, 42.0, from_heart);
-        let glade = swell(heart) + smoothstep(0.0, 0.55, clouds) * 24.0 + 1.5 + rough * 0.07;
+        let glade = swell(heart) + smoothstep(0.02, 0.8, clouds) * 24.0 + 1.5 + rough * 0.07;
         (lerp(glade, land, calm).max(-0.6), bare * calm)
     }
 
@@ -529,11 +576,12 @@ impl Terrain {
     /// Height, rounded to `rise`, material of the ground at a point, and what its walls are made of.
     pub fn column(&self, x: f32, z: f32, rise: f32) -> (f32, Mat, Wall) {
         let shape = self.shape(x, z);
+        let grain = self.grain(vec2(x, z));
         let wall = match () {
-            _ if shape.canyon > 0.5 => Wall::Strata,
+            _ if shape.canyon > grain => Wall::Strata,
             _ if self.around(vec2(x, z)).last.is_some_and(|last| last.in_bowl(vec2(x, z))) => Wall::Stone,
             _ if shape.crag > FOOT_OF_CRAG => Wall::Crag,
-            _ if shape.clouds > 0.55 => Wall::Stone,
+            _ if shape.clouds > 0.3 + grain * 0.5 => Wall::Stone,
             _ => Wall::Earth,
         };
         ((shape.height / rise).round() * rise, self.material(x, z, &shape), wall)
@@ -553,7 +601,9 @@ impl Terrain {
         let avenue = around.last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
         if on_path || avenue || shape.road + ragged < 1.5 {
             Mat::Path
-        } else if shape.canyon > 0.5 + ragged * 0.3 {
+        } else if self.character_at(vec2(x, z)) == Character::SaltFlats && shape.canyon > 0.3 {
+            self.salt_crust(vec2(x, z))
+        } else if shape.canyon > self.grain(vec2(x, z)) {
             let patch = fbm(x * 0.07, z * 0.07, self.seed + 30);
             match () {
                 _ if shape.pool => Mat::Water,
@@ -563,7 +613,7 @@ impl Terrain {
             }
         } else if shape.bare > 0.35 + ragged * 0.3 {
             if hash((x * 1.3) as i32, 3, (z * 1.3) as i32) > 0.6 { Mat::RockDark } else { Mat::Rock }
-        } else if shape.clouds > 0.5 + ragged * 0.3 && fbm(x * 0.075, z * 0.075, self.seed + 31) + ragged * 0.04 > 0.6 {
+        } else if shape.clouds > self.grain(vec2(x, z)) && fbm(x * 0.075, z * 0.075, self.seed + 31) + ragged * 0.04 > 0.6 {
             // Flat slabs of stone that come out of the moss.
             if hash((x * 0.9).floor() as i32, 5, (z * 0.9).floor() as i32) > 0.75 { Mat::RockDark } else { Mat::Rock }
         } else if fbm(x * 0.12, z * 0.12, self.seed + 30) > 0.52 {

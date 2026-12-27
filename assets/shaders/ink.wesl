@@ -87,25 +87,44 @@ fn turned(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
     return mix(a, b, fog.bi.y);
 }
 
-// How far regions reach into each other, in metres.
-const BORDER: f32 = 30.0;
+// How one region passes into the next. The same as `mingle.rs` of worldgen, where trees and walls
+// read it: change one and the other.
+fn dice(cell: vec2<f32>, salt: u32) -> f32 {
+    let c = vec2<u32>(vec2<i32>(cell));
+    var h = (c.x * 374761393u) ^ (c.y * 668265263u) ^ (salt * 2246822519u);
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return f32((h ^ (h >> 16u)) & 0xffffffu) / 16777216.0;
+}
 
-// The region a place is in. Around the border, blocks of both lie side by side.
+fn smooth_noise(p: vec2<f32>, salt: u32) -> f32 {
+    let cell = floor(p);
+    let f = p - cell;
+    let u = f * f * (3.0 - 2.0 * f);
+    let near = mix(dice(cell, salt), dice(cell + vec2<f32>(1.0, 0.0), salt), u.x);
+    let far = mix(dice(cell + vec2<f32>(0.0, 1.0), salt), dice(cell + vec2<f32>(1.0, 1.0), salt), u.x);
+    return mix(near, far, u.y);
+}
+
+// The region a place is in. Across a border, tongues, patches and then blocks of both lie side by
+// side.
 fn region_of(position: vec3<f32>) -> vec4<f32> {
     var first = land.regions[0];
     // Most of what is seen lies well inside the region one stands in.
     if (distance(position.xz, first.xy) < land.inside.x) {
         return first;
     }
+    let salt = u32(land.inside.y);
+    let q = position.xz / 150.0;
+    let bent = position.xz + (vec2<f32>(smooth_noise(q, salt), smooth_noise(q, salt + 1u)) - 0.5) * 60.0;
     var second = first;
-    var best = distance(position.xz, first.xy);
+    var best = distance(bent, first.xy);
     var other = 1.0e9;
     for (var i = 1u; i < 8u; i++) {
         let region = land.regions[i];
         if (region.z < 0.0) {
             break;
         }
-        let away = distance(position.xz, region.xy);
+        let away = distance(bent, region.xy);
         if (away < best) {
             second = first;
             other = best;
@@ -116,14 +135,26 @@ fn region_of(position: vec3<f32>) -> vec4<f32> {
             other = away;
         }
     }
-    let gap = (other - best) / BORDER;
-    if (gap < 1.0 && (first.z != second.z || first.w != second.w)) {
-        let p = floor(position / 0.5) + 0.5;
-        if (noise2(p.xz * 0.09) * 0.6 + hash3(p) * 0.4 < 0.5 * (1.0 - gap)) {
-            return second;
-        }
+    let width = land.inside.z;
+    if (other - best >= width) {
+        return first;
     }
-    return first;
+    // In the order of their heart-trees, as in the world.
+    var a = first;
+    var b = second;
+    var closer = best - other;
+    if (second.x < first.x || (second.x == first.x && second.y < first.y)) {
+        a = second;
+        b = first;
+        closer = other - best;
+    }
+    let block = floor(position.xz / 0.5);
+    let middle = (block + 0.5) * 0.5;
+    let n = smooth_noise(middle / 34.0, salt + 2u) * 0.55 + smooth_noise(middle / 8.0, salt + 3u) * 0.3 + dice(block, salt + 4u) * 0.15;
+    if (smoothstep(0.24, 0.76, n) < smoothstep(-width, width, closer)) {
+        return b;
+    }
+    return a;
 }
 
 // The wave that leaves the heart-tree when a seed is planted: how much of it has come here.

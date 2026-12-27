@@ -1,0 +1,25 @@
+// A land of lakes: an open sky of clear blue, and water that gives it back.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#fff3d6"),
+    shadow_ink: Some("#9cc0ec"),
+    far_ink: Some("#84b2d4"),
+    mist: Some("#e6efe2"),
+    sky_top: Some("#4a8fca"),
+    sky_low: Some("#e9f2e4"),
+    far_tint: Some((70.0, 300.0)),
+    mist_fade: Some((200.0, 1300.0)),
+    mist_height: Some((-30.0, -16.0)),
+    palette: {
+        "moss": "#a3d084",
+        "moss_dark": "#7cbd92",
+        "water": "#4a9cc8",
+        "grass": "#bcd878",
+        "leaf_light": "#c4de8c",
+        "leaf_mid": "#86bd70",
+        "leaf_dark": "#4f9680",
+        "rock": "#cfd2c6",
+        "rock_dark": "#92aebf",
+    },
+)

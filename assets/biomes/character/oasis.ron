@@ -1,0 +1,24 @@
+// An oasis: green in the red, under a sky of turquoise.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#fff2c8"),
+    shadow_ink: Some("#a4aada"),
+    far_ink: Some("#86b4bc"),
+    mist: Some("#eee8c8"),
+    sky_top: Some("#4a9cae"),
+    sky_low: Some("#f8e8ba"),
+    far_tint: Some((60.0, 320.0)),
+    mist_height: Some((-30.0, -16.0)),
+    palette: {
+        "moss": "#bcc272",
+        "moss_dark": "#88ac6c",
+        "path": "#ecd29c",
+        "water": "#2fb4ae",
+        "grass": "#b4cc5e",
+        "bamboo": "#9cc064",
+        "leaf_light": "#a8d070",
+        "leaf_mid": "#55a266",
+        "leaf_dark": "#2f7a60",
+    },
+)

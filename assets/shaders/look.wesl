@@ -49,11 +49,12 @@ struct Land {
     // place: looking them up by number is slow.
     now: Look,
     then: Look,
-    // How far from the first heart-tree everything belongs to its region.
+    // How far from the first heart-tree everything belongs to its region, the salt of the noises
+    // of this world and half the width of a border.
     inside: vec4<f32>,
     // A ball around everything the gourds light.
     lit: vec4<f32>,
-    looks: array<Look, 18>,
+    looks: array<Look, 16>,
     regions: array<vec4<f32>, 8>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,

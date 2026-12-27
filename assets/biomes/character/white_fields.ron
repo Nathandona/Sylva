@@ -1,0 +1,21 @@
+// White fields: soft meadows full of white flowers, in the brightest light of all.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#fff9ea"),
+    shadow_ink: Some("#b6ccee"),
+    far_ink: Some("#a6c8e0"),
+    mist: Some("#fbf6e6"),
+    sky_top: Some("#6cb0dc"),
+    sky_low: Some("#fdf6e2"),
+    light_strength: Some(0.75),
+    far_tint: Some((90.0, 420.0)),
+    palette: {
+        "moss": "#b4cf8e",
+        "moss_dark": "#9cc094",
+        "grass": "#d2e2a2",
+        "flower": "#fffdf4",
+        "rock": "#f0ede2",
+        "rock_dark": "#c0cad6",
+    },
+)

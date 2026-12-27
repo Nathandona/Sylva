@@ -1,12 +1,17 @@
 //! Seed in, world out. This crate knows nothing about Bevy, rendering or players,
 //! so the client and a future co-op server can both build the exact same world.
 
+pub mod character;
+pub mod country;
 pub mod drafts;
 pub mod finds;
 pub mod first_tree;
 pub mod flora;
+pub mod groves;
 pub mod isles;
+pub mod landmark;
 pub mod massif;
+pub mod mingle;
 pub mod noise;
 pub mod props;
 pub mod site;
@@ -16,11 +21,14 @@ pub mod voxel;
 pub mod woods;
 pub mod world;
 
+pub use character::Character;
 pub use drafts::Draft;
 pub use finds::{Find, FindKind};
 pub use first_tree::Last;
 pub use isles::Isle;
+pub use landmark::Sight;
 pub use massif::Massif;
+pub use mingle::Between;
 pub use site::{Dweller, Site};
 pub use terrain::{Biome, HOME, RegionId, Terrain, Wall, stratum};
 pub use voxel::{Assembly, Mat, Part, VoxelModel};

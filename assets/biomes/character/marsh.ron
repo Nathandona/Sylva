@@ -1,0 +1,36 @@
+// A misty marsh: a sunless sky, dark still water and pale dead wood.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#e0e2c4"),
+    shadow_ink: Some("#8aa2ae"),
+    far_ink: Some("#849c94"),
+    mist: Some("#c6d0bc"),
+    sky_top: Some("#7a948a"),
+    sky_low: Some("#d2d8bd"),
+    sun: Some("#eef0d8"),
+    light_strength: Some(0.66),
+    shadow_strength: Some(0.78),
+    far_tint: Some((14.0, 85.0)),
+    mist_fade: Some((40.0, 330.0)),
+    mist_height: Some((0.0, 14.0)),
+    palette: {
+        "moss": "#8f9b69",
+        "moss_dark": "#687a68",
+        "path": "#a99a7c",
+        "earth": "#75675c",
+        "bark": "#a89c90",
+        "bark_dark": "#766c70",
+        "water": "#38595a",
+        "grass": "#a3a56a",
+        "bamboo": "#9c9a6a",
+        "rock": "#9aa490",
+        "rock_dark": "#718688",
+        "leaf_light": "#a0b486",
+        "leaf_mid": "#62876e",
+        "leaf_dark": "#466a68",
+        "petal": "#b888ac",
+        "flower": "#e8e2c8",
+        "ochre": "#9a6a48",
+    },
+)

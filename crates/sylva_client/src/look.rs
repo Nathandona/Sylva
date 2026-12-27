@@ -10,10 +10,10 @@ use bevy::{
     shader::ShaderRef,
 };
 use serde::Deserialize;
-use std::{fs, path::PathBuf, time::SystemTime};
+use std::{collections::HashMap, fs, path::PathBuf, time::SystemTime};
 use crate::grown::{Air, Wave};
 use sylva_sim::{Place, arms::Seed, region::Regions};
-use sylva_worldgen::{Biome as Land, RegionId};
+use sylva_worldgen::{Character, RegionId, mingle::MINGLE};
 
 /// Each biome as `Biome` lists them: wild, then as each seed makes it, as `Seed` lists them.
 const BIOMES: [&str; 3 * STATES] = [
@@ -36,6 +36,27 @@ const BIOMES: [&str; 3 * STATES] = [
     "biomes/red_canyon_ember.ron",
     "biomes/red_canyon_gale.ron",
 ];
+/// What each character changes in the look of its biome, as `Character::ALL` lists them. Those
+/// that are not here are what their biome looks like.
+const CHARACTERS: [&str; Character::ALL.len()] = [
+    "",
+    "bamboo_valley",
+    "lakes",
+    "giant_roots",
+    "marsh",
+    "overgrown_ruins",
+    "",
+    "stone_arches",
+    "drowned_temple",
+    "white_fields",
+    "",
+    "deep_gorge",
+    "salt_flats",
+    "pillars",
+    "oasis",
+];
+/// How much of what a character changes is kept where a seed is planted, 0 to 1.
+const KEPT: f32 = 0.45;
 /// What the time of day and the rain do to all of them.
 const HOURS: &str = "biomes/hours.ron";
 pub const STATES: usize = 1 + Seed::ALL.len();
@@ -46,6 +67,10 @@ pub const MAX_GLOWS: usize = 8;
 pub const MAX_FLASHES: usize = 3;
 /// Render layer seen by the sun but not by the camera.
 pub const SUN_ONLY: usize = 1;
+/// Two looks for each region: wild, then planted.
+const SHOWN_LOOKS: usize = 2 * REGIONS;
+/// The farthest a border is bent from where it would be, in metres.
+const BENT_MOST: f32 = 45.0;
 
 pub struct LookPlugin;
 
@@ -108,6 +133,9 @@ macro_rules! palette {
         /// One colour per `sylva_worldgen::Mat`, in the same order.
         #[derive(Deserialize)]
         struct Palette { $($name: String),* }
+
+        /// The names of the colours, in order.
+        const PALETTE: &[&str] = &[$(stringify!($name)),*];
 
         impl Palette {
             fn colors(&self) -> Vec<(&'static str, &str)> {
@@ -186,6 +214,76 @@ impl Biome {
             },
             growth: self.growth.as_ref().map_or(Vec4::ZERO, |growth| Vec4::new(growth.cover_grain, growth.tips, growth.caps as i32 as f32, growth.frozen as i32 as f32)),
         })
+    }
+}
+
+/// What a character lays over the look of its biome.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Own {
+    light_ink: Option<String>,
+    shadow_ink: Option<String>,
+    light_strength: Option<f32>,
+    shadow_strength: Option<f32>,
+    far_ink: Option<String>,
+    mist: Option<String>,
+    far_tint: Option<(f32, f32)>,
+    mist_fade: Option<(f32, f32)>,
+    mist_height: Option<(f32, f32)>,
+    sky_top: Option<String>,
+    sky_low: Option<String>,
+    sun: Option<String>,
+    palette: HashMap<String, String>,
+}
+
+/// A colour of a look once a character has changed it. Where nothing is planted it is the new
+/// colour. Elsewhere the planted colour is turned the same way, but less far.
+fn turned(look: Vec4, wild: Vec4, own: Vec4, planted: bool) -> Vec4 {
+    let new = if planted {
+        let ratio = (own.truncate() + 0.02) / (wild.truncate() + 0.02);
+        look.truncate() * Vec3::ONE.lerp(ratio.clamp(Vec3::splat(0.4), Vec3::splat(2.0)), KEPT)
+    } else {
+        own.truncate()
+    };
+    new.extend(look.w)
+}
+
+impl Own {
+    fn lay(&self, look: &LookUniform, wild: &LookUniform, planted: bool) -> Result<LookUniform, String> {
+        let mut out = look.clone();
+        for (name, hex, to, was) in [
+            ("light_ink", &self.light_ink, &mut out.light_ink, wild.light_ink),
+            ("shadow_ink", &self.shadow_ink, &mut out.shadow_ink, wild.shadow_ink),
+            ("far_ink", &self.far_ink, &mut out.far_ink, wild.far_ink),
+            ("mist", &self.mist, &mut out.mist, wild.mist),
+            ("sky_top", &self.sky_top, &mut out.sky_top, wild.sky_top),
+            ("sky_low", &self.sky_low, &mut out.sky_low, wild.sky_low),
+            ("sun", &self.sun, &mut out.sun, wild.sun),
+        ] {
+            if let Some(hex) = hex {
+                *to = turned(*to, was, color(name, hex)?, planted);
+            }
+        }
+        for (name, hex) in &self.palette {
+            let slot = 1 + PALETTE.iter().position(|other| other == name).ok_or_else(|| format!("{name} is no colour of the palette"))?;
+            out.palette[slot] = turned(out.palette[slot], wild.palette[slot], color(name, hex)?, planted);
+        }
+        let number = |to: &mut f32, was: f32, own: Option<f32>| {
+            if let Some(own) = own {
+                // A share of the way, for what is planted.
+                *to = if planted { *to * (1.0 + (own / was - 1.0) * KEPT) } else { own };
+            }
+        };
+        number(&mut out.light_ink.w, wild.light_ink.w, self.light_strength);
+        number(&mut out.shadow_ink.w, wild.shadow_ink.w, self.shadow_strength);
+        number(&mut out.distances.x, wild.distances.x, self.far_tint.map(|d| d.0));
+        number(&mut out.distances.y, wild.distances.y, self.far_tint.map(|d| d.1));
+        number(&mut out.distances.z, wild.distances.z, self.mist_fade.map(|d| d.0));
+        number(&mut out.distances.w, wild.distances.w, self.mist_fade.map(|d| d.1));
+        if let Some((low, high)) = self.mist_height {
+            (out.mist_height.x, out.mist_height.y) = (low, high);
+        }
+        Ok(out)
     }
 }
 
@@ -268,11 +366,12 @@ pub struct LandUniform {
     /// The two looks that sky, light and mist are between.
     now: LookUniform,
     then: LookUniform,
-    /// How far from the first heart-tree everything belongs to its region.
+    /// How far from the first heart-tree everything belongs to its region, then what the noises
+    /// of this world start from and half the width of a border (see `mingle.rs`).
     inside: Vec4,
     /// A ball around everything the gourds light.
     lit: Vec4,
-    looks: [LookUniform; BIOMES.len()],
+    looks: [LookUniform; SHOWN_LOOKS],
     /// Where its heart-tree stands (x, z), its look when wild, and the one of what grows there: -1
     /// for nothing, 100 more while the wave of a planting goes through it. The closest first.
     regions: [Vec4; REGIONS],
@@ -280,19 +379,15 @@ pub struct LandUniform {
     hours: HoursUniform,
 }
 
-/// Which look a region has, wild or not.
-pub fn look_of(biome: Land, planted: Option<Seed>) -> usize {
-    let first = match biome {
-        Land::OldForest => 0,
-        Land::CloudSea => STATES,
-        Land::RedCanyon => 2 * STATES,
-    };
-    first + planted.map_or(0, |seed| 1 + seed as usize)
+/// Which look a region has, wild or not. That of the First Tree is the old wood's.
+pub fn look_of(character: Option<Character>, planted: Option<Seed>) -> usize {
+    character.map_or(0, |character| character as usize) * STATES + planted.map_or(0, |seed| 1 + seed as usize)
 }
 
 #[derive(Resource)]
 pub struct BiomeFile {
-    looks: [LookUniform; BIOMES.len()],
+    /// As `look_of` numbers them.
+    looks: Vec<LookUniform>,
     hours: HoursUniform,
     saved: SystemTime,
 }
@@ -307,7 +402,12 @@ impl BiomeFile {
     }
 
     fn saved() -> SystemTime {
-        BIOMES.iter().chain([&HOURS]).filter_map(|biome| fs::metadata(Self::path(biome)).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
+        let own = CHARACTERS.iter().filter(|name| !name.is_empty()).map(|name| Self::own(name));
+        BIOMES.iter().chain([&HOURS]).map(|name| Self::path(name)).chain(own).filter_map(|path| fs::metadata(path).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
+    }
+
+    fn own(name: &str) -> PathBuf {
+        crate::assets_dir().join(format!("biomes/character/{name}.ron"))
     }
 
     fn load() -> Result<Self, String> {
@@ -317,11 +417,24 @@ impl BiomeFile {
             let biome: Biome = ron::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
             biome.uniform().map_err(|e| format!("{name}: {e}"))
         };
-        let looks: Vec<LookUniform> = BIOMES.iter().map(|name| read(name)).collect::<Result<_, _>>()?;
+        let biomes: Vec<LookUniform> = BIOMES.iter().map(|name| read(name)).collect::<Result<_, _>>()?;
+        let mut looks = Vec::new();
+        for (character, name) in Character::ALL.into_iter().zip(CHARACTERS) {
+            let own: Own = if name.is_empty() {
+                Own::default()
+            } else {
+                let text = fs::read_to_string(Self::own(name)).map_err(|e| format!("{name}: {e}"))?;
+                ron::from_str(&text).map_err(|e| format!("{name}: {e}"))?
+            };
+            let states = &biomes[character.biome() as usize * STATES..][..STATES];
+            for (state, look) in states.iter().enumerate() {
+                looks.push(own.lay(look, &states[0], state > 0).map_err(|e| format!("{name}: {e}"))?);
+            }
+        }
         let text = fs::read_to_string(Self::path(HOURS)).map_err(|e| format!("{HOURS}: {e}"))?;
         let hours: Hours = ron::from_str(&text).map_err(|e| format!("{HOURS}: {e}"))?;
         let hours = hours.uniform().map_err(|e| format!("{HOURS}: {e}"))?;
-        Ok(Self { hours, looks: looks.try_into().expect("one look for each file"), saved })
+        Ok(Self { hours, looks, saved })
     }
 }
 
@@ -559,7 +672,7 @@ fn apply(
     let mut land = LandUniform {
         now: file.looks[between.0].clone(),
         then: file.looks[between.1].clone(),
-        looks: file.looks.clone(),
+        looks: std::array::from_fn(|_| file.looks[0].clone()),
         hours: file.hours,
         regions: [Vec4::NEG_ONE; REGIONS],
         ..default()
@@ -567,19 +680,23 @@ fn apply(
     let heart = terrain.heart(here);
     // Half way to the next one, less the width of the border.
     let next = around.iter().skip(1).map(|id| terrain.heart(*id).distance(heart)).fold(f32::MAX, f32::min);
-    land.inside.x = next / 2.0 - 16.0;
-    for (slot, id) in land.regions.iter_mut().zip(around.iter()) {
-        let (heart, biome, planted) = (terrain.heart(*id), terrain.biome(*id), regions.planted(*id));
+    land.inside = Vec4::new(next / 2.0 - MINGLE / 2.0 - BENT_MOST, terrain.salt() as f32, MINGLE, 0.0);
+    for (i, id) in around.iter().take(REGIONS).enumerate() {
+        let (heart, character, planted) = (terrain.heart(*id), terrain.character(*id), regions.planted(*id));
         let turning = if wave.is_in(*id) { 100.0 } else { 0.0 };
-        let grown = planted.map_or(-1.0, |seed| look_of(biome, Some(seed)) as f32 + turning);
-        *slot = Vec4::new(heart.x, heart.y, look_of(biome, None) as f32, grown);
+        land.looks[2 * i] = file.looks[look_of(character, None)].clone();
+        let grown = planted.map_or(-1.0, |seed| {
+            land.looks[2 * i + 1] = file.looks[look_of(character, Some(seed))].clone();
+            (2 * i + 1) as f32 + turning
+        });
+        land.regions[i] = Vec4::new(heart.x, heart.y, (2 * i) as f32, grown);
     }
     for (slot, glow) in land.glows.iter_mut().zip(&glows.0) {
         *slot = *glow;
     }
     let middle = glows.0.iter().map(|glow| glow.truncate()).sum::<Vec3>() / glows.0.len().max(1) as f32;
     land.lit = middle.extend(glows.0.iter().map(|glow| glow.truncate().distance(middle) + glow.w).fold(0.0, f32::max));
-    sun.look_to(-land.looks[0].sun_direction.truncate(), Vec3::Y);
+    sun.look_to(-file.looks[0].sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
         material.land = land.clone();
     }
@@ -588,7 +705,7 @@ fn apply(
     }
     if file.is_changed() || huds.iter().any(|(_, material)| material.look.palette[1] == Vec4::ZERO) {
         for (_, material) in huds.iter_mut() {
-            material.look = land.looks[0].clone();
+            material.look = file.looks[0].clone();
         }
     }
 }
@@ -605,6 +722,7 @@ mod tests {
         let biome: Biome = ron::from_str(&text).unwrap();
         let names: Vec<_> = biome.palette.colors().iter().map(|(name, _)| *name).collect();
         assert_eq!(names.len(), Mat::ALL.len());
+        assert_eq!(names, PALETTE);
         assert!(Mat::ALL.iter().enumerate().all(|(i, mat)| *mat as usize == i + 1));
         for (mat, name) in [(Mat::Moss, "moss"), (Mat::Water, "water"), (Mat::Glow, "glow"), (Mat::ClothLight, "cloth_light")] {
             assert_eq!(names[mat as usize - 1], name);

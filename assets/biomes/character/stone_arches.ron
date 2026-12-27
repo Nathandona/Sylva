@@ -1,0 +1,18 @@
+// Stone arches: rose stone under a sky of deep blue.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ffe9cc"),
+    shadow_ink: Some("#a8aede"),
+    far_ink: Some("#9fa6cc"),
+    mist: Some("#f8e2d0"),
+    sky_top: Some("#6283bc"),
+    sky_low: Some("#f8d6c0"),
+    palette: {
+        "rock": "#e6c3ae",
+        "rock_dark": "#b08e9e",
+        "moss": "#b3b48a",
+        "moss_dark": "#93a082",
+        "cloud": "#fbeadc",
+    },
+)

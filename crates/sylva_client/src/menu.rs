@@ -387,7 +387,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     }
     Map {
         picture: chart.count,
-        names: known.iter().map(|(id, heart, _)| (if *id == first { "The First Tree" } else { words::biome(place.terrain.biome(*id)) }, heart.distance(at))).collect(),
+        names: known.iter().map(|(id, heart, _)| (words::land(place.terrain.character(*id)), heart.distance(at))).collect(),
         trees: known.into_iter().map(|(id, heart, known)| (id, to_board(heart), known)).collect(),
         signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).collect(),
         here: place.around(body.at).id,

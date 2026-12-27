@@ -18,7 +18,7 @@ use bevy::{
 use std::sync::Arc;
 use sylva_sim::Place;
 use sylva_worldgen::{
-    Assembly, Kind, Placement, RegionId, Terrain, flora, isles, props, skyland,
+    Assembly, Kind, Placement, RegionId, Terrain, flora, groves, isles, landmark, props, skyland,
     woods::{PATCH, RANGE, TILE},
 };
 
@@ -51,9 +51,11 @@ enum Layer {
     Heart,
     /// An island above the clouds, by its region and its place in it (see `isle_key`).
     Isle,
+    /// The landmark of a region, by it.
+    Sight,
 }
 
-const LAYERS: [Layer; 7] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart, Layer::Isle];
+const LAYERS: [Layer; 8] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart, Layer::Isle, Layer::Sight];
 /// Room for this many islands in each column of regions, in the keys of `Layer::Isle`.
 const ISLES: i32 = 64;
 /// The voxels of an island, finest first.
@@ -71,7 +73,7 @@ impl Layer {
             Layer::Vast => TILE * VAST as f32,
             Layer::Grass => PATCH,
             Layer::Peak => RANGE,
-            Layer::Heart | Layer::Isle => 1.0,
+            Layer::Heart | Layer::Isle | Layer::Sight => 1.0,
         }
     }
 
@@ -86,6 +88,7 @@ impl Layer {
             Layer::Peak => &[130.0, 760.0],
             Layer::Heart => &[45.0, 130.0, 700.0],
             Layer::Isle => &[70.0, 190.0, 900.0],
+            Layer::Sight => &[110.0, 900.0],
         }
     }
 }
@@ -120,6 +123,8 @@ enum Thing {
     Shade(Mesh),
     /// One of the shapes that many share.
     Shared(Kind, u32, Transform),
+    /// A landmark, which is seen from any distance.
+    Sight(Mesh, Vec3, f32),
     Heart { wood: Mesh, shade: Option<Mesh>, gourds: Assembly, lights: Vec<Vec3>, at: Vec3, region: RegionId },
 }
 
@@ -143,7 +148,17 @@ const SHADOW: usize = 5;
 const SHARP: [f32; 3] = [20.0, 42.0, 72.0];
 
 fn is_tree(kind: Kind) -> bool {
-    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag | Kind::Cliffpine | Kind::Deadwood)
+    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag | Kind::Cliffpine | Kind::Deadwood | Kind::Culms | Kind::Willow | Kind::Colossus | Kind::DeadTree | Kind::Palm)
+}
+
+/// What stands or is built and is seen from far like a tree, but casts its own shadow up close.
+fn is_tall(kind: Kind) -> bool {
+    matches!(kind, Kind::RootArch | Kind::Toadstool | Kind::Wall | Kind::Column | Kind::Gate | Kind::Needle | Kind::SkyArch | Kind::Roof | Kind::Ventifact | Kind::Spire)
+}
+
+/// Seen from far: merged into the mesh of its square, rougher.
+fn is_far(kind: Kind) -> bool {
+    is_tree(kind) || is_tall(kind)
 }
 
 /// What stands on its own, each at the detail its distance asks for.
@@ -157,7 +172,7 @@ struct Grown {
 /// The detail of something this far away.
 fn sharp(kind: Kind, away: f32) -> usize {
     match kind {
-        _ if is_tree(kind) => SHARP.iter().position(|reach| away < *reach).unwrap_or(DISTANT),
+        _ if is_far(kind) => SHARP.iter().position(|reach| away < *reach).unwrap_or(DISTANT),
         Kind::Bamboo if away > SHARP[0] => MIDDLE,
         _ => FINE,
     }
@@ -226,6 +241,7 @@ fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
         Kind::Ribbons => skyland::ribbons(variant),
         Kind::Cloudbloom => skyland::cloudbloom(variant, afar),
         Kind::Fall => skyland::fall(variant),
+        _ => groves::shape(kind, variant, detail),
     }
 }
 
@@ -242,11 +258,16 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     let all = |kinds: &[Kind], levels: &[usize]| -> Vec<(Kind, u32, usize)> {
         kinds.iter().flat_map(|kind| (0..kind.variants()).flat_map(move |variant| levels.iter().map(move |level| (*kind, variant, *level)))).collect()
     };
-    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood];
+    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood, Kind::Culms, Kind::Willow, Kind::Colossus, Kind::DeadTree, Kind::Palm];
+    let tall = [Kind::RootArch, Kind::Toadstool, Kind::Wall, Kind::Column, Kind::Gate, Kind::Needle, Kind::SkyArch, Kind::Roof, Kind::Ventifact, Kind::Spire];
     let mut wanted = all(&trees, &[FINE, MIDDLE, FAR, DISTANT, SHADOW]);
+    wanted.extend(all(&tall, &[FINE, MIDDLE, FAR, DISTANT]));
+    wanted.extend(all(&[Kind::Lantern, Kind::Stepping, Kind::Planks], &[FINE]));
     wanted.extend(all(&[Kind::Bamboo], &[FINE, MIDDLE]));
     wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch, Kind::Cairn, Kind::Ribbons, Kind::Fall], &[FINE]));
     let mut joined = all(&trees, &[DISTANT, HAZY]);
+    joined.extend(all(&tall, &[DISTANT, HAZY]));
+    joined.extend(all(&[Kind::Reeds, Kind::Pads, Kind::Drift], &[MIDDLE]));
     joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Sage, Kind::Cloudbloom], &[FINE, MIDDLE]));
     // On every core.
     let build = |wanted: Vec<(Kind, u32, usize)>| {
@@ -330,9 +351,11 @@ impl Job {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom | Kind::Peak);
                 let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind)));
                 if level > 0 {
-                    return self.merge(plants.filter(|plant| is_tree(plant.kind)), [DISTANT, HAZY][level - 1]);
+                    return self.merge(plants.filter(|plant| is_far(plant.kind)), [DISTANT, HAZY][level - 1]);
                 }
-                plants.map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).collect()
+                // Reeds, lotus leaves and flowers are part of the woods here, one mesh for the square.
+                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at)).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift));
+                rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).chain(self.merge(low.into_iter(), MIDDLE)).collect()
             }
             Layer::Grass => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom);
@@ -372,6 +395,12 @@ impl Job {
                 }
                 things.extend(rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))));
                 things
+            }
+            Layer::Sight => {
+                let Some(sight) = self.terrain.landmark(at) else { return Vec::new() };
+                let shape = landmark::shape(sight.character, [flora::NEAR, flora::DISTANT][level]);
+                let strokes = if level == 0 { Strokes::Short } else { Strokes::Long };
+                vec![Thing::Sight(standing(&shape, strokes).packed(), sight.at, sight.yaw)]
             }
             // The First Tree is another thing altogether: `firsttree.rs`.
             Layer::Heart if at == self.terrain.first_tree() => Vec::new(),
@@ -418,6 +447,14 @@ impl Stream {
             if layer == Layer::Heart {
                 for id in self.terrain.regions_near(eye, most + GRIP) {
                     look((layer, id), self.terrain.heart(id).distance(eye));
+                }
+                continue;
+            }
+            if layer == Layer::Sight {
+                for id in self.terrain.regions_near(eye, most + 300.0) {
+                    if let Some(sight) = self.terrain.landmark(id) {
+                        look((layer, id), sight.at.xz().distance(eye));
+                    }
                 }
                 continue;
             }
@@ -529,7 +566,7 @@ impl Stream {
                     Thing::Shared(kind, variant, at) => {
                         let level = sharp(kind, at.translation.xz().distance(eye));
                         let mut entity = commands.spawn((Grown { kind, variant, level }, shared(kind, variant, level), ink(), at));
-                        if !matches!(kind, Kind::Boulder | Kind::ScholarRock | Kind::Stump | Kind::Wayside | Kind::Hoodoo | Kind::Slab) {
+                        if !(is_tall(kind) && kind != Kind::Roof || matches!(kind, Kind::Boulder | Kind::ScholarRock | Kind::Stump | Kind::Wayside | Kind::Hoodoo | Kind::Slab | Kind::Lantern)) {
                             entity.insert(NotShadowCaster);
                         }
                         square.shown.push(entity.id());
@@ -538,6 +575,10 @@ impl Stream {
                         if is_tree(kind) {
                             square.shown.push(commands.spawn((shared(kind, variant, SHADOW), ink(), at, RenderLayers::layer(SUN_ONLY))).id());
                         }
+                    }
+                    Thing::Sight(mesh, at, yaw) => {
+                        let at = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
+                        square.shown.push(commands.spawn((sent(mesh), ink(), at, Landmark)).id());
                     }
                     Thing::Heart { wood, shade, gourds, lights, at, region } => {
                         square.shown.push(commands.spawn((sent(wood), ink(), Transform::from_translation(at), NotShadowCaster)).id());

@@ -265,7 +265,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::heights::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -863,7 +863,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name);
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -874,7 +874,7 @@ fn run(
     }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.
-    if view.name.starts_with('h') {
+    if view.name.starts_with('h') || view.name.starts_with("c-") {
         regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
     }
     // No word of having arrived there, which would hide half the view.
@@ -996,7 +996,7 @@ fn run(
             }
             "17-crowd" => notices.waiting = [Notice::Wear(Piece::plain(Wear::BarkBoots))].into(),
             "17-notice-bag" => notices.waiting = [Notice::Bag(30)].into(),
-            "17-notice-reached" => notices.waiting = [Notice::Reached(sylva_worldgen::Biome::CloudSea, 2)].into(),
+            "17-notice-reached" => notices.waiting = [Notice::Reached(Some(sylva_worldgen::Character::StoneArches), 2)].into(),
             "18-notice-gear" => notices.waiting = [Notice::Gear(rare)].into(),
             _ => {}
         }

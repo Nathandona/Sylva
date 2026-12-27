@@ -6,7 +6,7 @@ use sylva_sim::{
     loot::Gift,
     wear::{self, Charm, Piece, Wear},
 };
-use sylva_worldgen::{Biome, Mat};
+use sylva_worldgen::{Character, Biome, Mat};
 
 pub fn seed(seed: Seed) -> &'static str {
     match seed {
@@ -59,6 +59,28 @@ pub fn biome(biome: Biome) -> &'static str {
         Biome::OldForest => "Old forest",
         Biome::CloudSea => "Sea of clouds",
         Biome::RedCanyon => "Red canyon",
+    }
+}
+
+/// The name of a region, by its character. The First Tree has none.
+pub fn land(character: Option<Character>) -> &'static str {
+    match character {
+        None => "The First Tree",
+        Some(Character::OldWood) => "Old forest",
+        Some(Character::BambooValley) => "Bamboo valley",
+        Some(Character::Lakes) => "Land of lakes",
+        Some(Character::GiantRoots) => "Giant roots",
+        Some(Character::Marsh) => "Misty marsh",
+        Some(Character::Ruins) => "Overgrown ruins",
+        Some(Character::WindyIsles) => "Windy isles",
+        Some(Character::StoneArches) => "Stone arches",
+        Some(Character::DrownedTemple) => "Drowned temple",
+        Some(Character::WhiteFields) => "White fields",
+        Some(Character::Mesas) => "Red mesas",
+        Some(Character::DeepGorge) => "Deep gorge",
+        Some(Character::SaltFlats) => "Salt flats",
+        Some(Character::Pillars) => "Stone pillars",
+        Some(Character::Oasis) => "Oasis",
     }
 }
 

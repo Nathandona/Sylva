@@ -16,7 +16,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use sylva_worldgen::{HOME, RegionId, World, terrain::CLOUD_LEVEL};
-use sylva_worldgen::site::HIGH_CHEST;
+use sylva_worldgen::site::{HIGH_CHEST, SIGHT_CHEST};
 
 /// Enemies are there this close to a hero, and gone this far from all of them.
 const WAKES: f32 = 88.0;
@@ -108,7 +108,7 @@ pub fn furnish(mut commands: Commands, place: Res<Place>, regions: Res<Regions>,
         }
     }
     for site in place.0.sites() {
-        let high = site.high.iter().map(|chest| (HIGH_CHEST, chest));
+        let high = site.high.iter().map(|chest| (HIGH_CHEST, chest)).chain(site.sight.iter().map(|chest| (SIGHT_CHEST, chest)));
         for (which, (at, yaw)) in site.chests.iter().enumerate().chain(high) {
             let lair = Lair { region: site.id, which };
             if chests.iter().any(|(_, other)| *other == lair) {

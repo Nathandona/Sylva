@@ -51,7 +51,7 @@ pub fn haunt(world: &World, region: RegionId, night: u32) -> Option<Vec3> {
         let p = heart + Vec2::from_angle(roll(i, 1) * std::f32::consts::TAU) * (FROM_TREE + roll(i, 2) * (TO_TREE - FROM_TREE));
         let height = land.surface(p.x, p.y);
         let shape = land.shape(p.x, p.y);
-        let dry = height > WATER_LEVEL + 0.2 && height > CLOUD_LEVEL + 1.0 && shape.river > 3.0;
+        let dry = height > WATER_LEVEL + 0.2 && (shape.clouds < 0.5 || height > CLOUD_LEVEL + 1.0) && shape.river > 3.0;
         let flat = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().all(|way| (land.surface(p.x + way.x * 2.0, p.y + way.y * 2.0) - height).abs() < 0.8);
         (land.region(p) == region && shape.road > FROM_ROAD && dry && flat && !world.blocked(p, 1.5)).then(|| Vec3::new(p.x, height, p.y))
     })

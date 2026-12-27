@@ -115,7 +115,7 @@ impl World {
             let gate = site.gate.iter().copied().filter(|_| !site.open);
             site.solids.iter().copied().chain(gate).chain(peaks)
         });
-        let solids = trees.chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid()]).flatten().chain(own).filter(inside).collect();
+        let solids = trees.chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid(), plant.third_solid()]).flatten().chain(own).filter(inside).collect();
         self.tiles.insert(tile, solids);
     }
 

@@ -1,0 +1,26 @@
+// A valley of bamboo: young green light filtered through leaves, straw on the ground.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#f6f6c4"),
+    shadow_ink: Some("#93c2b2"),
+    far_ink: Some("#7fbd9c"),
+    mist: Some("#e7efc2"),
+    sky_top: Some("#5aa28a"),
+    sky_low: Some("#eef3c9"),
+    far_tint: Some((22.0, 150.0)),
+    mist_fade: Some((70.0, 700.0)),
+    palette: {
+        "moss": "#d6c686",
+        "moss_dark": "#b6ac72",
+        "path": "#ecd8a4",
+        "bamboo": "#b4d96c",
+        "grass": "#d8cc72",
+        "leaf_light": "#cbea8c",
+        "leaf_mid": "#74b866",
+        "leaf_dark": "#3d8d70",
+        "water": "#58b4a4",
+        "rock": "#c2c9b0",
+        "rock_dark": "#8ba8a2",
+    },
+)

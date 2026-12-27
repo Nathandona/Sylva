@@ -1,0 +1,23 @@
+// A forest of pillars: amber haze between striped columns.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ffe4ac"),
+    shadow_ink: Some("#ac96cc"),
+    far_ink: Some("#bc8c9c"),
+    mist: Some("#f4cfa6"),
+    sky_top: Some("#9a82a8"),
+    sky_low: Some("#fdd29c"),
+    far_tint: Some((25.0, 170.0)),
+    mist_fade: Some((90.0, 700.0)),
+    mist_height: Some((6.0, 26.0)),
+    palette: {
+        "rock": "#d98e58",
+        "rock_dark": "#9c5868",
+        "path": "#f0cc92",
+        "ochre": "#f0b44c",
+        "earth": "#b86c6e",
+        "moss": "#e2ae72",
+        "moss_dark": "#c88c58",
+    },
+)

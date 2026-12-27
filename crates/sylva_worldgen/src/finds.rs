@@ -97,7 +97,7 @@ impl Site {
                 };
                 let first = self.lairs.len();
                 if kind == Camp {
-                    let folk = self.biome.folk();
+                    let folk = self.terrain.character_at(p).folk();
                     let count = if self.id == HOME { 3 } else { 4 + rng.index(2) };
                     for i in 0..count {
                         let at = p + Vec2::from_angle(yaw + (i as f32 + rng.range(0.0, 0.6)) * TAU / count as f32) * rng.range(2.4, 3.8);

@@ -4,7 +4,7 @@
 use crate::{look::Ink, meshing::mesh_of};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::Place;
-use sylva_worldgen::{Assembly, Biome, Mat, Part, VoxelModel, noise::hash, terrain::CLOUD_LEVEL};
+use sylva_worldgen::{Assembly, Biome, Character, Mat, Part, VoxelModel, noise::hash, terrain::{CLOUD_LEVEL, WATER_LEVEL}};
 
 pub struct MistPlugin;
 
@@ -71,13 +71,16 @@ fn drift(
     let eye = camera.translation.xz();
     // A little ahead of the camera, where the hero is.
     let middle = eye + camera.forward().xz().normalize_or_zero() * 14.0;
-    let here = terrain.biome(terrain.region(middle)) == Biome::CloudSea;
+    // Over a marsh too, lower and on the water.
+    let marsh = terrain.character_at(middle) == Character::Marsh;
+    let here = marsh || terrain.biome(terrain.region(middle)) == Biome::CloudSea;
     for (wisp, mut at, mut seen) in &mut wisps {
         let free = wisp.from + WIND * wisp.pace * time.elapsed_secs();
         let p = middle + (free - middle + AROUND / 2.0).rem_euclid(Vec2::splat(AROUND)) - AROUND / 2.0;
         // Over the void it goes on at the height of the land it left.
         let ground = if here { terrain.surface(p.x, p.y) } else { 0.0 };
-        let show = here && ground > CLOUD_LEVEL + 1.0 && p.distance(eye) > 3.0;
+        let show = here && (marsh || ground > CLOUD_LEVEL + 1.0) && p.distance(eye) > 3.0;
+        let ground = if marsh { ground.max(WATER_LEVEL) } else { ground };
         seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         if show {
             at.translation = Vec3::new(p.x, ground + FLOATS, p.y);

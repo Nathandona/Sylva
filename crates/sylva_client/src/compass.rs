@@ -178,7 +178,7 @@ fn turn(
                 Known::Reached => Shape::Sign(Sign::Tree),
                 Known::Planted(seed) => Shape::Seed(seed),
             },
-            name: words::biome(place.0.terrain.biome(id)),
+            name: words::land(place.0.terrain.character(id)),
         });
         compass.marks.extend(known.take(SIGNS - 6));
         // A waystone that was read has nothing more to say.

@@ -1,0 +1,25 @@
+// Salt flats: white ground to the horizon under a hard blue sky.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#fff6e4"),
+    shadow_ink: Some("#aab8e8"),
+    far_ink: Some("#a8c0e0"),
+    mist: Some("#f2f0ea"),
+    sky_top: Some("#5482c4"),
+    sky_low: Some("#eef0ea"),
+    light_strength: Some(0.68),
+    far_tint: Some((120.0, 600.0)),
+    mist_fade: Some((300.0, 1600.0)),
+    mist_height: Some((-30.0, -16.0)),
+    palette: {
+        "moss": "#f2ece0",
+        "moss_dark": "#c9bcb4",
+        "path": "#e6dccc",
+        "rock": "#dcc4b0",
+        "rock_dark": "#ac929a",
+        "ochre": "#d9a878",
+        "earth": "#c2a096",
+        "grass": "#d8cca0",
+    },
+)

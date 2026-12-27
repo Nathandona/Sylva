@@ -1,0 +1,23 @@
+// A drowned temple: jade light over the clouds, and tiles of deep green.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ecf4da"),
+    shadow_ink: Some("#86b4bc"),
+    far_ink: Some("#74a8ac"),
+    mist: Some("#d8e8dc"),
+    sky_top: Some("#3f7690"),
+    sky_low: Some("#d0e8da"),
+    far_tint: Some((45.0, 260.0)),
+    mist_fade: Some((140.0, 800.0)),
+    palette: {
+        "rock": "#c2cfc4",
+        "rock_dark": "#7f9ca0",
+        "moss": "#8fb096",
+        "moss_dark": "#689788",
+        "leaf_mid": "#3b958a",
+        "leaf_dark": "#27666e",
+        "ochre": "#dcac4c",
+        "cloud": "#e6f0e6",
+    },
+)

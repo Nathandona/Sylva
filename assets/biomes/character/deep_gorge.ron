@@ -1,0 +1,22 @@
+// A deep gorge: rose rock in a cool shade, a strip of sky high above.
+// Only what differs from the look of its biome (see `character.rs` of worldgen). A planted seed
+// keeps its own colours and takes a share of these.
+(
+    light_ink: Some("#ffe2b6"),
+    shadow_ink: Some("#9c8ccc"),
+    far_ink: Some("#8d82bc"),
+    mist: Some("#e6cdd2"),
+    sky_top: Some("#6d70b0"),
+    sky_low: Some("#f2d2bc"),
+    shadow_strength: Some(0.82),
+    far_tint: Some((35.0, 220.0)),
+    palette: {
+        "rock": "#c4705e",
+        "rock_dark": "#8c4c66",
+        "earth": "#a85a70",
+        "ochre": "#d8964e",
+        "moss": "#d8a878",
+        "moss_dark": "#bd8660",
+        "path": "#e6c496",
+    },
+)
