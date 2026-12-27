@@ -5,6 +5,8 @@
 pub mod answers;
 pub mod arms;
 pub mod balance;
+pub mod bot;
+pub mod bout;
 pub mod canyon;
 pub mod elites;
 pub mod clouds;

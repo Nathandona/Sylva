@@ -680,7 +680,7 @@ impl Attack {
                 shove: 11.0, lunge: 5.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
             },
             Attack::Quake => &Blow {
-                windup: 1.25, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 12.0, long: 12.0, speed: 9.0 }, damage: 20.0,
+                windup: 1.25, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 12.0, long: 12.0, speed: 9.0 }, damage: 26.0,
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
             },
         }

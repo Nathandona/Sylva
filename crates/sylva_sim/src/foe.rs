@@ -127,23 +127,57 @@ impl Brain {
 /// What each kind strikes with, its health, and seconds until it comes back.
 fn nature(kind: Dweller) -> (Weapon, f32, f32) {
     match kind {
-        Dweller::Hollow => (Weapon::Claws, 72.0, 25.0),
-        Dweller::Thistle => (Weapon::Thorns, 42.0, 25.0),
+        Dweller::Hollow => (Weapon::Claws, 115.0, 25.0),
+        Dweller::Thistle => (Weapon::Thorns, 80.0, 25.0),
         Dweller::Boulder => (Weapon::Stone, 90.0, 25.0),
-        Dweller::Elder => (Weapon::Elder, 420.0, 180.0),
-        Dweller::Stalker => (Weapon::Talons, 210.0, 120.0),
-        Dweller::Crane => (Weapon::Beak, 58.0, 25.0),
-        Dweller::Ram => (Weapon::Horns, 95.0, 25.0),
-        Dweller::Bell => (Weapon::Chime, 50.0, 25.0),
-        Dweller::Lion => (Weapon::Mane, 460.0, 180.0),
-        Dweller::Scorpion => (Weapon::Pincers, 80.0, 25.0),
-        Dweller::Lizard => (Weapon::Jaws, 64.0, 25.0),
-        Dweller::Whirl => (Weapon::Brazier, 50.0, 25.0),
-        Dweller::Mantis => (Weapon::Scythes, 480.0, 180.0),
+        Dweller::Elder => (Weapon::Elder, 5000.0, 180.0),
+        Dweller::Stalker => (Weapon::Talons, 550.0, 120.0),
+        Dweller::Crane => (Weapon::Beak, 95.0, 25.0),
+        Dweller::Ram => (Weapon::Horns, 110.0, 25.0),
+        Dweller::Bell => (Weapon::Chime, 90.0, 25.0),
+        Dweller::Lion => (Weapon::Mane, 2400.0, 180.0),
+        Dweller::Scorpion => (Weapon::Pincers, 125.0, 25.0),
+        Dweller::Lizard => (Weapon::Jaws, 95.0, 25.0),
+        Dweller::Whirl => (Weapon::Brazier, 90.0, 25.0),
+        Dweller::Mantis => (Weapon::Scythes, 3400.0, 180.0),
         // Its own numbers are in `gardener.rs`.
         Dweller::Gardener => (Weapon::Claws, crate::gardener::HEALTH, f32::INFINITY),
         Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),
     }
+}
+
+/// How much harder than plain each kind strikes, as the power of its weapon over `PLAIN`: hunters
+/// and guardians are fought with care, but no blow takes more than two fifths of the health one has.
+const HUNTS_HARDER: u32 = 4;
+const GUARDS_HARDER: u32 = 3;
+/// The elder winds everything up for longer than the others: it may hit harder.
+const ELDER_HARDER: u32 = 5;
+
+fn fierce(kind: Dweller) -> u32 {
+    // The last fight has numbers of its own, in `gardener.rs`.
+    if kind == Dweller::Gardener {
+        0
+    } else if kind == Dweller::Elder {
+        ELDER_HARDER
+    } else if kind.guards() {
+        GUARDS_HARDER
+    } else if kind.hunts_alone() {
+        HUNTS_HARDER
+    } else {
+        0
+    }
+}
+
+fn weapon_of(kind: Dweller, weapon: Weapon) -> Arms {
+    let mut arms = Arms::new(weapon);
+    arms.gear.power += fierce(kind);
+    arms
+}
+
+/// How much harder than plain its blows are, for those who check them.
+#[cfg(test)]
+pub(crate) fn might(kind: Dweller) -> f32 {
+    weapon_of(kind, nature(kind).0).might()
 }
 
 /// The health of each kind, before anything makes it hardier.
@@ -175,7 +209,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Brain::new(home, dice),
         Body::new(home),
         gait,
-        Arms::new(weapon),
+        weapon_of(kind, weapon),
         Fighter::new(Side::Foes).tough(kind.guards() || kind.hunts_alone() || kind == Dweller::Strider).answering(answers::of(kind)),
         Vitals::foe(home, health, returns),
     )
@@ -184,7 +218,9 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
 /// Further from the start, enemies stand and hit harder: this much more for each region on the way.
 /// It stops at the First Tree, as what one finds does: beyond it, one more region is not one more
 /// blow to take, or nobody could stand there.
-const TOUGHER: f32 = 0.28;
+const TOUGHER: f32 = 0.22;
+/// Once, on leaving the first region: what one finds there is far better than what one set out with.
+const FOUND: f32 = 0.5;
 const FIERCER: u32 = 2;
 
 /// How many regions count, for everything that grows with the distance from the start.
@@ -198,9 +234,9 @@ pub(crate) fn strengthen(entity: &mut EntityCommands, kind: Dweller, home: Vec3,
         return;
     }
     let (weapon, health, returns) = nature(kind);
-    let mut arms = Arms::new(weapon);
+    let mut arms = weapon_of(kind, weapon);
     arms.gear.power += FIERCER * far;
-    entity.insert((arms, Vitals::foe(home, (health * (1.0 + TOUGHER * far as f32)).round(), returns)));
+    entity.insert((arms, Vitals::foe(home, (health * (1.0 + FOUND + TOUGHER * far as f32)).round(), returns)));
 }
 
 /// What an attack counts as, for whoever learns from it. Blasts and pushes teach nothing.
@@ -636,7 +672,7 @@ mod tests {
     fn heavy_blows_beat_a_hollow_and_cost_breath() {
         let (mut app, hero, foe) = duel(1.8);
         calm_down(&mut app, foe);
-        for i in 0..60 * 6 {
+        for i in 0..60 * 12 {
             if i % 80 == 0 {
                 let away = app.world().get::<Body>(foe).unwrap().at - app.world().get::<Body>(hero).unwrap().at;
                 wish(&mut app, hero, |i| (i.heavy, i.walk) = (true, Vec2::new(away.x, away.z).normalize()));
@@ -790,7 +826,7 @@ mod tests {
             (lost(&app, hero), first)
         };
         let (harm, when) = hurt(Vec2::ZERO);
-        assert_eq!(harm, 26.0);
+        assert_eq!(harm, 26.0 * super::might(Dweller::Stalker));
         assert!(when.unwrap() > Attack::Pounce.blow().windup + 0.4, "hurt in the air, after {when:?} s");
         assert_eq!(hurt(Vec2::X), (0.0, None));
     }
@@ -818,6 +854,10 @@ mod tests {
     fn a_careful_mage_can_beat_everyone() {
         for which in 0..GLADE {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
+            // Hunters and guardians are measured in `bout.rs`: they take more than care.
+            if kind.guards() || kind.hunts_alone() {
+                continue;
+            }
             let mut won = None;
             for tick in 0..60 * 150 {
                 let body = |app: &App, who| app.world().get::<Body>(who).unwrap().at;
@@ -1118,6 +1158,10 @@ mod tests {
     fn a_careful_assassin_can_beat_everyone() {
         for which in 0..GLADE {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
+            // Hunters and guardians are measured in `bout.rs`: they take more than care.
+            if kind.guards() || kind.hunts_alone() {
+                continue;
+            }
             app.world_mut().get_mut::<Arms>(hero).unwrap().gear.kind = Weapon::Daggers;
             let mut won = None;
             for tick in 0..60 * 150 {

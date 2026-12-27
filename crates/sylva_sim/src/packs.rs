@@ -379,12 +379,12 @@ mod tests {
         give(&mut app, bearer, Role::Shield);
         wish(&mut app, hero, |i| i.attack = true);
         run(&mut app, 70);
-        assert_eq!(vitals(&app, bearer).health, 72.0);
+        assert_eq!(vitals(&app, bearer).health, health(Dweller::Hollow));
         assert_eq!(fighter(&app, bearer).guard.blocks, 1);
         wish(&mut app, hero, |i| i.heavy = true);
         run(&mut app, 90);
         assert!(!fighter(&app, bearer).guard.shield);
-        assert!(vitals(&app, bearer).health < 72.0);
+        assert!(vitals(&app, bearer).health < health(Dweller::Hollow));
     }
 
     fn healing(app: &mut bevy_app::App, spawn: Vec3) -> (Entity, Entity) {
