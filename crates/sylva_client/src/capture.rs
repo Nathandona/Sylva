@@ -793,7 +793,9 @@ fn run(
     }
     let view = Capture::views(&capture.only).nth(capture.view);
     let Some(view) = view else {
-        if !capture.only.is_empty() && !capture.only.iter().any(|name| name == HEAVIEST) {
+        let heaviest = capture.only.is_empty() || capture.only.iter().any(|name| name == HEAVIEST);
+        // `SYLVA_TIME=1` counts the frames of the last view named, whichever it is.
+        if !heaviest && std::env::var_os("SYLVA_TIME").is_none() {
             if frame == 20 {
                 exit.write(AppExit::Success);
             }
@@ -807,6 +809,10 @@ fn run(
             f if f == 20 + MEASURE => {
                 println!("{:.1} ms per frame at {}x{}", counted(capture.started), SIZE.x, SIZE.y);
                 tell_passes(&passes);
+                if !heaviest {
+                    exit.write(AppExit::Success);
+                    return;
+                }
                 for (foe, _, _) in foes.iter().filter(|(_, _, foe)| foe.0 == Dweller::Elder) {
                     commands.entity(foe).insert(Intent { face: Some(Vec2::Y), heavy: true, ..default() });
                 }
