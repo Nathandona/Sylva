@@ -137,12 +137,13 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 
 ### 10b. What Nathan found missing (2026-12-27)
 Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
-- [ ] Flashes on the screen while the land loads
+- [x] Flashes on the screen while the land loads (`--monkey flash` looks for them)
 - [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
 - [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
 - [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
-- [ ] Numbers of the fight against those of other games of the kind
+- [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
+- [ ] Crafting, to decide: graft the trait of one weapon onto another at a heart-tree, or materials
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
@@ -171,7 +172,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - Aim: 8 to 12 hours the first time
 
 ### 14. Endgame
-**After the ending, rules grow and numbers do not.** Health and damage of enemies stop growing at the distance of the First Tree, and so does the power of weapons (today weapons stop at 60 while enemies grow for ever). What gets harder is what one has to do.
+**After the ending, rules grow and numbers do not.** Health and damage of enemies stop growing at the distance of the First Tree, and so does the power of weapons (built: `growth` in `foe.rs`). What gets harder is what one has to do.
 
 - [ ] **Far lands**: beyond the First Tree each region has a law, then two, then three. They come from the seed of the world and are told before one enters. Examples: two guardians at once; springs are dry; the fallen rise again unless they were set off by a reaction; enemies borrow a spell; it is always night; perfect dodges heal but flasks do not
 - [ ] **Trials**, at any freed heart-tree: its guardian again, with hardships chosen by the player (one flask, no lock, faster, shorter time, two laws). Each adds to a score from 1 to 20 that decides the reward. The best score of each guardian is saved and seen on its heart-tree. Winning also allows another seed to be planted there

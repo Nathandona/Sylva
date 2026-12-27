@@ -182,10 +182,18 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
 }
 
 /// Further from the start, enemies stand and hit harder: this much more for each region on the way.
+/// It stops at the First Tree, as what one finds does: beyond it, one more region is not one more
+/// blow to take, or nobody could stand there.
 const TOUGHER: f32 = 0.28;
 const FIERCER: u32 = 2;
 
+/// How many regions count, for everything that grows with the distance from the start.
+pub(crate) fn growth(far: u32) -> u32 {
+    far.min(sylva_worldgen::first_tree::FAR_AWAY as u32)
+}
+
 pub(crate) fn strengthen(entity: &mut EntityCommands, kind: Dweller, home: Vec3, far: u32) {
+    let far = growth(far);
     if far == 0 {
         return;
     }
@@ -1301,5 +1309,26 @@ mod tests {
         let rare = found.iter().filter(|gear| gear.rank == Rank::Rare).count();
         assert!((300..500).contains(&rare), "{rare} rare ones");
         assert!(found.iter().all(|gear| (11..=20).contains(&gear.power) && (1..=3).contains(&gear.slots) && (gear.rank == Rank::Rare) == gear.knack.is_some()));
+    }
+
+    /// Weapons stop getting better at some distance, so enemies have to stop there too.
+    #[test]
+    fn nothing_grows_beyond_the_first_tree() {
+        use super::{growth, strengthen};
+        let edge = growth(sylva_worldgen::first_tree::FAR_AWAY as u32);
+        assert_eq!((growth(3), growth(40)), (3, edge));
+        let mut app = App::new();
+        let world = app.world_mut();
+        let mut born = |far| {
+            let id = world.spawn(foe(Dweller::Hollow, Vec3::ZERO, 1)).id();
+            strengthen(&mut world.commands().entity(id), Dweller::Hollow, Vec3::ZERO, far);
+            world.flush();
+            (world.get::<Vitals>(id).unwrap().health_most, world.get::<Arms>(id).unwrap().gear.power)
+        };
+        assert_eq!(born(40), born(edge));
+        assert!(born(edge).0 > born(2).0);
+        // The best weapon out there is no better either.
+        let best = |far| (0..400).map(|i| crate::loot::Luck::new(i * 77 + 5).find(1.0, far).power).max();
+        assert_eq!(best(40), best(edge));
     }
 }

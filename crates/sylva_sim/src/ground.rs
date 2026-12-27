@@ -81,7 +81,7 @@ pub fn stir(
             sprout.fuse = (fuse > dt).then_some(fuse - dt);
             if sprout.fuse.is_none() {
                 sprout.waits = RIPENS;
-                let further = 1.0 + FIERCER * place.0.terrain.far(sprout.region) as f32;
+                let further = 1.0 + FIERCER * crate::foe::growth(place.0.terrain.far(sprout.region)) as f32;
                 commands.spawn(Blast::wild(hero, sprout.at, POD_HURTS * further, 0.0));
             }
             continue;
