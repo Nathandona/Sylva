@@ -61,6 +61,7 @@ pub struct View {
 
 /// Views far from the start: the region, then as above, from its heart-tree.
 const AFAR: &[(IVec2, View)] = &[
+    (IVec2::new(0, -1), View { name: "title-clouds", at: Vec2::new(0.4, 11.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(1, 0), View { name: "20-east", at: Vec2::new(1.0, 9.0), yaw: 0.1, pitch: 0.02, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(1, 0), View { name: "21-road", at: Vec2::new(4.0, 60.0), yaw: 0.05, pitch: -0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "22-clouds", at: Vec2::new(2.0, 12.0), yaw: 0.1, pitch: 0.04, distance: AWAY, walk: Vec2::ZERO }),
@@ -75,6 +76,7 @@ const AFAR: &[(IVec2, View)] = &[
 /// Views of the red canyon closest to the start. Where each one stands is found when it is drawn,
 /// by its name: from the heart-tree, from an arch, from a tower of rock, or from a mesa.
 const CANYON: &[View] = &[
+    View { name: "title-canyon", at: Vec2::new(0.4, 11.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "70-canyon", at: Vec2::new(1.0, 14.0), yaw: 0.05, pitch: 0.08, distance: AWAY, walk: Vec2::ZERO },
     View { name: "71-arch", at: Vec2::new(2.0, 26.0), yaw: 0.0, pitch: 0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "72-arch-far", at: Vec2::new(5.0, 52.0), yaw: 0.0, pitch: 0.0, distance: AWAY, walk: Vec2::ZERO },
@@ -133,6 +135,10 @@ fn canyon_spot(land: &Terrain, view: &View) -> (Vec2, f32) {
 const HEAVIEST: &str = "18-notice-gear";
 
 const VIEWS: &[View] = &[
+    // The title screen and its pages, drawn by `title.rs` from where the hero rests.
+    View { name: "title", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-journeys", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-new", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "1-spawn", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: AWAY, walk: Vec2::new(0.0, -1.0) },
     View { name: "3-heart-tree", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: 0.22, distance: 5.0, walk: Vec2::new(0.0, -0.6) },

@@ -23,15 +23,16 @@ use sylva_worldgen::{Assembly, FindKind, Kind, Site, Mat, Part, RegionId, Terrai
 
 /// The chart is read in every game, and written only by those that are remembered.
 pub struct ChartPlugin {
-    pub reads: bool,
+    /// The map of the journey that is loaded, if there is one.
+    pub file: Option<PathBuf>,
     pub keeps: bool,
 }
 
 impl Plugin for ChartPlugin {
     fn build(&self, app: &mut App) {
-        let file = if self.reads { save::file("map.ron") } else { None };
-        let seen = file.as_deref().map(|file| save::read::<Saved>(file).cells()).unwrap_or_default();
-        app.insert_resource(Chart { file: file.filter(|_| self.keeps), saved: seen.len(), seen, ..default() })
+        let mut chart = Chart { keeps: self.keeps, ..default() };
+        chart.open(self.file.clone());
+        app.insert_resource(chart)
             .add_systems(PostStartup, spawn)
             .add_systems(Update, (look_around, survey, keep, round).chain().after(SimSystems));
     }
@@ -62,13 +63,14 @@ pub struct Chart {
     pub count: u32,
     last: Option<IVec2>,
     file: Option<PathBuf>,
+    keeps: bool,
     saved: usize,
     wait: f32,
 }
 
 impl Default for Chart {
     fn default() -> Self {
-        Self { seen: HashSet::new(), places: HashMap::new(), fell: None, zoom: 3, drawn: None, count: 0, last: None, file: None, saved: 0, wait: 0.0 }
+        Self { seen: HashSet::new(), places: HashMap::new(), fell: None, zoom: 3, drawn: None, count: 0, last: None, file: None, keeps: false, saved: 0, wait: 0.0 }
     }
 }
 
@@ -77,6 +79,26 @@ fn cell_of(p: Vec2) -> IVec2 {
 }
 
 impl Chart {
+    /// Forgets everything, and reads the map of another journey.
+    pub fn open(&mut self, file: Option<PathBuf>) {
+        let seen = file.as_deref().map(|file| save::read::<Saved>(file).cells()).unwrap_or_default();
+        // The pictures go on counting, so that the board never shows one of the old world.
+        *self = Chart { file: file.filter(|_| self.keeps), keeps: self.keeps, saved: seen.len(), seen, count: self.count + 1, zoom: self.zoom, ..default() };
+    }
+
+    /// Writes what was seen, if anything was.
+    pub fn flush(&mut self) {
+        if self.saved == self.seen.len() {
+            return;
+        }
+        (self.saved, self.wait) = (self.seen.len(), 0.0);
+        if let Some(file) = &self.file
+            && let Err(error) = save::write(file, &Saved::of(&self.seen))
+        {
+            warn!("could not save to {}: {error}", file.display());
+        }
+    }
+
     /// Learns what can be seen from here.
     pub fn learn(&mut self, p: Vec2, sight: f32) {
         let (middle, wide) = (cell_of(p), (sight / CELL).ceil() as i32);
@@ -437,17 +459,12 @@ impl Saved {
 }
 
 /// Not at every step: every few seconds, and when a menu opens.
-fn keep(mut chart: ResMut<Chart>, time: Res<Time<Real>>, menu: Res<Menu>) {
+fn keep(mut chart: ResMut<Chart>, time: Res<Time<Real>>, menu: Res<Menu>, title: Option<Res<crate::journey::AtTitle>>) {
     chart.wait += time.delta_secs();
-    if chart.saved == chart.seen.len() || chart.file.is_none() || (chart.wait < 8.0 && !menu.is_open()) {
+    if chart.saved == chart.seen.len() || chart.file.is_none() || title.is_some() || (chart.wait < 8.0 && !menu.is_open()) {
         return;
     }
-    (chart.saved, chart.wait) = (chart.seen.len(), 0.0);
-    if let Some(file) = &chart.file
-        && let Err(error) = save::write(file, &Saved::of(&chart.seen))
-    {
-        warn!("could not save to {}: {error}", file.display());
-    }
+    chart.flush();
 }
 
 /// Voxels across the small round map, and the metres each one covers.

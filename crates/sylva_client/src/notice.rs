@@ -79,7 +79,7 @@ fn listen(
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen, lanterns): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>, Query<(Entity, &Lantern)>),
     (keys, settings, place, regions): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Regions>),
-    (mut planted, mut reached, mut grown, mut held, time, mut solved): (MessageReader<Planted>, MessageReader<Reached>, Local<Option<(Seed, f32)>>, Local<usize>, Res<Time>, MessageReader<Solved>),
+    (mut planted, mut reached, mut grown, mut held, time, mut solved): (MessageReader<Planted>, MessageReader<Reached>, Local<Option<(Seed, f32)>>, Local<(usize, i32)>, Res<Time>, MessageReader<Solved>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
@@ -124,9 +124,9 @@ fn listen(
     }
     // Reached for something there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    // Nothing to say about the one they set out with.
-    let before = std::mem::replace(&mut *held, arms.room());
-    if before != 0 && arms.room() > before {
+    // Nothing to say about the one they set out with, in this world.
+    let before = std::mem::replace(&mut *held, (arms.room(), place.0.terrain.seed));
+    if before.0 != 0 && before.1 == place.0.terrain.seed && arms.room() > before.0 {
         notices.waiting.push_back(Notice::Bag(arms.room()));
     }
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.waiting.contains(&Notice::Full) {

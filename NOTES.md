@@ -181,6 +181,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Music for each biome
 
 ### 16. Share it
+- [x] Title screen, three journeys with a world of their own, and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
 - [ ] First few minutes that teach the game, and hero customisation
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux

@@ -1,6 +1,7 @@
 //! The root of the heart-tree that keeps the weapon left behind. It opens like a hand, and the
 //! weapon floats above it.
 
+use crate::journey::Bound;
 use crate::{
     camera::Orbit,
     effects::{Chips, ring, shades, spark},
@@ -128,15 +129,15 @@ struct Kept(Option<Gear>, f32);
 
 /// What is written on it.
 #[derive(Component)]
-struct Hint(String);
+pub struct Hint(String);
 
 /// Height of the middle of a weapon.
 const HELD: f32 = 1.35;
 
-fn grow(mut commands: Commands, place: Res<Place>, ink: Res<Ink>) {
+pub fn grow(mut commands: Commands, place: Res<Place>, ink: Res<Ink>) {
     let ink = || MeshMaterial3d(ink.0.clone());
-    commands.spawn((Kept(None, 0.0), Mesh3d::default(), ink(), Transform::from_translation(place.0.home().rest + Vec3::Y * HELD), Shines(0.0)));
-    commands.spawn((Hint(String::new()), Mesh3d::default(), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+    commands.spawn((Bound, Kept(None, 0.0), Mesh3d::default(), ink(), Transform::from_translation(place.0.home().rest + Vec3::Y * HELD), Shines(0.0)));
+    commands.spawn((Bound, Hint(String::new()), Mesh3d::default(), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
 }
 
 /// The root of each heart-tree that is close.

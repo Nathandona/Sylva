@@ -245,6 +245,22 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     });
 }
 
+/// Throws away all the land, for another world.
+pub fn restart(world: &mut World, terrain: Terrain) {
+    let mut stream = world.resource_mut::<Stream>();
+    let shown: Vec<Entity> = stream.squares.drain().flat_map(|(_, square)| square.shown).collect();
+    (stream.terrain, stream.planned) = (terrain, None);
+    stream.waiting.clear();
+    for entity in shown {
+        let _ = world.try_despawn(entity);
+    }
+}
+
+/// What was planted by hand in the new one.
+pub fn plant(world: &mut World, by_hand: Vec<Placement>) {
+    world.resource_mut::<Stream>().by_hand = Arc::new(by_hand);
+}
+
 /// Everything a task needs, so that it can run anywhere.
 struct Job {
     terrain: Terrain,
