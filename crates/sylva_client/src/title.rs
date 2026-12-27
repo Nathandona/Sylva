@@ -133,7 +133,7 @@ struct Going {
 }
 
 #[derive(Resource, Default)]
-struct Front {
+pub struct Front {
     root: Option<std::path::PathBuf>,
     page: Page,
     focus: usize,
@@ -160,6 +160,12 @@ struct Front {
 }
 
 impl Front {
+    /// What `sound.rs` listens to: the page, the chosen board, whether erasing was asked once, the
+    /// world of a new journey, and whether the voxels are on their way.
+    pub fn heard(&self) -> (u8, usize, bool, i32, bool) {
+        (self.page as u8, self.focus, self.sure.is_some(), self.seed, self.going.is_some_and(|going| !going.done))
+    }
+
     /// Reads again what there is on disk.
     fn read(&mut self) {
         let Some(root) = &self.root else { return };

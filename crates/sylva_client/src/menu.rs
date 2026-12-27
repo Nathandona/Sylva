@@ -54,6 +54,7 @@ pub enum Page {
     Pause,
     Settings,
     Keys,
+    Sound,
 }
 
 #[derive(Resource, Default)]
@@ -98,6 +99,11 @@ pub struct Menu {
 impl Menu {
     pub fn is_open(&self) -> bool {
         self.page.is_some()
+    }
+
+    /// Something was chosen this frame.
+    pub fn pressed(&self) -> bool {
+        self.pressed
     }
 
     /// Keeps nothing of the hero that was.
@@ -160,6 +166,8 @@ enum Act {
     Choose(Seed),
     Grow(Seed),
     Mouse,
+    /// All, effects or music: 0, 1 or 2.
+    Volume(u8),
     Flip,
     Shake,
     Shadows,
@@ -437,7 +445,21 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 out.text(left, y, 1.0, Mat::Ink, label);
                 button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 16.5), &value, act);
             }
-            button(&mut out, Vec2::new(0.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Change the keys", Act::Go(Page::Keys));
+            button(&mut out, Vec2::new(-80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Sound", Act::Go(Page::Sound));
+            // Right of it, where going down the values ends.
+            button(&mut out, Vec2::new(80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Change the keys", Act::Go(Page::Keys));
+        }
+        Page::Sound => {
+            let set = seen.settings;
+            out.text(left, top, 2.0, Mat::Ink, "Sound");
+            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
+            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            let rows = [("Everything", set.volume_all), ("What happens", set.volume_effects), ("Music", set.volume_music)];
+            for (i, (label, volume)) in rows.into_iter().enumerate() {
+                let y = top - 34.0 - i as f32 * 26.0;
+                out.text(left, y, 1.0, Mat::Ink, label);
+                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 18.0), &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
+            }
         }
         Page::Keys => {
             out.text(left, top, 2.0, Mat::Ink, "Keys");
@@ -788,7 +810,7 @@ fn steer(
         None => {}
         Some(page) if escape => menu.go(match page {
             Page::Settings => Some(Page::Pause),
-            Page::Keys => Some(Page::Settings),
+            Page::Keys | Page::Sound => Some(Page::Settings),
             _ => None,
         }),
         Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
@@ -801,11 +823,12 @@ fn steer(
             if matches!(page, Page::Bag | Page::Tree) && wheel.delta.y != 0.0 {
                 menu.scroll(if wheel.delta.y > 0.0 { -1 } else { 1 });
             }
-            let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
+            // Left and right change the value of these, instead of leaving them.
+            let slider = menu.buttons.get(menu.focus).map(|(.., act)| *act).filter(|act| matches!(act, Act::Mouse | Act::Volume(_)));
             for (key, way) in ways {
                 if keys.just_pressed(key) {
-                    if on_mouse_speed && way.x != 0.0 {
-                        (chosen, step) = (Some(Act::Mouse), way.x);
+                    if slider.is_some() && way.x != 0.0 {
+                        (chosen, step) = (slider, way.x);
                     } else {
                         // Over the edge of what is seen, the bag follows.
                         let row = menu.focus.checked_sub(SHELF).filter(|i| matches!(page, Page::Bag | Page::Tree) && *i < COLUMNS * ROWS).map(|i| i / COLUMNS);
@@ -889,6 +912,14 @@ fn steer(
             menu.go(None);
         }
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
+        Some(Act::Volume(which)) => {
+            let volume = match which {
+                0 => &mut settings.volume_all,
+                1 => &mut settings.volume_effects,
+                _ => &mut settings.volume_music,
+            };
+            *volume = ((*volume * 10.0 + step).round() / 10.0).clamp(0.0, 1.0);
+        }
         Some(Act::Flip) => settings.flip ^= true,
         Some(Act::Shake) => settings.shake ^= true,
         Some(Act::Shadows) => settings.shadows ^= true,
@@ -1195,5 +1226,20 @@ mod tests {
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Settings));
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
         assert!(press(KeyCode::Escape).0.is_none());
+        // Back to the settings, then to the volumes, which left and right change.
+        press(KeyCode::Escape);
+        for _ in 0..3 {
+            press(KeyCode::ArrowDown);
+        }
+        press(KeyCode::Enter);
+        for _ in 0..12 {
+            press(KeyCode::ArrowDown);
+        }
+        press(KeyCode::ArrowLeft);
+        assert_eq!(press(KeyCode::Enter).0, Some(Page::Sound));
+        press(KeyCode::ArrowDown);
+        press(KeyCode::ArrowLeft);
+        press(KeyCode::ArrowLeft);
+        assert_eq!(app.world().resource::<Settings>().volume_all, 0.6);
     }
 }

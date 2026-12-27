@@ -23,6 +23,13 @@ impl Plugin for HeroPlugin {
 }
 
 /// Drawn body of a player, and what its animation remembers between frames.
+impl Hero {
+    /// Where the legs are in their turn, and how fast it goes over the ground, for the steps.
+    pub fn gait(&self) -> (f32, f32) {
+        (self.stride, self.pace)
+    }
+}
+
 #[derive(Component)]
 pub struct Hero {
     /// Where the feet are, without the bounce of the animation. The camera follows this.

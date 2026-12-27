@@ -164,6 +164,7 @@ const VIEWS: &[View] = &[
     View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-sound", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-clothes", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-silk", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-silk-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
@@ -277,6 +278,8 @@ pub fn headless(plugins: bevy::app::PluginGroupBuilder) -> bevy::app::PluginGrou
             ..default()
         })
         .disable::<WinitPlugin>()
+        // Nothing is heard without a window, and no device is opened.
+        .disable::<bevy::audio::AudioPlugin>()
 }
 
 pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
@@ -790,6 +793,7 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
+            "16-sound" => Some(Page::Sound),
             "17-map" | "46-told-map" | "88-canyon-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
@@ -836,7 +840,7 @@ fn run(
             "17-notice-wear" => notices.waiting = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
             "13-seed" => menu.focus = 8,
             "13-tree" => menu.focus = 9,
-            "14-pause" | "15-settings" | "16-keys" => menu.focus = 0,
+            "14-pause" | "15-settings" | "16-keys" | "16-sound" => menu.focus = 0,
             // After a walk to the north and a little to the east.
             "17-map" | "17-round" => {
                 for i in 0..12 {

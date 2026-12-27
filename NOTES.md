@@ -37,7 +37,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Fourth seed: Ember
 - [x] An elite, the stalker: a leap onto where its prey stands (`Attack::Pounce`), two swipes in a row, faster below half health. It waits beside the second chest, off the path to the left
 - [ ] Playtest the stalker: is it hard and fair?
-- [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
+- [x] Pause menu and settings (mouse speed, graphics, keys). Volumes are under "Sound" in the settings
 - [x] Tips that teach the keys one at a time, when they are of use (`tips.rs`). They can be shown again from the settings
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
 
@@ -132,8 +132,8 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 
 **Go on when** each enemy is beaten in its own way, and the same light combo no longer beats all of them.
 
-### 10. First sounds (when Nathan says so)
-- [ ] Hits, spells, perfect dodge, and warnings that can be heard from behind. Then steps, wind and water. Music later
+### 10. First sounds
+- [x] Hits, spells, perfect dodge, and warnings that can be heard from behind. Then steps, wind and water (all made in code; to playtest by ear: balance of the volumes, the warning, the ten spells)
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
@@ -178,7 +178,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Frozen pines, and seeds up to 10 or 12
 - [ ] Village with people, a shop and crafting. People come back as regions are planted
 - [ ] Glider and climbing
-- [ ] Music for each biome
+- [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
 ### 16. Share it
 - [x] Title screen, three journeys with a world of their own, and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
@@ -244,4 +244,4 @@ The order is the one of the list above.
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
 - What is dropped on the ground is lost when the game is closed.
-- No sound or gamepad yet: they need `alsa-lib-devel` and `systemd-devel` installed.
+- No gamepad yet: it needs `systemd-devel` installed. Sound needs `alsa-lib-devel` to build.

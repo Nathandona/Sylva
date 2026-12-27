@@ -15,8 +15,8 @@ sylva_sim = { path = "../sylva_sim" }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 
-# Only what the game uses. Audio and gamepads need the alsa and libudev headers,
-# so they stay out until we have sounds.
+# Only what the game uses. Audio needs the alsa headers. Gamepads need the libudev ones,
+# so they stay out. No codec: every sound is made in code, see `synth.rs`.
 [dependencies.bevy]
 version = "=0.20.1"
 default-features = false
@@ -38,5 +38,6 @@ features = [
     "bevy_render",
     "bevy_core_pipeline",
     "bevy_pbr",
+    "bevy_audio",
     "png",
 ]

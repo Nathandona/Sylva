@@ -18,8 +18,8 @@ cargo run
 
 On Linux, install these first:
 
-- Fedora: `sudo dnf install gcc pkgconf wayland-devel libxkbcommon-devel`
-- Debian and Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev`
+- Fedora: `sudo dnf install gcc pkgconf wayland-devel libxkbcommon-devel alsa-lib-devel`
+- Debian and Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libasound2-dev`
 
 Click in the window to look around with the mouse, and press Esc to pause. The arrow keys turn the camera too, which helps on laptops that switch the touchpad off while a key is held.
 

@@ -1,4 +1,6 @@
 mod arena;
+#[cfg(test)]
+mod audit;
 mod blades;
 mod board;
 mod boulder;
@@ -26,7 +28,9 @@ mod look;
 mod magic;
 mod menu;
 mod meshing;
+mod mixer;
 mod monkey;
+mod music;
 mod notice;
 mod remnant;
 mod rest;
@@ -37,9 +41,11 @@ mod settings;
 mod shatter;
 mod signs;
 mod skyfolk;
+mod sound;
 mod spells;
 mod stage;
 mod stream;
+mod synth;
 mod thistle;
 mod tips;
 mod title;
@@ -158,6 +164,10 @@ fn main() {
         (flask::FlaskPlugin, remnant::RemnantPlugin),
         spells::SpellsPlugin,
     ));
+    // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.
+    if folder.is_none() || monkey.is_some() {
+        app.add_plugins(sound::SoundPlugin { counted: monkey.is_some() });
+    }
     if real {
         // Every game finds something else.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);

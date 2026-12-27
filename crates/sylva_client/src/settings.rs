@@ -114,6 +114,10 @@ pub struct Settings {
     pub lively: bool,
     /// A small round map in a corner.
     pub round: bool,
+    /// How loud: everything, then what happens, then the music. 0 to 1.
+    pub volume_all: f32,
+    pub volume_effects: f32,
+    pub volume_music: f32,
     /// How many tips were understood, and which of those that wait for their moment: a bit for
     /// each. See `tips.rs`.
     pub taught: usize,
@@ -124,7 +128,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, moments: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, volume_all: 0.8, volume_effects: 0.9, volume_music: 0.7, taught: 0, moments: 0, keys: Vec::new() }
     }
 }
 
@@ -132,6 +136,9 @@ impl Settings {
     fn checked(mut self) -> Self {
         self.mouse = if self.mouse.is_finite() { self.mouse.clamp(0.2, 3.0) } else { 1.0 };
         self.away = if self.away.is_finite() { self.away.clamp(AWAY_RANGE.0, AWAY_RANGE.1) } else { AWAY };
+        for volume in [&mut self.volume_all, &mut self.volume_effects, &mut self.volume_music] {
+            *volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 0.8 };
+        }
         self.keys.retain(|(what, name)| *what != Do::Gone && named(name).is_some());
         self.make_room_for_spells();
         self
