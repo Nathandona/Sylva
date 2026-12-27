@@ -14,6 +14,7 @@ pub mod finds;
 pub mod foe;
 pub mod forest;
 pub mod gardener;
+pub mod glide;
 pub mod ground;
 pub mod hours;
 pub mod loot;
@@ -186,6 +187,21 @@ pub struct Body {
     pub rooted: bool,
     /// The last place with solid ground all around: a fall into the clouds ends there.
     pub firm: Vec3,
+    /// Under the glider, and how: see `glide.rs`.
+    pub gliding: bool,
+    /// Hands on a wall: the way into it.
+    pub climbing: Option<Vec2>,
+    /// Seconds left of pulling over its edge, and how high that is.
+    pub mantle: f32,
+    pub lip: f32,
+    /// Seconds spent pushing against a wall, and seconds before one can be taken again.
+    pub pushing: f32,
+    pub unclung: f32,
+    /// Came down or leapt with more speed than legs give: they run out of it.
+    pub coasting: bool,
+    /// Seconds of the run that makes the stride grow, and since the last blow given or taken.
+    pub strides: f32,
+    pub quiet: f32,
 }
 
 impl Body {
@@ -209,6 +225,15 @@ impl Body {
             rolls: 1.0,
             rooted: false,
             firm: at,
+            gliding: false,
+            climbing: None,
+            mantle: 0.0,
+            lip: 0.0,
+            pushing: 0.0,
+            unclung: 0.0,
+            coasting: false,
+            strides: 0.0,
+            quiet: glide::NO_FIGHT,
         }
     }
 

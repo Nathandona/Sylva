@@ -50,20 +50,27 @@ pub const COUNT: usize = 8;
 
 /// Those that come when what they are about first matters, whatever was learnt before. Each has a
 /// bit in `Settings::moments`.
-const MOMENTS: [Tip; 5] = [
+const MOMENTS: [Tip; 7] = [
     Tip { pieces: &[Word("Your blows draw sap, the amber bar. Spells need it.")], foe: false },
     Tip { pieces: &[Key(Do::Spell1), Word("to cast the spell of your seed")], foe: false },
     Tip { pieces: &[Key(Do::Roll), Word("at the last moment: a perfect dodge gives sap")], foe: true },
     Tip { pieces: &[Key(Do::Drink), Word("to drink: health never comes back alone")], foe: false },
     Tip { pieces: &[Key(Do::Reach), Word("by a great tree or its root to rest")], foe: false },
+    Tip { pieces: &[Word("Jump, then"), Key(Do::Jump), Word("again in the air to open your leaf")], foe: false },
+    Tip { pieces: &[Word("Walk into a cliff to climb it,"), Key(Do::Jump), Word("leaps off")], foe: false },
 ];
 const OF_SAP: usize = 0;
 const OF_SPELL: usize = 1;
 const OF_DODGE: usize = 2;
 const OF_FLASK: usize = 3;
 const OF_REST: usize = 4;
+const OF_GLIDER: usize = 5;
+const OF_CLIMB: usize = 6;
+/// A drop this deep this far ahead calls for the leaf, and a wall this high this close for hands.
+const DROP: (f32, f32) = (6.0, 5.0);
+const CLIFF: (f32, f32) = (2.0, 2.0);
 /// Which is told first when several have found their moment: what keeps one alive.
-const FIRST: [usize; 5] = [OF_FLASK, OF_REST, OF_SAP, OF_SPELL, OF_DODGE];
+const FIRST: [usize; 7] = [OF_FLASK, OF_REST, OF_SAP, OF_SPELL, OF_DODGE, OF_GLIDER, OF_CLIMB];
 /// How close to the root or the heart-tree the tip about rest comes, in metres.
 const BY_TREE: f32 = 8.0;
 pub const ALL_MOMENTS: u8 = (1 << MOMENTS.len()) - 1;
@@ -162,12 +169,18 @@ fn show(
         let threatened = || foes.iter().any(|(foe, fighter)| fighter.winding_up() && foe.at.distance(body.at) < THREATENED);
         let site = place.0.around(body.at);
         let by_tree = body.at.distance(site.rest) < BY_TREE || body.at.distance(site.heart_tree) < BY_TREE;
+        let rise = |far: f32| {
+            let p = body.at.xz() + body.forward() * far;
+            place.0.floor(p.x, p.y, body.at.y) - body.at.y
+        };
         let now = [
             vitals.sap > 0.0 && vitals.sap < cheapest && cheapest < f32::MAX,
             vitals.sap >= cheapest,
             settings.taught >= KNOWS_ROLL && threatened(),
             vitals.health < vitals.health_most * 0.5 && flasks.left() > 0,
             by_tree && (flasks.used > 0 || vitals.health < vitals.health_most),
+            body.grounded && rise(DROP.1) < -DROP.0,
+            body.grounded && rise(CLIFF.1) > CLIFF.0,
         ];
         board.moment = FIRST.into_iter().find(|i| now[*i] && settings.moments & 1 << i == 0).filter(|_| playing);
     }
@@ -208,6 +221,8 @@ fn show(
         _ if step == COUNT + OF_DODGE => [(slipped, 0.0001), (true, 0.0)],
         _ if step == COUNT + OF_FLASK => [(held(Do::Drink), 0.01), (true, 0.0)],
         _ if step == COUNT + OF_REST => [(held(Do::Reach), 0.01), (true, 0.0)],
+        _ if step == COUNT + OF_GLIDER => [(body.gliding, 0.01), (true, 0.0)],
+        _ if step == COUNT + OF_CLIMB => [(body.climbing.is_some(), 0.01), (true, 0.0)],
         // Nothing to try: it stays for as long as it takes to read.
         _ => [(up, 6.0), (true, 0.0)],
     };

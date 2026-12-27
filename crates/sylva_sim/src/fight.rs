@@ -284,6 +284,15 @@ impl Fighter {
         }
     }
 
+    /// An attack, a roll or a spell was asked for and waits for its turn.
+    pub(crate) fn wants_to_act(&self) -> bool {
+        self.wants_blow.is_some() || self.wants_roll || self.wants_cast.is_some()
+    }
+
+    pub(crate) fn wants_roll(&self) -> bool {
+        self.wants_roll
+    }
+
     /// Too fast to be touched, or to be stopped by anyone in the way.
     pub fn dashing(&self) -> bool {
         // From just before it leaves until just after it lands.
@@ -413,7 +422,7 @@ impl Vitals {
         self.sap = (self.sap + sap * self.draws).min(spell::SAP_MOST);
     }
 
-    fn spend(&mut self, effort: f32) {
+    pub(crate) fn spend(&mut self, effort: f32) {
         self.stamina = (self.stamina - effort).max(0.0);
         self.rested = 0.0;
     }

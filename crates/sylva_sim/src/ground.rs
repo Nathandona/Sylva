@@ -81,7 +81,7 @@ pub fn stir(
             sprout.fuse = (fuse > dt).then_some(fuse - dt);
             if sprout.fuse.is_none() {
                 sprout.waits = RIPENS;
-                let further = 1.0 + FIERCER * place.0.terrain.far(sprout.region) as f32;
+                let further = 1.0 + FIERCER * crate::foe::growth(place.0.terrain.far(sprout.region)) as f32;
                 commands.spawn(Blast::wild(hero, sprout.at, POD_HURTS * further, 0.0));
             }
             continue;
@@ -197,7 +197,7 @@ mod tests {
             let go = |jump| Intent { jump, jump_held: true, run: true, walk: Vec2::Y, look: Some(Vec2::Y), ..Default::default() };
             *app.world_mut().get_mut::<Intent>(hero).unwrap() = go(true);
             let mut top = 0.0f32;
-            for _ in 0..60 * 5 {
+            for _ in 0..60 * 12 {
                 app.update();
                 let body = app.world().get::<Body>(hero).unwrap();
                 top = top.max(body.at.y - at.y);

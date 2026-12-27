@@ -72,6 +72,9 @@ const AFAR: &[(IVec2, View)] = &[
     (IVec2::new(0, -1), View { name: "26-border-dusk", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "27-border-night", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "28-border-rain", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
+    // The rising air over the void, from the glade and from far behind it.
+    (IVec2::new(0, -1), View { name: "30-draft", at: Vec2::new(-14.0, -10.0), yaw: 0.93, pitch: 0.08, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "30-draft-far", at: Vec2::ZERO, yaw: 0.0, pitch: -0.12, distance: 13.0, walk: Vec2::ZERO }),
     // Out over the open side of the glade, from beside the heart-tree.
     (IVec2::new(0, -1), View { name: "29-cloud-void", at: Vec2::new(-5.0, -4.0), yaw: 0.93, pitch: -0.16, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
@@ -360,11 +363,22 @@ fn fall_from(place: &Place) -> (Vec3, Vec2) {
     })
 }
 
+/// A wall to climb, and the way into it.
+fn wall_of(place: &Place) -> (Vec3, Vec2) {
+    static WALL: std::sync::OnceLock<(Vec3, Vec2)> = std::sync::OnceLock::new();
+    *WALL.get_or_init(|| {
+        let mut world = World::new(place.0.terrain.seed);
+        let found = sylva_sim::glide::cliff(&world);
+        world.follow(&[found.0.xz()]);
+        sylva_sim::glide::cliff(&world)
+    })
+}
+
 /// Which acts to play: all of them, unless some are named.
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals", "glide", "glidebank", "glideopen", "climb", "stride"];
 /// The new blows of the forest and of the clouds, told to whoever makes them like those of the canyon.
 const BLOWS: [(Attack, Dweller, f32); 15] = [
     (Attack::Reap, Dweller::Hollow, 2.4),
@@ -422,6 +436,19 @@ fn act(
         let on_ground = |p: Vec3| p.with_y(place.0.terrain.surface(p.x, p.z));
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
+        if *name == "climb" {
+            let (foot, way) = wall_of(&place);
+            **body = Body::new(foot);
+            body.yaw = sylva_sim::movement::heading(way);
+        }
+        if name.starts_with("glide") {
+            // High over the glade, already in flight, unless it is the opening that is seen.
+            body.at.y += 30.0;
+            body.before = body.at;
+            (body.grounded, body.footing) = (false, 0.0);
+            body.gliding = *name != "glideopen";
+            body.velocity = Vec3::new(0.0, -2.0, -11.0);
+        }
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember" | "gale");
         let canyon = match *name {
             "pincer" => Some((Dweller::Scorpion, Attack::Pincer, 2.4)),
@@ -496,7 +523,8 @@ fn act(
             foe.at = on_ground(start - Vec3::Z * gap);
             foe.yaw = PI;
         }
-        *orbit = Orbit { yaw, pitch: -0.12, distance: if name.starts_with("plant") { 11.0 } else if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
+        let yaw = if *name == "climb" { sylva_sim::movement::heading(wall_of(&place).1) + [0.8, 0.25, -0.8][capture.view % 3] } else { yaw };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: if name.starts_with("glide") { 5.2 } else if *name == "climb" { 4.5 } else if name.starts_with("plant") { 11.0 } else if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
         return;
     }
     let since = frame - ready;
@@ -543,7 +571,20 @@ fn act(
     if *name == "strafe" {
         (intent.walk, intent.face) = (Vec2::X, Some(Vec2::NEG_Y));
     }
-    intent.run = matches!(*name, "run" | "jump" | "bladerun");
+    intent.run = matches!(*name, "run" | "jump" | "bladerun" | "stride");
+    if *name == "stride" && since == 0 {
+        body.strides = 10.0;
+    }
+    if name.starts_with("glide") {
+        intent.walk = match *name {
+            "glidebank" => Vec2::X,
+            _ => Vec2::ZERO,
+        };
+        intent.jump |= *name == "glideopen" && since == warm;
+    }
+    if *name == "climb" {
+        intent.walk = wall_of(&place).1;
+    }
     intent.roll |= *name == "roll" && since == warm;
     intent.jump |= *name == "jump" && since == warm;
     intent.jump_held = *name == "jump";
@@ -569,7 +610,7 @@ fn act(
             commands.entity(foe).insert(Intent { roll: true, walk: Vec2::X, ..default() });
         }
     }
-    intent.look = Some(if *name == "fall" { fall_from(&place).1 } else { Vec2::NEG_Y });
+    intent.look = Some(if *name == "fall" { fall_from(&place).1 } else if *name == "climb" { wall_of(&place).1 } else { Vec2::NEG_Y });
     if name.starts_with("plant") && since == warm {
         arms.hearts = 1;
         intent.grow = Seed::ALL.into_iter().find(|seed| name[5..].eq_ignore_ascii_case(&format!("{seed:?}")));
@@ -662,11 +703,14 @@ fn act(
         "twin" | "peck" => 6,
         "wake" => 14,
         _ if told(name).is_some() => 8,
+        "glide" | "glidebank" => 7,
+        "glideopen" => 3,
+        "climb" => 8,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { _ if crate::lineup::is_act(name) => 20, "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "drink" => 14, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ if told(name).is_some() => 22, _ => 10 } {
+        if shot == match *name { _ if crate::lineup::is_act(name) => 20, "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "drink" => 14, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ if told(name).is_some() => 22, "climb" => 16, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -674,6 +718,17 @@ fn act(
         let path = capture.folder.join(format!("{name}-{angle}-{shot:02}.png"));
         commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
     }
+}
+
+/// High ground about 200 m from the first draft, and the way to look at it.
+fn far_from_draft(land: &Terrain) -> (Vec2, f32) {
+    let draft = land.drafts(RegionId::new(0, -1))[0].at.xz();
+    let height = |p: Vec2| land.surface(p.x, p.y);
+    // Where the least stands in the way.
+    let clear = |at: Vec2| height(at) - (3..19).map(|i| height(at.lerp(draft, i as f32 / 20.0))).fold(f32::MIN, f32::max);
+    let at = (0..72).map(|i| draft + Vec2::from_angle(i as f32 * TAU / 72.0) * 190.0).filter(|p| height(*p) > 17.0).max_by(|a, b| clear(*a).total_cmp(&clear(*b))).unwrap_or(draft);
+    let way = draft - at;
+    (at, (-way.x).atan2(-way.y))
 }
 
 /// What some views need of flasks and lights, once the hero is set.
@@ -803,11 +858,15 @@ fn run(
             (find.at.xz() + way * view.at.y + way.perp() * view.at.x, { let to = way * view.at.y + way.perp() * view.at.x * 0.4; to.x.atan2(to.y) })
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
+        let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
         let high = crate::heights::spot(&place.0.terrain, view.name);
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
         *orbit = Orbit { yaw: turned, pitch: view.pitch, distance: view.distance, ..default() };
+        if view.name.starts_with("30-draft") {
+            regions.reached.insert(RegionId::new(0, -1));
+        }
     }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.

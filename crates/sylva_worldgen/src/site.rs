@@ -1,6 +1,7 @@
 //! What stands around a heart-tree: chests, enemies, a root for weapons. The first site was laid
 //! by hand, the others follow the seed.
 
+use crate::drafts::Draft;
 use crate::finds::Find;
 use crate::flora::GATE;
 use crate::isles::Isle;
@@ -66,6 +67,8 @@ pub struct Site {
     pub high: Option<(Vec3, f32)>,
     /// Islands to stand on, above the clouds.
     pub isles: Vec<Isle>,
+    /// The columns of rising air of this region.
+    pub drafts: Vec<Draft>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
     /// Those of `lairs` that live together, camps aside (those are in `finds`).
@@ -234,6 +237,7 @@ impl Site {
             chests: Vec::new(),
             high: None,
             isles: terrain.isles(id),
+            drafts: terrain.drafts(id),
             lairs: Vec::new(),
             bands: Vec::new(),
             finds: Vec::new(),

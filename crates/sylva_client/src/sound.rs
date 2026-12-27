@@ -87,7 +87,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, threats, ground, garden, feet, places, boards, titles, stakes, ambience));
+            .add_systems(Update, (blows, finds, threats, ground, garden, feet, places, boards, titles, stakes, ambience, crossing));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -764,6 +764,36 @@ fn feet(
     gone.retain(|who, _| heroes.contains(*who));
 }
 
+/// How far a hand goes up a wall before it takes hold again, in metres.
+const HANDHOLD: f32 = 0.55;
+
+/// The leaf that opens, the rising air that takes it, and hands on rock.
+fn crossing(
+    mut ears: Ears,
+    time: Res<Time>,
+    place: Res<Place>,
+    heroes: Query<(Entity, &Body), With<Player>>,
+    mut was: Local<HashMap<Entity, (bool, bool, Option<f32>)>>,
+) {
+    for (who, body) in &heroes {
+        let (gliding, lifted, climbed) = was.get(&who).copied().unwrap_or_default();
+        if body.gliding && !gliding {
+            ears.of(who, Snd::Unfurl, body.at, 0.55, 2);
+        }
+        let lifts = body.gliding && body.velocity.y > 1.5 && sylva_sim::glide::draft_at(&place.0, body.at).is_some();
+        if lifts && !lifted {
+            ears.of(who, Snd::Updraft, body.at, 0.6, 2);
+        }
+        // A new hold when one takes the wall, and then every so often as long as one moves.
+        let climbs = body.climbing.map(|_| climbed.map_or(HANDHOLD, |far| far + body.velocity.length() * time.delta_secs()));
+        if climbs.is_some_and(|far| far >= HANDHOLD) {
+            ears.of(who, Snd::Grip, body.at, 0.4, 1);
+        }
+        was.insert(who, (body.gliding, lifts, climbs.map(|far| if far >= HANDHOLD { 0.0 } else { far })));
+    }
+    was.retain(|who, _| heroes.contains(*who));
+}
+
 /// Chests that open and lanterns that are lit. What was so before is not heard again.
 fn places(
     mut ears: Ears,
@@ -843,6 +873,8 @@ struct Around {
     light: f32,
     roots: f32,
     storm: bool,
+    /// How fast the player's own leaf goes through the air, 0 folded to 1 in a full dive.
+    glide: f32,
     /// Behind a board, or on the title screen: hushed.
     open_menu: bool,
 }
@@ -878,6 +910,7 @@ fn beds(around: Around) -> [f32; BEDS.len()] {
             Bed::Light => around.light,
             Bed::Roots => around.roots,
             Bed::Storm => around.storm as u8 as f32,
+            Bed::Glide => around.glide,
         }
         .min(1.0)
     })
@@ -899,7 +932,7 @@ fn ambience(
     time: Res<Time<Real>>,
     (settings, menu): (Res<Settings>, Res<Menu>),
     (place, clock, regions): (Res<Place>, Res<Clock>, Res<Regions>),
-    heroes: Query<(&Player, &Vitals)>,
+    heroes: Query<(&Player, &Vitals, &Body)>,
     foes: Query<(&Foe, &Body, &Fighter, &Vitals)>,
     mut struck: MessageReader<Struck>,
     (mut wait, mut fighting): (Local<f32>, Local<f32>),
@@ -944,7 +977,9 @@ fn ambience(
         let far = at.xz().distance(tide.home.xz());
         tide.age > WAITS && far > tide.radius() && far < 22.0
     });
+    let glide = heroes.iter().find(|(player, ..)| **player == Player(0)).filter(|(.., body)| body.gliding);
     let around = Around {
+        glide: glide.map_or(0.0, |(.., body)| 0.25 + 0.75 * ((body.velocity.length() - 6.0) / 13.0).clamp(0.0, 1.0)),
         light,
         roots: roots.fold(0.0, f32::max),
         storm: storm && !title,
@@ -957,7 +992,7 @@ fn ambience(
     };
     ears.out.tell(Cmd::Beds(beds(around)));
 
-    let alive = heroes.iter().any(|(player, vitals)| *player == Player(0) && !vitals.is_down());
+    let alive = heroes.iter().any(|(player, vitals, _)| *player == Player(0) && !vitals.is_down());
     let near = |far: f32| foes.iter().filter(move |(_, body, fighter, vitals)| fighter.side == Side::Foes && !vitals.is_down() && body.at.distance(at) < far);
     if near(FIGHT_NEAR).any(|(_, _, fighter, _)| fighter.swing.is_some()) {
         *fighting = FIGHT_LASTS;
@@ -1005,7 +1040,7 @@ mod tests {
 
     #[test]
     fn the_land_changes_with_the_hour_and_the_weather() {
-        let day = Around { biome: Biome::OldForest, seed: None, night: 0.0, rain: 0.0, water: 0.0, light: 0.0, roots: 0.0, storm: false, open_menu: false };
+        let day = Around { biome: Biome::OldForest, seed: None, night: 0.0, rain: 0.0, water: 0.0, light: 0.0, roots: 0.0, storm: false, glide: 0.0, open_menu: false };
         let of = |around: Around, bed: Bed| beds(around)[bed as usize];
         assert_eq!((of(day, Bed::Crickets), of(day, Bed::Rain), of(day, Bed::Water)), (0.0, 0.0, 0.0));
         assert!(of(Around { night: 1.0, ..day }, Bed::Crickets) > 0.9);

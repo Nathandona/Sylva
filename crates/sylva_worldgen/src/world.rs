@@ -11,7 +11,7 @@ use std::{collections::HashMap, thread::JoinHandle};
 /// who stands in the square.
 const MARGIN: f32 = 2.5;
 /// How tall a body is, for what hangs over it.
-const HEADROOM: f32 = 1.8;
+pub const HEADROOM: f32 = 1.8;
 /// A site is known as soon as its heart-tree is this close. It is laid out on another thread, which
 /// starts well before.
 const SITE_REACH: f32 = 420.0;
