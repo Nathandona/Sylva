@@ -104,6 +104,8 @@ fn main() {
         app.add_plugins(plugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sylva".into(),
+                // How a Linux desktop finds the icon: see `assets/icon/install.sh`.
+                name: Some("sylva".into()),
                 present_mode: PresentMode::AutoVsync,
                 ..default()
             }),
