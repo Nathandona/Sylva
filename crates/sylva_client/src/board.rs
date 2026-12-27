@@ -50,6 +50,32 @@ pub fn seen_at(z: f32) -> f32 {
     1.0 - z / EYE
 }
 
+// One spacing for every board, in points.
+/// From the edge of a board to anything on it, the same on all four sides.
+pub const MARGIN: f32 = 12.0;
+/// The same inside the panes of the bag, which stand close to each other.
+pub const INSIDE: f32 = 10.0;
+/// Between cells, between panes and buttons side by side, and between groups.
+pub const GAP: f32 = 4.0;
+pub const BETWEEN: f32 = 6.0;
+pub const GROUP: f32 = 12.0;
+/// From one line of text to the next, and from one row of controls to the next.
+pub const LINE: f32 = 12.0;
+pub const ROW: f32 = 18.0;
+/// A capital letter, and a title at twice that size. What is chosen in a header is as high.
+pub const CAPS: f32 = 7.0;
+pub const TITLE: f32 = 14.0;
+/// A button, and a key drawn as a key.
+pub const BUTTON: f32 = 16.0;
+pub const KEY: f32 = 15.0;
+/// From the top of a board to what stands under its header.
+pub const HEADER: f32 = MARGIN + TITLE + BETWEEN + 1.0 + GROUP;
+
+/// How wide a key with this name is drawn.
+pub fn key_wide(label: &str) -> f32 {
+    (letters::width(label) as f32 + 10.0).max(17.0)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     /// Letters, how large, and their colour. It stands on its place, to the right of it.
@@ -95,11 +121,13 @@ pub struct Sheet<A> {
     pub things: Vec<(Vec3, What)>,
     /// Middle, size, and what happens.
     pub buttons: Vec<(Vec2, Vec2, A)>,
+    /// Where it hangs, in points from the middle of the view, for one that hangs away from it.
+    pub from_middle: Vec2,
 }
 
 impl<A> Default for Sheet<A> {
     fn default() -> Self {
-        Self { things: Vec::new(), buttons: Vec::new() }
+        Self { things: Vec::new(), buttons: Vec::new(), from_middle: Vec2::ZERO }
     }
 }
 
@@ -121,11 +149,30 @@ impl<A> Sheet<A> {
         self.text((x - letters::width(&text) as f32 * size / 2.0).round(), y, size, mat, text);
     }
 
+    /// The top of a board of this size: its name at the left and a line under it. What is chosen
+    /// from there stands at the right, `TITLE` high, around `head`. Says where the rest begins.
+    pub fn header(&mut self, wide: f32, high: f32, title: &str) -> f32 {
+        let top = high / 2.0 - MARGIN;
+        self.text(MARGIN - wide / 2.0, top - TITLE, 2.0, Mat::Silk, title);
+        self.add(0.0, top - TITLE - BETWEEN - 0.5, 6.5, What::Slab(Vec2::new(wide - 2.0 * MARGIN, 1.0), Mat::Malachite));
+        high / 2.0 - HEADER
+    }
+
+    /// A key drawn as a key, from its left edge, around the height `y`. Says how wide it is.
+    pub fn keycap(&mut self, left: f32, y: f32, label: &str) -> f32 {
+        let wide = key_wide(label);
+        let middle = left + wide / 2.0;
+        self.add(middle, y, 6.5, What::Slab(Vec2::new(wide, KEY), Mat::Malachite));
+        self.add(middle, y + 0.5, 7.0, What::Slab(Vec2::new(wide - 2.0, KEY - 3.0), Mat::Silk));
+        self.centred(middle, y - 3.0, 1.0, Mat::Ink, label);
+        wide
+    }
+
     /// Lines under each other. Says where the next one would stand.
     pub fn wrapped(&mut self, x: f32, mut y: f32, wide: f32, mat: Mat, text: &str) -> f32 {
         for line in letters::wrap(text, wide as i32) {
             self.text(x, y, 1.0, mat, line);
-            y -= 12.0;
+            y -= LINE;
         }
         y
     }
@@ -355,7 +402,9 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
         let mut flat = |name: String, shape: &dyn Fn() -> Mesh| Mesh3d(carved.shapes.entry(name).or_insert_with(|| meshes.add(shape())).clone());
         let mut place = Transform::from_translation(*at);
         let true_size = seen_at(at.z);
-        place.translation *= Vec3::new(true_size, true_size, 1.0);
+        // Seen from the eye, which is before the middle of the view and not of this board.
+        let in_view = (at.truncate() + sheet.from_middle) * true_size - sheet.from_middle;
+        place.translation = in_view.extend(at.z);
         // A shape of voxels, cut once.
         macro_rules! cut {
             ($name:expr, $shape:expr) => {
@@ -482,5 +531,75 @@ fn turn(time: Res<Time<Real>>, carved: Res<Carved>, mut things: Query<(&Turns, &
     }
     for (turns, mut drawn) in &mut things {
         drawn.rotation = turns.0 * Quat::from_rotation_y((t * 1.1 + drawn.translation.x * 0.05).sin() * 0.5);
+    }
+}
+
+/// Where the header's actions stand on a board this high.
+pub fn head(high: f32) -> f32 {
+    high / 2.0 - MARGIN - TITLE / 2.0
+}
+
+/// Checks a sheet against the spacing: nothing closer than the margin to the edge of its board,
+/// no text over another, or over a picture that is not in a cell.
+#[cfg(test)]
+pub fn assert_spaced<A>(sheet: &Sheet<A>, about: &str) {
+    let rect = |at: Vec3, size: Vec2| Rect::from_center_size(at.truncate(), size);
+    let boards: Vec<(Rect, Vec2)> = sheet
+        .things
+        .iter()
+        .filter_map(|(at, what)| match what {
+            What::Wood(size) => Some((rect(*at, *size), match size.y {
+                // The line under the panes of the bag, and the board of a tip.
+                high if high <= 20.0 => Vec2::new(INSIDE, 3.0),
+                high if high <= 40.0 => Vec2::new(MARGIN, 7.0),
+                // Panes of the bag.
+                high if high == 310.0 => Vec2::splat(INSIDE),
+                _ => Vec2::splat(MARGIN),
+            })),
+            _ => None,
+        })
+        .collect();
+    let held = |part: Rect, what: &dyn std::fmt::Debug| {
+        let fits = boards.iter().any(|(board, margin)| {
+            let inner = Rect { min: board.min + *margin - 0.6, max: board.max - *margin + 0.6 };
+            inner.contains(part.min) && inner.contains(part.max)
+        });
+        assert!(fits, "{about}: {what:?} at {part:?} is too close to an edge");
+    };
+    let text = |at: &Vec3, text: &str, size: f32| Rect::new(at.x, at.y, at.x + letters::width(text) as f32 * size, at.y + CAPS * size);
+    let mut texts: Vec<(Rect, &str)> = Vec::new();
+    for (at, what) in &sheet.things {
+        match what {
+            What::Text(words, size, _) => {
+                let part = text(at, words, *size);
+                held(part, what);
+                texts.push((part, words));
+            }
+            What::Slab(size, _) | What::Card(size, ..) => held(rect(*at, *size), what),
+            _ => {}
+        }
+    }
+    for (at, size, _) in &sheet.buttons {
+        held(rect(at.extend(0.0), *size), &"a button");
+    }
+    for (i, (one, words)) in texts.iter().enumerate() {
+        for (other, more) in &texts[i + 1..] {
+            let over = one.intersect(*other);
+            assert!(over.width() <= 0.0 || over.height() <= 0.0, "{about}: {words:?} over {more:?}");
+        }
+    }
+    for (at, what) in &sheet.things {
+        // The portrait of the thing that is read about, and the hero.
+        let picture = match what {
+            What::Gear(_, high) | What::HeartSeed(high) | What::Seed(_, high) => rect(*at, Vec2::new(high * 0.6, *high)),
+            What::Wear(_, high) => rect(*at, Vec2::splat(*high)),
+            What::Shade(_, high) if *high >= 34.0 => rect(*at, Vec2::splat(*high)),
+            What::Hero(_, _, high) => rect(*at, Vec2::new(high * 0.55, *high)),
+            _ => continue,
+        };
+        for (part, words) in &texts {
+            let over = picture.intersect(*part);
+            assert!(over.width() <= 0.0 || over.height() <= 0.0, "{about}: {words:?} over {what:?}");
+        }
     }
 }

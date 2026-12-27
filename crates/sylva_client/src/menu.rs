@@ -7,9 +7,8 @@ pub use bag::{Filter, Sort};
 
 use crate::{
     chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
-    board::{Carved, Fade, Sheet, What, hang, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
     effects::Chips,
-    letters,
     look::{BiomeFile, HudMaterial, VEIL_AFTER},
     settings::{Do, Labels, Settings},
     tips, title::Stays, words,
@@ -254,20 +253,29 @@ struct Veil;
 /// Between the board and what is close to the camera.
 const VEIL_AWAY: f32 = 0.45;
 
-const WIDE: f32 = 440.0;
-const TALL: f32 = 264.0;
-
-/// The bag takes the whole view, and the map holds more than the other pages.
-fn tall(page: Page) -> f32 {
-    match page {
-        Page::Bag | Page::Tree => bag::TALL,
-        Page::Map => 320.0,
-        _ => TALL,
-    }
+/// How wide and high each board is: as high as what it holds. The bag says its own.
+fn size(page: Page) -> Vec2 {
+    let (wide, high) = match page {
+        Page::Bag | Page::Tree => (bag::WIDEST, HIGH),
+        Page::Pause => (224.0, 180.0),
+        Page::Settings => (360.0, 247.0),
+        Page::Sound => (360.0, 111.0),
+        Page::Keys => (440.0, 238.0),
+        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, 316.0),
+        // Five cards, the longest that a seed has to say, and the way to plant it.
+        Page::Grow => (440.0, 212.0),
+    };
+    Vec2::new(wide, high)
 }
 
+/// The width that must always fit in the window.
 fn wide(page: Option<Page>) -> f32 {
-    if matches!(page, Some(Page::Bag | Page::Tree)) { bag::WIDE + 4.0 } else { WIDE + 20.0 }
+    match page {
+        // The bag takes the whole view, and narrows with it.
+        Some(Page::Bag | Page::Tree) => bag::NARROWEST + 2.0 * MARGIN,
+        Some(page) => size(page).x + 20.0,
+        None => 460.0,
+    }
 }
 
 fn spawn(
@@ -302,10 +310,29 @@ fn spawn(
 /// A button, which the highlight covers when it is chosen.
 fn button(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
     sheet.add(at.x, at.y, 6.5, What::Card(size, Mat::LacquerLit, Mat::Malachite));
-    let z = 8.2;
-    let wide = letters::width(label) as f32;
-    sheet.add((at.x - wide / 2.0).round(), at.y - 3.5, z, What::Text(label.into(), 1.0, Mat::Silk));
+    sheet.centred(at.x, at.y - CAPS / 2.0, 1.0, Mat::Silk, label);
     sheet.buttons.push((at, size, act));
+}
+
+/// What is chosen from the header, from the right edge of the board leftwards. Says where the
+/// next one ends.
+fn action(sheet: &mut Sheet<Act>, right: f32, high: f32, wide: f32, label: &str, act: Act) -> f32 {
+    button(sheet, Vec2::new(right - wide / 2.0, head(high)), Vec2::new(wide, TITLE), label, act);
+    right - wide - BETWEEN
+}
+
+/// How wide the value of a setting and the name of a key are.
+const VALUE: f32 = 80.0;
+
+/// Something to set, to be read across: its name, what it is at, and a faint line under both.
+/// The whole row is the button, and is lit from edge to edge.
+fn row(sheet: &mut Sheet<Act>, left: f32, wide: f32, y: f32, label: &str, value: &str, act: Act) {
+    let right = left + wide;
+    sheet.add(left + wide / 2.0, y - ROW / 2.0 + 0.5, 6.3, What::Slab(Vec2::new(wide, 1.0), Mat::LacquerLit));
+    sheet.text(left + GAP, y - CAPS / 2.0, 1.0, Mat::Silk, label);
+    sheet.add(right - VALUE / 2.0, y, 6.5, What::Card(Vec2::new(VALUE, TITLE), Mat::LacquerLit, Mat::Malachite));
+    sheet.centred(right - VALUE / 2.0, y - CAPS / 2.0, 1.0, Mat::Silk, value);
+    sheet.buttons.push((Vec2::new(left + wide / 2.0, y), Vec2::new(wide, BUTTON), act));
 }
 
 struct Seen<'a> {
@@ -317,6 +344,8 @@ struct Seen<'a> {
     map: Option<&'a Map>,
     /// The most health and stamina the hero has.
     hero: (f32, f32),
+    /// How wide the view is, in points.
+    wide: f32,
 }
 
 /// All that the map shows, in points from the middle of the board.
@@ -374,53 +403,56 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         bag::lay(&mut out, menu, seen, page == Page::Tree);
         return out;
     }
-    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, tall(page))));
-    let top = tall(page) / 2.0 - 30.0;
-    let left = -WIDE / 2.0 + 22.0;
+    let Vec2 { x: width, y: high } = size(page);
+    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(width, high)));
+    // The edges of everything on the board.
+    let (left, right, low) = (MARGIN - width / 2.0, width / 2.0 - MARGIN, MARGIN - high / 2.0);
+    let inner = right - left;
     match page {
         Page::Bag | Page::Tree => {}
         Page::Grow => {
-            out.text(left, top, 2.0, Mat::Silk, if menu.last { "What will the world become?" } else { "What will this forest become?" });
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Malachite));
+            let top = out.header(width, high, if menu.last { "What will the world become?" } else { "What will this forest become?" });
+            action(&mut out, right, high, 50.0, "Close", Act::Close);
             let found = |seed: Seed| seen.arms.found.has(seed);
             // The one that was chosen, or else the one that is pointed at. The first button closes.
             let shown = menu.sure.or(menu.focus.checked_sub(1).and_then(|i| Seed::ALL.get(i).copied())).unwrap_or(Seed::ALL.into_iter().find(|seed| found(*seed)).unwrap_or(Seed::Frost));
+            let card = Vec2::new((inner - 4.0 * GAP) / 5.0, 60.0);
             for (i, seed) in Seed::ALL.into_iter().enumerate() {
-                let (at, size) = (Vec2::new((i as f32 - 2.0) * 80.5, top - 47.0), Vec2::new(74.0, 60.0));
+                let at = Vec2::new(left + card.x / 2.0 + i as f32 * (card.x + GAP), top - card.y / 2.0);
                 let rank = if menu.sure == Some(seed) { Rank::Rare } else { Rank::Worn };
-                bag::cell(&mut out, at, size, rank, if found(seed) { Act::Choose(seed) } else { Act::Look });
+                bag::cell(&mut out, at, card, rank, if found(seed) { Act::Choose(seed) } else { Act::Look });
                 out.add(at.x, at.y + 8.0, 14.0, if found(seed) { What::Kept(seed, 30.0) } else { What::Shade(seed, 30.0) });
                 out.centred(at.x, at.y - 23.0, 1.0, Mat::Silk, if found(seed) { words::seed(seed) } else { "Unknown" });
             }
-            let mut y = top - 98.0;
+            let mut y = top - card.y - GROUP - CAPS;
+            let (beside, room) = (left + 100.0, inner - 100.0);
             if found(shown) && menu.last {
                 // One law for the whole world, on top of what it does to this ground.
                 out.text(left, y, 1.0, Mat::SilkDim, "Everywhere");
-                out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Silk, words::law(shown));
+                out.wrapped(beside, y, room, Mat::Silk, words::law(shown));
             } else if found(shown) {
                 for (name, says) in words::region(shown, seen.arms.seeds.trees(shown) + 1) {
                     out.text(left, y, 1.0, Mat::SilkDim, name);
-                    y = out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Silk, &says) - 8.0;
+                    y = out.wrapped(beside, y, room, Mat::Silk, &says) - BETWEEN;
                 }
             } else {
-                out.wrapped(left, y, WIDE - 50.0, Mat::SilkDim, words::clue(shown));
+                out.wrapped(left, y, inner, Mat::SilkDim, words::clue(shown));
             }
-            let low = -TALL / 2.0 + 27.0;
+            let row = low + BUTTON / 2.0;
             match menu.sure {
                 Some(seed) => {
-                    out.text(left, low - 3.5, 1.0, Mat::SilkDim, "This cannot be undone. You keep your seed.");
-                    button(&mut out, Vec2::new(WIDE / 2.0 - 97.0, low), Vec2::new(148.0, 20.0), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
+                    out.text(left, row - CAPS / 2.0, 1.0, Mat::SilkDim, "This cannot be undone. You keep your seed.");
+                    button(&mut out, Vec2::new(right - 74.0, row), Vec2::new(148.0, BUTTON), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
                 }
-                None => out.centred(0.0, low - 3.5, 1.0, Mat::SilkDim, "Choose one of the seeds you have found. You will keep it."),
+                None => out.centred(0.0, row - CAPS / 2.0, 1.0, Mat::SilkDim, "Choose one of the seeds you have found. You will keep it."),
             }
         }
         Page::Map => {
             let Some(map) = seen.map else { return out };
-            out.text(left, top, 2.0, Mat::Silk, "Map");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
-            button(&mut out, Vec2::new(WIDE / 2.0 - 87.0, top + 5.0), Vec2::new(17.0, 17.0), "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
-            button(&mut out, Vec2::new(WIDE / 2.0 - 108.0, top + 5.0), Vec2::new(17.0, 17.0), "-", if map.widest { Act::Look } else { Act::Zoom(1) });
+            out.header(width, high, "Map");
+            let end = action(&mut out, right, high, 50.0, "Close", Act::Close);
+            let end = action(&mut out, end, high, TITLE, "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
+            action(&mut out, end, high, TITLE, "-", if map.widest { Act::Look } else { Act::Zoom(1) });
             out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::Malachite));
             out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Path));
             out.add(MAP.x, MAP.y, 6.25, What::Map(map.picture));
@@ -435,40 +467,43 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (i, (sign, at)) in map.signs.iter().enumerate() {
                 out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.0));
             }
-            let low = MAP.y - WINDOW.y / 2.0 - 14.0;
+            let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
             let Some(((id, _, known), (name, far))) = menu.focus.checked_sub(TREES).and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
-                out.text(left, low, 1.0, Mat::Silk, "Heart-trees you have reached lead to each other.");
-                out.text(left, low - 12.0, 1.0, Mat::SilkDim, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
+                out.text(left, line, 1.0, Mat::Silk, "Heart-trees you have reached lead to each other.");
+                out.text(left, line - LINE, 1.0, Mat::SilkDim, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
                 return out;
             };
             let grows = match known {
                 Known::Planted(seed) => format!(", where {} grows", words::seed(*seed)),
                 _ => String::new(),
             };
-            out.text(left, low, 1.0, Mat::Silk, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
+            out.text(left, line, 1.0, Mat::Silk, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
             let (mat, help) = match known {
                 _ if *id == map.here && map.may => (Mat::SilkDim, "You are here."),
                 Known::Afar => (Mat::SilkDim, "You have not been to this heart-tree yet."),
                 _ if map.may => (Mat::Silk, "Click to travel there."),
                 _ => (Mat::SilkDim, "To travel there, stand at a heart-tree you know, out of a fight."),
             };
-            out.text(left, low - 12.0, 1.0, mat, help);
+            out.text(left, line - LINE, 1.0, mat, help);
         }
         Page::Pause => {
-            out.centred(0.0, top - 14.0, 3.0, Mat::Silk, "Paused");
+            let top = out.header(width, high, "Paused");
+            let pitch = BUTTON + GAP;
             for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
-                button(&mut out, Vec2::new(0.0, top - 46.0 - i as f32 * 25.0), Vec2::new(150.0, 20.0), label, act);
+                button(&mut out, Vec2::new(0.0, top - BUTTON / 2.0 - i as f32 * pitch), Vec2::new(inner, BUTTON), label, act);
             }
-            for (x, label, act) in [(-56.0, "Leave to title", Act::Leave), (56.0, "Quit the game", Act::Quit)] {
-                button(&mut out, Vec2::new(x, top - 150.0), Vec2::new(106.0, 20.0), label, act);
+            // The two ways out, a group apart, as wide together as the others.
+            let row = top - 4.0 * pitch + GAP - GROUP - BUTTON / 2.0;
+            let half = (inner - BETWEEN) / 2.0;
+            for (x, label, act) in [(left + half / 2.0, "Leave to title", Act::Leave), (right - half / 2.0, "Quit the game", Act::Quit)] {
+                button(&mut out, Vec2::new(x, row), Vec2::new(half, BUTTON), label, act);
             }
-            out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::SilkDim, "Your progress is always saved.");
+            out.centred(0.0, low, 1.0, Mat::SilkDim, "Your progress is always saved.");
         }
         Page::Settings => {
             let set = seen.settings;
-            out.text(left, top, 2.0, Mat::Silk, "Settings");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Pause));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Malachite));
+            let top = out.header(width, high, "Settings");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Pause));
             let word = |on: bool| if on { "Yes" } else { "No" }.to_string();
             let rows = [
                 ("Mouse speed", format!("< {:.0}% >", set.mouse * 100.0), Act::Mouse),
@@ -482,38 +517,34 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
-                let y = top - 28.0 - i as f32 * 18.5;
-                out.text(left, y, 1.0, Mat::Silk, label);
-                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 16.5), &value, act);
+                row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &value, act);
             }
-            button(&mut out, Vec2::new(-80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Sound", Act::Go(Page::Sound));
-            // Right of it, where going down the values ends.
-            button(&mut out, Vec2::new(80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Change the keys", Act::Go(Page::Keys));
+            let half = (inner - BETWEEN) / 2.0;
+            button(&mut out, Vec2::new(left + half / 2.0, low + BUTTON / 2.0), Vec2::new(half, BUTTON), "Sound", Act::Go(Page::Sound));
+            button(&mut out, Vec2::new(right - half / 2.0, low + BUTTON / 2.0), Vec2::new(half, BUTTON), "Change the keys", Act::Go(Page::Keys));
         }
         Page::Sound => {
             let set = seen.settings;
-            out.text(left, top, 2.0, Mat::Silk, "Sound");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Malachite));
+            let top = out.header(width, high, "Sound");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Settings));
             let rows = [("Everything", set.volume_all), ("What happens", set.volume_effects), ("Music", set.volume_music)];
             for (i, (label, volume)) in rows.into_iter().enumerate() {
-                let y = top - 34.0 - i as f32 * 26.0;
-                out.text(left, y, 1.0, Mat::Silk, label);
-                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 18.0), &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
+                row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
             }
         }
         Page::Keys => {
-            out.text(left, top, 2.0, Mat::Silk, "Keys");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 120.0, top + 5.0), Vec2::new(82.0, 17.0), "Start over", Act::ResetKeys);
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Malachite));
+            let top = out.header(width, high, "Keys");
+            // The keys come first among the buttons, then the header from left to right.
+            let column = (inner - BETWEEN) / 2.0;
+            let back = right - 50.0 - BETWEEN;
+            button(&mut out, Vec2::new(back - 41.0, head(high)), Vec2::new(82.0, TITLE), "Start over", Act::ResetKeys);
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Settings));
             for (i, (what, label, _)) in Do::ALL.into_iter().enumerate() {
-                let (x, y) = (left + (i / 9) as f32 * 204.0, top - 28.0 - (i % 9) as f32 * 19.5);
-                out.text(x, y, 1.0, Mat::Silk, label);
+                let (x, y) = (left + (i / 9) as f32 * (column + BETWEEN), top - ROW / 2.0 - (i % 9) as f32 * ROW);
                 let key = if menu.listens == Some(what) { "Press a key".into() } else { seen.labels.of(seen.settings.key(what)) };
-                button(&mut out, Vec2::new(x + 146.0, y + 3.5), Vec2::new(82.0, 17.0), &key, Act::Bind(what));
+                row(&mut out, x, column, y, label, &key, Act::Bind(what));
             }
-            out.centred(0.0, -TALL / 2.0 + 15.0, 1.0, Mat::SilkDim, "The mouse buttons always attack, and the arrows turn the camera.");
+            out.centred(0.0, low, 1.0, Mat::SilkDim, "The mouse buttons always attack, and the arrows turn the camera.");
         }
     }
     out
@@ -524,7 +555,9 @@ pub fn next<A>(buttons: &[(Vec2, Vec2, A)], focus: usize, way: Vec2) -> usize {
     let Some((from, ..)) = buttons.get(focus) else { return 0 };
     let cost = |at: Vec2| {
         let gap = at - *from;
-        (gap.dot(way) > 1.0).then(|| gap.dot(way) + gap.perp_dot(way).abs() * 2.0)
+        // Sideways, what stands on the same line matters more than what is near.
+        let aside = if way.x == 0.0 { 2.0 } else { 4.0 };
+        (gap.dot(way) > 1.0).then(|| gap.dot(way) + gap.perp_dot(way).abs() * aside)
     };
     buttons
         .iter()
@@ -665,7 +698,9 @@ fn steer(
                 menu.focus = under.filter(|_| clicked).unwrap_or(menu.focus);
                 chosen = menu.buttons.get(menu.focus).map(|(.., act)| *act);
                 if let (true, Some(over), Some((at, ..))) = (clicked, over, menu.buttons.get(menu.focus)) {
-                    step = if over.x < at.x { -1.0 } else { 1.0 };
+                    // The left half of the value lowers it, anywhere else on the row raises it.
+                    let value = at.x + size(page).x / 2.0 - MARGIN - VALUE / 2.0;
+                    step = if (value - VALUE / 2.0..value).contains(&over.x) { -1.0 } else { 1.0 };
                 }
             }
             let throws = mouse.just_pressed(MouseButton::Right) && under == Some(menu.focus) || keys.just_pressed(KeyCode::KeyX);
@@ -795,7 +830,7 @@ fn draw(
         map(&chart, &place.0, &regions, (body, vitals), &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most) };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
     carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
     let mut jumps = !lively;
@@ -949,6 +984,7 @@ fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board::assert_spaced;
     use sylva_sim::{arms::{BAG, BAGS, Weapon}, wear::Wear};
 
     #[test]
@@ -980,23 +1016,19 @@ mod tests {
             names: vec![("Sea of clouds", 3120.0); 3],
             ..default()
         };
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys] {
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes, Filter::Seeds][focus % 4];
                 let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0) });
-                let half = wide(Some(page)) / 2.0 - if matches!(page, Page::Bag | Page::Tree) { 4.0 } else { 20.0 };
+                // A window of 16:9, and one of 16:10.
+                let width = if focus % 2 == 0 { 640.0 } else { 576.0 };
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), wide: width });
+                assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
                 for (at, what) in &sheet.things {
-                    let (from, to) = match what {
-                        What::Text(text, size, _) => (at.x, at.x + letters::width(text) as f32 * size),
-                        What::Slab(size, _) => (at.x - size.x / 2.0, at.x + size.x / 2.0),
-                        _ => continue,
-                    };
-                    assert!(from >= -half && to <= half && at.y.abs() < tall(page) / 2.0 - 2.0, "{page:?}: {what:?} at {at}");
                     // The words about a thing end above the numbers of the hero.
                     if let What::Text(text, ..) = what
                         && matches!(page, Page::Bag | Page::Tree)
-                        && at.x > 100.0
+                        && at.x > 96.0
                         && at.y > -150.0
                     {
                         let table = ["Now", "With it", "Light hit", "Heavy hit", "Health", "Stamina", "Stamina a second", "Roll cost", "Damage taken"];
@@ -1035,7 +1067,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0) });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), wide: 640.0 });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -1072,6 +1104,7 @@ mod tests {
         for _ in 0..12 {
             press(KeyCode::ArrowDown);
         }
+        press(KeyCode::ArrowRight);
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Keys));
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Settings));
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));

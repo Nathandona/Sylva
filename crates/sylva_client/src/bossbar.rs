@@ -2,7 +2,7 @@
 //! wide bar at the bottom with its health, a notch where each phase ends and its balance beneath.
 //! It is the one enemy too large to wear its bars over its head.
 
-use crate::{hud::view_size, letters, look::HudInk, meshing::mesh_of};
+use crate::{hud::view_size, letters, look::HudInk, menu::Menu, meshing::mesh_of};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
     SimSystems,
@@ -10,7 +10,7 @@ use sylva_sim::{
     fight::{Fighter, Vitals},
     gardener::{Gardener, INTRO},
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel};
 
 pub struct BossBarPlugin;
 
@@ -48,7 +48,7 @@ enum Piece {
     Health,
     Balance,
     Name,
-    /// What makes the dark letters stand out from pale gravel.
+    /// What makes the pale letters stand out from pale gravel.
     NameShadow,
     /// The name across the screen, and its shadow.
     Title,
@@ -61,7 +61,7 @@ fn carved(size: [i32; 3], f: impl FnMut(IVec3) -> Option<Mat>) -> Assembly {
     out
 }
 
-/// Two hollows in a length of old wood, with a red cord tied where each phase ends.
+/// Two hollows in a strip of the lacquer of the boards, with a red cord tied where each phase ends.
 fn frame() -> Assembly {
     let (wide, tall) = (LONG + 6, HIGH + THIN + 5);
     carved([wide, tall, 3], |p| {
@@ -69,11 +69,11 @@ fn frame() -> Assembly {
         let health = (0..LONG).contains(&x) && (THIN + 3..THIN + 3 + HIGH).contains(&y);
         let balance = (0..LONG).contains(&x) && (1..1 + THIN).contains(&y);
         let notch = [LONG / 3, LONG * 2 / 3].iter().any(|at| (x - at).abs() < 1) && y > THIN + 1;
-        let grain = hash(p.x / 7, p.y, 5);
+        let edge = p.x == 0 || p.x == wide - 1 || p.y == 0 || p.y == tall - 1;
         match () {
             _ if notch && p.z == 2 => Some(Mat::CinnabarDark),
-            _ if health || balance => (p.z == 0).then_some(Mat::Ink),
-            _ if p.z < 2 => Some(if grain > 0.7 { Mat::Earth } else if grain < 0.12 { Mat::BarkDark } else { Mat::Path }),
+            _ if health || balance => (p.z == 0).then_some(Mat::LacquerLit),
+            _ if p.z < 2 => Some(if edge { Mat::Malachite } else { Mat::Lacquer }),
             _ => None,
         }
     })
@@ -89,10 +89,10 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
         (Piece::Lost, bar(HIGH, Mat::Flower, Mat::Flower)),
         (Piece::Health, bar(HIGH, Mat::Cinnabar, Mat::CinnabarDark)),
         (Piece::Balance, bar(THIN, Mat::Glow, Mat::Ochre)),
-        (Piece::Name, letters::line(NAME, Mat::Ink)),
-        (Piece::NameShadow, letters::line(NAME, Mat::Flower)),
-        (Piece::Title, letters::line(NAME, Mat::Ink)),
-        (Piece::Shadow, letters::line(NAME, Mat::Flower)),
+        (Piece::Name, letters::line(NAME, Mat::Silk)),
+        (Piece::NameShadow, letters::line(NAME, Mat::Ink)),
+        (Piece::Title, letters::line(NAME, Mat::Silk)),
+        (Piece::Shadow, letters::line(NAME, Mat::Ink)),
     ];
     for (piece, shape) in shapes {
         let entity = commands.spawn((piece, Mesh3d(meshes.add(mesh_of(&shape))), MeshMaterial3d(ink.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
@@ -105,6 +105,7 @@ fn show(
     projection: Single<&Projection, With<Camera3d>>,
     keepers: Query<(&Gardener, &Fighter, &Vitals)>,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
+    menu: Res<Menu>,
     // What the bar showed a moment ago.
     mut lost: Local<f32>,
 ) {
@@ -143,7 +144,7 @@ fn show(
                 (called, at(x, y, if *piece == Piece::Shadow { 1.0 } else { 3.0 }), Vec3::splat(large))
             }
         };
-        *shown = if visible { Visibility::Inherited } else { Visibility::Hidden };
+        *shown = if visible && !menu.is_open() { Visibility::Inherited } else { Visibility::Hidden };
         *drawn = Transform::from_translation(place).with_scale(scale * VOXEL);
     }
 }

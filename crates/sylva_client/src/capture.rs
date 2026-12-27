@@ -189,6 +189,8 @@ const VIEWS: &[View] = &[
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "12-large", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-bag", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    // All that can hang over the game at once: a notice, a tip, the compass and the round map.
+    View { name: "17-crowd", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-reached", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
@@ -985,6 +987,7 @@ fn run(
                 (menu.focus, menu.row) = (12, 2);
                 arms.outfit = Outfit::default();
             }
+            "17-crowd" => notices.waiting = [Notice::Wear(Piece::plain(Wear::BarkBoots))].into(),
             "17-notice-bag" => notices.waiting = [Notice::Bag(30)].into(),
             "17-notice-reached" => notices.waiting = [Notice::Reached(sylva_worldgen::Biome::CloudSea, 2)].into(),
             "18-notice-gear" => notices.waiting = [Notice::Gear(rare)].into(),
@@ -992,10 +995,10 @@ fn run(
         }
     }
     if frame == 0 {
-        settings.round = view.name == "17-round";
+        settings.round = matches!(view.name, "17-round" | "17-crowd");
         settings.moments = tips::ALL_MOMENTS;
         settings.taught = match view.name {
-            "17-notice" => 0,
+            "17-notice" | "17-crowd" => 0,
             "10-rest" => 2,
             _ => tips::COUNT,
         };

@@ -5,6 +5,7 @@ use crate::{
     camera::{Lock, Orbit},
     letters,
     look::HudInk,
+    menu::Menu,
     meshing::mesh_of,
     seeds::seed_shape,
     settings::{Do, Labels, Settings},
@@ -327,7 +328,24 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
 
 /// A place in the row of sockets.
 fn row(i: f32) -> Vec3 {
-    Vec3::new(31.0 + i * 22.0, 33.0, 0.0) * VOXEL
+    // The first socket starts where the crook does, and stands a gap above it.
+    Vec3::new(10.5 + i * 22.0, 35.0, 0.0) * VOXEL
+}
+
+/// Where the bars hang from the bottom left corner of the view, in metres.
+const HANGS: Vec2 = Vec2::new(0.03, 0.026);
+
+/// How high above the foot of the view something in its middle has to start, in points, to clear
+/// the bars, the flasks, the sockets and the bar of a keeper.
+pub fn clear_of(view: Vec2, half_wide: f32, keeper: bool) -> f32 {
+    // Metres in a point at the distance of the bars, and points in one of their voxels.
+    let metre = view.y * AWAY / 180.0;
+    let (voxel, from) = (VOXEL / metre, HANGS / metre);
+    let left = 180.0 * view.x / view.y - half_wide;
+    let lift = if keeper { crate::bossbar::ROOM * voxel } else { 0.0 };
+    // Right end and top, in voxels: the sockets with their keys, then the bars and the flasks.
+    let top = [(64.0, 56.0), (170.0, 25.0)].into_iter().find(|(end, _)| left < from.x + end * voxel).map(|(_, top)| from.y + top * voxel + lift);
+    top.or(keeper.then_some(lift)).map_or(crate::board::MARGIN, |top| top + 2.0 * crate::board::GAP)
 }
 
 /// Half of the view's width and height, one metre away.
@@ -345,7 +363,7 @@ fn own_bars(
     mut refused: MessageReader<Refused>,
     keepers: Query<(&Gardener, &Vitals)>,
     projection: Single<&Projection, With<Camera3d>>,
-    mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
+    (menu, mut bars): (Res<Menu>, Single<(Entity, &mut Bars, &mut Transform, &mut Visibility)>),
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
     mut seed: Single<&mut Transform, (With<Heart>, Without<Bars>, Without<Pip>)>,
     mut planted: Query<(&Planted, &mut Transform), (Without<Heart>, Without<Bars>, Without<Pip>)>,
@@ -355,7 +373,9 @@ fn own_bars(
     let Some((hero, _, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    let (group, bars, place) = &mut *bars;
+    let (group, bars, place, drawn) = &mut *bars;
+    // A board may fill the view: nothing shows between its panes or under its edges.
+    **drawn = if menu.is_open() { Visibility::Hidden } else { Visibility::Inherited };
     bars.changed -= dt;
     bars.refused = (bars.refused - dt).max(0.0);
     if refused.read().filter(|no| no.by == hero).count() > 0 {
@@ -394,7 +414,9 @@ fn own_bars(
     // Out of the way when there is nothing to tell.
     bars.sap += (vitals.sap - bars.sap) * ease(14.0);
     let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most && flasks.used == 0;
-    let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
+    // Kept in sight under the bar of a keeper: sliding away would take them across it.
+    let fought = keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals));
+    let needed = fought || lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 
     let health = vitals.health / BERRY;
@@ -409,7 +431,7 @@ fn own_bars(
     bars.jolt *= 1.0 - ease(6.0);
 
     // The bar of a keeper takes the bottom of the view, and these stand on it.
-    let room = if keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals)) { crate::bossbar::ROOM * VOXEL } else { 0.0 };
+    let room = if fought { crate::bossbar::ROOM * VOXEL } else { 0.0 };
     bars.lifted += (room - bars.lifted) * ease(9.0);
 
     // Far enough for the sockets, which stand above the bars, to leave the view too.
@@ -417,7 +439,7 @@ fn own_bars(
     let corner = -view_size(&projection) * AWAY;
     let t = time.elapsed_secs();
     let jolt = Vec2::new((t * 61.0).sin(), (t * 53.0).cos()) * bars.jolt * 0.005;
-    place.translation = Vec3::new(corner.x + 0.03 + jolt.x, corner.y + 0.026 + jolt.y + bars.lifted - hidden, -AWAY);
+    place.translation = Vec3::new(corner.x + HANGS.x + jolt.x, corner.y + HANGS.y + jolt.y + bars.lifted - hidden, -AWAY);
 
     place.scale.z = FLAT;
 

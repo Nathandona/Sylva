@@ -2,15 +2,16 @@
 //! as it was done. Whoever does not care is left alone after a while.
 
 use crate::{
-    board::{Carved, Fade, Sheet, What, hang, hung, view_of},
+    board::{BETWEEN, CAPS, Carved, Fade, MARGIN, Sheet, What, hang, hung, key_wide, view_of},
     effects::Chips,
+    hud::{clear_of, view_size},
     letters,
     look::HudMaterial,
     menu::{Menu, Page},
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{Body, Place, Player, SimSystems, arms::Arms, fight::{Fighter, Vitals}, foe::Foe, risk::Flasks, spell::{self, Dodged}};
+use sylva_sim::{gardener::Gardener, Body, Place, Player, SimSystems, arms::Arms, fight::{Fighter, Vitals}, foe::Foe, risk::Flasks, spell::{self, Dodged}};
 use sylva_worldgen::Mat;
 
 pub struct TipsPlugin;
@@ -85,7 +86,7 @@ const OF_MAP: usize = 7;
 const CLOSE: f32 = 15.0;
 /// Nobody is told the same thing for longer, in seconds.
 const PATIENCE: f32 = 25.0;
-const TALL: f32 = 36.0;
+const TALL: f32 = 31.0;
 
 #[derive(Component, Default)]
 struct Hung {
@@ -107,7 +108,6 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
 
 /// The board is as wide as what it says.
 fn sheet(tip: &Tip, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
-    const GAP: f32 = 6.0;
     let cut: Vec<(String, bool)> = tip
         .pieces
         .iter()
@@ -119,23 +119,22 @@ fn sheet(tip: &Tip, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
         .collect();
     let long = |(text, key): &(String, bool)| {
         let long = letters::width(text) as f32;
-        if *key { (long + 10.0).max(17.0) } else { long }
+        if *key { key_wide(text) } else { long }
     };
-    let total = cut.iter().map(long).sum::<f32>() + GAP * (cut.len() - 1) as f32;
-    let wide = total + 36.0;
+    let total = cut.iter().map(long).sum::<f32>() + BETWEEN * (cut.len() - 1) as f32;
+    let wide = total + 2.0 * MARGIN;
     let mut out = Sheet::default();
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(wide, TALL)));
     let mut x = -total / 2.0;
     for piece in &cut {
         let long = long(piece);
         let (text, key) = piece;
-        let middle = x + long / 2.0;
         if *key {
-            out.add(middle, 0.0, 6.5, What::Slab(Vec2::new(long, 17.0), Mat::Malachite));
-            out.add(middle, 0.5, 7.0, What::Slab(Vec2::new(long - 2.0, 14.0), Mat::Silk));
+            out.keycap(x, 0.0, text);
+        } else {
+            out.text(x, -CAPS / 2.0, 1.0, Mat::Silk, text.as_str());
         }
-        out.centred(middle, -3.0, 1.0, if *key { Mat::Ink } else { Mat::Silk }, text.as_str());
-        x += long + GAP;
+        x += long + BETWEEN;
     }
     (out, wide)
 }
@@ -151,7 +150,7 @@ fn show(
     labels: Res<Labels>,
     heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks)>,
     foes: Query<(&Body, &Fighter), With<Foe>>,
-    (mut dodged, place): (MessageReader<Dodged>, Res<Place>),
+    (mut dodged, place, keepers): (MessageReader<Dodged>, Res<Place>, Query<(&Gardener, &Vitals), Without<Player>>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
     mut carved: ResMut<Carved>,
@@ -194,8 +193,10 @@ fn show(
     // The last one leaves before the next one comes.
     let up = of_use && playing && (board.sheet.is_none() || board.step == step);
 
+    let keeper = keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals));
     if let Some(tip) = tip.filter(|_| up) {
-        let (new, wide) = sheet(tip, &settings, &labels);
+        let (mut new, wide) = sheet(tip, &settings, &labels);
+        new.from_middle = Vec2::new(0.0, clear_of(view_size(*projection), wide / 2.0, keeper) + TALL / 2.0 - 180.0);
         // Also when a key turns out to have another name on this keyboard.
         if board.sheet.as_ref() != Some(&new) {
             hang(&mut commands, *root, &new, None, &mut carved, &mut meshes, &chips, &board.ink);
@@ -248,7 +249,9 @@ fn show(
     if !up && board.fade.shown == 0.0 && board.sheet.take().is_some() {
         commands.entity(*root).despawn_related::<Children>();
     }
-    **drawn = hung(view_of(&projection), Vec2::new(0.0, -180.0 + TALL / 2.0 + 10.0), board.wide + 20.0);
+    // Just above what hangs at the foot of the view, and under the hero.
+    let low = clear_of(view_size(*projection), board.wide / 2.0, keeper);
+    **drawn = hung(view_of(&projection), Vec2::new(0.0, low + TALL / 2.0 - 180.0), board.wide + 20.0);
     drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
 }
 
@@ -261,7 +264,7 @@ mod tests {
         for tip in TIPS.iter().chain(&MOMENTS) {
             let (sheet, wide) = sheet(tip, &Settings::default(), &Labels::default());
             assert!(wide < 350.0, "{wide}");
-            assert!(sheet.things.iter().all(|(at, _)| at.x.abs() < wide / 2.0));
+            crate::board::assert_spaced(&sheet, "a tip");
         }
     }
 }

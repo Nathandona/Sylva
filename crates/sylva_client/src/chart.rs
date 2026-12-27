@@ -495,13 +495,11 @@ fn rim() -> Assembly {
         let from = Vec2::new(p.x as f32, p.y as f32) - (wide - 1) as f32 / 2.0;
         let r = from.length();
         let edge = ACROSS as f32 / 2.0;
+        // The lacquer and the line of the boards, with gold at the four quarters.
         match () {
-            _ if r < edge => (p.z == 0).then_some(Mat::Path),
-            _ if r < edge + 2.4 => Some(match hash(p.x / 3, 6, p.y / 3) {
-                v if v > 0.86 => Mat::MossDark,
-                v if v > 0.5 => Mat::Bark,
-                _ => Mat::BarkDark,
-            }),
+            _ if r < edge => (p.z == 0).then_some(Mat::Lacquer),
+            _ if r < edge + 1.4 => Some(Mat::Lacquer),
+            _ if r < edge + 2.4 => Some(if from.x.abs().min(from.y.abs()) < 3.0 { Mat::Gold } else { Mat::Malachite }),
             _ => None,
         }
     });
@@ -547,7 +545,7 @@ fn round(
     let at = body.at.xz();
     let view = view_of(&projection);
     // From the top right corner, whatever the shape of the window.
-    let corner = Vec2::new(180.0 * view.x / view.y - ROUND / 2.0 - 14.0, 180.0 - ROUND / 2.0 - 14.0);
+    let corner = Vec2::new(180.0 * view.x / view.y - ROUND / 2.0 - 17.0, 180.0 - ROUND / 2.0 - 17.0);
     **drawn = hung(view, corner, 1.0);
     drawn.scale *= Vec3::new(1.0, 1.0, 0.4) * map.shown;
 
