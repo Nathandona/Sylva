@@ -40,7 +40,6 @@ In order. Each step should be playable before the next one starts.
 - [x] Pause menu and settings (mouse speed, graphics, keys). Volume comes with the sound
 - [x] Tips that teach the keys one at a time, when they are of use (`tips.rs`). They can be shown again from the settings
 - [ ] Playtest how often weapons come, how strong they get (power 10 to 20) and whether one slot is a good start
-- [ ] When the clearing stops being a test zone: the first chest and the root move away from the spawn, and new seeds come from guardians
 
 ### 4. Test the hook: plant a seed in the world
 - [x] Concept images of the clearing planted with Frost and with Bloom (`~/Pictures/sylva-directions/planted`)
@@ -49,7 +48,6 @@ In order. Each step should be playable before the next one starts.
 - [x] The clearing changes around the hero: a wave of colour (`old_forest_frost.ron`, `old_forest_bloom.ron`, `grown.rs`), ice crystals or great lotuses, and one rule each. Frost: the stream is ice, and everyone slides on it. Bloom: lotuses heal whoever stands in them, enemies too, until they are empty
 - [x] The price: with Frost, enemies slow whom they hit. With Bloom, a hit on a hero heals the enemies around
 - [x] Armor that only a planted region gives: the rime cloak and the lotus hat, left by the elder once something grows
-- [ ] Weapons that only a planted region gives
 - [x] Playtest: Nathan likes it, it stays as the heart of the game
 - [x] The same seed planted in several regions adds less each time: 25%, then 15%, 10% and 5% (`DEEPER` in `arms.rs`)
 
@@ -89,33 +87,106 @@ In order. Each step should be playable before the next one starts.
 - [x] Twice as fast and a third of the memory: about 12 ms a frame instead of 22 at 1080p on the Iris Xe (13 in the elder's quake instead of 23), under 700 MB instead of 1.7 GB or more after a minute of play
 - [ ] Playtest: do trees or grass visibly change shape as one walks towards them (`SHARP` and `reaches` in `stream.rs`)?
 
-### 7. Full loop
-- [ ] Sword and shield, then bow, then dual swords
-- [ ] Mastery and a small skill tree for each weapon
-- [ ] Red canyon, frozen pines, mushroom hollow, each with enemies, a guardian and seeds, up to 10 or 12 seeds
-- [ ] Village with people, a shop and crafting
-- [ ] Dungeons, and more kinds of small discoveries between landmarks
+### 7. Depth of the fight: sap and spells
+Decided on 2026-12-27: depth before new classes. The numbers are first guesses, to be settled by playing.
+- [ ] **Sap**, a second bar of 100, empty at first. It never fills by itself: light hit 3, heavy hit 8, perfect dodge 20, shot sent back 25, reaction 10. A spell costs 40 to 60
+- [ ] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots. A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
+- [ ] **Perfect dodge**: a blow that would have landed in the first 0.15 s of a roll gives sap and leaves its owner open for a second. Time never slows, because of co-op
+- [ ] **Reactions.** Only spells prepare an enemy, and only a blow or another spell sets it off, so that none happens by accident. It works between two heroes. Shatter: heavy attack on a frozen enemy. Ignite: fire on a bleeding one deals the rest of the bleeding at once. Firestorm: wind carries fire to the others. Slam: thrown into a tree or another enemy, it is stunned
+- [ ] The push of the staff sends shots back
+- [ ] Seeds are changed out of fights only, like weapons, and from the bag. Keys 1 to 5 are free again
+- [ ] First test: staff only, with Frost, Ember and Gale, and `--try spells` that gives a weapon with three slots
+- [ ] Then Thorn and Bloom, then all five for the daggers
+
+| Seed | Spell | Staff | Daggers |
+|---|---|---|---|
+| Frost | Ice prison | Placed at a distance | Around the hero, who leaps back |
+| Thorn | Brambles | A wall across the way | A trail behind the dash |
+| Bloom | Lotus | A healing circle to hold | Drains whoever is marked |
+| Ember | Fire seed | A blast that falls from above | Stuck on an enemy, set off by the next strike in the back |
+| Gale | Whirlwind | Pulls enemies together | Throws the hero up, for a strike from above |
+
+**Go on when** the staff test is more fun than the fight of today, and spells are used by choice and not as soon as they are ready.
+
+### 8. Risk
+- [ ] **Health never comes back by itself.** Three flasks, 40% of health each, a second to drink while walking slowly. A fourth and a fifth come with the second and fourth region freed. Heart-trees fill them, and springs do too
+- [ ] Ordinary enemies stay beaten until a hero rests at a heart-tree, instead of coming back after 25 s
+- [ ] **Bloom gives back only health lost in the last 5 seconds**: strike back at once or lose it. Otherwise weak enemies would be walking flasks
+- [ ] Other rules that change with it: the leather cloak and the lotus hat need a new cost, and Harvest, lotuses and seeds found again need new numbers
+- [ ] **Dying** leaves the sap and any heart-seed where the hero fell, under a light seen from afar and on the map. The heart-seed waits there for good and is saved. Weapons, clothes and seeds are never lost
+- [ ] In co-op: friends revive each other
+
+**Go on when** Nathan sometimes turns back to a heart-tree by choice, and a death makes them want to try again at once.
+
+### 9. Enemies worth reading
+- [ ] Two or three attacks for each ordinary enemy instead of one: a delayed one, a low sweep to jump over, two in a row. All are announced, with a sign of their own for each kind
+- [ ] **Balance**, a bar on guardians, stalkers and elites, filled by heavy attacks, reactions, perfect dodges and shots sent back, emptied by time. Once full they fall for 3 seconds. It replaces the flinch every 6 seconds
+- [ ] Groups with roles: one that shields, one that heals, one that calls. Which to beat first becomes a question
+- [ ] A real second phase for the elder and the lion: new attacks and a changed arena, not only more speed
+- [ ] Elites of every ordinary enemy, each with one rule of its own
+- [ ] Enemies answer to spells: some break ice, some are fed by fire
+- [ ] Something that only comes out at night, and leaves what the day does not
+
+**Go on when** each enemy is beaten in its own way, and the same light combo no longer beats all of them.
+
+### 10. First sounds (when Nathan says so)
+- [ ] Hits, spells, perfect dodge, and warnings that can be heard from behind. Then steps, wind and water. Music later
+
+### 11. Sword and shield
+- [ ] Block and parry, which feed sap and balance. Its five spells
+- [ ] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two in a small tree. Reset at a heart-tree
+
+### 12. A reason to go there
+- [ ] **Seeds spread out**: two in the first clearing (Ember and Frost), the others from guardians and hunters of other regions
+- [ ] The clearing stops being a test zone: the first chest and the root move away from the spawn
+- [ ] Heart-trees and waystones tell what the neighbouring regions hold: a seed, a rare hat, a danger. The player chooses a direction for a reason
+- [ ] **Wanted**: a named elite in each region, with one odd rule and one certain reward
+- [ ] Weapons that only a planted region gives
+- [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
+
+### 13. The ending
+The heart-trees all grew from one, the First Tree. Someone tends it who wants a garden where nothing ever changes: the Gardener. Every seed planted in the wild undoes that work.
+- [ ] **The First Tree**: about six regions from the start, in a direction that the seed of the world decides, seen from very far
+- [ ] Roots close it. **Five regions planted** open them, with at least three different seeds. Each one planted visibly breaks a root and wakes a stronger answer: elites on the roads, then guardians who know a new attack
+- [ ] The way in: one last place without a spring, where every kind of enemy met so far waits
+- [ ] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
+- [ ] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
+- [ ] A short ending scene, the time and the deaths, then the world stays open
+- Aim: 8 to 12 hours the first time
+
+### 14. Endgame
+**After the ending, rules grow and numbers do not.** Health and damage of enemies stop growing at the distance of the First Tree, and so does the power of weapons (today weapons stop at 60 while enemies grow for ever). What gets harder is what one has to do.
+
+- [ ] **Far lands**: beyond the First Tree each region has a law, then two, then three. They come from the seed of the world and are told before one enters. Examples: two guardians at once; springs are dry; the fallen rise again unless they were set off by a reaction; enemies borrow a spell; it is always night; perfect dodges heal but flasks do not
+- [ ] **Trials**, at any freed heart-tree: its guardian again, with hardships chosen by the player (one flask, no lock, faster, shorter time, two laws). Each adds to a score from 1 to 20 that decides the reward. The best score of each guardian is saved and seen on its heart-tree. Winning also allows another seed to be planted there
+- [ ] **Grafts**: two neighbouring regions planted with different seeds can be joined, and give a grafted seed that takes one slot and has a spell of its own. Frost and Ember: steam that hides. Thorn and Bloom: brambles that feed. Gale and Ember: a wall of fire that walks. Four to begin with, ten in all
+- [ ] **The Roots**, the run to come back to: 20 to 30 minutes below the First Tree, one room after another, a choice of one gift out of three after each, a guardian every fifth room, and always deeper. No heart-tree, no rest. The gifts are lost at the end, what was found is kept. The same number gives the same run to friends, to compare how deep they went
+- [ ] **Weapons with a name**, about ten, each changes a rule (a staff whose spells cost health instead of sap, daggers that can only strike from behind). Each comes from one known feat, never from luck alone
+- [ ] A page of everything done: guardians, trials, grafts, depth, named weapons. Looks for the hero as rewards, that give no power
+
+**What brings someone back**: a run of the Roots for 30 minutes, a trial for 5, a far region for an evening.
+
+### 15. More of the world
+None of it is needed for the ending. Each comes only if the steps above are good.
+- [ ] Bow, then dual swords, with their spells and feats
+- [ ] Frozen pines, and seeds up to 10 or 12
+- [ ] Village with people, a shop and crafting. People come back as regions are planted
 - [ ] Glider and climbing
-- [ ] Sounds, then music for each biome
-- [ ] Gamepad
+- [ ] Music for each biome
 
-### 8. Endgame
-- [ ] Far regions that change the rules of a fight
-- [ ] Neighbouring regions that were planted can combine
-- [ ] Rare traits and seeds found only far away
-- [ ] Guardians that can be fought again, stronger
-
-### 9. Share it
+### 16. Share it
 - [ ] First few minutes that teach the game, and hero customisation
-- [ ] Builds for Windows and Linux, and testers other than Nathan
-- [ ] Co-op, with the healer
+- [ ] Gamepad
+- [ ] Builds for Windows and Linux
+- [ ] **Testers other than Nathan: the first two or three already after step 9**, more after the ending
+- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together
 - [ ] Steam page and trailer
 
 ## Plan for the classes
 Decided on 2026-12-26 unless marked as open.
 - **The weapon is the class, and nobody is stuck.** Pick up a staff and you are a mage. Each weapon has its own mastery that grows with use.
 - **Seeds change how a weapon behaves**, up to three at a time. The same seed acts differently on each weapon. Finding them is what makes adventures differ.
-- **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows. Reset at a heart-tree. Only once changing seeds is fun by itself.
+- **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows, opened by feats (step 11). Reset at a heart-tree.
 - **Changing the kind of weapon happens at heart-trees only**, never in a fight, so choosing one matters and heart-trees are worth coming back to.
 - **Healing is a seed (Bloom) for now.** The healer class comes with co-op.
 
@@ -154,16 +225,14 @@ Decided on 2026-12-26 unless marked as open.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
 - **One bag** (`BAG` in `arms.rs`, 24 cells, more as regions are freed) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
-- **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
+- **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: drops of one's own for each player.
 
 Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian (not built yet). Each region planted makes its seed stronger for every hero, so the choice is part of a build: the same seed everywhere, or a mix. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
-
-Open: on death, drop the seeds that are not planted?
 
 The order is the one of the list above.
 
 ## Ideas
-- Nights that matter: something that only comes out in the dark, or a seed that only opens under the moon.
+- A seed that only opens under the moon.
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
