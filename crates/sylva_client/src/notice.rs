@@ -40,6 +40,8 @@ pub enum Notice {
     /// What the region was just planted with.
     Grown(Seed),
     Full,
+    /// A guardian fell, and the bag now holds this much.
+    Bag(usize),
     /// Came to a heart-tree for the first time, and how far from the start it is.
     Reached(Biome, u32),
 }
@@ -74,7 +76,7 @@ fn listen(
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>),
     (keys, settings, place, regions): (Res<ButtonInput<KeyCode>>, Res<Settings>, Res<Place>, Res<Regions>),
-    (mut planted, mut reached, mut grown, time): (MessageReader<Planted>, MessageReader<Reached>, Local<Option<(Seed, f32)>>, Res<Time>),
+    (mut planted, mut reached, mut grown, mut held, time): (MessageReader<Planted>, MessageReader<Reached>, Local<Option<(Seed, f32)>>, Local<usize>, Res<Time>),
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
@@ -116,6 +118,11 @@ fn listen(
     }
     // Reached for something there is no room for.
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    // Nothing to say about the one they set out with.
+    let before = std::mem::replace(&mut *held, arms.room());
+    if before != 0 && arms.room() > before {
+        notices.waiting.push_back(Notice::Bag(arms.room()));
+    }
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.waiting.contains(&Notice::Full) {
         return;
     }
@@ -175,6 +182,10 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Tree, 4.0));
             let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
             (words::biome(biome).into(), format!("You wake here after a fall, and can travel here.{foes}"), format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+        }
+        Notice::Bag(room) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Bag, 4.0));
+            ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), format!("{bag} opens it."))
         }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
@@ -245,7 +256,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full, Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }

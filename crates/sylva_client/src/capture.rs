@@ -97,6 +97,8 @@ const VIEWS: &[View] = &[
     View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "12-large", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-notice-bag", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-reached", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
@@ -460,7 +462,7 @@ fn run(
     }
     if frame == 0 {
         menu.page = match view.name {
-            "12-weapon" | "13-seed" | "16-clothes" => Some(Page::Bag),
+            "12-weapon" | "12-large" | "13-seed" | "16-clothes" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
@@ -524,6 +526,14 @@ fn run(
             }
             "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
             "17-notice" => notices.waiting = [Notice::Seed(Seed::Ember)].into(),
+            "12-large" => {
+                let mut luck = Luck::new(4);
+                arms.bags = 2;
+                let kind = arms.gear.kind;
+                arms.bag.extend((0..31).map(|_| Gear { kind, ..luck.find(0.3, 2) }));
+                (menu.focus, menu.row) = (12, 2);
+            }
+            "17-notice-bag" => notices.waiting = [Notice::Bag(30)].into(),
             "17-notice-reached" => notices.waiting = [Notice::Reached(sylva_worldgen::Biome::CloudSea, 2)].into(),
             "18-notice-gear" => notices.waiting = [Notice::Gear(rare)].into(),
             _ => {}

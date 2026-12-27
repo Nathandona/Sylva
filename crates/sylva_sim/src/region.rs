@@ -6,7 +6,7 @@
 
 use crate::{
     Body, Intent, Place, Player,
-    arms::{Arms, Seed},
+    arms::{Arms, BAGS, Seed},
     fight::{Struck, Vitals},
     foe::Foe,
     wild::Lair,
@@ -64,6 +64,11 @@ impl Regions {
     /// In how many heart-trees a seed grows.
     pub fn trees(&self, seed: Seed) -> usize {
         self.planted.values().filter(|other| **other == seed).count()
+    }
+
+    /// How many regions lost their guardian.
+    pub fn freed(&self) -> usize {
+        self.tamed.len() + self.planted.keys().filter(|(x, y)| !self.tamed.contains(&RegionId::new(*x, *y))).count()
     }
 
     /// The heart-tree of a site, if this hero has something to plant there.
@@ -124,6 +129,7 @@ pub fn adapt(
         if !foe {
             // Everyone gains from it, not only whoever planted it.
             Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.trees(seed)));
+            arms.bags = regions.freed().min(BAGS);
         } else if regions.planted(place.0.terrain.region(body.at.xz())) == Some(Seed::Frost) && !arms.seeds.has(Seed::Frost) {
             arms.seeds.toggle(Seed::Frost);
         }

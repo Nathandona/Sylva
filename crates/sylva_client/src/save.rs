@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
     Body, Place, Player, SimSystems,
-    arms::{Arms, BAG, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
+    arms::{Arms, BAGS, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
     loot::{HEALTH_LIMIT, Luck, SPARED},
     region::Regions,
@@ -257,6 +257,9 @@ impl Save {
         for gear in self.bag.iter().map(|tool| tool.gear()) {
             if arms.has_room(gear.kind) {
                 arms.bag.push(gear);
+        // Before anything goes into it.
+        let freed: std::collections::HashSet<_> = self.tamed.iter().chain(self.regions.iter().map(|(id, _)| id)).collect();
+        arms.bags = freed.len().min(BAGS);
             }
         }
         arms.rested = self.rested.map(Tool::gear);
@@ -269,7 +272,7 @@ impl Save {
             let piece = Piece { wear, gain: cloth.gain.clamp(least, most), charm };
             if cloth.worn && arms.outfit.at(wear.spot()).is_none() {
                 arms.outfit.put(piece);
-            } else if arms.folded.len() < BAG {
+            } else if arms.folded.len() < arms.room() {
                 // Even beside a full bag: clothes had a place of their own before, and none is lost.
                 arms.folded.push(piece);
             }
@@ -452,7 +455,7 @@ mod tests {
         assert_eq!(vitals.health_most, HEALTH_LIMIT);
         assert!(arms.found.has(Seed::Frost) && !arms.seeds.has(Seed::Thorn));
         assert_eq!(arms.gear.temper, Some((Temper::Swift, Temper::Swift.range().1)));
-        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, BAG + 1));
+        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, arms.room() + 1));
         assert!(arms.other().is_some());
     }
 

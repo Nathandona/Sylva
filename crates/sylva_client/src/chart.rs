@@ -211,11 +211,14 @@ pub enum Sign {
     Tree,
     Friend,
     Fell,
+    /// A larger bag.
+    Bag,
     /// The hero, seen from above, and how many eighths of a turn they made to the left.
     Hero(u8),
 }
 
 const TREE: [&str; 9] = ["..###..", ".#####.", "#######", ".#####.", "...o...", "..o.o..", "..o.o..", ".oo.oo.", "......."];
+const BAG: [&str; 9] = ["..ooo..", ".o...o.", "#######", "##ooo##", "#######", "###o###", "#######", "#######", ".#####."];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
 const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
 const HEROES: [[&str; 9]; 2] = [
@@ -229,6 +232,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Tree => (&TREE, [Mat::LeafLight, Mat::Bark], 0),
         Sign::Friend => (&FRIEND, [Mat::ClothLight, Mat::Cloth], 0),
         Sign::Fell => (&FELL, [Mat::CinnabarDark, Mat::CinnabarDark], 0),
+        Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
     };
     let (wide, high) = (rows[0].len() as i32, rows.len() as i32);

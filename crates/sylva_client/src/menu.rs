@@ -18,7 +18,7 @@ use bevy::{
 };
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, BAG, Gear, Own, Rank, Seed, Weapon},
+    arms::{Arms, Gear, Own, Rank, Seed, Weapon},
     fight::Vitals,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
     region::{GROWS, Regions},
@@ -73,6 +73,9 @@ pub struct Menu {
     pub fresh_clothes: Vec<Piece>,
     /// The bag was just opened, and goes to what is new in it.
     seeks: bool,
+    /// First row of the bag that is seen, and how many there are.
+    pub row: usize,
+    rows: usize,
     /// Reached for it.
     asked: bool,
     /// The same for the heart-tree, with a heart-seed to plant.
@@ -92,7 +95,18 @@ impl Menu {
     fn go(&mut self, page: Option<Page>) {
         (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
+        self.row = 0;
         self.buttons.clear();
+    }
+
+    /// The place in the bag that is chosen, rows out of view included.
+    fn held(&self) -> Option<usize> {
+        self.focus.checked_sub(SHELF).filter(|i| *i < COLUMNS * ROWS).map(|i| i + self.row * COLUMNS)
+    }
+
+    /// Up or down the bag.
+    fn scroll(&mut self, way: isize) {
+        self.row = self.row.saturating_add_signed(way).min(self.rows.saturating_sub(ROWS));
     }
 
     fn is_fresh(&self, arms: &Arms, own: Own) -> bool {
@@ -143,6 +157,8 @@ const WORN: usize = HAND + 1;
 const SEEDS: usize = WORN + Spot::ALL.len();
 const SHELF: usize = SEEDS + Seed::ALL.len();
 const COLUMNS: usize = 6;
+/// Rows of the bag that are seen at once.
+const ROWS: usize = 4;
 /// Buttons of the map before its heart-trees.
 const TREES: usize = 3;
 
@@ -480,8 +496,24 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
     out.text(left + 184.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
     out.text(left + 184.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
 
-    for i in 0..BAG {
+    let room = arms.room().max(shelf.len());
+    let rows = room.div_ceil(COLUMNS);
+    if rows > ROWS {
+        // How much of it is seen.
+        let (x, high, low) = (left + 221.0, ROWS as f32 * 36.4 - 4.0, top - 112.0);
+        let long = high * ROWS as f32 / rows as f32;
+        let from = low - (high - long) * menu.row as f32 / (rows - ROWS) as f32;
+        out.add(x, low - high / 2.0, 6.3, What::Slab(Vec2::new(3.0, high), Mat::Path));
+        out.add(x, from - long / 2.0, 6.6, What::Slab(Vec2::new(3.0, long), Mat::Bark));
+    }
+    for i in 0..COLUMNS * ROWS {
         let (at, size) = (Vec2::new(left + 17.0 + (i % COLUMNS) as f32 * 36.4, top - 129.0 - (i / COLUMNS) as f32 * 36.4), Vec2::splat(34.0));
+        let i = i + menu.row * COLUMNS;
+        if i >= room {
+            // The last row may be short. The buttons keep their numbers.
+            out.buttons.push((at, size, Act::Look));
+            continue;
+        }
         let Some(&own) = shelf.get(i) else {
             cell(out, at, size, Mat::Earth, Act::Look);
             continue;
@@ -522,7 +554,7 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
             }
         }
         i if i < SHELF => seed(out, seen, Seed::ALL[i - SEEDS], x, y, wide),
-        i => match shelf.get(i - SHELF) {
+        _ => match menu.held().and_then(|i| shelf.get(i)) {
             Some(own @ Own::Gear(which)) => weapon(out, seen, &arms.bag[*which], Some(*own), x, y, wide),
             Some(own @ Own::Folded(which)) => cloth(out, seen, &arms.folded[*which], *own, x, y, wide),
             _ => drop(out.wrapped(x, y, wide, Mat::BarkDark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons and clothes." })),
@@ -722,12 +754,22 @@ fn steer(
                 chosen = Some(Act::Zoom(if wheel.delta.y > 0.0 { -1 } else { 1 }));
             }
             let ways = [(KeyCode::ArrowUp, Vec2::Y), (KeyCode::ArrowDown, Vec2::NEG_Y), (KeyCode::ArrowLeft, Vec2::NEG_X), (KeyCode::ArrowRight, Vec2::X)];
+            if matches!(page, Page::Bag | Page::Tree) && wheel.delta.y != 0.0 {
+                menu.scroll(if wheel.delta.y > 0.0 { -1 } else { 1 });
+            }
             let on_mouse_speed = menu.buttons.get(menu.focus).is_some_and(|(.., act)| *act == Act::Mouse);
             for (key, way) in ways {
                 if keys.just_pressed(key) {
                     if on_mouse_speed && way.x != 0.0 {
                         (chosen, step) = (Some(Act::Mouse), way.x);
                     } else {
+                        // Over the edge of what is seen, the bag follows.
+                        let row = menu.focus.checked_sub(SHELF).filter(|i| matches!(page, Page::Bag | Page::Tree) && *i < COLUMNS * ROWS).map(|i| i / COLUMNS);
+                        let edge = way.y > 0.0 && row == Some(0) && menu.row > 0 || way.y < 0.0 && row == Some(ROWS - 1) && menu.row + ROWS < menu.rows;
+                        if edge {
+                            menu.scroll(-way.y as isize);
+                            continue;
+                        }
                         menu.focus = next(&menu.buttons, menu.focus, way);
                     }
                 }
@@ -865,6 +907,11 @@ fn draw(
     }
     if let Some(page @ (Page::Bag | Page::Tree)) = menu.page {
         let shelf = shelf(arms, page == Page::Tree);
+        let rows = arms.room().max(shelf.len()).div_ceil(COLUMNS);
+        if menu.rows != rows {
+            menu.rows = rows;
+            menu.scroll(0);
+        }
         // Nothing is new that was dropped or taken.
         if menu.fresh.iter().any(|gear| !arms.bag.contains(gear)) || menu.fresh_clothes.iter().any(|piece| !arms.folded.contains(piece)) {
             menu.fresh.retain(|gear| arms.bag.contains(gear));
@@ -873,9 +920,10 @@ fn draw(
         if std::mem::take(&mut menu.seeks)
             && let Some(newest) = shelf.iter().rposition(|own| menu.is_fresh(arms, *own))
         {
-            menu.focus = SHELF + newest;
+            menu.row = (newest / COLUMNS).saturating_sub(ROWS - 1);
+            menu.focus = SHELF + newest - menu.row * COLUMNS;
         }
-        if let Some(own) = menu.focus.checked_sub(SHELF).and_then(|i| shelf.get(i).copied()).filter(|own| menu.is_fresh(arms, *own)) {
+        if let Some(own) = menu.held().and_then(|i| shelf.get(i).copied()).filter(|own| menu.is_fresh(arms, *own)) {
             match own {
                 Own::Gear(which) => menu.fresh.retain(|gear| *gear != arms.bag[which]),
                 Own::Folded(which) => menu.fresh_clothes.retain(|piece| *piece != arms.folded[which]),
@@ -985,6 +1033,7 @@ fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sylva_sim::arms::{BAG, BAGS};
 
     #[test]
     fn everything_fits_on_the_board() {
@@ -993,14 +1042,15 @@ mod tests {
         GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed, 2));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5, 9)).collect();
+        arms.bags = BAGS;
         let bare = Arms::hero();
         let mut dressed = Vec::new();
         for i in 0..24 {
             let mut arms = arms.clone();
             arms.gear = luck.find(1.0, 9);
-            arms.bag = (0..BAG).map(|_| luck.find(0.7, 9)).collect();
+            arms.bag = (0..arms.room()).map(|_| luck.find(0.7, 9)).collect();
             // Every other one with a bag of clothes, and in bark.
-            arms.bag.truncate(if i % 2 == 0 { 4 } else { BAG });
+            arms.bag.truncate(if i % 2 == 0 { 4 } else { usize::MAX });
             Wear::ALL.into_iter().rev().for_each(|wear| arms.receive(luck.sew(wear, 0.8)));
             if i % 4 == 0 {
                 (0..3).for_each(|which| arms.put_on(which));
@@ -1015,8 +1065,8 @@ mod tests {
             ..default()
         };
         for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys] {
-            for (focus, arms) in (0..SHELF + BAG).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
-                let menu = Menu { page: Some(page), focus, sure: (focus > 9).then_some(Seed::Frost), ..default() };
+            for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
+                let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 8, sure: (focus > 9).then_some(Seed::Frost), ..default() };
                 let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map) });
                 for (at, what) in &sheet.things {
                     let (from, to) = match what {

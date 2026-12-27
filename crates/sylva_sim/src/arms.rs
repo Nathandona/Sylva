@@ -183,6 +183,9 @@ impl Gear {
 /// How many things a bag holds: weapons of the kind in hand, and clothes that are not worn. The
 /// heart-tree keeps as many weapons of each other kind.
 pub const BAG: usize = 24;
+/// The guardian of each new region gives a larger one, this many times.
+pub const BAG_MORE: usize = 6;
+pub const BAGS: usize = 4;
 
 /// One of the things a hero has, by its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,13 +213,15 @@ pub struct Arms {
     pub outfit: Outfit,
     /// Clothes that are not worn. They share the bag with the weapons.
     pub folded: Vec<Piece>,
+    /// Larger bags received so far.
+    pub bags: usize,
     /// When each was planted, compared to the others.
     planted: [u32; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), bags: 0, planted: default_order() }
     }
 
     /// What a hero sets out with.
@@ -238,13 +243,18 @@ impl Arms {
         self.bag.iter().filter(|gear| gear.kind == kind).count()
     }
 
+    /// How much the bag holds.
+    pub fn room(&self) -> usize {
+        BAG + BAG_MORE * self.bags.min(BAGS)
+    }
+
     /// Clothes always leave with the hero, so there must be room for them beside any kind of weapon.
     pub fn has_room(&self, kind: Weapon) -> bool {
-        self.count(kind) + self.folded.len() < BAG
+        self.count(kind) + self.folded.len() < self.room()
     }
 
     pub fn has_room_for_clothes(&self) -> bool {
-        self.bag.iter().map(|gear| self.count(gear.kind)).max().unwrap_or(0) + self.folded.len() < BAG
+        self.bag.iter().map(|gear| self.count(gear.kind)).max().unwrap_or(0) + self.folded.len() < self.room()
     }
 
     /// Everything to wear, on or in the bag.
@@ -595,5 +605,11 @@ mod tests {
         arms.folded.pop();
         arms.take_off(Spot::Hat);
         assert!(!arms.outfit.wears(Wear::SilkHat) && arms.folded.contains(&hats[2]));
+        // A larger one has room again, and there is a largest.
+        assert!(!arms.has_room_for_clothes());
+        arms.bags = 1;
+        assert!(arms.has_room_for_clothes() && arms.room() == BAG + BAG_MORE);
+        arms.bags = 99;
+        assert_eq!(arms.room(), BAG + BAG_MORE * BAGS);
     }
 }
