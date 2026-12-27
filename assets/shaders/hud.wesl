@@ -36,5 +36,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Lit from above and in front of the screen.
     let normal = normalize((view.view_from_world * vec4<f32>(in.world_normal, 0.0)).xyz);
     let light = 0.66 + 0.34 * max(normal.z, 0.0) + 0.42 * max(normal.y, 0.0);
-    return vec4<f32>(color * light * (0.72 + 0.28 * in.uv.y), 1.0);
+    // Only the panes are drawn over what is behind them (`gone.y`), and say how much in `uv_b.y`.
+    return vec4<f32>(color * light * (0.72 + 0.28 * in.uv.y), 1.0 - gone.y * in.uv_b.y);
 }

@@ -169,9 +169,11 @@ pub fn flow(time: Res<Time>, mut heroes: Query<(&Hero, &Transform, &mut Cloak)>,
                 // A breeze when still, and folds that travel down the cloth when moving.
                 let wave = (now * (2.0 + pace * 1.6) - row * 0.9 + column * 0.8).sin();
                 let ripple = (now * (1.3 + pace * 1.1) - row * 0.7 + column * 1.7).cos();
-                let gust = Vec3::new(ripple * 0.5, wave * 0.45, wave * 0.5) * (0.7 + pace * 2.2);
+                let gust = Vec3::new(ripple * 0.5, wave * 0.45, wave * 0.5) * (0.7 + pace.min(9.0) * 2.2);
                 let air = -speed * (1.2 + pace * 0.5);
-                cloak.speed[i] += (Vec3::NEG_Y * WEIGHT + air + gust) * STEP;
+                // A long stride lifts it off the back.
+                let lifted = Vec3::Y * WEIGHT * 0.55 * hero.strides * row / (ROWS - 1) as f32;
+                cloak.speed[i] += (Vec3::NEG_Y * WEIGHT + lifted + air + gust) * STEP;
                 cloak.at[i] += cloak.speed[i] * STEP;
             }
             for _ in 0..5 {

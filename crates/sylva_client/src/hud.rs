@@ -5,6 +5,7 @@ use crate::{
     camera::{Lock, Orbit},
     letters,
     look::HudInk,
+    menu::Menu,
     meshing::mesh_of,
     seeds::seed_shape,
     settings::{Do, Labels, Settings},
@@ -16,6 +17,7 @@ use sylva_sim::{
     elites::{Elite, LARGE},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
+    gardener::{Gardener, Weak},
     loot::HEALTH_LIMIT,
     risk::Flasks,
     spell::{self, Refused, SAP_MOST},
@@ -81,6 +83,8 @@ pub(crate) struct Bars {
     health: f32,
     stamina: f32,
     jolt: f32,
+    /// How far the bars have made room for the one of a keeper.
+    lifted: f32,
     /// Seeds shown, and seconds left to show that they changed.
     seeds: Seeds,
     changed: f32,
@@ -324,7 +328,24 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
 
 /// A place in the row of sockets.
 fn row(i: f32) -> Vec3 {
-    Vec3::new(31.0 + i * 22.0, 33.0, 0.0) * VOXEL
+    // The first socket starts where the crook does, and stands a gap above it.
+    Vec3::new(10.5 + i * 22.0, 35.0, 0.0) * VOXEL
+}
+
+/// Where the bars hang from the bottom left corner of the view, in metres.
+const HANGS: Vec2 = Vec2::new(0.03, 0.026);
+
+/// How high above the foot of the view something in its middle has to start, in points, to clear
+/// the bars, the flasks, the sockets and the bar of a keeper.
+pub fn clear_of(view: Vec2, half_wide: f32, keeper: bool) -> f32 {
+    // Metres in a point at the distance of the bars, and points in one of their voxels.
+    let metre = view.y * AWAY / 180.0;
+    let (voxel, from) = (VOXEL / metre, HANGS / metre);
+    let left = 180.0 * view.x / view.y - half_wide;
+    let lift = if keeper { crate::bossbar::ROOM * voxel } else { 0.0 };
+    // Right end and top, in voxels: the sockets with their keys, then the bars and the flasks.
+    let top = [(64.0, 56.0), (170.0, 25.0)].into_iter().find(|(end, _)| left < from.x + end * voxel).map(|(_, top)| from.y + top * voxel + lift);
+    top.or(keeper.then_some(lift)).map_or(crate::board::MARGIN, |top| top + 2.0 * crate::board::GAP)
 }
 
 /// Half of the view's width and height, one metre away.
@@ -340,8 +361,9 @@ fn own_bars(
     lock: Res<Lock>,
     heroes: Query<(Entity, &Player, &Vitals, &Arms, &Flasks)>,
     mut refused: MessageReader<Refused>,
+    keepers: Query<(&Gardener, &Vitals)>,
     projection: Single<&Projection, With<Camera3d>>,
-    mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
+    (menu, mut bars): (Res<Menu>, Single<(Entity, &mut Bars, &mut Transform, &mut Visibility)>),
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
     mut seed: Single<&mut Transform, (With<Heart>, Without<Bars>, Without<Pip>)>,
     mut planted: Query<(&Planted, &mut Transform), (Without<Heart>, Without<Bars>, Without<Pip>)>,
@@ -351,7 +373,9 @@ fn own_bars(
     let Some((hero, _, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    let (group, bars, place) = &mut *bars;
+    let (group, bars, place, drawn) = &mut *bars;
+    // A board may fill the view: nothing shows between its panes or under its edges.
+    **drawn = if menu.is_open() { Visibility::Hidden } else { Visibility::Inherited };
     bars.changed -= dt;
     bars.refused = (bars.refused - dt).max(0.0);
     if refused.read().filter(|no| no.by == hero).count() > 0 {
@@ -390,7 +414,9 @@ fn own_bars(
     // Out of the way when there is nothing to tell.
     bars.sap += (vitals.sap - bars.sap) * ease(14.0);
     let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most && flasks.used == 0;
-    let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
+    // Kept in sight under the bar of a keeper: sliding away would take them across it.
+    let fought = keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals));
+    let needed = fought || lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 
     let health = vitals.health / BERRY;
@@ -404,12 +430,16 @@ fn own_bars(
     }
     bars.jolt *= 1.0 - ease(6.0);
 
+    // The bar of a keeper takes the bottom of the view, and these stand on it.
+    let room = if fought { crate::bossbar::ROOM * VOXEL } else { 0.0 };
+    bars.lifted += (room - bars.lifted) * ease(9.0);
+
     // Far enough for the sockets, which stand above the bars, to leave the view too.
-    let hidden = (1.0 - bars.shown) * 0.16;
+    let hidden = (1.0 - bars.shown) * (0.16 + bars.lifted);
     let corner = -view_size(&projection) * AWAY;
     let t = time.elapsed_secs();
     let jolt = Vec2::new((t * 61.0).sin(), (t * 53.0).cos()) * bars.jolt * 0.005;
-    place.translation = Vec3::new(corner.x + 0.03 + jolt.x, corner.y + 0.026 + jolt.y - hidden, -AWAY);
+    place.translation = Vec3::new(corner.x + HANGS.x + jolt.x, corner.y + HANGS.y + jolt.y + bars.lifted - hidden, -AWAY);
 
     place.scale.z = FLAT;
 
@@ -533,7 +563,7 @@ fn fall(mut commands: Commands, time: Res<Time>, mut lost: Query<(Entity, &mut L
     }
 }
 
-fn dress_foes(mut commands: Commands, new: Query<(Entity, &Fighter), Added<Fighter>>, shapes: Res<Shapes>, ink: Res<HudInk>) {
+fn dress_foes(mut commands: Commands, new: Query<(Entity, &Fighter), (Added<Fighter>, Without<Gardener>, Without<Weak>)>, shapes: Res<Shapes>, ink: Res<HudInk>) {
     for (foe, fighter) in &new {
         if fighter.side != Side::Foes {
             continue;
@@ -573,7 +603,7 @@ pub fn above(kind: Dweller) -> (f32, f32) {
         Dweller::Lizard => (1.5, 1.0),
         Dweller::Whirl => (2.6, 1.0),
         Dweller::Mantis => (4.3, 2.2),
-        Dweller::Gardener => (6.4, 2.4),
+        Dweller::Gardener => (3.6, 2.4),
         Dweller::Strider => (4.4, 1.5),
     }
 }
@@ -620,17 +650,26 @@ fn mark(
     time: Res<Time>,
     lock: Res<Lock>,
     foes: Query<(&Transform, &Foe, Has<Elite>), (With<Body>, Without<Mark>)>,
+    weak: Query<&Body, With<Weak>>,
     mut mark: Single<(&mut Transform, &mut Visibility), With<Mark>>,
 ) {
     let (drawn, shown) = &mut *mark;
-    let Some((foe, kind, elite)) = lock.0.and_then(|foe| foes.get(foe).ok()) else {
+    let found = lock.0.and_then(|foe| {
+        let own = foes.get(foe).ok().map(|(at, kind, elite)| {
+            let (high, large) = over(kind.0, elite);
+            // On its chest, in front of the trunk, where it can be seen.
+            let out = if kind.0 == Dweller::Gardener { at.forward() * 2.4 } else { Vec3::ZERO };
+            (at.translation + out, high, large)
+        });
+        own.or_else(|| weak.get(foe).ok().map(|body| (body.at, 1.4, 2.0)))
+    });
+    let Some((foe, high, large)) = found else {
         **shown = Visibility::Hidden;
         return;
     };
     let t = time.elapsed_secs();
-    let (high, large) = over(kind.0, elite);
     **shown = Visibility::Inherited;
-    **drawn = Transform::from_translation(foe.translation + Vec3::Y * (high + 0.14 * large + (t * 3.5).sin() * 0.03))
+    **drawn = Transform::from_translation(foe + Vec3::Y * (high + 0.14 * large + (t * 3.5).sin() * 0.03))
         .with_rotation(Quat::from_rotation_y(t * 1.5))
         .with_scale(Vec3::splat(large.sqrt()));
 }

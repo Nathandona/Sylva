@@ -4,7 +4,7 @@
 pub mod walk;
 
 use crate::{
-    board::{Carved, Sheet, What, hang, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, GAP, GROUP, HEADER, INSIDE, MARGIN, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
     camera::{self, Orbit},
     capture::Capture,
     chart::Chart,
@@ -556,12 +556,17 @@ fn plaque(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str,
     out.buttons.push((at, size, act));
 }
 
+/// A button of the two boards that are not of wood.
 fn small(out: &mut Sheet<Act>, focus: usize, at: Vec2, wide: f32, label: &str, act: Act) {
+    chip(out, focus, at, Vec2::new(wide, BUTTON), label, act);
+}
+
+fn chip(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str, act: Act) {
     let chosen = out.buttons.len() == focus;
-    out.add(at.x, at.y, 6.5, What::Slab(Vec2::new(wide, 19.0), Mat::Earth));
-    out.add(at.x, at.y, 7.0, What::Slab(Vec2::new(wide - 3.0, 16.0), if chosen { Mat::Ochre } else { Mat::Path }));
-    out.centred(at.x, at.y - 3.5, 1.0, Mat::Ink, label);
-    out.buttons.push((at, Vec2::new(wide, 19.0), act));
+    let (fill, line) = if chosen { (Mat::LacquerMarked, Mat::Gold) } else { (Mat::LacquerLit, Mat::Malachite) };
+    out.add(at.x, at.y, 6.5, What::Card(size, fill, line));
+    out.centred(at.x, at.y - CAPS / 2.0, 1.0, Mat::Silk, label);
+    out.buttons.push((at, size, act));
 }
 
 fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
@@ -592,44 +597,56 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             }
         }
         Page::Journeys => {
-            out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(432.0, 258.0)));
-            out.text(-190.0, 96.0, 2.0, Mat::Ink, "Journeys");
+            // Three journeys under the header, and why one was sent here when there is no room.
+            const CARD: f32 = 42.0;
+            let said = if front.full { GROUP + CAPS } else { 0.0 };
+            let size = Vec2::new(420.0, HEADER + 3.0 * CARD + 2.0 * GAP + said + MARGIN);
+            out.add(0.0, 0.0, 0.0, What::Wood(size));
+            let (left, right) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN);
+            let top = out.header(size.x, size.y, "Journeys");
             for (i, card) in front.cards.iter().enumerate() {
-                let (slot, y) = (i + 1, 54.0 - i as f32 * 54.0);
-                out.add(0.0, y, 6.2, What::Slab(Vec2::new(396.0, 46.0), Mat::Earth));
-                out.add(0.0, y, 6.4, What::Slab(Vec2::new(393.0, 43.0), Mat::Path));
+                let (slot, y) = (i + 1, top - CARD / 2.0 - i as f32 * (CARD + GAP));
+                out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, Mat::LacquerMarked));
+                let (words_at, end) = (left + INSIDE, right - INSIDE);
                 match card {
                     Some(card) => {
-                        out.text(-186.0, y + 5.0, 1.5, Mat::Ink, place_of(card));
+                        out.text(words_at, y + 2.0, 1.5, Mat::Silk, place_of(card));
+                        let sure = front.sure == Some(slot);
                         let planted = if card.facts.planted == 0 { "nothing planted".into() } else { many(card.facts.planted, "region") + " planted" };
                         let seeds = if card.facts.seeds == 0 { "no seed yet".into() } else { many(card.facts.seeds, "seed") };
-                        out.text(-186.0, y - 14.0, 1.0, Mat::BarkDark, format!("{planted}, {seeds}, {}", days_ago(card.played_last)));
-                        let sure = front.sure == Some(slot);
-                        small(&mut out, focus, Vec2::new(105.0, y), 52.0, "Play", Act::Play(slot));
-                        small(&mut out, focus, Vec2::new(166.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
+                        // Asked twice: the card itself says what the second press does.
+                        let line = if sure { "Press again: it is moved aside, not destroyed.".into() } else { format!("{planted}, {seeds}, {}", days_ago(card.played_last)) };
+                        out.text(words_at, y - 12.0, 1.0, if sure { Mat::Warn } else { Mat::SilkDim }, line);
+                        small(&mut out, focus, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", Act::Play(slot));
+                        small(&mut out, focus, Vec2::new(end - 29.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
                     }
                     None => {
-                        out.text(-186.0, y - 5.0, 1.5, Mat::BarkDark, "Empty");
-                        small(&mut out, focus, Vec2::new(150.0, y), 90.0, "New journey", Act::Begin(slot));
+                        out.text(words_at, y - 5.0, 1.5, Mat::SilkDim, "Empty");
+                        small(&mut out, focus, Vec2::new(end - 45.0, y), 90.0, "New journey", Act::Begin(slot));
                     }
                 }
             }
-            let line = match front.sure {
-                Some(_) => "Press again to erase it. It is moved aside, not destroyed.",
-                None if front.full => "All three journeys are taken. Erase one to begin another.",
-                None => "",
-            };
-            out.centred(0.0, -100.0, 1.0, Mat::Ink, line);
-            small(&mut out, focus, Vec2::new(166.0, 103.0), 58.0, "Back", Act::Back);
+            if front.full {
+                out.centred(0.0, MARGIN - size.y / 2.0, 1.0, Mat::Silk, "All three journeys are taken. Erase one to begin another.");
+            }
+            // As high as the title beside it.
+            chip(&mut out, focus, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
         }
         Page::New => {
-            out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(300.0, 186.0)));
-            out.centred(0.0, 58.0, 2.0, Mat::Ink, "New journey");
-            out.centred(0.0, 17.0, 3.0, Mat::Ink, format!("World {}", front.seed));
-            out.centred(0.0, 0.0, 1.0, Mat::BarkDark, "Type a number to share a world with a friend.");
-            small(&mut out, focus, Vec2::new(-66.0, -27.0), 110.0, "Roll another", Act::Roll);
-            small(&mut out, focus, Vec2::new(66.0, -27.0), 110.0, "Begin", Act::Start);
-            small(&mut out, focus, Vec2::new(0.0, -58.0), 70.0, "Back", Act::Back);
+            // The world and the way to another, a word about it, then the way back and the way on.
+            const NUMBER: f32 = 21.0;
+            let size = Vec2::new(300.0, HEADER + NUMBER + BETWEEN + CAPS + GROUP + BUTTON + MARGIN);
+            out.add(0.0, 0.0, 0.0, What::Wood(size));
+            let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
+            let top = out.header(size.x, size.y, "New journey");
+            out.text(left, top - NUMBER, 3.0, Mat::Silk, format!("World {}", front.seed));
+            out.text(left, top - NUMBER - BETWEEN - CAPS, 1.0, Mat::SilkDim, "Type a number to share a world with a friend.");
+            small(&mut out, focus, Vec2::new(right - 40.0, top - NUMBER / 2.0), 80.0, "Roll another", Act::Roll);
+            const BACK: f32 = 80.0;
+            let begin = right - left - BACK - BETWEEN;
+            let row = low + BUTTON / 2.0;
+            small(&mut out, focus, Vec2::new(right - begin / 2.0, row), begin, "Begin", Act::Start);
+            small(&mut out, focus, Vec2::new(left + BACK / 2.0, row), BACK, "Back", Act::Back);
         }
     }
     out
@@ -956,6 +973,11 @@ mod tests {
 
     #[test]
     fn the_name_and_the_boards_can_be_cut() {
+        let long = Card { facts: save::Facts { planted: 6, seeds: 5, ..card().facts }, played_last: 0, ..card() };
+        for (page, sure, full) in [(Page::Journeys, None, false), (Page::Journeys, Some(1), false), (Page::Journeys, None, true), (Page::New, None, false)] {
+            let front = Front { page, sure, full, seed: 999_999, cards: [Some(long), Some(card()), (full).then_some(card())], ..default() };
+            crate::board::assert_spaced(&sheet(&front, Some(1)), "title");
+        }
         (0..NAME.len()).for_each(|i| assert!(!letter(i).parts.is_empty()));
         for page in [Page::Main, Page::Journeys, Page::New] {
             let front = Front { page, cards: [Some(card()), Some(card()), None], full: true, ..default() };

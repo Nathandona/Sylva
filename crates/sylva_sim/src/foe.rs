@@ -130,7 +130,7 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Hollow => (Weapon::Claws, 115.0, 25.0),
         Dweller::Thistle => (Weapon::Thorns, 80.0, 25.0),
         Dweller::Boulder => (Weapon::Stone, 90.0, 25.0),
-        Dweller::Elder => (Weapon::Elder, 5000.0, 180.0),
+        Dweller::Elder => (Weapon::Elder, 2800.0, 180.0),
         Dweller::Stalker => (Weapon::Talons, 550.0, 120.0),
         Dweller::Crane => (Weapon::Beak, 95.0, 25.0),
         Dweller::Ram => (Weapon::Horns, 110.0, 25.0),
@@ -139,7 +139,7 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Scorpion => (Weapon::Pincers, 125.0, 25.0),
         Dweller::Lizard => (Weapon::Jaws, 95.0, 25.0),
         Dweller::Whirl => (Weapon::Brazier, 90.0, 25.0),
-        Dweller::Mantis => (Weapon::Scythes, 3400.0, 180.0),
+        Dweller::Mantis => (Weapon::Scythes, 2600.0, 180.0),
         // Its own numbers are in `gardener.rs`.
         Dweller::Gardener => (Weapon::Claws, crate::gardener::HEALTH, f32::INFINITY),
         Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),

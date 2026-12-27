@@ -4,9 +4,11 @@
 use crate::noise::{Rng, fbm, hash, smoothstep};
 use crate::props;
 use crate::site::{GROVE, LAWN};
-use crate::terrain::{CENTRE, CLOUD_LEVEL, Shape, Terrain, WATER_LEVEL};
+use crate::terrain::{CENTRE, CLOUD_LEVEL, SPREAD, Shape, Terrain, WATER_LEVEL};
 use glam::{IVec2, Vec2, Vec3, ivec2, vec2};
 
+/// Open ground around the chest on a massif: it is there to be seen, and to look out from.
+const CROWN: f32 = 22.0;
 /// Side of a square of land, of a patch of grass, and of a square with at most one peak.
 pub const TILE: f32 = 32.0;
 pub const PATCH: f32 = 16.0;
@@ -24,8 +26,6 @@ pub enum Kind {
     Boulder,
     ScholarRock,
     Peak,
-    /// Floats over the clouds, out of reach.
-    Isle,
     /// What is left of a giant, standing or lying.
     Stump,
     Flowers,
@@ -62,7 +62,6 @@ impl Kind {
             Kind::Boulder => 6,
             Kind::ScholarRock => 2,
             Kind::Peak => 6,
-            Kind::Isle => 3,
             Kind::Stump => 5,
             Kind::Flowers => 6,
             Kind::Mushrooms => 3,
@@ -209,7 +208,7 @@ impl Terrain {
 
     /// Room for a trunk this far from roads, rivers and heart-trees, on ground that is not too steep.
     fn roots(&self, p: Vec2, off_road: f32, glade: f32) -> Option<Shape> {
-        if p.distance(CENTRE) < GROVE || self.last().hallowed(p) > 0.4 {
+        if p.distance(CENTRE) < GROVE || self.last().hallowed(p) > 0.4 || self.near_crown(p, CROWN) {
             return None;
         }
         let shape = self.shape(p.x, p.y);
@@ -328,6 +327,7 @@ impl Terrain {
             }
         }
         self.brinks(tile, &mut found);
+        self.lamps(tile, &mut found);
         for cell in cells(tile, TILE, BUSHES) {
             let mut dice = self.dice(cell, 17);
             // Beside a road, never on it, and not where a heart-tree gives light already.
@@ -407,18 +407,27 @@ impl Terrain {
         found
     }
 
-    /// The island that floats over one square of `RANGE` metres, if there is one.
-    pub fn isle(&self, cell: IVec2) -> Option<Placement> {
-        let mut dice = self.dice(cell, 16);
-        let p = (cell.as_vec2() + vec2(dice.range(0.1, 0.9), dice.range(0.1, 0.9))) * RANGE;
-        let shape = self.shape(p.x, p.y);
-        if self.last().hallowed(p) > 0.0 || dice.unit() > 0.75 || shape.clouds < 0.7 || shape.road < 22.0 || self.heart(self.region(p)).distance(p) < 55.0 {
-            return None;
+    /// The massifs a point could be on: those of the four corners around it.
+    fn massifs_around(&self, p: Vec2) -> impl Iterator<Item = crate::Massif> + '_ {
+        let cell = ((p - CENTRE) / SPREAD - 0.5).floor().as_ivec2();
+        (0..4).filter_map(move |i| self.massif(cell + ivec2(i % 2, i / 2)))
+    }
+
+    /// Whether this is within so many metres of the chest on a crown.
+    fn near_crown(&self, p: Vec2, wide: f32) -> bool {
+        self.massifs_around(p).any(|massif| massif.at.distance(p) < massif.radius && self.summit(&massif).is_some_and(|top| top.distance(p) < wide))
+    }
+
+    /// A gourd light on each crown, at the side of the heart-tree, to be seen from below.
+    fn lamps(&self, tile: IVec2, found: &mut Vec<Placement>) {
+        let middle = (tile.as_vec2() + 0.5) * TILE;
+        for massif in self.massifs_around(middle).filter(|massif| massif.at.distance(middle) < massif.radius + TILE) {
+            let Some(top) = self.summit(&massif) else { continue };
+            let at = top + (self.heart(massif.owner) - top).normalize_or(Vec2::Y) * 2.6;
+            if (at / TILE).floor().as_ivec2() == tile {
+                found.push(self.stand(&mut self.dice(massif.owner, 19), Kind::Wayside, at, 2.2));
+            }
         }
-        let scale = dice.range(0.7, 1.5);
-        let mut isle = self.stand(&mut dice, Kind::Isle, p, scale);
-        isle.at.y = CLOUD_LEVEL + dice.range(34.0, 62.0);
-        Some(isle)
     }
 
     /// The peak of one square of `RANGE` metres, if there is one.
@@ -429,7 +438,7 @@ impl Terrain {
         let wide = 26.0 * scale;
         // The view from the first glade was composed by hand.
         let ahead = p.y < CENTRE.y && p.y > -420.0 && (p.x + 90.0).abs() < 130.0;
-        if p.distance(CENTRE) < 190.0 || ahead || self.last().hallowed(p) > 0.0 {
+        if p.distance(CENTRE) < 190.0 || ahead || self.last().hallowed(p) > 0.0 || self.on_massif(p, wide) {
             return None;
         }
         let shape = self.shape(p.x, p.y);
@@ -455,7 +464,7 @@ impl Terrain {
             let fits = |at: Vec2| {
                 let shape = self.shape(at.x, at.y);
                 let inside = (at - corner).min_element() >= 0.0 && (at - corner).max_element() < RANGE;
-                inside && shape.canyon > 0.8 && shape.river > 26.0 && at.distance(CENTRE) > 200.0 && self.heart(self.region(at)).distance(at) > 45.0
+                inside && !self.on_massif(at, 30.0) && shape.canyon > 0.8 && shape.river > 26.0 && at.distance(CENTRE) > 200.0 && self.heart(self.region(at)).distance(at) > 45.0
             };
             // Where walls close in on the road, the arch would be lost in them: it needs open ground
             // where its legs stand.

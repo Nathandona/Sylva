@@ -2,6 +2,7 @@
 //! of the seed and of the place: nothing to store, nothing to save, and the same for everyone.
 
 use crate::first_tree::{LEAST_HIGH, Last};
+use crate::massif::Massif;
 use crate::noise::{fbm, hash, lerp, smoothstep, value};
 use crate::voxel::Mat;
 use glam::{IVec2, Vec2, ivec2, vec2};
@@ -50,9 +51,14 @@ pub enum Wall {
     Earth,
     /// The layers of the red canyon.
     Strata,
+    /// The fluted rock of a massif.
+    Crag,
     /// Pale stone, in the terraces above the clouds.
     Stone,
 }
+
+/// From this much rock under it, a wall of the ground is that of a massif.
+const FOOT_OF_CRAG: f32 = 3.0;
 
 /// Metres between two heart-trees, and how far each may stray from its place on that grid.
 pub const SPREAD: f32 = 440.0;
@@ -129,6 +135,7 @@ struct Around {
     roads: Vec<Road>,
     /// The last place, if this block is near it.
     last: Option<Last>,
+    massifs: Vec<Massif>,
 }
 
 const BLOCK: f32 = 64.0;
@@ -152,6 +159,8 @@ pub struct Shape {
     /// How much of the red canyon is here, 0 to 1, and whether this is one of its pools.
     pub canyon: f32,
     pub pool: bool,
+    /// Metres of the rock of a massif under this point.
+    pub crag: f32,
 }
 
 impl Terrain {
@@ -289,11 +298,17 @@ impl Terrain {
         let roads = (-2..=1)
             .flat_map(|z| (-2..=1).map(move |x| cell + ivec2(x, z)))
             .flat_map(|id| [self.road(id, IVec2::X), self.road(id, IVec2::Y)])
-            .filter(|road| road.distance(middle) < BLOCK * 0.75 + 60.0)
+            .filter(|road| road.distance(middle) < BLOCK * 0.75 + crate::massif::CLIMB + 15.0)
             .collect();
         let last = self.last();
         let last = (last.tree.distance(middle) < 340.0).then_some(last);
-        Around { key, hearts, roads, last }
+        let corner = ((middle - CENTRE) / SPREAD - 0.5).round().as_ivec2();
+        let massifs = (-1..=1)
+            .flat_map(|z| (-1..=1).map(move |x| corner + ivec2(x, z)))
+            .filter_map(|id| self.massif(id))
+            .filter(|massif| massif.at.distance(middle) < massif.radius * 1.5 + BLOCK)
+            .collect();
+        Around { key, hearts, roads, last, massifs }
     }
 
     /// Signed metres to the closest river of the wild, roughly, and how steep that measure is.
@@ -330,12 +345,16 @@ impl Terrain {
 
         // The river: first the stream of the glade, then those of the wild.
         let own = z - self.stream_z(x);
+        // How far from the water by the field of the wild alone, which changes no faster than the land:
+        // what a massif keeps its distance by.
+        let mut field = f32::MAX;
         let river = if wild == 0.0 {
             own.abs()
         } else {
             let (far, slope) = self.wild_river(p);
             // Heart-trees keep dry feet: the river goes round.
             let far = far + heart.side * 90.0 * (1.0 - smoothstep(20.0, 110.0, from_heart));
+            field = far.abs();
             lerp(own, far, wild).abs() / lerp(1.0, slope, wild)
         };
 
@@ -362,9 +381,23 @@ impl Terrain {
             ground = lerp(ground, land, wild);
             bare = ledge * wild;
         }
-        let bank = lerp(4.2 + (x.abs() - 22.0).max(0.0) * 0.5, 24.0, wild);
+        let mut crag = 0.0;
+        for massif in &around.massifs {
+            let rise = massif.rise(self.seed, p, road, field, from_heart);
+            let keep = wild * (1.0 - smoothstep(0.05, 0.4, clouds));
+            crag += rise.height * keep;
+            bare = bare.max(rise.bare * keep);
+        }
+        // The higher the land, the wider the valley that comes down to a river.
+        let bank = lerp(4.2 + (x.abs() - 22.0).max(0.0) * 0.5, 20.0 + ground.max(0.0) * 2.6, wild);
+        // A massif takes the place of the small cliffs and gorges under it, or their faces would stack
+        // into one that nobody could climb.
+        if crag > 0.0 {
+            ground = lerp(ground, self.swell(p) + 1.2, smoothstep(0.0, 6.0, crag));
+        }
         let dry = smoothstep(lerp(1.3, 3.2, wild), bank, river).max(smoothstep(0.1, 0.5, clouds));
-        let mut height = lerp(-0.7, ground, dry);
+        // The rock is nothing beside water and roads, so it goes on top of everything else.
+        let mut height = lerp(-0.7, ground, dry) + crag;
         if canyon > 0.5 && height > 0.0 {
             // Slopes are cut in terraces, down to the river.
             let terrace = (height / TERRACE).round() * TERRACE - if pool { TERRACE } else { 0.0 };
@@ -398,14 +431,15 @@ impl Terrain {
         let (mut clouds, mut canyon, mut river) = (clouds, canyon, river);
         let own = around.last.map_or(0.0, |last| last.hallowed(p));
         if own > 0.0 {
-            height = lerp(height, around.last.map_or(height, |last| self.level_of(last)) + bumps * 0.1, own);
+            height = lerp(height, around.last.map_or(height, |last| self.level_of(last) + last.lie(p, bumps * 0.1)), own);
             clouds *= smoothstep(0.6, 0.0, own);
             canyon *= smoothstep(0.6, 0.0, own);
-            bare *= 1.0 - own;
+            // Nothing grows of itself in the garden of the First Tree.
+            bare = if around.last.is_some_and(|last| last.in_bowl(p)) { 1.0 } else { bare * (1.0 - own) };
             river = lerp(river, 1000.0, smoothstep(0.0, 0.3, own));
             pool &= own < 0.1;
         }
-        Shape { height, river, road, clouds, bare, canyon, pool }
+        Shape { height, river, road, clouds, bare, canyon, pool, crag: crag * (1.0 - own) }
     }
 
     /// How high the ground of the First Tree stands.
@@ -432,7 +466,7 @@ impl Terrain {
     }
 
     /// The slow swell of the land. Roads follow it, and so are never steep.
-    fn swell(&self, p: Vec2) -> f32 {
+    pub(crate) fn swell(&self, p: Vec2) -> f32 {
         11.0 + (value(p.x * 0.0062, p.y * 0.0062 + 31.0, self.seed + 70) - 0.5) * 24.0 + (value(p.x * 0.017, p.y * 0.017, self.seed + 71) - 0.5) * 6.0
     }
 
@@ -497,6 +531,8 @@ impl Terrain {
         let shape = self.shape(x, z);
         let wall = match () {
             _ if shape.canyon > 0.5 => Wall::Strata,
+            _ if self.around(vec2(x, z)).last.is_some_and(|last| last.in_bowl(vec2(x, z))) => Wall::Stone,
+            _ if shape.crag > FOOT_OF_CRAG => Wall::Crag,
             _ if shape.clouds > 0.55 => Wall::Stone,
             _ => Wall::Earth,
         };
@@ -504,13 +540,17 @@ impl Terrain {
     }
 
     fn material(&self, x: f32, z: f32, shape: &Shape) -> Mat {
+        let around = self.around(vec2(x, z));
+        if let Some(mat) = around.last.and_then(|last| last.paved(vec2(x, z))) {
+            return mat;
+        }
         let ragged = value(x * 1.4, z * 1.4, self.seed + 20) * 1.3 - 0.65;
         let hand_laid = vec2(x, z).distance(CENTRE) < HAND_LAID.0;
         if shape.river < if hand_laid { 2.3 } else { 4.6 } + ragged && shape.clouds < 0.3 {
             return Mat::Path;
         }
         let on_path = hand_laid && (x - self.path_x(z)).abs() + ragged < 1.25 && (-60.0..12.0).contains(&z);
-        let avenue = self.around(vec2(x, z)).last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
+        let avenue = around.last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
         if on_path || avenue || shape.road + ragged < 1.5 {
             Mat::Path
         } else if shape.canyon > 0.5 + ragged * 0.3 {
@@ -628,6 +668,34 @@ mod tests {
             }
             let share = seen.len() as f32 / (4.0 * 240.0 * 240.0);
             assert!(share > 0.6, "seed {seed}: only {share} of the canyon can be walked to");
+        }
+    }
+
+    /// Roads go through passes and valleys: never a jump, and never steep for long.
+    #[test]
+    fn roads_stay_gentle() {
+        for seed in [3, 7, 48213, 90001] {
+            let land = Terrain { seed };
+            let (mut climbed, mut walked, mut steps) = (0.0, 0.0, Vec::new());
+            for id in [ivec2(0, 0), ivec2(1, 0), ivec2(-1, 1), ivec2(1, -1), ivec2(2, 2)] {
+                for pair in land.along_roads(id, VOXEL).windows(2) {
+                    let [a, b] = [pair[0].0, pair[1].0];
+                    // Not from the end of one road to the start of the next, nor above the clouds.
+                    let (from, to) = (land.shape(a.x, a.y), land.shape(b.x, b.y));
+                    if a.distance(b) > 1.0 || from.clouds > 0.3 || a.distance(CENTRE) < 200.0 {
+                        continue;
+                    }
+                    let rise = (land.surface(b.x, b.y) - land.surface(a.x, a.y)).abs();
+                    climbed += (to.height - from.height).abs();
+                    walked += a.distance(b);
+                    // Banks of rivers can ask for a hop, as they did before: the massifs never do.
+                    if rise > 0.55 && to.crag > 0.5 {
+                        steps.push((id, a, rise));
+                    }
+                }
+            }
+            assert!(climbed / walked < 0.2, "seed {seed}: roads climb {}", climbed / walked);
+            assert!(steps.is_empty(), "seed {seed}: {} jumps, such as {:?}", steps.len(), &steps[..steps.len().min(4)]);
         }
     }
 

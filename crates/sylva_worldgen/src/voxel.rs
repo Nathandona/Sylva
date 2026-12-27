@@ -41,16 +41,28 @@ pub enum Mat {
     Gale,
     /// What the sea of clouds is made of.
     Cloud,
+    /// The boards: ink lacquer, pale silk letters, thin malachite and old gold lines. Never in the world.
+    Lacquer,
+    LacquerLit,
+    LacquerMarked,
+    Silk,
+    SilkDim,
+    Malachite,
+    Gold,
+    Azure,
+    /// A warning in letters, red, but light enough to be read on lacquer.
+    Warn,
 }
 
 impl Mat {
     #[rustfmt::skip]
-    pub const ALL: [Mat; 31] = [
+    pub const ALL: [Mat; 40] = [
         Mat::Moss, Mat::MossDark, Mat::Path, Mat::Earth, Mat::Bark, Mat::BarkDark, Mat::LeafLight, Mat::LeafMid,
         Mat::LeafDark, Mat::Ochre, Mat::Rock, Mat::RockDark, Mat::Water, Mat::Grass, Mat::Bamboo, Mat::Cinnabar,
         Mat::CinnabarDark, Mat::Glow, Mat::Skin, Mat::Ink, Mat::Cloth, Mat::Flower, Mat::Hair, Mat::ClothLight,
         Mat::Ember, Mat::Sprout, Mat::Ice, Mat::Petal, Mat::Flame,
         Mat::Gale, Mat::Cloud,
+        Mat::Lacquer, Mat::LacquerLit, Mat::LacquerMarked, Mat::Silk, Mat::SilkDim, Mat::Malachite, Mat::Gold, Mat::Azure, Mat::Warn,
     ];
 }
 

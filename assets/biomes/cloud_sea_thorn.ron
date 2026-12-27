@@ -67,5 +67,15 @@
         flame: "#ffa726",
         gale: "#cfc4ff",
         cloud: "#f1f5da",
+        // The boards, the same everywhere.
+        lacquer: "#0e1524",
+        lacquer_lit: "#18233a",
+        lacquer_marked: "#1f4a43",
+        silk: "#eee5cd",
+        silk_dim: "#bcc0ab",
+        malachite: "#4aa386",
+        gold: "#c8a04c",
+        azure: "#64a6e0",
+        warn: "#ff937c",
     ),
 )

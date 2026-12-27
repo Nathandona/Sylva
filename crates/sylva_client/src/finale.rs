@@ -216,9 +216,9 @@ fn sheet(shows: usize, deaths: u32, planted: usize, played: f64) -> Sheet<()> {
     }
     let minutes = (played / 60.0) as u64;
     out.add(0.0, 0.0, 0.0, crate::board::What::Wood(Vec2::new(250.0, 104.0)));
-    out.centred(0.0, 16.0, 4.0, Mat::Ink, "Sylva");
-    out.centred(0.0, -8.0, 1.0, Mat::BarkDark, format!("{} h {:02} min played", minutes / 60, minutes % 60));
-    out.centred(0.0, -22.0, 1.0, Mat::BarkDark, format!("{planted} regions planted, {deaths} deaths"));
+    out.centred(0.0, 16.0, 4.0, Mat::Silk, "Sylva");
+    out.centred(0.0, -8.0, 1.0, Mat::SilkDim, format!("{} h {:02} min played", minutes / 60, minutes % 60));
+    out.centred(0.0, -22.0, 1.0, Mat::SilkDim, format!("{planted} regions planted, {deaths} deaths"));
     out
 }
 

@@ -773,7 +773,7 @@ mod tests {
         assert!(pack.win() >= 66.0, "three at once: {pack:?}");
         assert!(stalker_new.win() <= 70.0, "a stalker is too easy: {stalker_new:?}");
         assert!(stalker_good.win() >= 50.0, "a stalker is too hard: {stalker_good:?}");
-        assert!(elder_good.win() >= 66.0 && (45.0..160.0).contains(&elder_good.time()), "the elder, played well: {elder_good:?}");
+        assert!(elder_good.win() >= 66.0 && (30.0..100.0).contains(&elder_good.time()), "the elder, played well: {elder_good:?}");
         assert!(elder_new.each(elder_new.lost) > 0.5, "the elder is harmless: {elder_new:?}");
         for tally in &t {
             assert!(tally.blows.values().all(|blows| blows.hardest <= 0.41), "one blow takes too much: {:?}", tally.blows);

@@ -48,7 +48,7 @@ pub enum Cmd {
     Beds([f32; BEDS.len()]),
     /// All, effects, music: 0 to 1.
     Volumes(f32, f32, f32),
-    Music { mode: Mode, fight: bool, guardian: bool, title: bool },
+    Music { mode: Mode, fight: bool, guardian: bool, boss: Option<u8>, title: bool },
 }
 
 struct Voice {
@@ -168,8 +168,8 @@ impl Mixer {
             }
             Cmd::Beds(gains) => self.beds.iter_mut().zip(gains).for_each(|(bed, gain)| bed.2 = gain.clamp(0.0, 1.0)),
             Cmd::Volumes(all, effects, music) => self.wanted = [all, effects, music].map(|v| v.clamp(0.0, 1.0)),
-            Cmd::Music { mode, fight, guardian, title } => {
-                (self.composer.mode, self.composer.fight, self.composer.guardian) = (mode, fight, guardian);
+            Cmd::Music { mode, fight, guardian, boss, title } => {
+                (self.composer.mode, self.composer.fight, self.composer.guardian, self.composer.boss) = (mode, fight, guardian, boss);
                 self.composer.at_title(title);
             }
         }
@@ -290,6 +290,7 @@ fn loudness(bed: Bed) -> f32 {
         Bed::Light => 0.1,
         Bed::Roots => 0.25,
         Bed::Storm => 0.32,
+        Bed::Glide => 0.26,
     }
 }
 

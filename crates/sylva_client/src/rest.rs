@@ -85,7 +85,7 @@ fn far_wave(flat: Vec2, k: usize) -> f32 {
     (flat.length() * 0.45 + k as f32 * 2.0).sin() * 0.9
 }
 
-/// The key to press, cut in a slice of wood as wide as its name, and a plank beside it that says
+/// The key to press, on a round cap as wide as its name, and a strip of lacquer beside it that says
 /// what for.
 fn key(label: &str, verb: &str, color: Mat) -> Mesh {
     const VOXEL: f32 = 0.02;
@@ -97,8 +97,8 @@ fn key(label: &str, verb: &str, color: Mat) -> Mesh {
         let r = Vec2::new(x, (p.y - 8) as f32).length();
         match () {
             _ if r > 8.4 => None,
-            _ if r > 7.0 => Some(Mat::BarkDark),
-            _ => (p.z == 1).then_some(Mat::Path),
+            _ if r > 7.0 => Some(Mat::Malachite),
+            _ => (p.z == 1).then_some(Mat::Silk),
         }
     });
     let mut out = Assembly::default();
@@ -112,13 +112,13 @@ fn key(label: &str, verb: &str, color: Mat) -> Mesh {
         let last = letters::width(verb) + 13;
         let rim = p.y == 0 || p.y == 12 || p.x == last;
         let corner = p.x == last && (p.y == 0 || p.y == 12);
-        (!corner).then_some(if rim { color } else { Mat::Path }).filter(|_| rim || p.z == 0)
+        (!corner).then_some(if rim { color } else { Mat::Lacquer }).filter(|_| rim || p.z == 0)
     });
     // It starts behind the slice.
     let start = wide as f32 / 2.0 - 3.0;
     out.push(Part::new(plank, Vec3::new(0.0, 6.5, 2.0), Vec3::new(start * VOXEL, 0.0, 0.0), Quat::IDENTITY, VOXEL));
     let place = Transform::from_xyz((start + 8.0) * VOXEL, -3.5 * VOXEL, 0.0).with_scale(Vec3::splat(VOXEL)).compute_affine();
-    for mut part in letters::line(verb, Mat::Ink).parts {
+    for mut part in letters::line(verb, Mat::Silk).parts {
         part.transform = place * part.transform;
         out.push(part);
     }
@@ -259,7 +259,7 @@ fn hint(
     let reached = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter(), lanterns.iter()).and_then(|near| match near {
         Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| {
             let (says, color) = match chest.seal {
-                None => ("Open", Mat::BarkDark),
+                None => ("Open", Mat::Malachite),
                 Some(Seal::Guards) => ("Sealed: beat all who keep it", Mat::CinnabarDark),
                 Some(Seal::Lanterns) => ("Sealed: light the four gourds together", Mat::CinnabarDark),
             };
@@ -270,7 +270,7 @@ fn hint(
         // On the right of the weapon, as seen from the camera.
         Near::Root => {
             let says = if arms.other().is_some() { "Rest, weapons" } else { "Rest" };
-            Some((place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), says.into(), Mat::BarkDark))
+            Some((place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), says.into(), Mat::Malachite))
         }
         Near::Tree => {
             let says = if regions.awaits(arms, place.0.around(body.at)).is_some() { "Rest and plant the heart-seed" } else { "Rest" };

@@ -1,13 +1,17 @@
 use crate::{
     Body, Gait, Intent, Place,
     arms::Attack,
-    fight::{Fighter, Side, Vitals},
+    clouds::Tide,
+    fight::{Fighter, Side, Struck, Vitals},
+    forest::Spoke,
+    gardener::Gardener,
+    glide,
 };
 use bevy_ecs::prelude::*;
-use bevy_math::{Vec2, Vec3Swizzles};
+use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use std::f32::consts::{PI, TAU};
-use sylva_worldgen::World;
+use sylva_worldgen::{World, first_tree::ARENA_AT, world::HEADROOM};
 
 /// Speed when diving into a roll, and when getting back up.
 const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
@@ -31,15 +35,31 @@ const EARLY_JUMP: f32 = 0.12;
 /// How well feet hold on ice, compared to 14 on the ground, and how fast a push fades there.
 const ICE_GRIP: f32 = 2.4;
 const ICE_FADES: f32 = 3.5;
+/// Anyone wider than this is not pushed about.
+const HEAVY: f32 = 1.5;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
 /// Nobody careful goes down more than this at once.
 const DROP: f32 = 2.2;
 const LOOKS: f32 = 0.9;
+/// This close to the walls of an arena, one is in it.
+const PEN: f32 = 20.0;
 
-pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent, &Gait, Option<&Fighter>)>) {
+/// How fast feet lose the speed of a landing, on the ground and in the air.
+const RUNS_OUT: f32 = 2.2;
+const SAILS: f32 = 0.6;
+
+#[allow(clippy::too_many_arguments)]
+pub fn step(
+    time: Res<Time>,
+    place: Res<Place>,
+    mut bodies: Query<(Entity, &mut Body, &mut Intent, &Gait, Option<&Fighter>, Option<&mut Vitals>)>,
+    mut struck: MessageReader<Struck>,
+    (tides, spokes, keepers): (Query<&Tide>, Query<&Spoke>, Query<(), With<Gardener>>),
+) {
     let dt = time.delta_secs();
-    for (mut body, mut intent, gait, fighter) in &mut bodies {
+    let fought: Vec<Entity> = struck.read().flat_map(|hit| [hit.by, hit.victim]).collect();
+    for (who, mut body, mut intent, gait, fighter, mut vitals) in &mut bodies {
         if body.freeze > 0.0 {
             body.freeze -= dt;
             body.before = body.at;
@@ -48,7 +68,18 @@ pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &m
         // Enemies know where the ground ends, unless they charge or someone throws them.
         let careful = fighter.is_some_and(|fighter| fighter.side == Side::Foes && !(fighter.striking() && matches!(fighter.swing, Some(Attack::Butt | Attack::Tumble))));
         let careful = careful && body.grounded && body.shove.length_squared() < 4.0;
-        advance(&mut body, &intent, gait, &place.0, careful, dt);
+        let hero = fighter.is_none_or(|fighter| fighter.side == Side::Heroes);
+        if hero {
+            glide::stride(&mut body, &intent, fighter, fought.contains(&who), dt);
+        }
+        // A closed arena has no way over its walls.
+        let here = body.at.xz();
+        let penned = tides.iter().any(|tide| tide.home.xz().distance(here) < PEN)
+            || spokes.iter().any(|spoke| spoke.stands() && spoke.home.xz().distance(here) < PEN)
+            || !keepers.is_empty() && place.0.terrain.last().at(ARENA_AT, 0.0).distance(here) < PEN * 2.0;
+        if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
+            advance(&mut body, &intent, gait, &place.0, careful, dt);
+        }
         intent.jump = false;
         intent.roll = false;
     }
@@ -65,11 +96,17 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
         if apart || dashes || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
             continue;
         }
-        let push = gap.normalize_or(Vec2::X) * (room - gap.length()) * 0.5;
-        a.at.x -= push.x;
-        a.at.z -= push.y;
-        b.at.x += push.x;
-        b.at.z += push.y;
+        let push = gap.normalize_or(Vec2::X) * (room - gap.length());
+        // Nobody moves a colossus: whoever leans on it gives way alone.
+        let gives = match (gait_a.radius > HEAVY, gait_b.radius > HEAVY) {
+            (true, false) => 0.0,
+            (false, true) => 1.0,
+            _ => 0.5,
+        };
+        a.at.x -= push.x * gives;
+        a.at.z -= push.y * gives;
+        b.at.x += push.x * (1.0 - gives);
+        b.at.z += push.y * (1.0 - gives);
     }
 }
 
@@ -83,6 +120,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         if walk.length_squared() > 0.01 {
             body.yaw = heading(walk);
         }
+        body.coasting = false;
         body.roll = ROLL_TIME;
         body.roll_rest = ROLL_TIME + ROLL_REST;
     }
@@ -100,8 +138,10 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         if ahead.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
-        let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace * if body.borne { FLIES } else { 1.0 };
-        let grip = if on_ice { ICE_GRIP } else if body.grounded { 14.0 } else { 5.0 };
+        let stride = if intent.run { glide::stride_pace(body) } else { 1.0 };
+        let target = walk * if intent.run { gait.run * stride } else { gait.walk } * body.pace * if body.borne { FLIES } else { 1.0 };
+        body.coasting &= current.length() > gait.run * stride + 0.5;
+        let grip = if on_ice { ICE_GRIP } else if body.coasting { if body.grounded { RUNS_OUT } else { SAILS } } else if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
     body.velocity.x = speed.x;
@@ -146,7 +186,12 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
 
     let floor = floor(world, body.at.xz(), body.at.y, gait.radius);
-    body.at.y += body.velocity.y * dt;
+    let wanted = body.velocity.y * dt;
+    let up = raised(world, body.at, gait.radius, wanted);
+    if up < body.at.y + wanted {
+        body.velocity.y = 0.0;
+    }
+    body.at.y = up;
     // While walking downhill, stay glued to small steps instead of falling off each one.
     let snap = body.grounded && body.velocity.y <= 0.0 && body.at.y - floor < STEP_UP;
     if body.at.y <= floor || snap {
@@ -159,11 +204,23 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
 }
 
-fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
-    [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)]
-        .into_iter()
-        .map(|(x, z)| world.floor(p.x + x * 0.7, p.y + z * 0.7, feet))
-        .fold(f32::MIN, f32::max)
+pub(crate) fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
+    around(p, radius).map(|p| world.floor(p.x, p.y, feet)).fold(f32::MIN, f32::max)
+}
+
+/// The height of feet at `at` once they went up by `by`, or as far as the rock overhead lets them.
+/// Anything that rises goes through here: a head in the rock of an island counts as standing on it.
+pub(crate) fn raised(world: &World, at: Vec3, radius: f32, by: f32) -> f32 {
+    let wanted = at.y + by;
+    if by <= 0.0 {
+        return wanted;
+    }
+    let over = around(at.xz(), radius).filter_map(|p| world.ceiling(p.x, p.y, at.y)).fold(f32::MAX, f32::min);
+    wanted.min((over - HEADROOM - 0.01).max(at.y))
+}
+
+fn around(p: Vec2, radius: f32) -> impl Iterator<Item = Vec2> {
+    [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)].into_iter().map(move |(x, z)| p + Vec2::new(x, z) * 0.7)
 }
 
 fn push_out(world: &World, mut p: Vec2, radius: f32) -> Vec2 {

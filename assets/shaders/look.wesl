@@ -15,7 +15,7 @@ struct Look {
     distances: vec4<f32>,
     // Low and high edge of the valley mist.
     mist_height: vec4<f32>,
-    palette: array<vec4<f32>, 32>,
+    palette: array<vec4<f32>, 48>,
     // What a planted seed lays on things, and on which share of the ground.
     cover: vec4<f32>,
     // Colour of some leaves around the heart-tree, and how far from it.

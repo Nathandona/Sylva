@@ -36,9 +36,11 @@ No clothes, 3 flasks, no other help. Half the fights with the staff, half with d
 | elite thistle | 100 100 100 | 100 100 100 | 5 7 7 | 15 20 19 | 51 33 34 |
 | elite boulder | 66 97 92 | 84 98 94 | 34 49 52 | 35 47 50 | 114 50 24 |
 | elite lizard | 100 100 100 | 82 77 74 | 12 16 16 | 26 39 40 | 128 59 31 |
-| elder | 100 100 100 | 52 98 100 | 11 7 9 | 96 83 68 | 181 62 24 |
-| mantis, 1 region out | 99 100 100 | 4 82 94 | 12 9 10 | 101 102 88 | 232 118 85 |
+| elder | 100 100 100 | 72 100 100 | 11 7 9 | 61 48 40 | 160 41 20 |
+| mantis, 1 region out | 99 100 100 | 15 90 98 | 12 9 10 | 80 76 65 | 227 96 65 |
 | lion, 2 regions out | 100 100 100 | 17 92 99 | 15 12 12 | 80 79 72 | 243 120 80 |
+
+The elder (2800 health) and the mantis (2600) were lowered after the first round (5000 and 3400): more health only made the fight longer than that with the last boss, without changing who wins. Those two rows and the lion are of 60 fights.
 
 Health lost counts every wound of the fight, so it passes 100 when flasks are drunk.
 
@@ -46,8 +48,9 @@ The first hour (60 each), before and after: a new player fell 0.0 then 9.9 times
 
 ## Targets that numbers did not reach
 
-- **The usual player beats guardians 82 to 98% of the time** (target 45 to 60). No blow may take more than 40% of the health, and three flasks give 220% of it. More health lengthens the fight without changing who wins (elder from 3600 to 5200: usual stays near 98).
-- **The new player beats the elder half the time** (target 10 to 20), for the same reason. The lion and the mantis are within range.
+- **The usual player beats guardians 88 to 100% of the time** (target 45 to 60, too harsh for a first guardian). No blow may take more than 40% of the health, and three flasks give 220% of it. More health lengthens the fight without changing who wins (elder from 3600 to 5200: usual stays near 98).
+- **The new player beats the elder seven times in ten**, which is wanted for the first guardian, and the next two less than one time in five.
+- **The elder is measured with the rare weapon of a chest for tests.** Once the first hour no longer gives it, measure again with what it does give (`Kit::glade`).
 - **Groups of three are still won** (target usual 85, new 55). Two strike at most, with 0.45 s between them (`foe.rs`): harder groups need more damage from each, which breaks the target for one alone.
 - **Elites are won more than 80%** of the time by the usual player, except the lizard, and the plain ones (thistle, bell) last under 25 s.
 - **The first hour is too short and too easy for whoever is not new**: the region holds about 10 minutes of fights (target 20 to 40). It needs content, not numbers.

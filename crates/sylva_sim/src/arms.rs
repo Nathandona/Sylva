@@ -430,12 +430,7 @@ pub enum Attack {
     Swat,
     /// The gesture of a spell. It does nothing by itself: see `spell.rs`.
     Spell,
-    /// The Gardener's: a quick thrust of its shears, a wide sweep of its rake, a slow leap with
-    /// both, the gesture of its spells, and what those do (see `gardener.rs`).
-    Snip,
-    Sweep,
-    Cleave,
-    Tend,
+    /// What the Gardener's strokes and spells do to a hero (see `gardener.rs`).
     Hex,
 }
 
@@ -627,24 +622,6 @@ impl Attack {
                 windup: 1.30, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 11.0, long: 11.0, speed: 9.0 }, damage: 20.0,
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
             },
-            // The Gardener's three blows: fast and short, wide, then slow and far.
-            Attack::Snip => &Blow {
-                windup: 0.52, strike: 0.10, recover: 0.55, shape: Shape::Arc { reach: 3.3, half: 0.6 }, damage: 15.0,
-                shove: 6.0, lunge: 4.0, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
-            },
-            Attack::Sweep => &Blow {
-                windup: 0.90, strike: 0.20, recover: 0.75, shape: Shape::Arc { reach: 4.0, half: 1.8 }, damage: 20.0,
-                shove: 9.0, lunge: 1.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
-            },
-            Attack::Cleave => &Blow {
-                windup: 1.25, strike: 0.50, recover: 1.05, shape: Shape::Arc { reach: 3.0, half: PI }, damage: 28.0,
-                shove: 10.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.12, staggers: true, breaks: false, charge: 0.0,
-            },
-            // Only a gesture: it reaches nobody.
-            Attack::Tend => &Blow {
-                windup: 0.55, strike: 0.05, recover: 0.45, shape: Shape::Arc { reach: -10.0, half: 0.0 }, damage: 0.0,
-                shove: 0.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.0, staggers: false, breaks: false, charge: 0.0,
-            },
             Attack::Hex => &Blow {
                 windup: 0.0, strike: 0.1, recover: 0.0, shape: Shape::Arc { reach: 1.0, half: PI }, damage: 0.0,
                 shove: 6.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
@@ -688,7 +665,7 @@ impl Attack {
 
     /// The strike is a leap, over or under the ground.
     pub fn leaps(self) -> bool {
-        matches!(self, Attack::Pounce | Attack::Burrow | Attack::Stoop | Attack::Cleave)
+        matches!(self, Attack::Pounce | Attack::Burrow | Attack::Stoop)
     }
 
     pub fn is_dagger(self) -> bool {

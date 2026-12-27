@@ -18,7 +18,7 @@ use bevy::{
 use std::sync::Arc;
 use sylva_sim::Place;
 use sylva_worldgen::{
-    Assembly, Kind, Placement, RegionId, Terrain, flora, props, skyland,
+    Assembly, Kind, Placement, RegionId, Terrain, flora, isles, props, skyland,
     woods::{PATCH, RANGE, TILE},
 };
 
@@ -49,9 +49,19 @@ enum Layer {
     Peak,
     /// A heart-tree, by its region.
     Heart,
+    /// An island above the clouds, by its region and its place in it (see `isle_key`).
+    Isle,
 }
 
-const LAYERS: [Layer; 6] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart];
+const LAYERS: [Layer; 7] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart, Layer::Isle];
+/// Room for this many islands in each column of regions, in the keys of `Layer::Isle`.
+const ISLES: i32 = 64;
+/// The voxels of an island, finest first.
+const ISLE_VOXELS: [f32; 3] = [isles::STEP, 1.0, 2.0];
+
+fn isle_key(region: RegionId, which: usize) -> IVec2 {
+    IVec2::new(region.x * ISLES + which as i32, region.y)
+}
 
 impl Layer {
     /// Side of one square, in metres.
@@ -61,7 +71,7 @@ impl Layer {
             Layer::Vast => TILE * VAST as f32,
             Layer::Grass => PATCH,
             Layer::Peak => RANGE,
-            Layer::Heart => 1.0,
+            Layer::Heart | Layer::Isle => 1.0,
         }
     }
 
@@ -75,6 +85,7 @@ impl Layer {
             Layer::Grass => &[24.0, 46.0],
             Layer::Peak => &[130.0, 760.0],
             Layer::Heart => &[45.0, 130.0, 700.0],
+            Layer::Isle => &[70.0, 190.0, 900.0],
         }
     }
 }
@@ -105,6 +116,8 @@ struct Square {
 /// What a task hands over.
 enum Thing {
     Mesh(Mesh),
+    /// What only the sun sees.
+    Shade(Mesh),
     /// One of the shapes that many share.
     Shared(Kind, u32, Transform),
     Heart { wood: Mesh, shade: Option<Mesh>, gourds: Assembly, lights: Vec<Vec3>, at: Vec3, region: RegionId },
@@ -197,7 +210,6 @@ fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
         Kind::Boulder => props::boulder(seed),
         Kind::ScholarRock => props::scholar_rock(seed),
         Kind::Peak => props::peak(seed, 1),
-        Kind::Isle => props::isle(variant),
         Kind::Stump => props::stump(variant),
         Kind::Flowers => props::flowers(variant, afar),
         Kind::Mushrooms => props::mushrooms(variant, afar),
@@ -233,7 +245,7 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood];
     let mut wanted = all(&trees, &[FINE, MIDDLE, FAR, DISTANT, SHADOW]);
     wanted.extend(all(&[Kind::Bamboo], &[FINE, MIDDLE]));
-    wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch, Kind::Cairn, Kind::Ribbons, Kind::Fall], &[FINE]));
+    wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch, Kind::Cairn, Kind::Ribbons, Kind::Fall], &[FINE]));
     let mut joined = all(&trees, &[DISTANT, HAZY]);
     joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Sage, Kind::Cloudbloom], &[FINE, MIDDLE]));
     // On every core.
@@ -341,8 +353,25 @@ impl Job {
                     close.transformed(placed(plant.at, plant.yaw, plant.scale)).for_each(|part| builder.part(&part));
                     Thing::Mesh(builder.packed())
                 };
-                let isles = self.terrain.isle(at).map(|isle| Thing::Shared(isle.kind, isle.variant, stands(&isle)));
-                peaks.map(peak).chain(isles).collect()
+                peaks.map(peak).collect()
+            }
+            Layer::Isle => {
+                let region = RegionId::new(at.x.div_euclid(ISLES), at.y);
+                let all = self.terrain.isles(region);
+                let Some(isle) = all.get(at.x.rem_euclid(ISLES) as usize) else { return Vec::new() };
+                let rock = isle.assembly(ISLE_VOXELS[level]);
+                let strokes = if level == 0 { Strokes::Short } else { Strokes::Long };
+                let mut things = vec![Thing::Mesh(standing(&rock, strokes).packed())];
+                if level < 2 {
+                    things.push(Thing::Shade(standing(&isle.assembly(2.0), Strokes::None).packed()));
+                }
+                let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Cloudbloom);
+                let (grass, rest): (Vec<Placement>, Vec<Placement>) = isle.plants().into_iter().partition(|plant| small(&plant.kind));
+                if level < 2 {
+                    things.extend(self.merge(grass.into_iter(), [FINE, MIDDLE][level]));
+                }
+                things.extend(rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))));
+                things
             }
             // The First Tree is another thing altogether: `firsttree.rs`.
             Layer::Heart if at == self.terrain.first_tree() => Vec::new(),
@@ -389,6 +418,16 @@ impl Stream {
             if layer == Layer::Heart {
                 for id in self.terrain.regions_near(eye, most + GRIP) {
                     look((layer, id), self.terrain.heart(id).distance(eye));
+                }
+                continue;
+            }
+            if layer == Layer::Isle {
+                for id in self.terrain.regions_near(eye, most + isles::STEP * 400.0) {
+                    for (which, isle) in self.terrain.isles(id).iter().enumerate() {
+                        let (middle, reach) = isle.bounds();
+                        // From the rim, not from the middle.
+                        look((layer, isle_key(id, which)), (middle.distance(eye) - reach).max(0.0));
+                    }
                 }
                 continue;
             }
@@ -486,6 +525,7 @@ impl Stream {
             for thing in things {
                 match thing {
                     Thing::Mesh(mesh) => square.shown.push(commands.spawn((sent(mesh), ink(), NotShadowCaster)).id()),
+                    Thing::Shade(mesh) => square.shown.push(commands.spawn((sent(mesh), ink(), RenderLayers::layer(SUN_ONLY))).id()),
                     Thing::Shared(kind, variant, at) => {
                         let level = sharp(kind, at.translation.xz().distance(eye));
                         let mut entity = commands.spawn((Grown { kind, variant, level }, shared(kind, variant, level), ink(), at));

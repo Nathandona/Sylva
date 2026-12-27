@@ -2,7 +2,7 @@
 
 use crate::{
     chart::Sign,
-    board::{Carved, Fade, Sheet, What, hang, hung, view_of},
+    board::{BETWEEN, CAPS, Carved, Fade, KEY, LINE, MARGIN, Sheet, What, key_wide, hang, hung, view_of},
     effects::Chips,
     letters,
     look::HudMaterial,
@@ -69,12 +69,17 @@ pub struct Notices {
 struct Hung {
     now: Option<Notice>,
     age: f32,
+    high: f32,
     fade: Fade,
     ink: Handle<HudMaterial>,
 }
 
-const WIDE: f32 = 330.0;
-const TALL: f32 = 72.0;
+const WIDE: f32 = 306.0;
+/// How wide the picture of the thing is, and the least a notice is high.
+const PICTURE: f32 = 32.0;
+const LEAST: f32 = 56.0;
+/// From the middle of the view to its top edge: under the compass and the name it shows.
+const UNDER: f32 = 130.0;
 const LASTS: f32 = 7.0;
 /// Seconds left to look at a region that changes, before the board says what it means.
 const AFTER: f32 = 4.0;
@@ -149,103 +154,119 @@ fn listen(
     }
 }
 
-fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> Sheet<()> {
-    let mut out = Sheet::default();
-    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, TALL)));
-    let (x, top) = (-WIDE / 2.0 + 70.0, TALL / 2.0 - 24.0);
-    let wide = WIDE - 88.0;
-    let bag = labels.of(settings.key(Do::Bag));
-    let (title, text, help) = match notice {
+/// The board is as high as what it says: the thing at the left, its name, what it does, and the
+/// key that does something about it. Also says how high.
+fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
+    let key = |what: Do, does: &str| Some((Some(what), does.to_string()));
+    let picture;
+    let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
         Notice::Seed(seed) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
+            picture = (16.0, What::Seed(seed, 32.0));
             let help = match arms.planted().position(|other| other == seed) {
-                Some(slot) => format!("{} casts it, for {}.", labels.short(settings.key(Do::SPELLS[slot.min(2)])), words::costs(seed)),
-                None => format!("Your weapon is full. {bag} opens your bag."),
+                Some(slot) => Some((Some(Do::SPELLS[slot.min(2)]), format!("casts it, for {}", words::costs(seed)))),
+                None => key(Do::Bag, "your weapon is full: open your bag"),
             };
             (format!("{} seed", words::seed(seed)), words::spell(seed, arms.weapon()).to_string(), help)
         }
         Notice::Gear(gear) => {
-            out.add(-WIDE / 2.0 + 38.0, if gear.kind == sylva_sim::arms::Weapon::Staff { -4.0 } else { 0.0 }, 20.0, What::Gear(gear, 42.0));
-            let seeds = if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) };
-            let text = gear.knack.map(words::knack).map(String::from).or(gear.temper.map(words::temper)).map_or(String::new(), |text| format!(" {text}"));
+            picture = (20.0, What::Gear(gear, if gear.kind == sylva_sim::arms::Weapon::Staff { 38.0 } else { 28.0 }));
             let than = match gear.power as i32 - arms.gear.power as i32 {
                 gap @ 1.. if gear.kind == arms.weapon() => format!(" ({gap} more than yours)"),
                 _ => String::new(),
             };
-            (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { format!("{bag} to look at it.") } else { "It waits at the heart-tree.".into() })
+            (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}", gear.power), if gear.kind == arms.weapon() { key(Do::Bag, "look at it") } else { Some((None, "It waits at the heart-tree.".into())) })
         }
         Notice::Fruit => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
-            ("Heart-fruit".into(), "You have more health, for good.".into(), String::new())
+            picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
+            ("Heart-fruit".into(), "You have more health, for good.".into(), None)
         }
         Notice::Wear(piece) => {
             let wear = piece.wear;
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 20.0, What::Wear(piece, 42.0));
-            let help = if arms.outfit.at(wear.spot()) == Some(piece) { format!("You wear {}.", words::it(wear)) } else { format!("{bag} to put {} on.", words::it(wear)) };
-            let [gives, costs] = words::trade(&piece);
-            // The charm is what is new about it: the cost is in the bag.
-            let text = piece.charm.map_or(format!("{gives} {costs}"), |charm| format!("{gives} {}", words::charm(charm)));
+            picture = (20.0, What::Wear(piece, 30.0));
+            let help = if arms.outfit.at(wear.spot()) == Some(piece) { Some((None, format!("You wear {}.", words::it(wear)))) } else { key(Do::Bag, &format!("put {} on", words::it(wear))) };
+            // What it gives, in a few words: enemies are behind this board, and the bag tells the rest.
+            let [text, _] = words::trade(&piece);
             (format!("{} ({})", words::wear(wear), words::rank(words::piece_rank(&piece)).to_lowercase()), text, help)
         }
         Notice::HeartSeed => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::HeartSeed(44.0));
-            ("Heart-seed".into(), "Plant it in the great tree with the round gate, and choose what this forest becomes.".into(), String::new())
+            picture = (16.0, What::HeartSeed(34.0));
+            ("Heart-seed".into(), "Plant it in the great tree with the round gate, and choose what this forest becomes.".into(), None)
         }
         Notice::Grown(seed) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
+            picture = (16.0, What::Seed(seed, 32.0));
             let name = words::seed(seed);
-            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), String::new())
+            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), None)
         }
         Notice::Reached(biome, far) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Tree, 4.0));
+            picture = (9.0, What::Sign(Sign::Tree, 3.0));
             let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
-            (words::biome(biome).into(), format!("You wake here after a fall, and can travel here.{foes}"), format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+            (words::biome(biome).into(), format!("You wake here after a fall, and can travel here.{foes}"), key(Do::Map, "open the map"))
         }
         Notice::Told => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Waystone, 4.0));
-            ("The waystone wakes".into(), "Every place and every hidden chest of this region is now on your map.".into(), format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+            picture = (9.0, What::Sign(Sign::Waystone, 3.0));
+            ("The waystone wakes".into(), "Every place and every hidden chest of this region is now on your map.".into(), key(Do::Map, "open the map"))
         }
         Notice::Bag(room) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Bag, 4.0));
-            ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), format!("{bag} opens it."))
+            picture = (9.0, What::Sign(Sign::Bag, 3.0));
+            ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), key(Do::Bag, "open it"))
         }
         Notice::Lesson(title, text) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Ochre));
-            (title.into(), text.into(), String::new())
+            picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Ochre));
+            (title.into(), text.into(), None)
         }
         Notice::Turned(kind) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Mask, 4.0));
+            picture = (9.0, What::Sign(Sign::Mask, 3.0));
             let (title, text) = words::turned(kind);
-            (title.into(), text.into(), String::new())
+            (title.into(), text.into(), None)
         }
         Notice::Carved(line) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Waystone, 4.0));
-            ("Carved on the stone".into(), words::CARVED[line as usize].into(), String::new())
+            picture = (9.0, What::Sign(Sign::Waystone, 3.0));
+            ("Carved on the stone".into(), words::CARVED[line as usize].into(), None)
         }
         Notice::Root(broken, kinds, bearing) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Tree, 4.0));
+            picture = (9.0, What::Sign(Sign::Tree, 3.0));
             let (to_open, needed) = (TO_OPEN as u8, KINDS as u8);
             let (title, text) = match () {
                 _ if broken < to_open => (format!("A root breaks, {broken} of {to_open}"), format!("Far to the {bearing}, one of the roots that close the First Tree has died back.")),
                 _ if kinds < needed => ("One knot still holds".into(), format!("The roots ask for {needed} kinds of seed. You have planted {kinds}.")),
                 _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}, under its keeper.")),
             };
-            (title, text, format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+            (title, text, key(Do::Map, "open the map"))
         }
         Notice::Full => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
-            ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
+            picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Warn));
+            ("No room left".into(), "Drop something from your bag to take this.".into(), key(Do::Bag, "open your bag"))
         }
     };
-    out.text(x, top, 1.0, Mat::Ink, title);
-    let y = out.wrapped(x, top - 14.0, wide, Mat::Ink, &text);
-    // Beside the title when the text needs the room.
-    if y > -TALL / 2.0 + 11.0 {
-        out.text(x, y - 1.0, 1.0, Mat::BarkDark, help);
-    } else {
-        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::BarkDark, help);
+    let column = WIDE - 2.0 * MARGIN - PICTURE - BETWEEN;
+    let lines = letters::wrap(&text, column as i32);
+    // Beside the name when there is room for both, so that the board stays low.
+    let beside = help.as_ref().and_then(|(what, says)| {
+        let long = letters::width(says) as f32 + what.map_or(0.0, |what| key_wide(&labels.of(settings.key(what))) + BETWEEN);
+        (long + 2.0 * BETWEEN + letters::width(&title) as f32 <= column).then_some(WIDE / 2.0 - MARGIN - long)
+    });
+    let foot = if help.is_some() && beside.is_none() { BETWEEN + KEY } else { 0.0 };
+    // A key is taller than the letters beside it.
+    let lower = if beside.is_some() { (KEY - CAPS) / 2.0 } else { 0.0 };
+    let high = (2.0 * MARGIN + CAPS + lower * 1.5 + 14.0 + (lines.len() as f32 - 1.0) * LINE + foot).max(LEAST);
+    let mut out = Sheet::default();
+    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, high)));
+    let (z, what) = picture;
+    out.add(MARGIN - WIDE / 2.0 + PICTURE / 2.0, 0.0, z, what);
+    let x = MARGIN - WIDE / 2.0 + PICTURE + BETWEEN;
+    let top = high / 2.0 - MARGIN - CAPS - lower;
+    out.text(x, top, 1.0, Mat::Silk, title);
+    let mut y = top - 14.0 - lower / 2.0;
+    for line in lines {
+        out.text(x, y, 1.0, Mat::Silk, line);
+        y -= LINE;
     }
-    out
+    if let Some((what, says)) = help {
+        let (x, middle) = beside.map_or((x, y + LINE - BETWEEN - KEY / 2.0), |x| (x, top + CAPS / 2.0));
+        let after = what.map_or(0.0, |what| out.keycap(x, middle, &labels.of(settings.key(what))) + BETWEEN);
+        out.text(x + after, middle - CAPS / 2.0, 1.0, Mat::SilkDim, says);
+    }
+    (out, high)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -280,12 +301,15 @@ fn show(
             commands.entity(*root).despawn_related::<Children>();
         }
         if let Some(notice) = notices.waiting.pop_front() {
-            hang(&mut commands, *root, &sheet(notice, arms, &settings, &labels), None, &mut carved, &mut meshes, &chips, &board.ink);
+            let (mut sheet, high) = sheet(notice, arms, &settings, &labels);
+            sheet.from_middle = Vec2::new(0.0, UNDER - high / 2.0);
+            board.high = high;
+            hang(&mut commands, *root, &sheet, None, &mut carved, &mut meshes, &chips, &board.ink);
             (board.now, board.age) = (Some(notice), 0.0);
         }
     }
     notices.up = board.now.is_some();
-    let y = 180.0 - TALL / 2.0 - 10.0;
+    let y = UNDER - board.high / 2.0;
     **drawn = hung(view_of(&projection), Vec2::new(0.0, y), WIDE + 20.0);
     drawn.scale *= board.fade.size();
     if board.now.is_none() {
@@ -315,12 +339,10 @@ mod tests {
         for kind in [Weapon::Staff, Weapon::Daggers] {
             arms.gear.kind = kind;
             for notice in &all {
-                let sheet = sheet(*notice, &arms, &Settings::default(), &Labels::default());
-                for (at, what) in &sheet.things {
-                    if let What::Text(text, ..) = what {
-                        assert!(at.x + letters::width(text) as f32 <= WIDE / 2.0 - 9.0 && at.y > -TALL / 2.0 + 9.0, "{notice:?}: {text} at {at}");
-                    }
-                }
+                let (sheet, high) = sheet(*notice, &arms, &Settings::default(), &Labels::default());
+                crate::board::assert_spaced(&sheet, &format!("{notice:?}"));
+                // Clear of the hero, who stands in the lower half.
+                assert!(UNDER - high > 0.0, "{notice:?}: {high}");
             }
         }
     }

@@ -1,17 +1,20 @@
 //! The bag, the pause and the settings. The game waits while one of them is open, and
 //! lets one tick through whenever something was asked of it.
 
+mod bag;
+
+pub use bag::{Filter, Sort};
+
 use crate::{
     chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
-    board::{Carved, Fade, Sheet, What, hang, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
     effects::Chips,
-    letters,
-    look::{BiomeFile, HudMaterial},
+    look::{BiomeFile, HudMaterial, VEIL_AFTER},
     settings::{Do, Labels, Settings},
     tips, title::Stays, words,
 };
 use bevy::{
-    input::mouse::AccumulatedMouseScroll,
+    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     light::NotShadowCaster,
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
@@ -19,12 +22,12 @@ use bevy::{
 use sylva_sim::{
     ending::progress,
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Own, Rank, Seed, Weapon},
+    arms::{Arms, Gear, Own, Rank, Seed},
     fight::Vitals,
     finds::Lantern,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
     region::Regions,
-    wear::{Piece, Spot, Wear},
+    wear::{Piece, Spot},
     wild,
 };
 use sylva_worldgen::{Mat, RegionId, World};
@@ -83,6 +86,13 @@ pub struct Menu {
     pub fresh_clothes: Vec<Piece>,
     /// The bag was just opened, and goes to what is new in it.
     seeks: bool,
+    /// What is shown of the bag, and in what order.
+    pub filter: Filter,
+    pub sort: Sort,
+    /// What was new when the bag was opened, which stays in front until then.
+    came: (Vec<Gear>, Vec<Piece>),
+    /// How far the hero of the bag was turned by hand.
+    pub spin: f32,
     /// First row of the bag that is seen, and how many there are.
     pub row: usize,
     rows: usize,
@@ -122,7 +132,7 @@ impl Menu {
     pub fn go(&mut self, page: Option<Page>) {
         (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
-        self.row = 0;
+        (self.row, self.spin) = (0, 0.0);
         self.buttons.clear();
     }
 
@@ -134,6 +144,14 @@ impl Menu {
     /// Up or down the bag.
     fn scroll(&mut self, way: isize) {
         self.row = self.row.saturating_add_signed(way).min(self.rows.saturating_sub(ROWS));
+    }
+
+    fn came(&self, arms: &Arms, own: Own) -> bool {
+        match own {
+            Own::Gear(which) => arms.bag.get(which).is_some_and(|gear| self.came.0.contains(gear)),
+            Own::Folded(which) => arms.folded.get(which).is_some_and(|piece| self.came.1.contains(piece)),
+            Own::Worn(_) => false,
+        }
     }
 
     fn is_fresh(&self, arms: &Arms, own: Own) -> bool {
@@ -181,6 +199,8 @@ enum Act {
     Tips,
     Bind(Do),
     ResetKeys,
+    Filter(Filter),
+    Sort(Sort),
     /// Only there to be looked at.
     Look,
 }
@@ -191,9 +211,9 @@ const HAND: usize = 1;
 const WORN: usize = HAND + 1;
 const SEEDS: usize = WORN + Spot::ALL.len();
 const SHELF: usize = SEEDS + Seed::ALL.len();
-const COLUMNS: usize = 6;
+const COLUMNS: usize = 4;
 /// Rows of the bag that are seen at once.
-const ROWS: usize = 4;
+const ROWS: usize = 5;
 /// Buttons of the map before its heart-trees.
 const TREES: usize = 3;
 
@@ -203,6 +223,7 @@ struct Hung {
     page: Option<Page>,
     fade: Fade,
     ink: Handle<HudMaterial>,
+    pane: Handle<HudMaterial>,
     turn: Option<Turn>,
     /// 1 when a button has just been pressed.
     press: f32,
@@ -221,8 +242,9 @@ const TURNS_IN: f32 = 0.28;
 #[derive(Component)]
 struct Leaf;
 
+/// The highlight, and the line of gold under it.
 #[derive(Component)]
-struct Mark;
+struct Mark(bool);
 
 /// Darkens the world behind the board.
 #[derive(Component)]
@@ -231,12 +253,29 @@ struct Veil;
 /// Between the board and what is close to the camera.
 const VEIL_AWAY: f32 = 0.45;
 
-const WIDE: f32 = 440.0;
-const TALL: f32 = 264.0;
+/// How wide and high each board is: as high as what it holds. The bag says its own.
+fn size(page: Page) -> Vec2 {
+    let (wide, high) = match page {
+        Page::Bag | Page::Tree => (bag::WIDEST, HIGH),
+        Page::Pause => (224.0, 180.0),
+        Page::Settings => (360.0, 247.0),
+        Page::Sound => (360.0, 111.0),
+        Page::Keys => (440.0, 238.0),
+        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, 316.0),
+        // Five cards, the longest that a seed has to say, and the way to plant it.
+        Page::Grow => (440.0, 212.0),
+    };
+    Vec2::new(wide, high)
+}
 
-/// The bag holds more than any other page.
-fn tall(page: Page) -> f32 {
-    if matches!(page, Page::Bag | Page::Tree | Page::Map) { 320.0 } else { TALL }
+/// The width that must always fit in the window.
+fn wide(page: Option<Page>) -> f32 {
+    match page {
+        // The bag takes the whole view, and narrows with it.
+        Some(Page::Bag | Page::Tree) => bag::NARROWEST + 2.0 * MARGIN,
+        Some(page) => size(page).x + 20.0,
+        None => 460.0,
+    }
 }
 
 fn spawn(
@@ -246,18 +285,22 @@ fn spawn(
     mut huds: ResMut<Assets<HudMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut veils: ResMut<Assets<StandardMaterial>>,
+    mut carved: ResMut<Carved>,
 ) {
     let ink = huds.add(HudMaterial::default());
-    commands.spawn((Stays, Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
+    let pane = carved.pane(&ink, &mut huds);
+    commands.spawn((Stays, Hung { ink: ink.clone(), pane, ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
         board.spawn((Leaf, Transform::default(), Visibility::default()));
-        board.spawn((Mark, chips.of(Mat::Ochre), MeshMaterial3d(ink), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+        for (under, mat) in [(false, Mat::LacquerMarked), (true, Mat::Gold)] {
+            board.spawn((Mark(under), chips.of(mat), MeshMaterial3d(ink.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+        }
     });
     // Too small to be seen until it is needed, but drawn, so that its shader is ready.
     commands.spawn((
         Stays,
         Veil,
         Mesh3d(meshes.add(Rectangle::new(2.0, 2.0))),
-        MeshMaterial3d(veils.add(StandardMaterial { unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, base_color: Color::NONE, ..default() })),
+        MeshMaterial3d(veils.add(StandardMaterial { unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, base_color: Color::NONE, depth_bias: VEIL_AFTER, ..default() })),
         Transform::from_xyz(0.0, 0.0, -VEIL_AWAY).with_scale(Vec3::splat(0.0001)),
         NotShadowCaster,
         ChildOf(*camera),
@@ -266,12 +309,30 @@ fn spawn(
 
 /// A button, which the highlight covers when it is chosen.
 fn button(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
-    sheet.add(at.x, at.y, 6.5, What::Slab(size, Mat::Earth));
-    sheet.add(at.x, at.y, 7.0, What::Slab(size - 2.0, Mat::Path));
-    let z = 8.2;
-    let wide = letters::width(label) as f32;
-    sheet.add((at.x - wide / 2.0).round(), at.y - 3.5, z, What::Text(label.into(), 1.0, Mat::Ink));
+    sheet.add(at.x, at.y, 6.5, What::Card(size, Mat::LacquerLit, Mat::Malachite));
+    sheet.centred(at.x, at.y - CAPS / 2.0, 1.0, Mat::Silk, label);
     sheet.buttons.push((at, size, act));
+}
+
+/// What is chosen from the header, from the right edge of the board leftwards. Says where the
+/// next one ends.
+fn action(sheet: &mut Sheet<Act>, right: f32, high: f32, wide: f32, label: &str, act: Act) -> f32 {
+    button(sheet, Vec2::new(right - wide / 2.0, head(high)), Vec2::new(wide, TITLE), label, act);
+    right - wide - BETWEEN
+}
+
+/// How wide the value of a setting and the name of a key are.
+const VALUE: f32 = 80.0;
+
+/// Something to set, to be read across: its name, what it is at, and a faint line under both.
+/// The whole row is the button, and is lit from edge to edge.
+fn row(sheet: &mut Sheet<Act>, left: f32, wide: f32, y: f32, label: &str, value: &str, act: Act) {
+    let right = left + wide;
+    sheet.add(left + wide / 2.0, y - ROW / 2.0 + 0.5, 6.3, What::Slab(Vec2::new(wide, 1.0), Mat::LacquerLit));
+    sheet.text(left + GAP, y - CAPS / 2.0, 1.0, Mat::Silk, label);
+    sheet.add(right - VALUE / 2.0, y, 6.5, What::Card(Vec2::new(VALUE, TITLE), Mat::LacquerLit, Mat::Malachite));
+    sheet.centred(right - VALUE / 2.0, y - CAPS / 2.0, 1.0, Mat::Silk, value);
+    sheet.buttons.push((Vec2::new(left + wide / 2.0, y), Vec2::new(wide, BUTTON), act));
 }
 
 struct Seen<'a> {
@@ -281,6 +342,10 @@ struct Seen<'a> {
     settings: &'a Settings,
     labels: &'a Labels,
     map: Option<&'a Map>,
+    /// The most health and stamina the hero has.
+    hero: (f32, f32),
+    /// How wide the view is, in points.
+    wide: f32,
 }
 
 /// All that the map shows, in points from the middle of the board.
@@ -334,68 +399,61 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
 
 fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     let mut out = Sheet::default();
-    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, tall(page))));
-    let top = tall(page) / 2.0 - 30.0;
-    let left = -WIDE / 2.0 + 22.0;
+    if matches!(page, Page::Bag | Page::Tree) {
+        bag::lay(&mut out, menu, seen, page == Page::Tree);
+        return out;
+    }
+    let Vec2 { x: width, y: high } = size(page);
+    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(width, high)));
+    // The edges of everything on the board.
+    let (left, right, low) = (MARGIN - width / 2.0, width / 2.0 - MARGIN, MARGIN - high / 2.0);
+    let inner = right - left;
     match page {
-        Page::Bag | Page::Tree => {
-            let tree = page == Page::Tree;
-            out.text(left, top, 2.0, Mat::Ink, if tree { "Kept by the heart-tree" } else { "Bag" });
-            if !tree && !(seen.arms.has_room(seen.arms.weapon()) && seen.arms.has_room_for_clothes()) {
-                out.text(left + 48.0, top + 1.0, 1.0, Mat::CinnabarDark, "It is full.");
-            }
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
-            inventory(&mut out, menu, seen, tree, left, top - 18.0);
-            // The last button, so that the others keep their numbers.
-            if seen.at_root {
-                let (name, other) = if tree { ("Bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
-                button(&mut out, Vec2::new(WIDE / 2.0 - 115.0, top + 5.0), Vec2::new(72.0, 17.0), name, Act::Go(other));
-            }
-        }
+        Page::Bag | Page::Tree => {}
         Page::Grow => {
-            out.text(left, top, 2.0, Mat::Ink, if menu.last { "What will the world become?" } else { "What will this forest become?" });
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            let top = out.header(width, high, if menu.last { "What will the world become?" } else { "What will this forest become?" });
+            action(&mut out, right, high, 50.0, "Close", Act::Close);
             let found = |seed: Seed| seen.arms.found.has(seed);
             // The one that was chosen, or else the one that is pointed at. The first button closes.
             let shown = menu.sure.or(menu.focus.checked_sub(1).and_then(|i| Seed::ALL.get(i).copied())).unwrap_or(Seed::ALL.into_iter().find(|seed| found(*seed)).unwrap_or(Seed::Frost));
+            let card = Vec2::new((inner - 4.0 * GAP) / 5.0, 60.0);
             for (i, seed) in Seed::ALL.into_iter().enumerate() {
-                let (at, size) = (Vec2::new((i as f32 - 2.0) * 80.5, top - 47.0), Vec2::new(74.0, 60.0));
-                let rim = if menu.sure == Some(seed) { Mat::Ochre } else { Mat::Earth };
-                cell(&mut out, at, size, rim, if found(seed) { Act::Choose(seed) } else { Act::Look });
+                let at = Vec2::new(left + card.x / 2.0 + i as f32 * (card.x + GAP), top - card.y / 2.0);
+                let rank = if menu.sure == Some(seed) { Rank::Rare } else { Rank::Worn };
+                bag::cell(&mut out, at, card, rank, if found(seed) { Act::Choose(seed) } else { Act::Look });
                 out.add(at.x, at.y + 8.0, 14.0, if found(seed) { What::Kept(seed, 30.0) } else { What::Shade(seed, 30.0) });
-                out.centred(at.x, at.y - 23.0, 1.0, Mat::Ink, if found(seed) { words::seed(seed) } else { "Unknown" });
+                out.centred(at.x, at.y - 23.0, 1.0, Mat::Silk, if found(seed) { words::seed(seed) } else { "Unknown" });
             }
-            let mut y = top - 98.0;
+            let mut y = top - card.y - GROUP - CAPS;
+            let (beside, room) = (left + 100.0, inner - 100.0);
             if found(shown) && menu.last {
                 // One law for the whole world, on top of what it does to this ground.
-                out.text(left, y, 1.0, Mat::BarkDark, "Everywhere");
-                out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Ink, words::law(shown));
+                out.text(left, y, 1.0, Mat::SilkDim, "Everywhere");
+                out.wrapped(beside, y, room, Mat::Silk, words::law(shown));
             } else if found(shown) {
                 for (name, says) in words::region(shown, seen.arms.seeds.trees(shown) + 1) {
-                    out.text(left, y, 1.0, Mat::BarkDark, name);
-                    y = out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Ink, &says) - 8.0;
+                    out.text(left, y, 1.0, Mat::SilkDim, name);
+                    y = out.wrapped(beside, y, room, Mat::Silk, &says) - BETWEEN;
                 }
             } else {
-                out.wrapped(left, y, WIDE - 50.0, Mat::BarkDark, words::clue(shown));
+                out.wrapped(left, y, inner, Mat::SilkDim, words::clue(shown));
             }
-            let low = -TALL / 2.0 + 27.0;
+            let row = low + BUTTON / 2.0;
             match menu.sure {
                 Some(seed) => {
-                    out.text(left, low - 3.5, 1.0, Mat::BarkDark, "This cannot be undone. You keep your seed.");
-                    button(&mut out, Vec2::new(WIDE / 2.0 - 97.0, low), Vec2::new(148.0, 20.0), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
+                    out.text(left, row - CAPS / 2.0, 1.0, Mat::SilkDim, "This cannot be undone. You keep your seed.");
+                    button(&mut out, Vec2::new(right - 74.0, row), Vec2::new(148.0, BUTTON), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
                 }
-                None => out.centred(0.0, low - 3.5, 1.0, Mat::BarkDark, "Choose one of the seeds you have found. You will keep it."),
+                None => out.centred(0.0, row - CAPS / 2.0, 1.0, Mat::SilkDim, "Choose one of the seeds you have found. You will keep it."),
             }
         }
         Page::Map => {
             let Some(map) = seen.map else { return out };
-            out.text(left, top, 2.0, Mat::Ink, "Map");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
-            button(&mut out, Vec2::new(WIDE / 2.0 - 87.0, top + 5.0), Vec2::new(17.0, 17.0), "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
-            button(&mut out, Vec2::new(WIDE / 2.0 - 108.0, top + 5.0), Vec2::new(17.0, 17.0), "-", if map.widest { Act::Look } else { Act::Zoom(1) });
-            out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::Earth));
+            out.header(width, high, "Map");
+            let end = action(&mut out, right, high, 50.0, "Close", Act::Close);
+            let end = action(&mut out, end, high, TITLE, "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
+            action(&mut out, end, high, TITLE, "-", if map.widest { Act::Look } else { Act::Zoom(1) });
+            out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::Malachite));
             out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Path));
             out.add(MAP.x, MAP.y, 6.25, What::Map(map.picture));
             for (id, at, known) in &map.trees {
@@ -409,40 +467,43 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (i, (sign, at)) in map.signs.iter().enumerate() {
                 out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.0));
             }
-            let low = MAP.y - WINDOW.y / 2.0 - 14.0;
+            let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
             let Some(((id, _, known), (name, far))) = menu.focus.checked_sub(TREES).and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
-                out.text(left, low, 1.0, Mat::Ink, "Heart-trees you have reached lead to each other.");
-                out.text(left, low - 12.0, 1.0, Mat::BarkDark, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
+                out.text(left, line, 1.0, Mat::Silk, "Heart-trees you have reached lead to each other.");
+                out.text(left, line - LINE, 1.0, Mat::SilkDim, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
                 return out;
             };
             let grows = match known {
                 Known::Planted(seed) => format!(", where {} grows", words::seed(*seed)),
                 _ => String::new(),
             };
-            out.text(left, low, 1.0, Mat::Ink, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
+            out.text(left, line, 1.0, Mat::Silk, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
             let (mat, help) = match known {
-                _ if *id == map.here && map.may => (Mat::BarkDark, "You are here."),
-                Known::Afar => (Mat::BarkDark, "You have not been to this heart-tree yet."),
-                _ if map.may => (Mat::Ink, "Click to travel there."),
-                _ => (Mat::BarkDark, "To travel there, stand at a heart-tree you know, out of a fight."),
+                _ if *id == map.here && map.may => (Mat::SilkDim, "You are here."),
+                Known::Afar => (Mat::SilkDim, "You have not been to this heart-tree yet."),
+                _ if map.may => (Mat::Silk, "Click to travel there."),
+                _ => (Mat::SilkDim, "To travel there, stand at a heart-tree you know, out of a fight."),
             };
-            out.text(left, low - 12.0, 1.0, mat, help);
+            out.text(left, line - LINE, 1.0, mat, help);
         }
         Page::Pause => {
-            out.centred(0.0, top - 14.0, 3.0, Mat::Ink, "Paused");
+            let top = out.header(width, high, "Paused");
+            let pitch = BUTTON + GAP;
             for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
-                button(&mut out, Vec2::new(0.0, top - 46.0 - i as f32 * 25.0), Vec2::new(150.0, 20.0), label, act);
+                button(&mut out, Vec2::new(0.0, top - BUTTON / 2.0 - i as f32 * pitch), Vec2::new(inner, BUTTON), label, act);
             }
-            for (x, label, act) in [(-56.0, "Leave to title", Act::Leave), (56.0, "Quit the game", Act::Quit)] {
-                button(&mut out, Vec2::new(x, top - 150.0), Vec2::new(106.0, 20.0), label, act);
+            // The two ways out, a group apart, as wide together as the others.
+            let row = top - 4.0 * pitch + GAP - GROUP - BUTTON / 2.0;
+            let half = (inner - BETWEEN) / 2.0;
+            for (x, label, act) in [(left + half / 2.0, "Leave to title", Act::Leave), (right - half / 2.0, "Quit the game", Act::Quit)] {
+                button(&mut out, Vec2::new(x, row), Vec2::new(half, BUTTON), label, act);
             }
-            out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::BarkDark, "Your progress is always saved.");
+            out.centred(0.0, low, 1.0, Mat::SilkDim, "Your progress is always saved.");
         }
         Page::Settings => {
             let set = seen.settings;
-            out.text(left, top, 2.0, Mat::Ink, "Settings");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Pause));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            let top = out.header(width, high, "Settings");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Pause));
             let word = |on: bool| if on { "Yes" } else { "No" }.to_string();
             let rows = [
                 ("Mouse speed", format!("< {:.0}% >", set.mouse * 100.0), Act::Mouse),
@@ -456,284 +517,37 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
-                let y = top - 28.0 - i as f32 * 18.5;
-                out.text(left, y, 1.0, Mat::Ink, label);
-                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 16.5), &value, act);
+                row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &value, act);
             }
-            button(&mut out, Vec2::new(-80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Sound", Act::Go(Page::Sound));
-            // Right of it, where going down the values ends.
-            button(&mut out, Vec2::new(80.0, -TALL / 2.0 + 23.0), Vec2::new(150.0, 18.0), "Change the keys", Act::Go(Page::Keys));
+            let half = (inner - BETWEEN) / 2.0;
+            button(&mut out, Vec2::new(left + half / 2.0, low + BUTTON / 2.0), Vec2::new(half, BUTTON), "Sound", Act::Go(Page::Sound));
+            button(&mut out, Vec2::new(right - half / 2.0, low + BUTTON / 2.0), Vec2::new(half, BUTTON), "Change the keys", Act::Go(Page::Keys));
         }
         Page::Sound => {
             let set = seen.settings;
-            out.text(left, top, 2.0, Mat::Ink, "Sound");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            let top = out.header(width, high, "Sound");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Settings));
             let rows = [("Everything", set.volume_all), ("What happens", set.volume_effects), ("Music", set.volume_music)];
             for (i, (label, volume)) in rows.into_iter().enumerate() {
-                let y = top - 34.0 - i as f32 * 26.0;
-                out.text(left, y, 1.0, Mat::Ink, label);
-                button(&mut out, Vec2::new(WIDE / 2.0 - 63.0, y + 3.5), Vec2::new(80.0, 18.0), &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
+                row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
             }
         }
         Page::Keys => {
-            out.text(left, top, 2.0, Mat::Ink, "Keys");
-            button(&mut out, Vec2::new(WIDE / 2.0 - 120.0, top + 5.0), Vec2::new(82.0, 17.0), "Start over", Act::ResetKeys);
-            button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Back", Act::Go(Page::Settings));
-            out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
+            let top = out.header(width, high, "Keys");
+            // The keys come first among the buttons, then the header from left to right.
+            let column = (inner - BETWEEN) / 2.0;
+            let back = right - 50.0 - BETWEEN;
+            button(&mut out, Vec2::new(back - 41.0, head(high)), Vec2::new(82.0, TITLE), "Start over", Act::ResetKeys);
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Settings));
             for (i, (what, label, _)) in Do::ALL.into_iter().enumerate() {
-                let (x, y) = (left + (i / 9) as f32 * 204.0, top - 28.0 - (i % 9) as f32 * 19.5);
-                out.text(x, y, 1.0, Mat::Ink, label);
+                let (x, y) = (left + (i / 9) as f32 * (column + BETWEEN), top - ROW / 2.0 - (i % 9) as f32 * ROW);
                 let key = if menu.listens == Some(what) { "Press a key".into() } else { seen.labels.of(seen.settings.key(what)) };
-                button(&mut out, Vec2::new(x + 146.0, y + 3.5), Vec2::new(82.0, 17.0), &key, Act::Bind(what));
+                row(&mut out, x, column, y, label, &key, Act::Bind(what));
             }
-            out.centred(0.0, -TALL / 2.0 + 15.0, 1.0, Mat::BarkDark, "The mouse buttons always attack, and the arrows turn the camera.");
+            out.centred(0.0, low, 1.0, Mat::SilkDim, "The mouse buttons always attack, and the arrows turn the camera.");
         }
     }
     out
-}
-
-/// A hollow of the bag. What it holds is told apart by its rim: blue around fine things, ochre around rare ones.
-fn cell(out: &mut Sheet<Act>, at: Vec2, size: Vec2, rim: Mat, act: Act) {
-    out.add(at.x, at.y, 6.3, What::Slab(size, rim));
-    out.add(at.x, at.y, 6.6, What::Slab(size - if rim == Mat::Earth { 2.0 } else { 4.0 }, Mat::Path));
-    out.buttons.push((at, size, act));
-}
-
-fn rank_rim(rank: Rank) -> Mat {
-    match rank {
-        Rank::Worn => Mat::Earth,
-        Rank::Fine => Mat::ClothLight,
-        Rank::Rare => Mat::Ochre,
-    }
-}
-
-/// What the bag holds, or what the tree keeps, with its true place. Weapons come before clothes.
-fn shelf(arms: &Arms, tree: bool) -> Vec<Own> {
-    let gear = arms.bag.iter().enumerate().filter(|(_, gear)| (gear.kind == arms.weapon()) != tree).map(|(i, _)| Own::Gear(i));
-    gear.chain((0..arms.folded.len()).filter(|_| !tree).map(Own::Folded)).collect()
-}
-
-/// A number in the low right corner of a cell of this size, and a word above it.
-fn number(out: &mut Sheet<Act>, at: Vec2, size: Vec2, number: &str, new: bool) {
-    let corner = at + (size / 2.0 - 3.0) * Vec2::new(1.0, -1.0);
-    out.add(corner.x - letters::width(number) as f32, corner.y + 1.0, 15.0, What::Text(number.into(), 1.0, Mat::Ink));
-    if new {
-        out.add(at.x - size.x / 2.0 + 3.0, at.y + size.y / 2.0 - 10.0, 15.0, What::Text("New".into(), 1.0, Mat::Ink));
-    }
-}
-
-/// On the left what the hero has: the weapon in hand and what is worn, the seeds, the bag. On the
-/// right, what is known of the one that is chosen. At the heart-tree, what it keeps takes the place
-/// of the bag.
-fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f32, top: f32) {
-    let arms = seen.arms;
-    let shelf = shelf(arms, tree);
-    let (at, size) = (Vec2::new(left + 29.0, top - 31.0), Vec2::new(58.0, 62.0));
-    cell(out, at, size, rank_rim(arms.gear.rank), Act::Look);
-    out.add(at.x, at.y + 2.0, 11.0, What::Item(arms.gear, if arms.weapon() == Weapon::Staff { 54.0 } else { 36.0 }));
-    number(out, at, size, &arms.gear.power.to_string(), false);
-    for (i, spot) in Spot::ALL.into_iter().enumerate() {
-        let (at, size) = (Vec2::new(left + 87.0 + i as f32 * 52.0, top - 31.0), Vec2::new(48.0, 62.0));
-        match arms.outfit.at(spot) {
-            Some(piece) => {
-                cell(out, at, size, rank_rim(words::piece_rank(&piece)), Act::Use(Own::Worn(spot)));
-                out.add(at.x, at.y + 5.0, 11.0, What::Folded(piece, 38.0));
-                number(out, at, size, &words::much(piece.wear, piece.gain), false);
-            }
-            None => {
-                cell(out, at, size, Mat::Earth, Act::Look);
-                let shape = [Wear::SilkHat, Wear::SilkCloak, Wear::LeatherBoots][i];
-                out.add(at.x, at.y + 2.0, 11.0, What::Unworn(shape, 34.0));
-            }
-        }
-    }
-
-    for (i, seed) in Seed::ALL.into_iter().enumerate() {
-        let at = Vec2::new(left + 17.0 + i as f32 * 36.4, top - 87.0);
-        let found = arms.found.has(seed);
-        cell(out, at, Vec2::splat(34.0), Mat::Earth, if found { Act::Plant(seed) } else { Act::Look });
-        if arms.seeds.has(seed) {
-            out.add(at.x, at.y, 8.2, What::Slab(Vec2::splat(28.0), Mat::Ink));
-        }
-        out.add(at.x, at.y, 11.0, if found { What::Kept(seed, 25.0) } else { What::Shade(seed, 25.0) });
-        if let Some(slot) = arms.planted().position(|other| other == seed) {
-            let key = seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]));
-            let wide = (letters::width(&key) as f32 + 5.0).max(11.0);
-            let tag = at + Vec2::new(-17.0 + wide / 2.0, 13.0);
-            out.add(tag.x, tag.y, 14.0, What::Slab(Vec2::new(wide, 12.0), Mat::Flower));
-            out.add((tag.x - letters::width(&key) as f32 / 2.0).round(), tag.y - 4.0, 15.5, What::Text(key, 1.0, Mat::Ink));
-        }
-    }
-    out.text(left + 184.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
-    out.text(left + 184.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
-
-    let room = arms.room().max(shelf.len());
-    let rows = room.div_ceil(COLUMNS);
-    if rows > ROWS {
-        // How much of it is seen.
-        let (x, high, low) = (left + 221.0, ROWS as f32 * 36.4 - 4.0, top - 112.0);
-        let long = high * ROWS as f32 / rows as f32;
-        let from = low - (high - long) * menu.row as f32 / (rows - ROWS) as f32;
-        out.add(x, low - high / 2.0, 6.3, What::Slab(Vec2::new(3.0, high), Mat::Path));
-        out.add(x, from - long / 2.0, 6.6, What::Slab(Vec2::new(3.0, long), Mat::Bark));
-    }
-    for i in 0..COLUMNS * ROWS {
-        let (at, size) = (Vec2::new(left + 17.0 + (i % COLUMNS) as f32 * 36.4, top - 129.0 - (i / COLUMNS) as f32 * 36.4), Vec2::splat(34.0));
-        let i = i + menu.row * COLUMNS;
-        if i >= room {
-            // The last row may be short. The buttons keep their numbers.
-            out.buttons.push((at, size, Act::Look));
-            continue;
-        }
-        let Some(&own) = shelf.get(i) else {
-            cell(out, at, size, Mat::Earth, Act::Look);
-            continue;
-        };
-        let new = menu.is_fresh(arms, own);
-        match own {
-            Own::Gear(which) => {
-                let gear = arms.bag[which];
-                cell(out, at, size, rank_rim(gear.rank), Act::Use(own));
-                out.add(at.x, at.y + 3.0, 11.0, What::Item(gear, if gear.kind == Weapon::Staff { 31.0 } else { 20.0 }));
-                number(out, at, size, &gear.power.to_string(), new);
-            }
-            Own::Folded(which) => {
-                let piece = arms.folded[which];
-                cell(out, at, size, rank_rim(words::piece_rank(&piece)), Act::Use(own));
-                out.add(at.x, at.y + 3.0, 11.0, What::Folded(piece, 25.0));
-                number(out, at, size, &words::much(piece.wear, piece.gain), new);
-            }
-            Own::Worn(_) => {}
-        }
-    }
-
-    let (x, wide) = (left + 238.0, WIDE - 44.0 - 238.0);
-    out.add(x - 11.0, top - 128.0, 6.5, What::Slab(Vec2::new(1.0, 252.0), Mat::Earth));
-    let y = top - 13.0;
-    match menu.focus {
-        // The way out has nothing to say: the weapon in hand does.
-        0 | HAND => weapon(out, seen, &arms.gear, None, x, y, wide),
-        i if i < SEEDS => {
-            let spot = Spot::ALL[i - WORN];
-            match arms.outfit.at(spot) {
-                Some(piece) => cloth(out, seen, &piece, Own::Worn(spot), x, y, wide),
-                None => {
-                    out.text(x, y, 1.0, Mat::Ink, ["No hat", "No cloak", "No boots"][i - WORN]);
-                    let y = out.wrapped(x, y - 18.0, wide, Mat::Ink, "Enemies and chests leave clothes. Each piece gives you something, and costs you something.") - 6.0;
-                    out.wrapped(x, y, wide, Mat::BarkDark, "Wear what you want with any weapon, and mix the pieces.");
-                }
-            }
-        }
-        i if i < SHELF => seed(out, seen, Seed::ALL[i - SEEDS], x, y, wide),
-        _ => match menu.held().and_then(|i| shelf.get(i)) {
-            Some(own @ Own::Gear(which)) => weapon(out, seen, &arms.bag[*which], Some(*own), x, y, wide),
-            Some(own @ Own::Folded(which)) => cloth(out, seen, &arms.folded[*which], *own, x, y, wide),
-            _ => drop(out.wrapped(x, y, wide, Mat::BarkDark, if tree { "Weapons of another kind than yours come here by themselves." } else { "Nothing here yet. Enemies and chests leave weapons and clothes." })),
-        },
-    }
-}
-
-/// How to put something down.
-fn toss_help(out: &mut Sheet<Act>, x: f32, y: f32, wide: f32) {
-    out.wrapped(x, y, wide, Mat::BarkDark, "Right click or press X to drop it, for you or a friend to pick up.");
-}
-
-/// What a piece gives and takes, and what it would replace.
-fn cloth(out: &mut Sheet<Act>, seen: &Seen, piece: &Piece, own: Own, x: f32, y: f32, wide: f32) {
-    let wear = piece.wear;
-    out.add(x + wide - 24.0, y - 26.0, 20.0, What::Wear(*piece, 44.0));
-    out.text(x, y, 1.0, Mat::Ink, words::wear(wear));
-    let much = words::much(wear, piece.gain);
-    out.text(x, y - 22.0, 2.0, Mat::Ink, much.as_str());
-    let most = wear.range().1;
-    out.text(x, y - 36.0, 1.0, Mat::BarkDark, if piece.gain == most { "The best there is".into() } else { format!("Best: {}", words::much(wear, most)) });
-    let mut y = y - 60.0;
-    let [gives, costs] = words::trade(piece);
-    y = out.wrapped(x, y, wide, Mat::Ink, &gives) - 3.0;
-    if let Some(charm) = piece.charm {
-        y = out.wrapped(x, y, wide, Mat::Ink, &words::charm(charm)) - 3.0;
-    }
-    y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("But {}", words::lower(&costs))) - 5.0;
-    let worn = matches!(own, Own::Worn(_));
-    if let Some(other) = seen.arms.outfit.at(wear.spot()).filter(|_| !worn) {
-        let charm = other.charm.map_or(String::new(), |charm| format!(", {}", words::charm_name(charm)));
-        let name = if other.wear == wear { "Yours".into() } else { format!("You wear: {}", words::wear(other.wear).to_lowercase()) };
-        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("{name}, {}{charm}.", words::much(other.wear, other.gain))) - 3.0;
-    }
-    let does = format!("Click to {} {} {}.", if worn { "take" } else { "put" }, words::it(wear), if worn { "off" } else { "on" });
-    y = out.wrapped(x, y, wide, Mat::BarkDark, if seen.may_take { &does } else { "Not in the middle of a fight." });
-    toss_help(out, x, y, wide);
-}
-
-/// `place` is where it is in the bag, if it is not in hand.
-fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, place: Option<Own>, x: f32, y: f32, wide: f32) {
-    let arms = seen.arms;
-    out.add(x + wide - 24.0, y - 30.0, 20.0, What::Gear(*gear, if gear.kind == Weapon::Staff { 84.0 } else { 56.0 }));
-    out.text(x, y, 1.0, Mat::Ink, words::gear(gear));
-    let power = gear.power.to_string();
-    out.text(x, y - 22.0, 2.0, Mat::Ink, power.as_str());
-    out.text(x + letters::width(&power) as f32 * 2.0 + 6.0, y - 20.0, 1.0, Mat::BarkDark, "power");
-    let gap = gear.power as i32 - arms.gear.power as i32;
-    let than = match gap {
-        _ if place.is_none() => "In your hands".to_string(),
-        0 => "As strong as yours".into(),
-        1.. => format!("{gap} more than yours"),
-        _ => format!("{} less than yours", -gap),
-    };
-    out.text(x, y - 36.0, 1.0, if gap > 0 { Mat::Ink } else { Mat::BarkDark }, than);
-    out.text(x, y - 50.0, 1.0, Mat::BarkDark, format!("{}, holds {}", words::rank(gear.rank), if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) }));
-    let mut y = y - 84.0;
-    if let Some(temper) = gear.temper {
-        y = out.wrapped(x, y, wide, Mat::Ink, &words::temper(temper)) - 3.0;
-    }
-    if let Some(knack) = gear.knack {
-        y = out.wrapped(x, y, wide, Mat::Ink, words::knack(knack)) - 3.0;
-    }
-    let Some(place) = place else { return };
-    // The other side of the choice.
-    if let Some(temper) = arms.gear.temper {
-        y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Yours: {}.", words::temper_short(temper)));
-    }
-    y -= 6.0;
-    let help = if seen.may_take { "Click or press Enter to take it." } else { "Not in the middle of a fight." };
-    y = out.wrapped(x, y, wide, Mat::BarkDark, help);
-    if arms.may_toss(place) {
-        toss_help(out, x, y, wide);
-    }
-}
-
-fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32) {
-    let arms = seen.arms;
-    if !arms.found.has(seed) {
-        out.add(x + wide - 24.0, y - 14.0, 18.0, What::Shade(seed, 40.0));
-        out.text(x, y, 1.0, Mat::Ink, "Unknown seed");
-        out.wrapped(x, y - 48.0, wide, Mat::BarkDark, words::clue(seed));
-        return;
-    }
-    out.add(x + wide - 24.0, y - 14.0, 18.0, What::Seed(seed, 40.0));
-    out.text(x, y, 1.0, Mat::Ink, format!("{} seed", words::seed(seed)));
-    let slot = arms.planted().position(|other| other == seed);
-    let place = match slot {
-        Some(slot) => format!("In your weapon, on {}", seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]))),
-        None => "Not in your weapon".into(),
-    };
-    out.text(x, y - 13.0, 1.0, Mat::BarkDark, place);
-    let mut y = y - 40.0;
-    // Only what is true now: with another weapon in hand, the board says something else.
-    out.text(x, y, 1.0, Mat::BarkDark, format!("Its spell, {}", words::costs(seed)));
-    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::spell(seed, arms.weapon())) - 5.0;
-    out.text(x, y, 1.0, Mat::BarkDark, format!("While in your {}", words::kind(arms.weapon())));
-    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 5.0;
-    if arms.seeds.trees(seed) > 0 {
-        out.text(x, y, 1.0, Mat::BarkDark, format!("Grows in {}", words::trees(arms.seeds.trees(seed))));
-        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 5.0;
-    }
-    match (seen.may_take, slot) {
-        (false, _) => out.wrapped(x, y, wide, Mat::CinnabarDark, "Not in the middle of a fight."),
-        (true, Some(_)) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to take it out."),
-        (true, None) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to put it in."),
-    };
 }
 
 /// The closest button in a direction.
@@ -741,7 +555,9 @@ pub fn next<A>(buttons: &[(Vec2, Vec2, A)], focus: usize, way: Vec2) -> usize {
     let Some((from, ..)) = buttons.get(focus) else { return 0 };
     let cost = |at: Vec2| {
         let gap = at - *from;
-        (gap.dot(way) > 1.0).then(|| gap.dot(way) + gap.perp_dot(way).abs() * 2.0)
+        // Sideways, what stands on the same line matters more than what is near.
+        let aside = if way.x == 0.0 { 2.0 } else { 4.0 };
+        (gap.dot(way) > 1.0).then(|| gap.dot(way) + gap.perp_dot(way).abs() * aside)
     };
     buttons
         .iter()
@@ -781,7 +597,7 @@ fn steer(
     mut moved: MessageReader<CursorMoved>,
     projection: Single<&Projection, With<Camera3d>>,
     mut heroes: Query<(&Player, &mut Intent)>,
-    (mut chart, wheel): (ResMut<Chart>, Res<AccumulatedMouseScroll>),
+    (mut chart, wheel, motion): (ResMut<Chart>, Res<AccumulatedMouseScroll>, Option<Res<AccumulatedMouseMotion>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let menu = &mut *menu;
@@ -860,7 +676,7 @@ fn steer(
             // The mouse only takes over when it moves.
             let over = windows.single().ok().and_then(|(window, _)| {
                 let at = window.cursor_position()? / window.size();
-                Some(pointed(view_of(&projection), WIDE + 20.0, at))
+                Some(pointed(view_of(&projection), wide(menu.page), at))
             });
             let under = over.and_then(|over| menu.buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all()));
             if moved.read().count() > 0
@@ -868,12 +684,23 @@ fn steer(
             {
                 menu.focus = under;
             }
+            // Dragged around the hero of the bag, they turn.
+            if matches!(page, Page::Bag | Page::Tree)
+                && mouse.pressed(MouseButton::Left)
+                && under.is_none()
+                && over.is_some_and(|over| ((over - bag::DRAGS.0).abs() * 2.0).cmplt(bag::DRAGS.1).all())
+                && let Some(motion) = &motion
+            {
+                menu.spin += motion.delta.x * 0.012;
+            }
             let clicked = mouse.just_pressed(MouseButton::Left) && under.is_some();
             if clicked || keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
                 menu.focus = under.filter(|_| clicked).unwrap_or(menu.focus);
                 chosen = menu.buttons.get(menu.focus).map(|(.., act)| *act);
                 if let (true, Some(over), Some((at, ..))) = (clicked, over, menu.buttons.get(menu.focus)) {
-                    step = if over.x < at.x { -1.0 } else { 1.0 };
+                    // The left half of the value lowers it, anywhere else on the row raises it.
+                    let value = at.x + size(page).x / 2.0 - MARGIN - VALUE / 2.0;
+                    step = if (value - VALUE / 2.0..value).contains(&over.x) { -1.0 } else { 1.0 };
                 }
             }
             let throws = mouse.just_pressed(MouseButton::Right) && under == Some(menu.focus) || keys.just_pressed(KeyCode::KeyX);
@@ -949,6 +776,8 @@ fn steer(
         }
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),
+        Some(Act::Filter(filter)) => (menu.filter, menu.row) = (filter, 0),
+        Some(Act::Sort(sort)) => (menu.sort, menu.row) = (sort, 0),
     }
 
     // There is no pause on the title screen: back from the settings is back to it.
@@ -987,7 +816,7 @@ fn draw(
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
     leaf: Single<Entity, With<Leaf>>,
-    mut mark: Single<&mut Transform, (With<Mark>, Without<Hung>)>,
+    mut marks: Query<(&Mark, &mut Transform), Without<Hung>>,
     mut carved: ResMut<Carved>,
     mut meshes: ResMut<Assets<Mesh>>,
     chips: Res<Chips>,
@@ -1001,7 +830,8 @@ fn draw(
         map(&chart, &place.0, &regions, (body, vitals), &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref() };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
+    carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
     let mut jumps = !lively;
 
@@ -1009,24 +839,30 @@ fn draw(
         turn.age += dt / TURNS_IN;
     }
     if let Some(page @ (Page::Bag | Page::Tree)) = menu.page {
-        let shelf = shelf(arms, page == Page::Tree);
-        let rows = arms.room().max(shelf.len()).div_ceil(COLUMNS);
-        if menu.rows != rows {
-            menu.rows = rows;
-            menu.scroll(0);
-        }
+        let tree = page == Page::Tree;
         // Nothing is new that was dropped or taken.
         if menu.fresh.iter().any(|gear| !arms.bag.contains(gear)) || menu.fresh_clothes.iter().any(|piece| !arms.folded.contains(piece)) {
             menu.fresh.retain(|gear| arms.bag.contains(gear));
             menu.fresh_clothes.retain(|piece| arms.folded.contains(piece));
         }
-        if std::mem::take(&mut menu.seeks)
-            && let Some(newest) = shelf.iter().rposition(|own| menu.is_fresh(arms, *own))
-        {
-            menu.row = (newest / COLUMNS).saturating_sub(ROWS - 1);
-            menu.focus = SHELF + newest - menu.row * COLUMNS;
+        let seeks = std::mem::take(&mut menu.seeks);
+        if seeks {
+            menu.came = (menu.fresh.clone(), menu.fresh_clothes.clone());
         }
-        if let Some(own) = menu.held().and_then(|i| shelf.get(i).copied()).filter(|own| menu.is_fresh(arms, *own)) {
+        let shelf = bag::shelf(&menu, arms, tree);
+        let rows = bag::places(&menu, arms, tree, shelf.len()).div_ceil(COLUMNS);
+        if menu.rows != rows {
+            menu.rows = rows;
+            menu.scroll(0);
+        }
+        let fresh = |entry: &bag::Entry| matches!(entry, bag::Entry::Own(own) if menu.is_fresh(arms, *own));
+        if seeks && let Some(first) = shelf.iter().position(fresh) {
+            menu.row = (first / COLUMNS).saturating_sub(ROWS - 1);
+            menu.focus = SHELF + first - menu.row * COLUMNS;
+        }
+        if let Some(bag::Entry::Own(own)) = menu.held().and_then(|i| shelf.get(i).copied())
+            && menu.is_fresh(arms, own)
+        {
             match own {
                 Own::Gear(which) => menu.fresh.retain(|gear| *gear != arms.bag[which]),
                 Own::Folded(which) => menu.fresh_clothes.retain(|piece| *piece != arms.folded[which]),
@@ -1068,7 +904,7 @@ fn draw(
     } else if board.sheet.is_some() && board.fade.shown == 0.0 {
         commands.entity(*leaf).despawn_related::<Children>();
         (board.sheet, board.page, board.turn) = (None, None, None);
-        mark.scale = Vec3::ZERO;
+        marks.iter_mut().for_each(|(_, mut mark)| mark.scale = Vec3::ZERO);
     }
     if board.turn.as_ref().is_some_and(|turn| turn.age >= 1.0) {
         board.turn = None;
@@ -1080,14 +916,25 @@ fn draw(
     if let Some((at, size, _)) = menu.buttons.get(menu.focus).filter(|_| menu.is_open() && !on_edge) {
         let near = if jumps { 1.0 } else { 1.0 - (-34.0 * dt).exp() };
         let shrink = seen_at(7.4);
-        let (at, size) = ((*at * shrink).extend(7.4), ((*size - board.press * 4.0) * shrink).extend(1.0));
-        mark.translation = mark.translation.lerp(at, near);
-        mark.scale = mark.scale.lerp(size, near.max(if menu.pressed { 1.0 } else { 0.0 }));
+        // Inside the line of what it covers.
+        let size = *size - 2.0 - board.press * 4.0;
+        for (mark, mut drawn) in &mut marks {
+            let (at, size) = match mark.0 {
+                false => (*at, size),
+                // A tab is underlined already.
+                true => (*at - Vec2::Y * (size.y / 2.0 - 1.0), Vec2::new((size.x - 8.0).max(0.0), 1.5)),
+            };
+            let z = if mark.0 { 7.7 } else { 7.4 };
+            let (at, size) = ((at * shrink).extend(z), (size * shrink).extend(1.0));
+            drawn.translation = drawn.translation.lerp(at, near);
+            drawn.scale = drawn.scale.lerp(size, near.max(if menu.pressed { 1.0 } else { 0.0 }));
+        }
     }
 
     board.fade.go(menu.is_open(), lively, dt);
     board.fade.paint(&board.ink, &mut huds);
-    **drawn = hung(view_of(&projection), Vec2::ZERO, WIDE + 20.0);
+    board.fade.paint(&board.pane, &mut huds);
+    **drawn = hung(view_of(&projection), Vec2::ZERO, wide(board.page));
     drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
     if let Some(turn) = &board.turn {
         // Mostly drawn narrower: a real turn this close to the eye would leave the screen.
@@ -1109,7 +956,8 @@ fn veil(
     mut inks: ResMut<Assets<StandardMaterial>>,
     mut last: Local<f32>,
 ) {
-    let shade = board.fade.shown * 0.5;
+    // The bag takes the whole view, and the world steps further back.
+    let shade = board.fade.shown * if matches!(board.page, Some(Page::Bag | Page::Tree)) { 0.72 } else { 0.55 };
     let shade = if shade < 0.004 { 0.0 } else { shade };
     if shade == *last {
         return;
@@ -1120,7 +968,7 @@ fn veil(
     // As wide as any window, which may change while the menu is open.
     drawn.scale = if shade > 0.0 { Vec3::new(view.x.max(view.y * 4.0), view.y, 1.0) } else { Vec3::splat(0.0001) };
     if let Some(mut ink) = inks.get_mut(&ink.0) {
-        ink.base_color = biome.color(Mat::Ink).with_alpha(shade).into();
+        ink.base_color = biome.color(Mat::Lacquer).with_alpha(shade).into();
     }
 }
 
@@ -1136,7 +984,8 @@ fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sylva_sim::arms::{BAG, BAGS};
+    use crate::board::assert_spaced;
+    use sylva_sim::{arms::{BAG, BAGS, Weapon}, wear::Wear};
 
     #[test]
     fn everything_fits_on_the_board() {
@@ -1167,17 +1016,24 @@ mod tests {
             names: vec![("Sea of clouds", 3120.0); 3],
             ..default()
         };
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys] {
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
-                let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 8, sure: (focus > 9).then_some(Seed::Frost), ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map) });
+                let filter = [Filter::All, Filter::Weapons, Filter::Clothes, Filter::Seeds][focus % 4];
+                let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
+                // A window of 16:9, and one of 16:10.
+                let width = if focus % 2 == 0 { 640.0 } else { 576.0 };
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), wide: width });
+                assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
                 for (at, what) in &sheet.things {
-                    let (from, to) = match what {
-                        What::Text(text, size, _) => (at.x, at.x + letters::width(text) as f32 * size),
-                        What::Slab(size, _) => (at.x - size.x / 2.0, at.x + size.x / 2.0),
-                        _ => continue,
-                    };
-                    assert!(from >= -WIDE / 2.0 + 10.0 && to <= WIDE / 2.0 - 10.0 && at.y.abs() < tall(page) / 2.0 - 8.0, "{page:?}: {what:?} at {at}");
+                    // The words about a thing end above the numbers of the hero.
+                    if let What::Text(text, ..) = what
+                        && matches!(page, Page::Bag | Page::Tree)
+                        && at.x > 96.0
+                        && at.y > -150.0
+                    {
+                        let table = ["Now", "With it", "Light hit", "Heavy hit", "Health", "Stamina", "Stamina a second", "Roll cost", "Damage taken"];
+                        assert!(at.y > bag::TABLE || table.contains(&text.as_str()) || text.chars().all(|c| !c.is_alphabetic()), "{focus}: {text} at {at}");
+                    }
                 }
             }
         }
@@ -1211,7 +1067,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), wide: 640.0 });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -1219,10 +1075,20 @@ mod tests {
             let wishes = world.get::<Intent>(hero).unwrap();
             (state.0, state.1, state.2, wishes.hold, wishes.toss, settings.key(Do::Reach))
         };
-        assert_eq!((press(KeyCode::KeyI).0, press(KeyCode::ArrowDown).1), (Some(Page::Bag), SEEDS));
-        // Under the seeds is the first of the bag.
+        // Under the weapon is the cloak, and left of it the bag.
+        assert_eq!((press(KeyCode::KeyI).0, press(KeyCode::ArrowDown).1), (Some(Page::Bag), WORN + 1));
         let first = SHELF;
-        assert_eq!(press(KeyCode::ArrowDown).1, first);
+        let at = press(KeyCode::ArrowLeft).1;
+        assert!((first..first + COLUMNS * ROWS).contains(&at), "{at}");
+        // To its first place, column then row.
+        let (column, row) = ((at - first) % COLUMNS, (at - first) / COLUMNS);
+        for _ in 0..column {
+            press(KeyCode::ArrowLeft);
+        }
+        for _ in 0..row {
+            press(KeyCode::ArrowUp);
+        }
+        assert_eq!(press(KeyCode::Tab).1, first);
         assert_eq!(press(KeyCode::ArrowRight).1, first + 1);
         press(KeyCode::ArrowLeft);
         assert_eq!(press(KeyCode::KeyX).4, Some(Own::Gear(0)));
@@ -1238,6 +1104,7 @@ mod tests {
         for _ in 0..12 {
             press(KeyCode::ArrowDown);
         }
+        press(KeyCode::ArrowRight);
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Keys));
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Settings));
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));

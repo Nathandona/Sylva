@@ -48,8 +48,9 @@ sounds! {
     Sweep: 1, Hold: 1, Delayed: 1, Combo: 1, ComboNext: 1, Ring: 1,
     // A guardian that changes, the walls it raises, and the clouds that close in.
     Turned: 1, RootsRise: 1, TideComes: 1,
-    // The great shears of the Gardener, closing.
-    Shears: 1,
+    // The great shears of the Gardener, closing; its raked gravel thrown up, its mask cracking,
+    // and the old wood of it giving as it moves.
+    Shears: 1, Scree: 2, Crack: 1, Groan: 2,
     // What is at stake: the flask, rest, help, and the light where one fell.
     Gulp: 3, Healed: 1, Empty: 1, Spill: 1, Rested: 1, Revived: 1, Taken: 1,
     // The hands of fighters.
@@ -60,6 +61,8 @@ sounds! {
     Shatter: 1, Ignite: 1, Firestorm: 1, Slam: 1, Boom: 2,
     // Moving about.
     Grass: 4, Gravel: 4, Sand: 4, Splash: 3, Jump: 1, Land: 2, Roll: 2,
+    // Crossing the world: the leaf that opens, rising air, a hand on rock.
+    Unfurl: 1, Updraft: 1, Grip: 3,
     // Finds and places.
     Chest: 1, Lantern: 1, Pick: 1, Planted: 1, Reached: 1, Solved: 1, Fell: 1, Travel: 1,
     // Boards.
@@ -84,9 +87,11 @@ pub enum Bed {
     Roots,
     /// The clouds, while they hurt.
     Storm,
+    /// The air past one who glides, louder the faster.
+    Glide,
 }
 
-pub const BEDS: [Bed; 9] = [Bed::Wind, Bed::Heights, Bed::Leaves, Bed::Water, Bed::Rain, Bed::Crickets, Bed::Light, Bed::Roots, Bed::Storm];
+pub const BEDS: [Bed; 10] = [Bed::Wind, Bed::Heights, Bed::Leaves, Bed::Water, Bed::Rain, Bed::Crickets, Bed::Light, Bed::Roots, Bed::Storm, Bed::Glide];
 
 /// Note, as a MIDI number, of each plucked and blown buffer.
 pub const QIN: [(Snd, f32); 3] = [(Snd::Qin0, 38.0), (Snd::Qin1, 50.0), (Snd::Qin2, 62.0)];
@@ -582,6 +587,28 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             w.hiss(Pass::Low, 500.0, 300.0, 0.8, env(0.18, 0.05, 0.06), 0.8);
             w
         }
+        // Two broad leaves that snap taut.
+        Snd::Unfurl => {
+            let mut w = wave(0.5);
+            w.hiss(Pass::Band, 600.0, 2200.0, 0.7, env(0.0, 0.07, 0.07), 0.9);
+            w.hiss(Pass::Low, 900.0, 250.0, 0.8, env(0.13, 0.006, 0.05), 0.9);
+            w.crackle(90.0, 1500.0, 3800.0, env(0.05, 0.05, 0.08), 0.3);
+            w
+        }
+        // A long swell that climbs.
+        Snd::Updraft => {
+            let mut w = wave(1.5);
+            w.hiss(Pass::Band, 300.0, 1500.0, 0.3, env(0.0, 0.5, 0.3), 1.0);
+            w.modes(hertz(81.0), &CHIME, env(0.25, 0.1, 0.3));
+            w
+        }
+        // Grit under fingers.
+        Snd::Grip => {
+            let mut w = wave(0.22);
+            w.tone(vary(170.0), 90.0, 0.02, env(0.0, 0.003, 0.025), 0.6);
+            w.crackle(260.0, 700.0, 2600.0, env(0.0, 0.004, 0.04), 0.8);
+            w
+        }
         Snd::Chest => {
             let mut w = wave(1.6);
             w.modes(180.0, &WOOD, env(0.0, 0.003, 0.06));
@@ -811,12 +838,48 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             }
             w
         }
-        // Two long blades that slide along each other, and meet.
+        // Two long blades that slide along each other, and meet: bronze as long as three men.
         Snd::Shears => {
-            let mut w = wave(0.55);
-            w.hiss(Pass::Band, 2400.0, 5200.0, 0.4, env(0.0, 0.04, 0.05), 0.8);
-            w.modes(vary(720.0), &BELL, env(0.09, 0.001, 0.07));
-            w.hiss(Pass::Band, 3600.0, 2600.0, 0.3, env(0.09, 0.001, 0.012), 1.2);
+            let mut w = wave(0.9);
+            w.hiss(Pass::Band, 1500.0, 4600.0, 0.35, env(0.0, 0.08, 0.06), 0.9);
+            w.modes(vary(430.0), &BELL, env(0.14, 0.001, 0.16));
+            w.modes(vary(1130.0), &STRUCK_STONE, env(0.14, 0.001, 0.05));
+            w.hiss(Pass::Band, 3600.0, 2200.0, 0.3, env(0.14, 0.001, 0.016), 1.2);
+            w.tone(120.0, 62.0, 0.05, env(0.14, 0.004, 0.09), 0.6);
+            w
+        }
+        // Stones thrown up and raining back.
+        Snd::Scree => {
+            let mut w = wave(0.9);
+            w.hiss(Pass::Low, 1400.0, 300.0, 0.7, env(0.0, 0.004, 0.09), 0.9);
+            w.crackle(160.0, 900.0, 4200.0, env(0.02, 0.03, 0.22), 0.7);
+            w.tone(90.0, 44.0, 0.04, env(0.0, 0.003, 0.08), 0.6);
+            w
+        }
+        // Porcelain giving way.
+        Snd::Crack => {
+            let mut w = wave(1.4);
+            w.hiss(Pass::High, 3000.0, 5000.0, 0.5, env(0.0, 0.001, 0.02), 1.3);
+            w.modes(vary(1650.0), &CHIME, env(0.0, 0.001, 0.12));
+            w.modes(vary(2350.0), &STRUCK_STONE, env(0.06, 0.001, 0.05));
+            w.crackle(60.0, 2000.0, 7000.0, env(0.05, 0.02, 0.2), 0.5);
+            w.tone(110.0, 48.0, 0.08, env(0.0, 0.004, 0.18), 0.8);
+            w
+        }
+        // Old wood bending under its own weight.
+        Snd::Groan => {
+            let mut w = wave(1.1);
+            let mut filter = Svf::default();
+            let mut turns: f32 = 0.0;
+            for i in 0..w.samples.len() {
+                let t = i as f32 / RATE;
+                // A stick and slip that slows and quickens.
+                turns += (38.0 + 26.0 * (t * 4.3).sin() + vary(2.0)) / RATE;
+                let kick = if turns.fract() < 0.06 { 1.0 } else { 0.0 };
+                let shape = (t / 0.25).min(1.0) * (1.0 - ((t - 0.75) / 0.35).clamp(0.0, 1.0));
+                w.samples[i] = filter.step(kick + w.noise() * 0.04, 340.0 + 120.0 * (t * 3.0).sin(), 0.07).1 * shape;
+            }
+            w.tone(64.0, 52.0, 0.6, env(0.0, 0.2, 0.3), 0.35);
             w
         }
         // Voxels swallow the view: many small blocks of wood knocking together, and a rush of air.
@@ -1080,6 +1143,17 @@ pub fn bed(bed: Bed) -> Vec<f32> {
             w.hiss(Pass::Band, 2600.0, 2600.0, 0.9, env(0.0, 0.05, 1e4), 0.3);
             w.hiss(Pass::Low, 700.0, 700.0, 0.9, env(0.0, 0.05, 1e4), 0.25);
             w.crackle(190.0, 1200.0, 4500.0, env(0.0, 0.05, 1e4), 0.55);
+        }
+        // A steady rush with a flutter in it, as of leaves held against the wind.
+        Bed::Glide => {
+            let (mut low, mut high) = (Svf::default(), Svf::default());
+            for i in 0..n {
+                let turn = TAU * i as f32 / (BED * RATE);
+                let gust = 0.8 + 0.2 * (turn * 3.0 + 1.0).sin() * (turn * 11.0).cos();
+                let flutter = 0.75 + 0.25 * (turn * 77.0).sin();
+                let noise = w.noise();
+                w.samples[i] = low.step(noise, 480.0 + 260.0 * gust, 0.6).1 * gust + high.step(noise, 2100.0, 0.5).1 * 0.22 * flutter;
+            }
         }
         // High soft notes that come and go, each with a near twin so that it shimmers.
         Bed::Light => {

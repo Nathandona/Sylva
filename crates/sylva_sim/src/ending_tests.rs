@@ -1,16 +1,16 @@
 use super::*;
 use crate::{
     Intent, SimPlugin,
-    arms::{Arms, Attack, Weapon},
+    arms::{Arms, Weapon},
     fight::{Fighter, Vitals},
-    gardener::{Gardener, Hex, HexKind, PAUSE, WAKES, phases},
+    gardener::{APART, Gardener, HEALTH, Hex, HexKind, INTRO, KNEELS, PAUSE, PER_HERO, Stroke, WAKES, Weak, Work, phases},
 };
 use bevy_app::App;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use std::time::Duration;
 use sylva_worldgen::{
     HOME, World,
-    first_tree::{ARENA_AT, CHAMBER, WAY_IN},
+    first_tree::{ARENA_AT, BED, CHAMBER, DOOR_AT, GARDEN, STAIR, WAY_IN},
 };
 
 const SPOTS: [(i32, i32); 5] = [(1, 0), (0, 1), (-1, 0), (1, 1), (0, -1)];
@@ -105,9 +105,11 @@ fn fight() -> (App, Entity, Entity) {
 }
 
 #[test]
-fn it_wakes_in_the_arena_and_changes_at_each_third() {
+fn it_wakes_in_the_garden_and_changes_at_each_third() {
     let (mut app, _, boss) = fight();
     let own = |app: &App| app.world().get::<Gardener>(boss).unwrap().phase;
+    assert!(vitals(&app, boss).arriving > 0.0, "nothing hurts it while it wakes");
+    wait(&mut app, INTRO);
     for phase in 0..2 {
         assert_eq!(own(&app), phase);
         let floor = vitals(&app, boss).floor;
@@ -119,25 +121,42 @@ fn it_wakes_in_the_arena_and_changes_at_each_third() {
         wait(&mut app, PAUSE);
     }
     assert_eq!(vitals(&app, boss).floor, 0.0);
+    // Rooted in the middle for the last phase.
+    let middle = last(&app).at(ARENA_AT, 0.0);
+    assert!(app.world().get::<Body>(boss).unwrap().at.xz().distance(middle) < 0.5);
 }
 
-/// How much health a hero loses to one blow of the shears, standing so, `ahead` and `aside` of it.
-fn blow(attack: Attack, ahead: f32, aside: f32, does: impl Fn(&mut Intent, f32)) -> f32 {
+/// The garden with the Gardener struck dumb in its middle, and the hero `far` metres from it.
+fn silent(far: f32) -> (App, Entity, Entity, Vec2) {
     let (mut app, hero, boss) = fight();
     app.world_mut().entity_mut(boss).remove::<Gardener>();
     let middle = last(&app).at(ARENA_AT, 0.0);
     put(&mut app, boss, middle);
-    let way = Vec2::Y;
-    app.world_mut().get_mut::<Body>(boss).unwrap().yaw = (-way.x).atan2(-way.y);
-    put(&mut app, hero, middle + way * ahead + way.perp() * aside);
+    put(&mut app, hero, middle + Vec2::X * far);
+    {
+        let mut own = app.world_mut().get_mut::<Vitals>(hero).unwrap();
+        (own.health_most, own.health) = (160.0, 160.0);
+    }
     wait(&mut app, 0.3);
+    (app, hero, boss, middle)
+}
+
+/// Plays one stroke of the Gardener, aimed at a hero `far` metres away who does `does`, and says
+/// how much health they lose.
+fn stroke(work: Work, far: f32, does: impl Fn(&mut Intent, f32)) -> f32 {
+    let (mut app, hero, boss, middle) = silent(far);
+    let land = app.world().resource::<Place>().0.terrain;
+    let from = ground_at(&land, middle);
+    let prey = app.world().get::<Body>(hero).unwrap().at;
+    let at = match work {
+        Work::Shear | Work::Flare | Work::Stamp | Work::Lamp => from,
+        Work::Topiary => ground_at(&land, middle + Vec2::X * 3.5),
+        _ => prey,
+    };
+    app.world_mut().spawn(Stroke::new(work, boss, from, at, Vec2::X));
     let before = vitals(&app, hero).health;
     let mut since = 0.0;
     for _ in 0..240 {
-        let mut intent = app.world_mut().get_mut::<Intent>(boss).unwrap();
-        if since == 0.0 {
-            (intent.attack, intent.art) = (true, Some(attack));
-        }
         does(&mut app.world_mut().get_mut::<Intent>(hero).unwrap(), since);
         app.update();
         since += 1.0 / 60.0;
@@ -145,21 +164,214 @@ fn blow(attack: Attack, ahead: f32, aside: f32, does: impl Fn(&mut Intent, f32))
     before - vitals(&app, hero).health
 }
 
+/// Jumps at this moment, and holds the key.
+fn jumps(at: f32) -> impl Fn(&mut Intent, f32) {
+    move |i, since| (i.jump, i.jump_held) = ((since - at).abs() < 0.009, since > at - 0.01 && since < at + 0.5)
+}
+
+/// Runs this way between these two moments.
+fn runs(way: Vec2, from: f32, to: f32) -> impl Fn(&mut Intent, f32) {
+    move |i, since| (i.walk, i.run) = (if since >= from && since < to { way } else { Vec2::ZERO }, true)
+}
+
 #[test]
-fn every_blow_of_the_shears_can_be_avoided() {
-    for attack in [Attack::Snip, Attack::Sweep, Attack::Cleave] {
-        let windup = attack.blow().windup;
-        assert!(windup > 0.45, "{attack:?} is told early enough");
-        assert!(blow(attack, 2.0, 0.0, |_, _| {}) > 0.0, "{attack:?} reaches who stands there");
-        // Away from where it falls.
-        assert_eq!(blow(attack, 13.0, 0.0, |_, _| {}), 0.0, "{attack:?} has an end");
-        // Or out of it by a roll or a jump at the last moment.
-        let escapes = [0.2, 0.1, 0.0, -0.1].into_iter().any(|early| {
-            let at = |since: f32| (since - (windup - early)).abs() < 0.009;
-            blow(attack, 2.0, 0.0, |i, since| (i.walk, i.roll) = (if since > windup - early - 0.01 { Vec2::X } else { Vec2::ZERO }, i.roll || at(since))) == 0.0 || blow(attack, 2.0, 0.0, |i, since| (i.jump, i.jump_held) = (at(since), since > windup - early)) == 0.0
-        });
-        assert!(escapes, "{attack:?} cannot be dodged");
+fn every_stroke_catches_who_stands_and_has_its_answer() {
+    let still = |_: &mut Intent, _: f32| {};
+    let answers: [(Work, f32, Box<dyn Fn(&mut Intent, f32)>); 9] = [
+        // Jump over what is low.
+        (Work::Shear, 6.0, Box::new(jumps(1.0))),
+        (Work::Stamp, 6.0, Box::new(jumps(1.06))),
+        // Out from between the blades before they shut.
+        (Work::Snap, 8.0, Box::new(runs(Vec2::Y, 0.3, 1.5))),
+        // Wait, then roll.
+        (Work::Stab, 8.0, Box::new(|i: &mut Intent, since: f32| (i.walk, i.roll) = (if since > 1.3 { Vec2::Y } else { Vec2::ZERO }, i.roll || (since - 1.3).abs() < 0.009))),
+        // Away from its feet.
+        (Work::Flare, 3.0, Box::new(runs(Vec2::X, 0.25, 2.0))),
+        // Into a gap between two furrows.
+        (Work::Rake, 8.0, Box::new(runs(Vec2::Y, 0.3, 0.6))),
+        (Work::Grab, 13.0, Box::new(runs(Vec2::Y, 0.3, 1.2))),
+        (Work::Topiary, 10.0, Box::new(runs(Vec2::Y, 0.3, 1.2))),
+        // Into the dark under the lamp.
+        (Work::Lamp, 9.0, Box::new(runs(Vec2::NEG_X, 0.3, 0.85))),
+    ];
+    for (work, far, answer) in answers {
+        let (warns, ..) = work.times();
+        assert!(warns >= 0.9, "{work:?} is told early enough");
+        assert!(work.damage() <= 0.45 * 160.0, "{work:?}");
+        assert_eq!(stroke(work, far, still), work.damage(), "{work:?} reaches who stands there");
+        assert_eq!(stroke(work, far, answer), 0.0, "{work:?} has its answer");
     }
+    // A stab follows whoever moves too soon.
+    let early = |i: &mut Intent, since: f32| (i.walk, i.roll) = (if (0.2..0.3).contains(&since) { Vec2::Y } else { Vec2::ZERO }, i.roll || (since - 0.2).abs() < 0.009);
+    assert!(stroke(Work::Stab, 8.0, early) > 0.0, "it has to be waited for");
+    // Out of reach of the ring of the lamp on the far side too.
+    assert_eq!(stroke(Work::Lamp, 16.0, still), 0.0);
+}
+
+#[test]
+fn a_bowled_pad_can_be_sent_back_into_it() {
+    let (mut app, hero, boss) = fight();
+    wait(&mut app, INTRO);
+    let middle = last(&app).at(ARENA_AT, 0.0);
+    app.world_mut().entity_mut(boss).get_mut::<Gardener>().unwrap().rest = 100.0;
+    app.world_mut().entity_mut(boss).get_mut::<Gardener>().unwrap().spell = 100.0;
+    put(&mut app, boss, middle);
+    put(&mut app, hero, middle + Vec2::X * 10.0);
+    let land = app.world().resource::<Place>().0.terrain;
+    let from = ground_at(&land, middle);
+    app.world_mut().spawn(Stroke::new(Work::Topiary, boss, from, ground_at(&land, middle + Vec2::X * 3.5), Vec2::X));
+    let before = (vitals(&app, hero).health, vitals(&app, boss).health);
+    for tick in 0..240 {
+        let ball = app.world_mut().query::<&Stroke>().iter(app.world()).next().map(|stroke| stroke.ball());
+        let at = app.world().get::<Body>(hero).unwrap().at.xz();
+        let mut intent = app.world_mut().get_mut::<Intent>(hero).unwrap();
+        intent.face = Some(Vec2::NEG_X);
+        intent.attack |= tick > 30 && ball.is_some_and(|ball| (3.0..3.9).contains(&ball.distance(at)));
+        app.update();
+    }
+    assert_eq!(vitals(&app, hero).health, before.0, "it never arrived");
+    assert!(before.1 - vitals(&app, boss).health >= crate::gardener::BOWLED - 1.0, "it came home");
+    assert!(app.world().get::<Fighter>(boss).unwrap().flinch > 0.0);
+}
+
+fn weak(app: &mut App) -> Vec<(Entity, bool)> {
+    app.world_mut().query::<(Entity, &Weak)>().iter(app.world()).map(|(who, weak)| (who, weak.mask)).collect()
+}
+
+#[test]
+fn a_stuck_arm_and_a_fallen_mask_can_be_struck() {
+    let (mut app, hero, boss) = fight();
+    wait(&mut app, INTRO);
+    {
+        let mut own = app.world_mut().get_mut::<Gardener>(boss).unwrap();
+        (own.rest, own.spell) = (100.0, 100.0);
+    }
+    let middle = last(&app).at(ARENA_AT, 0.0);
+    let land = app.world().resource::<Place>().0.terrain;
+    put(&mut app, hero, middle + Vec2::X * 14.0);
+    app.world_mut().spawn(Stroke::new(Work::Stab, boss, ground_at(&land, middle), ground_at(&land, middle + Vec2::Y * 9.0), Vec2::Y));
+    wait(&mut app, 1.9);
+    let arm = weak(&mut app);
+    assert!(arm.len() == 1 && !arm[0].1, "{arm:?}");
+    let before = vitals(&app, boss).health;
+    app.world_mut().get_mut::<Vitals>(arm[0].0).unwrap().health -= 100.0;
+    wait(&mut app, 0.05);
+    assert!(before - vitals(&app, boss).health >= 149.0, "a blow on the arm counts for more");
+    wait(&mut app, 3.0);
+    assert!(weak(&mut app).is_empty(), "it pulls it out again");
+
+    app.world_mut().get_mut::<Fighter>(boss).unwrap().balance.add(100.0);
+    wait(&mut app, 0.2);
+    let mask = weak(&mut app);
+    assert!(mask.len() == 1 && mask[0].1, "{mask:?}");
+    let down = app.world().get::<Fighter>(boss).unwrap().balance.down;
+    assert!(down > KNEELS - 0.4, "{down}");
+    let before = vitals(&app, boss).health;
+    app.world_mut().get_mut::<Vitals>(mask[0].0).unwrap().health -= 50.0;
+    wait(&mut app, 0.05);
+    assert!(before - vitals(&app, boss).health > 100.0);
+    wait(&mut app, KNEELS);
+    assert!(weak(&mut app).is_empty());
+}
+
+/// Lets it work on a hero who does nothing and cannot die, and gives each stroke it tells with the
+/// seconds from the start until it could first hurt, and the longest it can.
+fn watch(app: &mut App, hero: Entity, start: f32, seconds: f32, told: &mut Vec<(Work, f32, f32)>) {
+    let mut known = std::collections::HashSet::new();
+    known.extend(app.world_mut().query_filtered::<Entity, With<Stroke>>().iter(app.world()));
+    for tick in 0..(seconds * 60.0) as usize {
+        let mut own = app.world_mut().get_mut::<Vitals>(hero).unwrap();
+        own.health = own.health_most;
+        app.update();
+        let now = start + tick as f32 / 60.0;
+        for (entity, stroke) in app.world_mut().query::<(Entity, &Stroke)>().iter(app.world()) {
+            if !known.insert(entity) {
+                continue;
+            }
+            let (warns, lasts, _) = stroke.work.times();
+            told.push((stroke.work, now + warns - stroke.age, now + warns + lasts - stroke.age));
+        }
+    }
+}
+
+#[test]
+fn its_work_never_lands_twice_at_once_and_each_stroke_comes() {
+    let (mut app, hero, boss) = fight();
+    wait(&mut app, INTRO);
+    let mut seen = Vec::new();
+    for phase in 0..3 {
+        let mut told = Vec::new();
+        watch(&mut app, hero, 0.0, 60.0, &mut told);
+        let middle = last(&app).at(ARENA_AT, 0.0);
+        put(&mut app, hero, middle + Vec2::X * 15.0);
+        watch(&mut app, hero, 60.0, 30.0, &mut told);
+        assert!(told.len() > 15, "phase {phase}: only {} strokes", told.len());
+        told.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // A bowled pad is out of the way of what follows: it rolls on for a long while.
+        for pair in told.windows(2).filter(|pair| pair[0].0 != Work::Topiary) {
+            assert!(pair[1].1 - pair[0].1 >= APART - 0.05, "phase {phase}: {pair:?}");
+        }
+        seen.extend(told.iter().map(|(work, ..)| *work));
+        let floor = vitals(&app, boss).floor;
+        app.world_mut().get_mut::<Vitals>(boss).unwrap().health = floor;
+        app.world_mut().get_mut::<Fighter>(boss).unwrap().balance = Default::default();
+        wait(&mut app, PAUSE + 0.2);
+    }
+    for work in Work::ALL {
+        assert!(seen.contains(&work), "{work:?} never came");
+    }
+}
+
+#[test]
+fn two_heroes_are_fought_in_turn() {
+    let (mut app, one) = scene(ARENA_AT + 12.0);
+    let at = ground_at(&app.world().resource::<Place>().0.terrain, last(&app).at(ARENA_AT + 8.0, 6.0));
+    let two = app.world_mut().spawn((Player(1), Arms::new(Weapon::Daggers), Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
+    plant(&mut app, &OPENING);
+    wait(&mut app, 0.2);
+    let boss = keeper(&mut app).expect("it wakes");
+    assert_eq!(vitals(&app, boss).health_most, HEALTH + PER_HERO);
+    wait(&mut app, INTRO);
+    let mut hurt = [false; 2];
+    for _ in 0..1800 {
+        for (i, hero) in [one, two].into_iter().enumerate() {
+            let mut own = app.world_mut().get_mut::<Vitals>(hero).unwrap();
+            hurt[i] |= own.health < own.health_most;
+            own.health = own.health_most;
+        }
+        app.update();
+    }
+    assert_eq!(hurt, [true, true]);
+}
+
+#[test]
+fn the_roots_close_behind_but_never_keep_anyone_out() {
+    let (mut app, hero, boss) = fight();
+    wait(&mut app, 0.2);
+    let way_out = last(&app).axis;
+    let out = |app: &App, who: Entity| last(app).measure(app.world().get::<Body>(who).unwrap().at.xz()).0;
+    let walk = |app: &mut App, who: Entity, way: Vec2, seconds: f32| {
+        for _ in 0..(seconds * 60.0) as usize {
+            (app.world_mut().get_mut::<Intent>(who).unwrap().walk, app.world_mut().get_mut::<Vitals>(who).unwrap().health) = (way, 100.0);
+            app.update();
+        }
+    };
+    let to = last(&app).at(ARENA_AT + 10.0, 0.0);
+    put(&mut app, hero, to);
+    walk(&mut app, hero, way_out, 5.0);
+    assert!(out(&app, hero) <= DOOR_AT, "{} out of the garden", out(&app, hero));
+    // A friend who comes back walks in from the top of the stair.
+    let at = ground_at(&app.world().resource::<Place>().0.terrain, last(&app).at(STAIR.1 + 2.0, 1.0));
+    let friend = app.world_mut().spawn((Player(1), Arms::new(Weapon::Staff), Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
+    walk(&mut app, friend, -way_out, 5.0);
+    assert!(out(&app, friend) < ARENA_AT + GARDEN, "{} stayed out", out(&app, friend));
+    // Once it is beaten, the way is open again.
+    {
+        let mut own = app.world_mut().get_mut::<Vitals>(boss).unwrap();
+        (own.floor, own.health, own.arriving) = (0.0, 0.0, 0.0);
+    }
+    walk(&mut app, hero, way_out, 6.0);
+    assert!(out(&app, hero) > DOOR_AT + 1.0, "{} kept in", out(&app, hero));
 }
 
 /// What a spell of this kind takes from a hero who walks `way` from the moment it is told.
@@ -193,7 +405,7 @@ fn its_own_fire_catches_it() {
     let (mut app, hero, boss) = fight();
     let middle = last(&app).at(ARENA_AT, 0.0);
     put(&mut app, hero, middle + Vec2::X * 12.0);
-    wait(&mut app, 2.0);
+    wait(&mut app, INTRO);
     let place = app.world().get::<Body>(boss).unwrap().at;
     let before = vitals(&app, boss).health;
     app.world_mut().spawn(Hex::new(HexKind::Fire, boss, place, Vec2::X));
@@ -217,7 +429,7 @@ fn the_last_seed_waits_for_its_keeper_and_gives_the_world_a_law() {
     assert!(app.world().resource::<Regions>().awaits(app.world().get::<Arms>(hero).unwrap(), &site).is_some());
     assert!(!app.world().resource::<Tally>().ended);
     app.world_mut().get_mut::<Arms>(hero).unwrap().found.toggle(Seed::Frost);
-    let to = last(&app).at(16.0, 0.0);
+    let to = last(&app).at(BED + 1.0, 0.0);
     put(&mut app, hero, to);
     app.world_mut().get_mut::<Intent>(hero).unwrap().grow = Some(Seed::Frost);
     wait(&mut app, 0.3);

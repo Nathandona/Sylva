@@ -310,49 +310,6 @@ pub fn peak(seed: u32, fine: i32) -> Assembly {
     peak
 }
 
-/// A piece of land that floats: grass and a pine on top, rock that ends in a point below, and on some
-/// a stream that falls into the clouds.
-pub fn isle(seed: u32) -> Assembly {
-    let mut rng = Rng::new(seed + 4000);
-    let salt = seed as i32 * 17;
-    let (half, deep) = (rng.range(8.0, 11.0), rng.range(13.0, 18.0));
-    let voxel = 0.7;
-    let size = IVec3::new((half * 2.0) as i32 + 4, deep as i32 + 3, (half * 2.0) as i32 + 4);
-    let centre = size.x as f32 / 2.0;
-    let model = VoxelModel::from_fn(size, |p| {
-        let (x, z) = (p.x as f32 + 0.5 - centre, p.z as f32 + 0.5 - centre);
-        let t = p.y as f32 / deep;
-        // Rock hangs in tall blocks, so it narrows by steps.
-        let block = hash(p.x / 2, salt, p.z / 2);
-        let wide = half * (0.12 + 0.88 * t.clamp(0.0, 1.0).powf(0.7)) * (0.86 + 0.14 * (z.atan2(x) * 3.0 + seed as f32).sin()) - block * 1.6;
-        if x.hypot(z) > wide || p.y as f32 > deep + (hash(p.x / 4, salt, p.z / 4) * 1.6).floor() {
-            return None;
-        }
-        Some(match p.y as f32 {
-            y if y >= deep - 0.5 => Mat::Moss,
-            y if y > deep - 2.5 && hash(p.x, p.y, p.z + salt) > 0.35 => Mat::MossDark,
-            _ if hash(p.x / 2, p.y / 4, p.z / 2 + salt) > 0.6 => Mat::RockDark,
-            _ => Mat::Rock,
-        })
-    });
-    let mut isle = Assembly::default();
-    isle.push(Part::new(model, vec3(centre, deep, centre), Vec3::ZERO, Quat::IDENTITY, voxel));
-    for i in 0..2 {
-        let at = Quat::from_rotation_y(rng.angle()) * vec3(half * voxel * 0.35 * i as f32, 0.6, 0.0);
-        let grown = Affine3A::from_scale_rotation_translation(Vec3::splat(1.5 - i as f32 * 0.6), Quat::from_rotation_y(rng.angle()), at);
-        crate::flora::pine(seed + i * 3, crate::flora::FAR).transformed(grown).for_each(|part| isle.push(part));
-    }
-    if seed % 2 == 1 {
-        let fall = VoxelModel::from_fn(IVec3::new(4, 90, 2), |p| {
-            // Wears out as it falls.
-            (p.y as f32 > 88.0 * hash(p.x, salt, p.z) - 30.0).then_some(if hash(p.x, p.y / 6, salt) > 0.7 { Mat::Ice } else { Mat::Water })
-        });
-        let edge = half * voxel * 0.74;
-        isle.push(Part::new(fall, vec3(2.0, 89.0, 1.0), vec3(0.0, 0.4, edge), Quat::IDENTITY, 0.45));
-    }
-    isle
-}
-
 /// What is left of a giant: a stump with its rings, or a piece of the trunk that lies beside it.
 pub fn stump(variant: u32) -> Assembly {
     let salt = variant as i32 * 31 + 7;

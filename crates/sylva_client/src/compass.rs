@@ -10,7 +10,6 @@ use crate::{
     look::HudMaterial,
     menu::Menu,
     meshing::mesh_of,
-    notice::Notices,
     seeds::seed_shape,
     settings::Settings,
     words,
@@ -19,7 +18,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use sylva_sim::{
     ending::progress,Body, Place, Player, arms::Seed, region::Regions};
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel};
 
 pub struct CompassPlugin;
 
@@ -82,24 +81,16 @@ struct Tag {
 #[derive(Component)]
 struct Words;
 
-/// A split branch, pale inside.
+/// A thin strip of the lacquer of the boards, with their line around it and gold at its corners.
 fn strip() -> Assembly {
     let wide = WIDE as i32;
     let model = VoxelModel::from_fn(IVec3::new(wide, TALL, 3), |p| {
-        let end = p.x.min(wide - 1 - p.x);
-        let half = (TALL as f32 / 2.0 * (end as f32 / 16.0).min(1.0).sqrt()).ceil();
-        let off = (p.y as f32 - (TALL - 1) as f32 / 2.0).abs();
-        if off > half {
-            return None;
+        let (x, y) = (p.x.min(wide - 1 - p.x), p.y.min(TALL - 1 - p.y));
+        match () {
+            _ if x + y < 3 => None,
+            _ if x == 0 || y == 0 || x + y == 3 => (p.z < 2).then_some(if x + y < 10 { Mat::Gold } else { Mat::Malachite }),
+            _ => (p.z == 0).then_some(Mat::Lacquer),
         }
-        if off > half - 2.0 + (hash(p.x / 6, p.y, 3) > 0.7) as i32 as f32 * 0.6 || end < 4 {
-            return Some(match hash(p.x / 5, p.y / 2, 6) {
-                v if v > 0.86 => Mat::MossDark,
-                v if v > 0.5 => Mat::Bark,
-                _ => Mat::BarkDark,
-            });
-        }
-        (p.z == 0).then_some(Mat::Path)
     });
     let mut out = Assembly::default();
     out.push(Part::new(model, Vec3::new(WIDE / 2.0, TALL as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, 1.0));
@@ -111,25 +102,25 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
     let drawn = |mesh: Mesh3d| (mesh, MeshMaterial3d(ink.clone()), NotShadowCaster);
     let gone = Transform::from_scale(Vec3::ZERO);
     let strip = Mesh3d(meshes.add(mesh_of(&strip())));
-    let names = ["N", "E", "S", "W"].map(|name| Mesh3d(meshes.add(mesh_of(&letters::line(name, Mat::Ink)))));
+    let names = ["N", "E", "S", "W"].map(|name| Mesh3d(meshes.add(mesh_of(&letters::line(name, Mat::Silk)))));
     commands.spawn((Compass { ink: ink.clone(), ..default() }, gone, Visibility::default(), ChildOf(*camera))).with_children(|compass| {
         compass.spawn((drawn(strip), Transform::default()));
         for (i, name) in names.into_iter().enumerate() {
             compass.spawn((Notch(i as f32 * FRAC_PI_2), drawn(name), gone));
         }
         for i in (0..24).filter(|i| i % 6 != 0) {
-            compass.spawn((Notch(i as f32 * TAU / 24.0), drawn(chips.of(if i % 3 == 0 { Mat::BarkDark } else { Mat::Earth })), gone));
+            compass.spawn((Notch(i as f32 * TAU / 24.0), drawn(chips.of(if i % 3 == 0 { Mat::SilkDim } else { Mat::LacquerMarked })), gone));
         }
         // Where the player looks.
         for (y, high) in [(6.0, 3.0), (-6.0, 3.0)] {
-            compass.spawn((drawn(chips.of(Mat::Ink)), Transform::from_xyz(0.0, y, 3.4).with_scale(Vec3::new(1.0, high, 1.0))));
+            compass.spawn((drawn(chips.of(Mat::Gold)), Transform::from_xyz(0.0, y, 3.4).with_scale(Vec3::new(1.0, high, 1.0))));
         }
         for i in 0..SIGNS {
             compass.spawn((Pin(i, None), drawn(chips.of(Mat::Path)), gone));
         }
         compass.spawn((Tag::default(), gone, Visibility::default())).with_children(|tag| {
-            tag.spawn((drawn(chips.of(Mat::BarkDark)), gone));
-            tag.spawn((drawn(chips.of(Mat::Path)), gone));
+            tag.spawn((drawn(chips.of(Mat::Malachite)), gone));
+            tag.spawn((drawn(chips.of(Mat::Lacquer)), gone));
             tag.spawn((Words, drawn(chips.of(Mat::Path)), gone));
         });
     });
@@ -145,7 +136,7 @@ fn aside(yaw: f32, way: Vec2) -> f32 {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn turn(
     time: Res<Time<Real>>,
-    (settings, menu, notices, orbit): (Res<Settings>, Res<Menu>, Res<Notices>, Res<Orbit>),
+    (settings, menu, orbit): (Res<Settings>, Res<Menu>, Res<Orbit>),
     (place, regions, chart): (Res<Place>, Res<Regions>, Res<Chart>),
     heroes: Query<(&Player, &Body)>,
     projection: Single<&Projection, With<Camera3d>>,
@@ -160,8 +151,7 @@ fn turn(
 ) {
     let (compass, drawn_at) = &mut *compass;
     let dt = time.delta_secs().min(0.05);
-    // Notices hang in the same place.
-    compass.fade.go(!menu.is_open() && !notices.up, settings.lively, dt);
+    compass.fade.go(!menu.is_open(), settings.lively, dt);
     compass.fade.paint(&compass.ink, &mut huds);
     if compass.fade.shown == 0.0 {
         drawn_at.scale = Vec3::ZERO;
@@ -169,7 +159,7 @@ fn turn(
     }
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
     let at = body.at.xz();
-    **drawn_at = hung(view_of(&projection), Vec2::new(0.0, 180.0 - 17.0), WIDE + 20.0);
+    **drawn_at = hung(view_of(&projection), Vec2::new(0.0, 180.0 - 18.0), WIDE + 20.0);
     drawn_at.scale *= compass.fade.size() * Vec3::new(1.0, 1.0, 0.5);
 
     compass.wait -= dt;
@@ -200,18 +190,8 @@ fn turn(
     let marks: Vec<Mark> = friends.chain(compass.marks.iter().copied()).collect();
 
     let half = WIDE / 2.0 - 14.0;
-    for (Notch(way), mut drawn) in &mut notches {
-        let off = (way + orbit.yaw + PI).rem_euclid(TAU) - PI;
-        let named = way.rem_euclid(FRAC_PI_2).min(FRAC_PI_2 - way.rem_euclid(FRAC_PI_2)) < 0.01;
-        // Shrinks into the bark at both ends.
-        let size = ((SPAN - off.abs()) / 0.12).clamp(0.0, 1.0);
-        let x = off / SPAN * half;
-        *drawn = if named {
-            Transform::from_xyz(x - 2.0 * size, -3.5 * size, 1.2).with_scale(Vec3::splat(size))
-        } else {
-            Transform::from_xyz(x, -3.0, 1.2).with_scale(Vec3::new(1.0, 3.0, 1.0) * size)
-        };
-    }
+    // Where the signs are, so that no letter shows from under one.
+    let mut taken: Vec<f32> = Vec::new();
     // Close to what the player looks at, and the closest to that.
     let mut ahead: Option<(f32, &Mark)> = None;
     for (mut pin, mut mesh, mut drawn) in &mut pins {
@@ -237,16 +217,31 @@ fn turn(
         let size = if matches!(mark.shape, Shape::Seed(_)) { size * 0.62 } else { size };
         let x = off.clamp(-SPAN, SPAN) / SPAN * (half + 6.0);
         // The first ones on top.
+        taken.push(x);
         *drawn = Transform::from_xyz(x, 0.0, 8.0 - pin.0 as f32 * 0.4).with_scale(Vec3::new(size, size, 0.4));
     }
 
+    for (Notch(way), mut drawn) in &mut notches {
+        let off = (way + orbit.yaw + PI).rem_euclid(TAU) - PI;
+        let named = way.rem_euclid(FRAC_PI_2).min(FRAC_PI_2 - way.rem_euclid(FRAC_PI_2)) < 0.01;
+        // Shrinks into the bark at both ends.
+        let size = ((SPAN - off.abs()) / 0.12).clamp(0.0, 1.0);
+        let x = off / SPAN * half;
+        let covered = named && taken.iter().any(|sign| (sign - x + 2.0).abs() < 10.0);
+        let size = if covered { 0.0 } else { size };
+        *drawn = if named {
+            Transform::from_xyz(x - 2.0 * size, -3.5 * size, 1.2).with_scale(Vec3::splat(size))
+        } else {
+            Transform::from_xyz(x, -3.0, 1.2).with_scale(Vec3::new(1.0, 3.0, 1.0) * size)
+        };
+    }
     let (tag, drawn, parts) = &mut *tag;
     if let Some((_, mark)) = ahead {
         let gap = mark.at.distance(at);
         let far = if gap < 100.0 { (gap / 5.0).round() * 5.0 } else { (gap / 10.0).round() * 10.0 };
         let says = format!("{}, {far:.0} m", mark.name);
         if tag.says != says {
-            words.0 = carved.cut(format!("{:?} {says}", Mat::Ink), &mut meshes, || letters::line(&says, Mat::Ink));
+            words.0 = carved.cut(format!("{:?} {says}", Mat::Silk), &mut meshes, || letters::line(&says, Mat::Silk));
             tag.says = says;
         }
     }

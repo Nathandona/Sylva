@@ -121,9 +121,10 @@ palette!(
     moss, moss_dark, path, earth, bark, bark_dark, leaf_light, leaf_mid, leaf_dark, ochre, rock,
     rock_dark, water, grass, bamboo, cinnabar, cinnabar_dark, glow, skin, ink, cloth, flower,
     hair, cloth_light, ember, sprout, ice, petal, flame, gale, cloud,
+    lacquer, lacquer_lit, lacquer_marked, silk, silk_dim, malachite, gold, azure, warn,
 );
 
-#[derive(Clone, Default, ShaderType, Debug)]
+#[derive(Clone, ShaderType, Debug)]
 pub struct LookUniform {
     light_ink: Vec4,
     shadow_ink: Vec4,
@@ -136,10 +137,18 @@ pub struct LookUniform {
     glow: Vec4,
     distances: Vec4,
     mist_height: Vec4,
-    palette: [Vec4; 32],
+    palette: [Vec4; 48],
     cover: Vec4,
     crown: Vec4,
     growth: Vec4,
+}
+
+/// Written out because a list as long as the palette has no default of its own.
+impl Default for LookUniform {
+    fn default() -> Self {
+        let none = Vec4::ZERO;
+        Self { light_ink: none, shadow_ink: none, far_ink: none, mist: none, sky_top: none, sky_low: none, sun: none, sun_direction: none, glow: none, distances: none, mist_height: none, palette: [none; 48], cover: none, crown: none, growth: none }
+    }
 }
 
 fn color(name: &str, hex: &str) -> Result<Vec4, String> {
@@ -149,7 +158,7 @@ fn color(name: &str, hex: &str) -> Result<Vec4, String> {
 
 impl Biome {
     fn uniform(&self) -> Result<LookUniform, String> {
-        let mut palette = [Vec4::ZERO; 32];
+        let mut palette = [Vec4::ZERO; 48];
         for (slot, (name, hex)) in palette[1..].iter_mut().zip(self.palette.colors()) {
             *slot = color(name, hex)?;
         }
@@ -412,6 +421,10 @@ impl Material for SkyMaterial {
     }
 }
 
+/// Sorts what hangs before the eye after the sky: first the veil, then the panes on it.
+pub const VEIL_AFTER: f32 = 100.0;
+const PANE_AFTER: f32 = 101.0;
+
 /// For bars and marks, which light must not change.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 pub struct HudMaterial {
@@ -420,6 +433,8 @@ pub struct HudMaterial {
     /// How much of it has gone, 0 to 1, in the first number. Boards come and go this way.
     #[uniform(1)]
     pub gone: Vec4,
+    /// The panes of the boards let the world show through. See `board.rs`.
+    pub blend: bool,
 }
 
 impl Material for HudMaterial {
@@ -437,6 +452,15 @@ impl Material for HudMaterial {
 
     fn enable_shadows() -> bool {
         false
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.blend { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
+
+    /// The sky is drawn last of all that is see-through, so panes ask to come after it.
+    fn depth_bias(&self) -> f32 {
+        if self.blend { PANE_AFTER } else { 0.0 }
     }
 }
 

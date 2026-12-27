@@ -138,20 +138,31 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 ### 10b. What Nathan found missing (2026-12-27)
 Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
 - [x] Flashes on the screen while the land loads (`--monkey flash` looks for them)
-- [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
-- [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
-- [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
-- [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
+- [x] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
+- [x] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+  - Built: massifs 56 to 82 m where four regions meet (cliffs of up to about 14 m with ledges, faces never above 21 m), 5 to 9 islands in one or two chains above each cloud region with an arch, one more chest a region (crown or highest island), 3 to 6 drafts a region. Rock overhead stops whoever rises (`raised` in `movement.rs`). To playtest: the climbs and the glides between islands
+- [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
+- [x] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
 - [x] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play (`docs/balance.md`: enemies are far hardier; guardians are still won too often by a usual player, and the first hour is too short)
 
 ### 10c. The order from here (2026-12-27)
 Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
 1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
-2. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
-3. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
-4. [ ] Step 11, then step 14
-No new weapon, biome or boss before the first hour is good.
+   - Each new journey starts somewhere else, by its seed (asked by Nathan): always a calm place, the same for every player of that world. A death still brings back to a heart-tree
+   - The chest and the root for tests leave the start, and the stalker and the elder are no longer 40 m from it
+2. [ ] **Regions with a character** (Nathan, 2026-12-28: "it looks repetitive"). Two regions of one biome look the same today. Each biome gets 4 or 5 kinds of region, chosen by the seed, with their own trees, ground, light, mix of enemies and one landmark seen from afar
+   - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
+   - Clouds: windy islands, stone arches, drowned temple, fields of white flowers
+   - Canyon: deep gorge, salt flats, forest of pillars, oasis
+   - No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
+   - Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
+3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
+4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
+5. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
+6. [ ] Step 11, then step 14
+The first hour comes before anything else.
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
@@ -176,6 +187,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
 - [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
 - [x] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The last fight rebuilt** (2026-12-27): a colossus of pruned wood in a sunk stone garden between the roots, reached by an avenue of clipped trees. Nine blows, each with one answer, the mask brought down by a broken balance, its name and a wide bar, three layers of music, and a death that leaves a living tree
 - [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 
@@ -196,7 +208,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Bow, then dual swords, with their spells and feats
 - [ ] Frozen pines, and seeds up to 10 or 12
 - [ ] Village with people, a shop and crafting. People come back as regions are planted
-- [ ] Glider and climbing
+- [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
 ### 16. Share it
@@ -250,6 +262,7 @@ Decided on 2026-12-26 unless marked as open.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons and clothes can be dropped, even those that are worn: they stay on the ground until the game is closed, and any hero can take them. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
+- **The boards are dark lacquer, the bag fills the view** (`menu/bag.rs`): the hero in the middle, what is carried on the left, the comparison and the numbers on the right. A later filter for crafting has room beside Seeds. The whole interface follows one spacing (`board.rs`, `ART.md`). Awaiting his playtest.
 - **One bag** (`BAG` in `arms.rs`, 24 cells, more as regions are freed) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
 - **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: drops of one's own for each player.
 
