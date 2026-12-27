@@ -112,7 +112,7 @@ impl World {
             let peaks = site.placements.iter().filter(|plant| plant.kind == crate::Kind::Peak).filter_map(|peak| peak.solid());
             site.solids.iter().copied().chain(peaks)
         });
-        let solids = trees.chain(peaks).filter_map(|plant| plant.solid()).chain(own).filter(inside).collect();
+        let solids = trees.chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid()]).flatten().chain(own).filter(inside).collect();
         self.tiles.insert(tile, solids);
     }
 

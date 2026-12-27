@@ -349,11 +349,14 @@ pub fn handle(
 fn carried(kind: Dweller) -> Gift {
     match kind {
         Dweller::Hollow | Dweller::Stalker => Gift::Seed(Seed::Bloom),
+        Dweller::Scorpion => Gift::Seed(Seed::Thorn),
+        Dweller::Lizard => Gift::Seed(Seed::Ember),
+        Dweller::Whirl => Gift::Seed(Seed::Gale),
         Dweller::Thistle => Gift::Seed(Seed::Thorn),
         Dweller::Boulder => Gift::Seed(Seed::Frost),
         Dweller::Crane | Dweller::Bell => Gift::Seed(Seed::Gale),
         Dweller::Ram => Gift::Seed(Seed::Frost),
-        Dweller::Elder | Dweller::Lion => Gift::HeartFruit,
+        Dweller::Elder | Dweller::Lion | Dweller::Mantis => Gift::HeartFruit,
     }
 }
 

@@ -561,6 +561,10 @@ pub fn above(kind: Dweller) -> (f32, f32) {
         Dweller::Ram => (2.0, 1.0),
         Dweller::Bell => (2.35, 1.0),
         Dweller::Lion => (3.5, 2.2),
+        Dweller::Scorpion => (2.3, 1.0),
+        Dweller::Lizard => (1.5, 1.0),
+        Dweller::Whirl => (2.6, 1.0),
+        Dweller::Mantis => (4.3, 2.2),
     }
 }
 

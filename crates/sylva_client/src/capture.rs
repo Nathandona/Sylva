@@ -29,10 +29,10 @@ use bevy::{
 };
 use std::f32::consts::{PI, TAU};
 use std::{any::TypeId, path::PathBuf, time::Duration};
-use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, World};
+use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, Terrain, World, woods::{Kind, RANGE}};
 use sylva_sim::{
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
+    arms::{Arms, Attack, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
     ground::Sprout,
@@ -71,6 +71,63 @@ const AFAR: &[(IVec2, View)] = &[
     (IVec2::new(0, -1), View { name: "28-border-rain", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
 ];
+
+/// Views of the red canyon closest to the start. Where each one stands is found when it is drawn,
+/// by its name: from the heart-tree, from an arch, from a tower of rock, or from a mesa.
+const CANYON: &[View] = &[
+    View { name: "70-canyon", at: Vec2::new(1.0, 14.0), yaw: 0.05, pitch: 0.08, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "71-arch", at: Vec2::new(2.0, 26.0), yaw: 0.0, pitch: 0.12, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "72-arch-far", at: Vec2::new(5.0, 52.0), yaw: 0.0, pitch: 0.0, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "73-butte", at: Vec2::new(4.0, 24.0), yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "74-mesa", at: Vec2::ZERO, yaw: 0.0, pitch: -0.22, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "75-scorpion", at: Vec2::new(1.0, 22.0), yaw: 0.5, pitch: -0.25, distance: 4.5, walk: Vec2::ZERO },
+    View { name: "76-lizard", at: Vec2::new(1.0, 22.0), yaw: 0.5, pitch: -0.25, distance: 4.2, walk: Vec2::ZERO },
+    View { name: "77-whirl", at: Vec2::new(1.0, 22.0), yaw: 0.5, pitch: -0.2, distance: 4.5, walk: Vec2::ZERO },
+    View { name: "78-mantis", at: Vec2::new(1.5, 18.0), yaw: 0.35, pitch: -0.02, distance: 5.5, walk: Vec2::ZERO },
+    View { name: "79-vents", at: Vec2::new(1.5, 2.0), yaw: 0.2, pitch: -0.38, distance: 11.0, walk: Vec2::ZERO },
+    View { name: "80-canyon-dusk", at: Vec2::new(1.0, 14.0), yaw: 0.05, pitch: 0.08, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "81-canyon-night", at: Vec2::new(1.0, 14.0), yaw: 0.05, pitch: 0.02, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "82-canyon-rain", at: Vec2::new(0.0, 40.0), yaw: 0.0, pitch: -0.05, distance: AWAY, walk: Vec2::ZERO },
+    // Once a seed is planted in its heart-tree.
+    View { name: "83-canyon-frost", at: Vec2::new(1.0, 22.0), yaw: 0.05, pitch: -0.04, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "84-canyon-thorn", at: Vec2::new(1.0, 22.0), yaw: 0.05, pitch: -0.04, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "85-canyon-bloom", at: Vec2::new(1.0, 22.0), yaw: 0.05, pitch: -0.04, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "86-canyon-ember", at: Vec2::new(1.0, 22.0), yaw: 0.05, pitch: -0.04, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "87-canyon-gale", at: Vec2::new(1.0, 22.0), yaw: 0.05, pitch: -0.04, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "88-canyon-map", at: Vec2::new(1.0, 14.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+];
+
+/// Where a view of the canyon stands, and which way it looks.
+fn canyon_spot(land: &Terrain, view: &View) -> (Vec2, f32) {
+    let heart = land.heart(land.first_canyon());
+    let middle = (heart / RANGE).floor().as_ivec2();
+    let nearest = |kind: Kind| {
+        (-4..=4)
+            .flat_map(|x| (-4..=4).map(move |z| middle + IVec2::new(x, z)))
+            .filter_map(|cell| land.peak(cell))
+            .filter(|peak| peak.kind == kind)
+            .min_by(|a, b| a.at.xz().distance(heart).total_cmp(&b.at.xz().distance(heart)))
+    };
+    let back = |yaw: f32| Vec2::new(yaw.sin(), yaw.cos());
+    match view.name {
+        "71-arch" | "72-arch-far" => nearest(Kind::Arch).map_or((heart, 0.0), |arch| {
+            let aside = back(arch.yaw).perp() * view.at.x;
+            (arch.at.xz() + back(arch.yaw) * view.at.y + aside, arch.yaw)
+        }),
+        "73-butte" => nearest(Kind::Butte).map_or((heart, 0.0), |butte| {
+            let way = (heart - butte.at.xz()).normalize_or(Vec2::Y);
+            (butte.at.xz() + way * view.at.y + way.perp() * view.at.x, way.x.atan2(way.y))
+        }),
+        // The highest ground around, looking back to the heart-tree.
+        "74-mesa" => {
+            let spots = (0..48).flat_map(|i| [50.0, 80.0, 110.0].map(|far| heart + Vec2::from_angle(i as f32 * TAU / 48.0) * far));
+            let at = spots.max_by(|a, b| land.surface(a.x, a.y).total_cmp(&land.surface(b.x, b.y))).unwrap_or(heart);
+            let way = (at - heart).normalize_or(Vec2::Y);
+            (at, way.x.atan2(way.y))
+        }
+        _ => (heart + view.at, view.yaw),
+    }
+}
 
 /// The last view, in which frames are counted.
 const HEAVIEST: &str = "18-notice-gear";
@@ -174,7 +231,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -265,7 +322,7 @@ fn fall_from(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale"];
 
 /// The seed of an act that casts its spell.
 fn spell_of(act: &str) -> Option<Seed> {
@@ -302,16 +359,32 @@ fn act(
         **body = Body::new(on_ground(start));
         **vitals = Vitals::hero(start);
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember" | "gale");
-        let big = matches!(*name, "greatclaw" | "quake" | "pounce" | "leaps" | "roar" | "paw");
+        let canyon = match *name {
+            "pincer" => Some((Dweller::Scorpion, Attack::Pincer, 2.4)),
+            "sting" => Some((Dweller::Scorpion, Attack::Sting, 3.0)),
+            "snap" => Some((Dweller::Lizard, Attack::Snap, 2.4)),
+            "burrow" => Some((Dweller::Lizard, Attack::Burrow, 5.5)),
+            "coals" => Some((Dweller::Whirl, Attack::Coals, 5.0)),
+            "scour" => Some((Dweller::Whirl, Attack::Scour, 2.4)),
+            "scythe" => Some((Dweller::Mantis, Attack::Scythe, 3.6)),
+            "stoop" => Some((Dweller::Mantis, Attack::Stoop, 6.0)),
+            "shards" => Some((Dweller::Mantis, Attack::Shards, 5.0)),
+            "upheaval" => Some((Dweller::Mantis, Attack::Upheaval, 4.5)),
+            _ => None,
+        };
+        let big = matches!(*name, "greatclaw" | "quake" | "pounce" | "leaps" | "roar" | "paw") || canyon.is_some_and(|(kind, ..)| kind == Dweller::Mantis);
         let magic = magic || big || matches!(*name, "dash" | "emberdash") || spell_of(name).is_some();
         let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades") || name.starts_with("knife-");
         let rare = name.starts_with("rare");
         let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
         (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
-        let gap = if matches!(*name, "roar" | "paw" | "pod") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
+        let gap = if let Some((.., gap)) = canyon { gap } else if matches!(*name, "roar" | "paw" | "pod") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
+            if let Some((kind, ..)) = canyon {
+                commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
+            }
             match *name {
                 "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" | "cast-frost" | "cast-thorn" | "cast-bloom" | "cast-ember" | "cast-gale" | "knife-frost" | "knife-thorn" | "knife-bloom" | "knife-ember" | "knife-gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
                 "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => {
@@ -384,6 +457,9 @@ fn act(
             vitals.sap = SAP_MOST;
             intent.cast = Some(0);
         }
+    }
+    if ["pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval"].contains(name) {
+        intent.walk = Vec2::ZERO;
     }
     if *name == "fall" {
         intent.walk = fall_from(&place).1;
@@ -460,6 +536,15 @@ fn act(
             commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: !matches!(*name, "quake" | "pounce" | "roar" | "leaps"), heavy: matches!(*name, "quake" | "pounce" | "roar" | "leaps"), ..default() });
         }
     }
+    // Those of the canyon are told which attack to make.
+    let art = [Attack::Pincer, Attack::Sting, Attack::Snap, Attack::Burrow, Attack::Coals, Attack::Scour, Attack::Scythe, Attack::Stoop, Attack::Shards, Attack::Upheaval].into_iter().find(|attack| format!("{attack:?}").eq_ignore_ascii_case(name));
+    if let Some(art) = art
+        && since == warm - 1
+    {
+        for (foe, _) in &foes {
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, art: Some(art), ..default() });
+        }
+    }
     // The second swipe is asked for during the first.
     if *name == "rake" && since == warm + 20 {
         for (foe, _) in &foes {
@@ -474,6 +559,8 @@ fn act(
         "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" | "gale" | "pod" => 6,
         "claw" | "aside" | "spit" | "pounce" | "rake" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => 9,
+        "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" => 6,
+        "burrow" | "stoop" | "shards" | "upheaval" => 8,
         "fall" => 10,
         "death" => 11,
         "kill" => 8,
@@ -486,7 +573,7 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -602,10 +689,20 @@ fn run(
             };
             (find.at.xz() + way * view.at.y + way.perp() * view.at.x, { let to = way * view.at.y + way.perp() * view.at.x * 0.4; to.x.atan2(to.y) })
         });
+        let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         **body = Body::new(Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y));
         *orbit = Orbit { yaw: turned, pitch: view.pitch, distance: view.distance, ..default() };
     }
     tame.0 = view.name.starts_with('5');
+    // No word of having arrived there, which would hide half the view.
+    if CANYON.iter().any(|other| other.name == view.name) {
+        let canyon = place.0.terrain.first_canyon();
+        regions.reached.insert(canyon);
+        match Seed::ALL.into_iter().find(|seed| view.name.ends_with(&format!("-{seed:?}").to_lowercase())) {
+            Some(seed) => regions.plant(canyon, seed),
+            None => regions.forget(canyon),
+        }
+    }
     if frame == 0 {
         menu.page = match view.name {
             "12-weapon" | "12-large" | "13-seed" | "16-clothes" => Some(Page::Bag),
@@ -613,7 +710,7 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
-            "17-map" | "46-told-map" => Some(Page::Map),
+            "17-map" | "46-told-map" | "88-canyon-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
@@ -671,6 +768,10 @@ fn run(
                 menu.focus = 4;
                 chart.zoom = 1;
             }
+            "88-canyon-map" => {
+                chart.learn(body.at.xz(), 260.0);
+                chart.zoom = 1;
+            }
             "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
             "45-told" => notices.waiting = [Notice::Told].into(),
             "46-told-map" => {
@@ -702,8 +803,34 @@ fn run(
         };
     }
     intent.reach_out |= view.name == "11-chest" && frame == 30;
+    // Those of the canyon are set before the camera. The mantis of the last view fights for real,
+    // wounded enough to open its vents.
+    let posed = match view.name {
+        "75-scorpion" => Some((Dweller::Scorpion, Vec2::new(0.6, -3.2))),
+        "76-lizard" => Some((Dweller::Lizard, Vec2::new(0.6, -2.8))),
+        "77-whirl" => Some((Dweller::Whirl, Vec2::new(0.6, -3.2))),
+        "78-mantis" => Some((Dweller::Mantis, Vec2::new(0.8, -5.5))),
+        "79-vents" => Some((Dweller::Mantis, Vec2::new(-1.0, -5.0))),
+        _ => None,
+    };
+    if let Some((kind, offset)) = posed
+        && frame == 1
+    {
+        foes.iter().for_each(|(entity, ..)| commands.entity(entity).despawn());
+        let at = body.at.xz() + offset;
+        let at = Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y);
+        let mut posed = commands.spawn(foe(kind, at, 1));
+        // Turned a little aside, to show its shape.
+        let towards = (-offset).normalize();
+        posed.insert(Body { yaw: (-towards.x).atan2(-towards.y) + 0.6, ..Body::new(at) });
+        if view.name == "79-vents" {
+            let mut vitals = Vitals::foe(at, 480.0, 180.0);
+            vitals.health = 180.0;
+            posed.insert(vitals);
+        }
+    }
     // Enemies only pose.
-    for foe in &brains {
+    for foe in brains.iter().filter(|_| view.name != "79-vents") {
         commands.entity(foe).remove::<Brain>();
     }
     **vitals = Vitals::hero(body.at);
@@ -714,7 +841,7 @@ fn run(
     }
     intent.walk = view.walk;
     // The first view also waits for shaders to compile.
-    let settle = if capture.view == 0 || view.name == "50-herd" { SETTLE * 6 } else { SETTLE };
+    let settle = if capture.view == 0 || view.name == "50-herd" || view.name == "79-vents" { SETTLE * 6 } else { SETTLE };
     if frame == settle {
         let triangles = |(mesh, known): (&Mesh3d, Option<&Triangles>)| known.map_or_else(|| shapes.get(&mesh.0).and_then(Mesh::indices).map_or(0, |i| i.len() / 3), |known| known.0);
         let drawn = seen.get(TypeId::of::<Mesh3d>());

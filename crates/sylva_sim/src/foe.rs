@@ -3,6 +3,7 @@
 use crate::{
     Body, Gait, Intent, Player,
     arms::{Arms, Attack, Weapon},
+    canyon,
     fight::{Fighter, POUNCE, Side, Struck, Vitals},
 };
 use bevy_ecs::prelude::*;
@@ -58,6 +59,10 @@ fn ways(kind: Dweller) -> Ways {
         Dweller::Bell => Ways { notices: 12.0, strikes: (3.6, 11.0), keeps: 8.0, waits: (0.9, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
         Dweller::Lion => Ways { notices: 9.5, strikes: (0.0, 3.4), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
         Dweller::Stalker => Ways { notices: 9.0, strikes: (0.0, 2.3), keeps: 3.6, waits: (0.5, 0.7), strolls: true, answers: false, leaps: true, learns: 3 },
+        Dweller::Scorpion => Ways { notices: 8.5, strikes: (0.0, 2.7), keeps: 3.2, waits: (0.7, 0.9), strolls: true, answers: true, leaps: false, learns: 4 },
+        Dweller::Lizard => Ways { notices: 9.5, strikes: (0.0, 2.4), keeps: 4.0, waits: (0.6, 0.9), strolls: true, answers: true, leaps: true, learns: 3 },
+        Dweller::Whirl => Ways { notices: 11.0, strikes: (0.0, 10.0), keeps: 6.5, waits: (0.9, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
+        Dweller::Mantis => Ways { notices: 9.5, strikes: (0.0, 3.6), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
     }
 }
 
@@ -99,6 +104,10 @@ impl Brain {
         };
     }
 
+    pub(crate) fn home(&self) -> Vec3 {
+        self.home
+    }
+
     /// The same throws in the same order every time, so a fight can be replayed.
     fn roll(&mut self) -> f32 {
         self.dice ^= self.dice << 13;
@@ -120,6 +129,10 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Ram => (Weapon::Horns, 95.0, 25.0),
         Dweller::Bell => (Weapon::Chime, 50.0, 25.0),
         Dweller::Lion => (Weapon::Mane, 460.0, 180.0),
+        Dweller::Scorpion => (Weapon::Pincers, 80.0, 25.0),
+        Dweller::Lizard => (Weapon::Jaws, 64.0, 25.0),
+        Dweller::Whirl => (Weapon::Brazier, 50.0, 25.0),
+        Dweller::Mantis => (Weapon::Scythes, 480.0, 180.0),
     }
 }
 
@@ -134,6 +147,10 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Ram => Gait { walk: 1.8, run: 4.2, turn: 5.0, radius: 0.6 },
         Dweller::Bell => Gait { walk: 2.0, run: 4.0, turn: 6.0, radius: 0.45 },
         Dweller::Lion => Gait { walk: 2.4, run: 5.2, turn: 4.2, radius: 1.0 },
+        Dweller::Scorpion => Gait { walk: 2.2, run: 4.8, turn: 5.5, radius: 0.65 },
+        Dweller::Lizard => Gait { walk: 2.8, run: 6.2, turn: 7.0, radius: 0.5 },
+        Dweller::Whirl => Gait { walk: 2.2, run: 4.2, turn: 8.0, radius: 0.45 },
+        Dweller::Mantis => Gait { walk: 2.5, run: 5.4, turn: 4.2, radius: 1.0 },
     };
     let (weapon, health, returns) = nature(kind);
     (
@@ -287,7 +304,12 @@ pub fn think(
                         Attack::Quake => brain.great = QUAKE_REST * calm,
                         Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
                         Attack::Claw if *kind == Dweller::Stalker => intent.attack = brain.roll() < RAKES,
-                        _ => {}
+                        Attack::Scythe => {
+                            if brain.roll() < canyon::BACKSWINGS {
+                                (intent.attack, intent.art) = (true, Some(Attack::Backswing));
+                            }
+                        }
+                        _ => brain.great = canyon::rests(attack).map_or(brain.great, |rest| rest * calm),
                     }
                     continue;
                 }
@@ -304,6 +326,9 @@ pub fn think(
                 {
                     intent.heavy = true;
                     turns.extend(hero.map(|hero| (hero, 0.0)));
+                } else if let Some(attack) = canyon::opens(*kind, far, fighter.is_angry(&vitals), brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+                    (intent.attack, intent.art) = (true, Some(attack));
+                    turns.extend(hero.map(|hero| (hero, 0.0)));
                 } else if far > ways.strikes.1 {
                     intent.walk = (ahead + apart).normalize_or_zero();
                     intent.run = far > ways.strikes.1 + 1.9;
@@ -318,6 +343,7 @@ pub fn think(
                 } else {
                     brain.wait = 1.5;
                     intent.attack = true;
+                    intent.art = canyon::picks(*kind, far, || brain.roll());
                     turns.extend(hero.map(|hero| (hero, 0.0)));
                 }
             }

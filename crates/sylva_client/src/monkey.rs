@@ -1,5 +1,6 @@
 //! `sylva --monkey <seed>`: presses keys at random without a window, for one minute of
-//! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds.
+//! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds,
+//! and from 200 on in the red canyon.
 
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
@@ -85,9 +86,10 @@ fn press(
         keys.clear_just_pressed(KeyCode::Space);
     }
     let (body, vitals, arms, intent) = &mut *hero;
+    let land = place.0.terrain;
+    let away = if seed >= 200 { land.first_canyon() } else { RegionId::new(0, -1) };
     if seed >= 100 && tick == 2 {
-        let land = place.0.terrain;
-        let heart = land.heart(RegionId::new(0, -1)) + Vec2::Y * 4.0;
+        let heart = land.heart(away) + Vec2::Y * 4.0;
         **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
         return;
     }
@@ -136,7 +138,7 @@ fn press(
     }
     // Goes back and forth between two heart-trees.
     if tick % 900 == 700 && !vitals.is_down() {
-        let ends = [RegionId::new(0, 0), RegionId::new(0, -1)];
+        let ends = [RegionId::new(0, 0), away];
         regions.reached.extend(ends);
         let here = place.0.terrain.region(Vec2::new(body.at.x, body.at.z));
         **body = Body::new(root);
@@ -156,6 +158,10 @@ fn press(
             news += 1;
         } else if !vitals.is_down() && known {
             monkey.down.retain(|other| *other != foe);
+        }
+        // Nor do they often bring a guardian down to half, where it changes its ways.
+        if vitals.health_most > 300.0 && vitals.health > vitals.health_most * 0.5 && dice(98) < 0.01 {
+            vitals.health = vitals.health_most * 0.4;
         }
         // Random blows seldom beat anyone. Back sooner, too.
         if !vitals.is_down() && dice(80 + foe.index_u32() as i32 % 50) < 0.002 {

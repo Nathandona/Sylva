@@ -227,6 +227,43 @@ pub fn pine(seed: u32, detail: Detail) -> Assembly {
     tree
 }
 
+/// A pine of the canyon: a trunk wrung by the wind, bare limbs that end in points, and a few flat
+/// pads of needles. Some have none left.
+pub fn snag(seed: u32, detail: Detail) -> Assembly {
+    let mut rng = Rng::new(seed + 1700);
+    let mut tree = Assembly::default();
+    let lean = around(rng.angle());
+    let side = lean.cross(Vec3::Y);
+    let height = rng.range(3.2, 5.4);
+    let spine: Vec<Vec3> = (0..=10)
+        .map(|i| {
+            let t = i as f32 / 10.0;
+            Vec3::Y * (t * height - 0.4) + lean * (t * t * 1.8 + (t * 7.0).sin() * 0.35) + side * (t * 8.0 + 1.0).sin() * 0.3
+        })
+        .collect();
+    limb(&mut tree, &spine, |t| 0.4 - t * 0.27, detail.bark, 0.0);
+    let leaved = if seed % 5 == 3 { 0 } else { 3 };
+    // High enough to walk under.
+    for i in 0..5 {
+        let from = spine[6 + i.min(3)];
+        let out = around(i as f32 * 2.4 + seed as f32) * 0.8 + lean * 0.5;
+        let elbow = from + out * rng.range(0.7, 1.3) + Vec3::Y * rng.range(-0.1, 0.4);
+        let tip = elbow + out * rng.range(0.4, 1.0) + Vec3::Y * rng.range(0.3, 1.1) + side * rng.range(-0.5, 0.5);
+        limb(&mut tree, &[from, elbow, tip], |t| 0.14 - t * 0.07, detail.bark, 0.0);
+        if i < leaved {
+            let mut pad = cloud(&mut rng, 1.25 - i as f32 * 0.12, detail, 0.0);
+            pad.transform = pad.transform * glam::Affine3A::from_scale(vec3(1.0, 0.6, 1.0));
+            tree.push(place(pad, tip, &mut rng, 0.1));
+        }
+    }
+    if leaved > 0 {
+        let mut crown = cloud(&mut rng, 1.4, detail, 0.0);
+        crown.transform = crown.transform * glam::Affine3A::from_scale(vec3(1.0, 0.65, 1.0));
+        tree.push(place(crown, spine[10], &mut rng, 0.08));
+    }
+    tree
+}
+
 fn rng_size(i: usize) -> f32 {
     1.85 - i as f32 * 0.14
 }
@@ -402,8 +439,12 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
 
     let foot = centre + radius + 0.7;
     let over_clouds = biome == Biome::CloudSea;
+    let in_canyon = biome == Biome::RedCanyon;
     let sway = |t: f32| {
-        if over_clouds {
+        if in_canyon {
+            // Wrung by the wind: it zigzags, lower and wider than the others.
+            vec3(((t * 7.0).sin() * 2.4 + t * t * 4.5) * side, foot + t * 14.0 + (t * 9.0).sin() * 0.8, (t * 4.5).sin() * 1.2)
+        } else if over_clouds {
             // It leans out over the clouds, far to one side, like a pine on a cliff.
             vec3(side * (t.powf(1.3) * 17.0 - (t * 3.0).sin() * 1.5), foot + (t * 2.0).sin() * 6.5 + t * 1.5, (t * 5.0).sin() * 1.6)
         } else {
@@ -423,18 +464,30 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
     for i in 0..15 {
         let t = 0.36 + i as f32 / 15.0 * 0.64;
         let from = sway(t);
-        let reach = rng.range(5.0, 9.0) * (1.35 - t * 0.6);
+        let reach = rng.range(5.0, 9.0) * (1.35 - t * 0.6) * if in_canyon { 1.3 } else { 1.0 };
         let to = from + around(i as f32 * 2.4 + 0.6) * reach + Vec3::Y * rng.range(0.8, 2.6);
-        let branch = curve(from, to, Vec3::Y * -0.9, 6);
+        let mut branch = curve(from, to, Vec3::Y * -0.9, 6);
+        if in_canyon {
+            // Crooked limbs, that end bare and turn up.
+            for (k, point) in branch.iter_mut().enumerate().take(6).skip(1) {
+                *point += Vec3::Y * if k % 2 == 0 { 0.6 } else { -0.5 };
+            }
+            let out = (to - from).normalize_or(Vec3::X);
+            limb(&mut tree, &[to, to + out * 1.8 + Vec3::Y * 0.6, to + out * 2.4 + Vec3::Y * 2.6], |t| detail.girth * (0.22 - t * 0.14), bark, 0.0);
+        }
         limb(&mut tree, &branch, |t| detail.girth * (0.62 - t * 0.42), bark, 0.15);
         let size = rng.range(3.4, 4.6) * (1.2 - t * 0.3);
-        let warm = if over_clouds { 0.0 } else { 0.3 };
+        let warm = if over_clouds || in_canyon { 0.0 } else { 0.3 };
+        let size = if in_canyon { size * 0.62 } else { size };
         let mut pad = cloud(&mut rng, size, leaf, warm);
+        if in_canyon {
+            pad.transform = pad.transform * glam::Affine3A::from_scale(vec3(1.0, 0.55, 1.0));
+        }
         if over_clouds {
             pad.transform = pad.transform * glam::Affine3A::from_scale(vec3(1.0, 0.7, 1.0));
         }
         tree.push(place(pad, to, &mut rng, 0.1));
-        let small = cloud(&mut rng, size * 0.6, leaf, 0.3);
+        let small = cloud(&mut rng, size * 0.6, leaf, warm);
         let beside = to + around(rng.angle()) * size * 0.8 + Vec3::Y * rng.range(0.6, 1.5);
         tree.push(place(small, beside, &mut rng, 0.1));
         if i < 8 {
@@ -445,7 +498,7 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
             lights.push(at - Vec3::Y * (drop + 0.7));
         }
     }
-    let crown = cloud(&mut rng, 4.2, leaf, 0.3);
+    let crown = cloud(&mut rng, if in_canyon { 2.6 } else { 4.2 }, leaf, if in_canyon { 0.0 } else { 0.3 });
     tree.push(place(crown, sway(1.0) + Vec3::Y * 0.6, &mut rng, 0.05));
     HeartTree { wood: tree, gourds, lights }
 }

@@ -32,6 +32,14 @@ pub enum Kind {
     Mushrooms,
     /// A gourd light beside a road.
     Wayside,
+    /// Of the red canyon: a twisted pine that is half dead, a stack of striped rock, a slab that
+    /// fell from a cliff, a dry bush, a tower of rock, and an arch of rock over a road.
+    Snag,
+    Hoodoo,
+    Slab,
+    Sage,
+    Butte,
+    Arch,
 }
 
 impl Kind {
@@ -51,6 +59,12 @@ impl Kind {
             Kind::Flowers => 6,
             Kind::Mushrooms => 3,
             Kind::Wayside => 1,
+            Kind::Snag => 5,
+            Kind::Hoodoo => 4,
+            Kind::Slab => 5,
+            Kind::Sage => 3,
+            Kind::Butte => 4,
+            Kind::Arch => 3,
         }
     }
 }
@@ -77,10 +91,26 @@ impl Placement {
             Kind::ScholarRock => 0.8,
             Kind::Stump => 0.7,
             Kind::Wayside => 0.28,
+            Kind::Snag => 0.45,
+            Kind::Hoodoo => 0.95,
+            Kind::Slab if self.scale > 0.8 => 0.85,
+            Kind::Butte => props::BUTTE,
+            // One leg here, the other in `other_solid`.
+            Kind::Arch => return Some(Solid::round(self.leg(-1.0), props::LEG * self.scale)),
             Kind::Peak => return Some(props::pillar(self.seed()).foot(at, self.yaw, self.scale)),
             _ => return None,
         };
         Some(Solid::round(at, radius * self.scale))
+    }
+
+    /// Where one leg of an arch stands, -1 or 1.
+    fn leg(&self, side: f32) -> Vec2 {
+        vec2(self.at.x, self.at.z) + vec2(self.yaw.cos(), -self.yaw.sin()) * props::SPAN * self.scale * side
+    }
+
+    /// The second solid part of what has two.
+    pub fn other_solid(&self) -> Option<Solid> {
+        (self.kind == Kind::Arch).then(|| Solid::round(self.leg(1.0), props::LEG * self.scale))
     }
 
     /// What its shape grows from.
@@ -129,6 +159,11 @@ fn cells(square: IVec2, side: f32, cell: f32) -> impl Iterator<Item = IVec2> {
     (0..count).flat_map(move |z| (0..count).map(move |x| square * count + ivec2(x, z)))
 }
 
+/// An arch is a landmark: much larger than a tower of rock drawn with the same throw.
+fn arched(scale: f32) -> f32 {
+    0.8 + scale * 0.65
+}
+
 impl Terrain {
     fn dice(&self, cell: IVec2, salt: i32) -> Rng {
         Rng::new((hash(cell.x, self.seed * 31 + salt, cell.y) * 16_000_000.0) as u32 + salt as u32)
@@ -165,7 +200,7 @@ impl Terrain {
         let row = if cell.y & 1 == 0 { 0.25 } else { 0.75 };
         let p = (cell.as_vec2() + vec2(row + dice.range(-0.25, 0.25), 0.5 + dice.range(-0.3, 0.3))) * GIANTS;
         let shape = (dice.unit() < self.thick(p) * 0.8).then(|| self.roots(p, 4.5, 18.0))??;
-        (shape.bare < 0.2 && shape.clouds < 0.45).then_some(p)
+        (shape.bare < 0.2 && shape.clouds < 0.45 && shape.canyon < 0.4).then_some(p)
     }
 
     fn stand(&self, dice: &mut Rng, kind: Kind, p: Vec2, scale: f32) -> Placement {
@@ -195,7 +230,15 @@ impl Terrain {
             let near = (p / GIANTS).floor().as_ivec2();
             let crowded = || (-1..=1).any(|z| (-1..=1).any(|x| self.giant(near + ivec2(x, z)).is_some_and(|giant| giant.distance(p) < 3.8)));
             let scale = dice.range(0.85, 1.2);
-            if shape.clouds > 0.45 {
+            if shape.canyon > 0.45 {
+                let (kind, scale) = match () {
+                    _ if chance < 0.17 => (Kind::Snag, scale * dice.range(0.8, 1.35)),
+                    _ if chance < 0.22 => (Kind::Hoodoo, scale * dice.range(0.7, 1.4)),
+                    _ if chance < 0.36 => (Kind::Slab, dice.range(0.5, 1.6)),
+                    _ => continue,
+                };
+                found.push(self.stand(&mut dice, kind, p, scale));
+            } else if shape.clouds > 0.45 {
                 if chance < 0.42 {
                     let scale = scale * dice.range(0.9, 1.4);
                     found.push(self.stand(&mut dice, Kind::Pine, p, scale));
@@ -241,9 +284,19 @@ impl Terrain {
                 continue;
             }
             let shape = self.shape(p.x, p.y);
-            if Self::dry(&shape) && shape.road > 2.0 && shape.bare < 0.3 && shape.river > 4.8 {
+            if Self::dry(&shape) && shape.road > 2.0 && shape.bare < 0.3 && shape.river > 4.8 && !shape.pool {
                 let scale = dice.range(0.7, 1.35);
-                found.push(self.stand(&mut dice, if fern { Kind::Fern } else { Kind::Tuft }, p, scale));
+                // The canyon is dry: a few clumps of straw, and grey bushes.
+                let red = shape.canyon > 0.5;
+                if red && i % 4 != 0 && !fern {
+                    continue;
+                }
+                let kind = match () {
+                    _ if red && fern => Kind::Sage,
+                    _ if fern => Kind::Fern,
+                    _ => Kind::Tuft,
+                };
+                found.push(self.stand(&mut dice, kind, p, scale));
             }
         }
         // Meadows of one or two colours, and mushrooms under the trees.
@@ -257,7 +310,7 @@ impl Terrain {
                 continue;
             }
             let shape = self.shape(p.x, p.y);
-            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 {
+            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > 0.4 {
                 continue;
             }
             let mut plant = self.stand(&mut dice, if meadow { Kind::Flowers } else { Kind::Mushrooms }, p, scale);
@@ -297,6 +350,9 @@ impl Terrain {
             return None;
         }
         let shape = self.shape(p.x, p.y);
+        if shape.canyon > 0.6 {
+            return self.tower(&mut dice, cell, p);
+        }
         let clouds = shape.clouds > 0.6;
         if dice.unit() > if clouds { 0.8 } else { 0.5 } || shape.road < wide + 10.0 || (!clouds && shape.river < wide + 8.0) || self.heart(self.region(p)).distance(p) < wide + 45.0 {
             return None;
@@ -304,5 +360,49 @@ impl Terrain {
         let mut peak = self.stand(&mut dice, Kind::Peak, p, scale);
         peak.at.y = self.footing(p, wide * 0.8);
         Some(peak)
+    }
+
+    /// What stands out in one square of the canyon: an arch over a road that crosses it, or else a
+    /// tower of rock away from all roads.
+    fn tower(&self, dice: &mut Rng, cell: IVec2, p: Vec2) -> Option<Placement> {
+        let scale = dice.range(0.75, 1.25);
+        if dice.unit() < 0.7 {
+            let corner = cell.as_vec2() * RANGE;
+            let points = self.along_roads(self.region(p), 9.0);
+            let fits = |at: Vec2| {
+                let shape = self.shape(at.x, at.y);
+                let inside = (at - corner).min_element() >= 0.0 && (at - corner).max_element() < RANGE;
+                inside && shape.canyon > 0.8 && shape.river > 26.0 && at.distance(CENTRE) > 200.0 && self.heart(self.region(at)).distance(at) > 45.0
+            };
+            // Where walls close in on the road, the arch would be lost in them: it needs open ground
+            // where its legs stand.
+            let open = |at: Vec2, way: Vec2| {
+                let across = way.normalize_or_zero().perp() * props::SPAN * arched(scale);
+                let road = self.surface(at.x, at.y);
+                let low = |p: Vec2, over: f32| self.surface(p.x, p.y) < road + over;
+                // And sky behind, to be seen through it, whichever side one comes from.
+                let along = way.normalize_or_zero();
+                [-1.0, 1.0].into_iter().all(|side| low(at + across * side, 2.5) && [(14.0, 3.0), (28.0, 4.0), (50.0, 9.0)].into_iter().all(|(far, over)| low(at + along * far * side, over)))
+            };
+            // Points that follow one another are of the same road.
+            let spots: Vec<(Vec2, Vec2)> = points.windows(2).filter(|pair| pair[0].0.distance(pair[1].0) < 12.0 && fits(pair[0].0) && open(pair[0].0, pair[1].0 - pair[0].0)).map(|pair| (pair[0].0, pair[1].0 - pair[0].0)).collect();
+            if !spots.is_empty() {
+                let (at, way) = spots[dice.index(spots.len())];
+                let mut arch = self.stand(dice, Kind::Arch, at, arched(scale));
+                // Across the road.
+                let across = way.normalize().perp();
+                arch.yaw = (-across.y).atan2(across.x);
+                arch.at.y = self.footing(at, 2.0) + 1.0;
+                return Some(arch);
+            }
+        }
+        let shape = self.shape(p.x, p.y);
+        let wide = props::BUTTE * scale;
+        if dice.unit() > 0.8 || shape.road < wide + 9.0 || shape.river < wide + 10.0 || self.heart(self.region(p)).distance(p) < wide + 40.0 || p.distance(CENTRE) < 200.0 {
+            return None;
+        }
+        let mut butte = self.stand(dice, Kind::Butte, p, scale);
+        butte.at.y = self.footing(p, wide * 0.9);
+        Some(butte)
     }
 }

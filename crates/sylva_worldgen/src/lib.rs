@@ -13,7 +13,7 @@ pub mod world;
 
 pub use finds::{Find, FindKind};
 pub use site::{Dweller, Site};
-pub use terrain::{Biome, HOME, RegionId, Terrain};
+pub use terrain::{Biome, HOME, RegionId, Terrain, stratum};
 pub use voxel::{Assembly, Mat, Part, VoxelModel};
 pub use woods::{Kind, Placement, Solid};
 pub use world::World;

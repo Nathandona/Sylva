@@ -67,7 +67,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Terrain that loads around the player and unloads behind (`stream.rs`, `world.rs`)
 - [x] Tree and rock detail that follows the player
 - [x] Regions, about 440 m apart: each has its heart-tree, its guardian, its chests, its distance from the start and its state, all saved. Roads join the heart-trees
-- [x] Biomes that change from region to region with a soft border. One noise (height) chooses between the two there are. Temperature and humidity come with the next biomes
+- [x] Biomes that change from region to region with a soft border. One noise (height) chooses the sea of clouds and a second (dryness) the red canyon
 - [x] Second biome: sea of clouds, with the crane, the ram, the bell, the lion that guards it, and the Gale seed. The road behind the first heart-tree leads there. A fall ends on the last firm ground, with a wound
 - [x] Enemies stronger with distance, and finds with higher numbers
 - [x] Heart-trees as distant landmarks and fast travel
@@ -145,6 +145,9 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 - [ ] **Wanted**: a named elite in each region, with one odd rule and one certain reward
 - [ ] Weapons that only a planted region gives
 - [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
+- [x] Red canyon, without a seed of its own yet: terraced gorges, arches and towers of rock, a scorpion, a lizard, a whirl and the mantis that opens vents below half health, the looks of all five planted seeds. One neighbour of the first region is always a canyon
+- [ ] A seed or two found only in the red canyon
+- [ ] Playtest: can the mesas be climbed where one wants to? Are the four of the canyon fair (the sting, the burrow, the vents)? Is there always room to dodge in the gorges?
 
 ### 13. The ending
 The heart-trees all grew from one, the First Tree. Someone tends it who wants a garden where nothing ever changes: the Gardener. Every seed planted in the wild undoes that work.

@@ -1,4 +1,5 @@
 use crate::noise::{Rng, fbm, hash, smoothstep};
+use crate::terrain::stratum;
 use crate::voxel::{Assembly, Mat, Part, VoxelModel};
 use crate::woods::Solid;
 use glam::{Affine3A, IVec3, Quat, Vec2, Vec3, ivec3, vec2, vec3};
@@ -473,5 +474,159 @@ pub fn wayside() -> Assembly {
             _ => Mat::Glow,
         })
     }), vec3(4.5, 0.0, 4.5), Vec3::Y * 0.9, Quat::IDENTITY, 0.06));
+    out
+}
+
+/// Radius of the foot of a tower of the canyon, half the span of an arch and half the width of its
+/// legs, in metres.
+pub(crate) const BUTTE: f32 = 6.0;
+pub(crate) const SPAN: f32 = 7.5;
+pub(crate) const LEG: f32 = 2.0;
+
+/// The layer of the canyon's rock at this height.
+fn banded(y: f32) -> Mat {
+    stratum(y, Vec2::ZERO).1
+}
+
+/// A tower left standing when the gorge was cut: layer upon layer, hard ones jutting out, with a
+/// flat top that grows a little grass. `fine` cuts each voxel in as many pieces.
+pub fn butte(seed: u32, fine: i32) -> Assembly {
+    let mut rng = Rng::new(seed + 70);
+    let s = seed as i32 * 11;
+    let voxel = 0.9 / fine as f32;
+    let high = rng.range(15.0, 27.0);
+    let (turn, lean) = (rng.angle(), rng.range(0.0, 0.8));
+    let wide = (BUTTE * 2.4 / voxel) as i32;
+    let size = ivec3(wide, ((high + 3.0) / voxel) as i32, wide);
+    let half = wide as f32 / 2.0;
+    let model = VoxelModel::from_fn(size, |p| {
+        let at = (p.as_vec3() + 0.5 - vec3(half, 0.0, half)) * voxel;
+        let y = at.y - 2.0;
+        let t = (y / high).clamp(0.0, 1.0);
+        let mat = banded(y * 1.4 + seed as f32 * 3.0);
+        // It narrows in three steps, and the soft layers are worn deeper.
+        let step = if t < 0.42 { 1.0 } else if t < 0.72 { 0.8 } else if t < 0.93 { 0.58 } else { 0.7 };
+        let worn = match mat {
+            Mat::Earth | Mat::RockDark => 0.9,
+            Mat::Path => 1.07,
+            _ => 1.0,
+        };
+        let drift = Vec2::from_angle(turn) * lean * t * t * 2.0;
+        let q = vec2(at.x, at.z) - drift;
+        let lobes = 0.84 + 0.12 * (q.to_angle() * 3.0 + turn + y * 0.05).sin() + 0.08 * hash(p.x / fine / 2 + s, p.y / fine / 3, p.z / fine / 2);
+        let r = BUTTE * step * worn * lobes * (1.0 + (1.0 - t * 6.0).max(0.0) * 0.25);
+        let grass = y > high && y < high + 0.9 && q.length() < r * 0.75 && hash(p.x, s, p.z) > 0.72;
+        if y > high {
+            return grass.then_some(Mat::Grass);
+        }
+        (q.length() < r).then_some(if y > high - 0.9 { Mat::Moss } else { mat })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, vec3(half, 2.0 / voxel, half), Vec3::ZERO, Quat::IDENTITY, voxel));
+    out
+}
+
+/// An arch that water and wind cut through a wall of rock. It stands across the x axis.
+pub fn arch(seed: u32, fine: i32) -> Assembly {
+    let mut rng = Rng::new(seed + 80);
+    let s = seed as i32 * 13;
+    let voxel = 0.62 / fine as f32;
+    let (rise, deep) = (rng.range(7.6, 9.6), rng.range(1.5, 2.1));
+    let size = ivec3(((SPAN + 4.0) * 2.0 / voxel) as i32, ((rise + 9.0) / voxel) as i32, (7.0 / voxel) as i32);
+    let middle = vec3(size.x as f32 / 2.0, 3.0 / voxel, size.z as f32 / 2.0);
+    let model = VoxelModel::from_fn(size, |p| {
+        let at = (p.as_vec3() + 0.5 - middle) * voxel;
+        let rough = hash(p.x / fine / 2 + s, p.y / fine / 2, p.z / fine / 2);
+        let layer = banded(at.y * 1.3 + seed as f32 * 2.0);
+        let worn = if matches!(layer, Mat::Earth | Mat::RockDark) { 0.8 } else { 1.0 };
+        // Warmer and paler than the cliffs, to stand out in front of them.
+        let mat = match layer {
+            Mat::RockDark => Mat::Earth,
+            Mat::Earth => Mat::Rock,
+            Mat::Rock => Mat::Ochre,
+            other => other,
+        };
+        // Thick at the feet, thin where it leaps.
+        let up = (at.y / rise).clamp(0.0, 1.0);
+        let thick = (LEG - up * 0.55 + rough * 0.6) * worn;
+        let across = if at.y <= 0.0 { (at.x.abs() - SPAN).abs() } else { ((at.x / SPAN).hypot(at.y / rise) - 1.0).abs() * SPAN.min(rise) };
+        let bow = (at.x * 0.3 + seed as f32).sin() * 0.5;
+        let ring = across < thick && (at.z - bow).abs() < (deep + 0.9 * (1.0 - up)) * worn + rough * 0.5;
+        // What is left of the wall on top of it.
+        let cap = at.y > rise - 0.4 && at.y < rise + 1.2 + (at.x * 0.45 + seed as f32).sin() * 0.7 + rough && at.x.abs() < SPAN * 0.55 - (at.y - rise) * 1.6 && (at.z - bow).abs() < deep * worn + rough * 0.5;
+        if !(ring || cap) {
+            return None;
+        }
+        let top = at.y > rise + 0.8 && rough > 0.55;
+        Some(if top { Mat::Moss } else { mat })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, middle, Vec3::ZERO, Quat::IDENTITY, voxel));
+    out
+}
+
+/// A stack of striped stones, narrow at the neck and wide above, as the wind carves them.
+pub fn hoodoo(seed: u32) -> Assembly {
+    let mut rng = Rng::new(seed + 90);
+    let s = seed as i32 * 19;
+    let high = rng.range(17.0, 30.0);
+    let (turn, lean) = (rng.angle(), rng.range(0.5, 2.0));
+    let size = ivec3(18, high as i32 + 2, 18);
+    let model = VoxelModel::from_fn(size, |p| {
+        let t = p.y as f32 / high;
+        let at = vec2(p.x as f32 - 8.5, p.z as f32 - 8.5) - Vec2::from_angle(turn) * lean * (t * 4.0).sin();
+        let neck = 0.62 + 0.38 * ((p.y as f32 * 0.55 + seed as f32).sin()).abs();
+        // A wide hat of harder stone on top.
+        let r = if t > 0.84 { 6.0 } else { 7.0 * (1.0 - t * 0.45) * neck };
+        let rough = hash(p.x / 2 + s, p.y / 3, p.z / 2) * 1.2;
+        (at.length() + rough < r && t <= 1.0).then(|| if t > 0.84 { Mat::RockDark } else { banded(p.y as f32 * 0.16 + seed as f32) })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, vec3(9.0, 1.5, 9.0), Vec3::ZERO, Quat::from_rotation_z(0.04), 0.16));
+    out
+}
+
+/// A slab that fell from a cliff, its layers still to be seen.
+pub fn slab(seed: u32) -> Assembly {
+    let mut rng = Rng::new(seed + 95);
+    let r = vec3(rng.range(5.0, 9.0), rng.range(2.0, 4.0), rng.range(4.0, 7.0));
+    let size = (r * 2.0).ceil().as_ivec3() + 2;
+    let s = seed as i32;
+    let model = VoxelModel::from_fn(size, |p| {
+        let q = (p.as_vec3() + 0.5 - size.as_vec3() / 2.0) / r;
+        let d = q.x.abs().powf(4.0) + q.y.abs().powf(4.0) + q.z.abs().powf(4.0);
+        if d.powf(0.25) + hash(p.x / 3 + s, p.y / 2, p.z / 3) * 0.22 > 1.0 {
+            return None;
+        }
+        Some(banded(p.y as f32 * 0.22 + seed as f32))
+    });
+    let tilt = Quat::from_euler(glam::EulerRot::XYZ, rng.range(-0.35, 0.35), rng.angle(), rng.range(-0.35, 0.35));
+    let mut out = Assembly::default();
+    out.push(Part::new(model, size.as_vec3() * vec3(0.5, 0.35, 0.5), Vec3::ZERO, tilt, 0.15));
+    out
+}
+
+/// A dry bush: a low dome of small leaves and straw on bare twigs. From `afar` its voxels are twice
+/// as large.
+pub fn sage(seed: u32, afar: bool) -> Assembly {
+    let salt = seed as i32 * 41;
+    let (cells, voxel) = if afar { (8, 0.16) } else { (16, 0.08) };
+    let half = cells as f32 / 2.0;
+    let model = VoxelModel::from_fn(ivec3(cells, cells * 5 / 8, cells), |p| {
+        let q = vec3(p.x as f32 + 0.5 - half, p.y as f32 * 1.35, p.z as f32 + 0.5 - half) / half;
+        let lumps = 0.78 + hash(p.x / 3 + salt, p.y / 3, p.z / 3) * 0.3;
+        let d = q.length();
+        if d > lumps || d < lumps - 0.38 && p.y > 1 || hash(p.x, p.y + salt, p.z) > 0.62 {
+            return None;
+        }
+        Some(match hash(p.x / 2, salt, p.z / 2) {
+            _ if p.y < 2 => Mat::Bark,
+            v if v > 0.62 => Mat::Grass,
+            v if v > 0.3 => Mat::LeafMid,
+            _ => Mat::LeafLight,
+        })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, vec3(half, 0.5, half), Vec3::ZERO, Quat::IDENTITY, voxel).swaying(0.02));
     out
 }

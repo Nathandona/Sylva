@@ -25,6 +25,8 @@ const SPLIT_SHARE: f32 = 0.45;
 const QUAKE_LINES: usize = 8;
 /// Where the gusts of a roar go.
 const ROAR: [f32; 5] = [-0.96, -0.48, 0.0, 0.48, 0.96];
+/// And the coals of a whirl.
+const COALS: [f32; 3] = [-0.35, 0.0, 0.35];
 /// How many enemies a shot with a gale seed goes through, and what it keeps of its strength each time.
 const THROUGH: usize = 3;
 const KEEPS: f32 = 0.75;
@@ -116,8 +118,9 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     let share = share * if seeds.has(Seed::Thorn) { seeds.depth(Seed::Thorn) } else { 1.0 };
     let around: Vec<f32> = (0..QUAKE_LINES).map(|i| (i as f32 - 0.5) * TAU / QUAKE_LINES as f32).collect();
     let (angles, share) = match attack {
-        Attack::Quake => (&around[..], 1.0),
-        Attack::Roar => (&ROAR[..], 1.0),
+        Attack::Quake | Attack::Upheaval => (&around[..], 1.0),
+        Attack::Roar | Attack::Shards => (&ROAR[..], 1.0),
+        Attack::Coals => (&COALS[..], 1.0),
         _ => (angles, share),
     };
     // Foes do not guide their shots, so stepping aside is enough.
@@ -129,7 +132,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
         match blow.shape {
             Shape::Arc { .. } => {}
             Shape::Shot { range, .. } => {
-                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Gust | Attack::Roar | Attack::WindCut) { 0.9 } else { 1.5 };
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Gust | Attack::Roar | Attack::WindCut | Attack::Coals | Attack::Shards) { 0.9 } else { 1.5 };
                 commands.spawn(Shot {
                     by,
                     side: fighter.side,
@@ -205,20 +208,27 @@ pub struct Blast {
     pub at: Vec3,
     damage: f32,
     pub fuse: f32,
+    /// The ground glows until it goes off.
+    warned: bool,
 }
 
 impl Blast {
     pub fn new(by: Entity, side: Side, seeds: Seeds, at: Vec3, damage: f32) -> Self {
-        Self { by, side: Some(side), seeds, at, damage, fuse: FUSE }
+        Self { by, side: Some(side), seeds, at, damage, fuse: FUSE, warned: false }
+    }
+
+    /// Spares its own side, and leaves time to get away.
+    pub fn warned(by: Entity, side: Side, seeds: Seeds, at: Vec3, damage: f32, fuse: f32) -> Self {
+        Self { by, side: Some(side), seeds, at, damage, fuse, warned: true }
     }
 
     /// Spares nobody, and leaves time to get away.
     pub fn wild(by: Entity, at: Vec3, damage: f32, fuse: f32) -> Self {
-        Self { by, side: None, seeds: Seeds::default(), at, damage, fuse }
+        Self { by, side: None, seeds: Seeds::default(), at, damage, fuse, warned: true }
     }
 
-    pub fn is_wild(&self) -> bool {
-        self.side.is_none()
+    pub fn warns(&self) -> bool {
+        self.warned
     }
 }
 
@@ -304,6 +314,7 @@ pub fn fly(
         let wide = match shot.attack {
             Attack::GreatBolt => 0.35,
             Attack::Gust | Attack::Roar | Attack::WindCut => 0.55,
+            Attack::Coals | Attack::Shards => 0.4,
             _ => 0.2,
         };
         let mut healed = 0.0;

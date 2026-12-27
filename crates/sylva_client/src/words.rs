@@ -58,6 +58,7 @@ pub fn biome(biome: Biome) -> &'static str {
     match biome {
         Biome::OldForest => "Old forest",
         Biome::CloudSea => "Sea of clouds",
+        Biome::RedCanyon => "Red canyon",
     }
 }
 

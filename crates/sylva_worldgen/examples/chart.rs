@@ -13,7 +13,7 @@ fn main() {
     let mut picture = vec![[0u8; 3]; side * side];
     for (i, pixel) in picture.iter_mut().enumerate() {
         let p = middle + (vec2((i % side) as f32, (i / side) as f32) - side as f32 / 2.0) * step;
-        let (height, mat) = land.column(p.x, p.y, 0.25);
+        let (height, mat, _) = land.column(p.x, p.y, 0.25);
         let slope = land.height(p.x - 1.0, p.y - 1.0) - height;
         let base = match mat {
             _ if land.shape(p.x, p.y).clouds > 0.5 && height < CLOUD_LEVEL => [245, 240, 230],
