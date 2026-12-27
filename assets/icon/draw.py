@@ -1,7 +1,8 @@
-"""Draws the icon of the game: the hero's hat, its sapling and a gourd light, in voxels.
+"""Draws the icon of the game: the hero's hat, its sapling and a gourd light, in voxels, before the
+mountains.
 Run: python3 assets/icon/draw.py (needs Pillow). Colours are those of old_forest.ron."""
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 import random, re
 
 HERE = Path(__file__).parent
@@ -60,11 +61,48 @@ for x, y, z in sorted(voxels, key=lambda v: (v[0] + v[1] + v[2], v[2])):
     if not solid(0, 1, 0): face([(0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1)], ink, 0.10 + 0.10 * solid(0, 1, -1))
     if not solid(1, 0, 0): face([(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)], ink, 0.34 + 0.10 * solid(1, 0, -1))
 
-# As large as it can be, in the middle.
+# Behind it, the blue-green mountains of the scroll in their mist, in blocks too.
+TILE, BLOCK = 1920, 48
+def scene():
+    many = TILE // BLOCK
+    back = Image.new("RGB", (many, many))
+    cream, mist = rgb("cloud"), mix(rgb("rock_dark"), rgb("cloud"), 0.45)
+    def ridge(peaks, x):
+        return max(high - abs(x - at) * steep for at, high, steep in peaks)
+    ranges = [
+        (mix(rgb("water"), cream, 0.45), [(6, 27, 1.5), (13, 22, 1.1), (33, 31, 1.7), (25, 21, 0.9)]),
+        (mix(rgb("leaf_dark"), cream, 0.12), [(2, 21, 1.2), (37, 23, 1.3), (20, 13, 0.5)]),
+    ]
+    for x in range(many):
+        for y in range(many):
+            up = many - 1 - y
+            # The sky in flat bands, warm near the mountains.
+            band = up // 3
+            colour = mix(rgb("flame"), cream, 0.30 + 0.12 * (band - 4)) if band < 9 else mix(cream, rgb("water"), 0.13 * (band - 8))
+            for tint, peaks in ranges:
+                top = ridge(peaks, x) + (x * 7 % 3 == 0)
+                if up <= top:
+                    # Lit crests, and mist that rises from the foot of each range.
+                    colour = mix(tint, cream, 0.28) if up > top - 1.6 else mix(tint, mist, max(0.0, 0.8 - up / 16))
+            back.putpixel((x, y), colour)
+    return back.resize((TILE, TILE), Image.NEAREST)
+
+SIZE = 2048
+icon = Image.new("RGBA", (SIZE, SIZE))
+mask = Image.new("L", (SIZE, SIZE))
+edge = (SIZE - TILE) // 2
+ImageDraw.Draw(mask).rounded_rectangle((edge, edge, SIZE - edge, SIZE - edge), 400, fill=255)
+back = Image.new("RGB", (SIZE, SIZE))
+back.paste(scene(), (edge, edge))
 image = image.crop(image.getbbox())
-side = int(max(image.size) * 1.04)
-icon = Image.new("RGBA", (side, side))
-icon.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
+image = image.resize([round(side * 1600 / image.height) for side in image.size], Image.LANCZOS)
+left, top = (SIZE - image.width) // 2, 235
+# Its shadow on the mist.
+shadow = Image.new("L", (SIZE, SIZE))
+ImageDraw.Draw(shadow).ellipse((left + 40, top + 1130, left + image.width - 40, top + 1690), fill=150)
+back.paste(Image.new("RGB", back.size, ink), (0, 0), shadow.filter(ImageFilter.GaussianBlur(50)))
+icon.paste(back, (0, 0), mask)
+icon.alpha_composite(image, (left, top))
 for size in (512, 256, 128, 64, 48, 32, 16):
     icon.resize((size, size), Image.LANCZOS).save(HERE / f"sylva-{size}.png")
 icon.resize((256, 256), Image.LANCZOS).save(HERE / "sylva.ico", sizes=[(s, s) for s in (256, 128, 64, 48, 32, 16)])
