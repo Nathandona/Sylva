@@ -1,8 +1,10 @@
 //! What stands around a heart-tree: chests, enemies, a root for weapons. The first site was laid
 //! by hand, the others follow the seed.
 
+use crate::drafts::Draft;
 use crate::finds::Find;
 use crate::flora::GATE;
+use crate::isles::Isle;
 use crate::noise::{Rng, fbm, hash};
 use crate::props::{BRIDGE_HALF_LENGTH, BRIDGE_HALF_WIDTH, bridge_deck};
 use crate::terrain::{Biome, CENTRE, CLOUD_LEVEL, HOME, RegionId, Terrain, WATER_LEVEL};
@@ -60,6 +62,13 @@ pub struct Site {
     pub rest: Vec3,
     /// Chests, and where they face.
     pub chests: Vec<(Vec3, f32)>,
+    /// The one that is worth a climb: on the highest island above the clouds, or on the crown of the
+    /// massif of this region.
+    pub high: Option<(Vec3, f32)>,
+    /// Islands to stand on, above the clouds.
+    pub isles: Vec<Isle>,
+    /// The columns of rising air of this region.
+    pub drafts: Vec<Draft>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
     /// Those of `lairs` that live together, camps aside (those are in `finds`).
@@ -78,6 +87,9 @@ pub struct Site {
     pub open: bool,
 }
 
+/// The place among the chests of a region of the one that waits high up: apart from the others, so
+/// that the chests an older game opened keep their places.
+pub const HIGH_CHEST: usize = 100;
 /// Half of the first glade's grass: the wild takes over outside of it.
 pub(crate) const LAWN: (Vec2, Vec2) = (vec2(-28.0, -58.0), vec2(28.0, 14.0));
 /// Trees were set by hand up to here from its middle.
@@ -193,6 +205,11 @@ fn open_ground(terrain: &Terrain, peaks: &[Solid], p: Vec2) -> bool {
     if shape.canyon > 0.5 && [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y].into_iter().any(|side| terrain.shape(p.x + side.x * 5.0, p.y + side.y * 5.0).pool) {
         return false;
     }
+    // Nor right against a cliff of a massif.
+    let against = || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|way| (terrain.height(p.x + way.x * 2.0, p.y + way.y * 2.0) - shape.height).abs() > 2.0);
+    if shape.crag > 0.5 && against() {
+        return false;
+    }
     shape.bare < 0.15 && shape.river > 7.0 && shape.height > if shape.clouds > 0.5 { CLOUD_LEVEL + 1.0 } else { WATER_LEVEL + 0.3 }
 }
 
@@ -218,6 +235,9 @@ impl Site {
             heart_tree: vec3(heart.x, terrain.surface(heart.x, heart.y), heart.y),
             rest: Vec3::ZERO,
             chests: Vec::new(),
+            high: None,
+            isles: terrain.isles(id),
+            drafts: terrain.drafts(id),
             lairs: Vec::new(),
             bands: Vec::new(),
             finds: Vec::new(),
@@ -292,7 +312,29 @@ impl Site {
         let chests: Vec<_> = site.chests.iter().map(|(at, _)| Solid::round(vec2(at.x, at.z), 0.5)).collect();
         site.solids.extend(chests);
         site.solids.extend(own);
+        site.lay_high();
         site
+    }
+
+    /// The chest that asks for a climb or a glide.
+    fn lay_high(&mut self) {
+        let heart = vec2(self.heart_tree.x, self.heart_tree.z);
+        let highest = self.isles.iter().find(|isle| isle.chain == (0, 0) && isle.span.is_none());
+        let spot = match highest {
+            Some(isle) => {
+                let at = isle.at * 2.0 - isle.pine.unwrap_or(isle.at - Vec2::X * isle.radius * 0.45);
+                Some(vec3(at.x, isle.top, at.y))
+            }
+            None => self.terrain.massif(self.id).and_then(|massif| self.terrain.summit(&massif)).map(|at| {
+                // What stands on an island has no other ground under it: only this one is solid.
+                self.solids.push(Solid::round(at, 0.5));
+                vec3(at.x, self.terrain.surface(at.x, at.y), at.y)
+            }),
+        };
+        self.high = spot.map(|at| {
+            let back = vec2(at.x, at.z) - heart;
+            (at, back.x.atan2(back.y))
+        });
     }
 
     /// Enemies in small groups, most of them near the roads.
@@ -311,6 +353,10 @@ impl Site {
         for camp in camps {
             if taken.len() == count {
                 break;
+            }
+            // Nobody lies in wait right by a place that is there already (in the first region they are).
+            if self.finds.iter().any(|find| vec2(find.at.x, find.at.z).distance(camp) < 22.0) {
+                continue;
             }
             if !good(camp) || camp.distance(heart) < least - 14.0 || terrain.region(camp) != id || taken.iter().any(|other| other.distance(camp) < 26.0) {
                 continue;
@@ -398,6 +444,7 @@ impl Site {
         };
         let path = |p: Vec2| (-60.0..12.0).contains(&p.y) && (p.x - terrain.path_x(p.y)).abs() < 3.0;
         clearing.lay_sprouts(&trees, &|p| if p.distance(CENTRE) < GROVE { glade(p) && !path(p) } else { good(p) });
+        clearing.lay_high();
         clearing
     }
 
@@ -546,5 +593,44 @@ impl Site {
         let bridge = self.bridge.filter(|_| self.on_bridge(vec2(x, z), 0.0))?;
         let deck = bridge.y + bridge_deck(z - bridge.z);
         (feet > deck - 0.6).then_some(deck)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Height is for those who want it: all that was there before stands on firm ground that is
+    /// reached on foot, and nobody wakes on the face of a cliff. Only the chest up high asks for more.
+    #[test]
+    fn all_but_what_is_high_is_reached_on_foot() {
+        for seed in 0..20 {
+            let terrain = Terrain { seed };
+            for id in [IVec2::ZERO, IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                let site = Site::new(terrain, id);
+                let walked = Walked::from(&terrain, vec2(site.heart_tree.x, site.heart_tree.z));
+                // What is solid stands on the spot itself: from beside it will do.
+                let reached = |p: Vec2| (-1..=1).any(|x| (-1..=1).any(|z| walked.reaches(p + vec2(x as f32, z as f32) * Walked::CELL)));
+                let all = [("spawn", site.spawn), ("rest", site.rest)].into_iter()
+                    .chain(site.chests.iter().map(|(at, _)| ("chest", *at)))
+                    .chain(site.lairs.iter().map(|(_, at)| ("lair", *at)))
+                    .chain(site.finds.iter().flat_map(|find| find.marks.iter().copied().chain([find.at])).map(|at| ("find", at)));
+                for (what, at) in all {
+                    let p = vec2(at.x, at.z);
+                    // The first region was laid out by hand, around its glade.
+                    if p.distance(heart_of(&site)) > 205.0 {
+                        continue;
+                    }
+                    assert!(reached(p), "seed {seed}, {id}: {what} at {at} is out of reach");
+                    let flat = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().all(|way| (terrain.height(p.x + way.x, p.y + way.y) - terrain.height(p.x, p.y)).abs() < 1.6);
+                    // Banks of rivers and walls of gorges were there before: this is about the massifs.
+                    assert!(what != "lair" || flat || terrain.shape(p.x, p.y).crag < 6.0, "seed {seed}, {id}: an enemy on a cliff at {at}");
+                }
+            }
+        }
+    }
+
+    fn heart_of(site: &Site) -> Vec2 {
+        vec2(site.heart_tree.x, site.heart_tree.z)
     }
 }

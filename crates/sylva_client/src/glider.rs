@@ -19,7 +19,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     glide::{STRIDE, TOP, stride_pace},
 };
-use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, drafts::Draft, noise::hash};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct GliderPlugin;
 
@@ -225,13 +225,6 @@ fn dust(mut commands: Commands, heroes: Query<(Entity, &Body, &Hero)>, chips: Re
     }
 }
 
-/// The drafts that may be seen, found again as the camera moves on.
-#[derive(Default)]
-pub struct Known {
-    from: Option<Vec2>,
-    drafts: Vec<Draft>,
-}
-
 /// How far a draft is drawn from, and how far it is thick with leaves.
 const SEEN: f32 = 260.0;
 const CLOSE: f32 = 45.0;
@@ -241,19 +234,14 @@ const RISING: f32 = 7.0;
 
 /// Slow spirals of leaves and long pale strokes that climb, wherever the air rises.
 #[allow(clippy::too_many_arguments)]
-fn rising(mut commands: Commands, time: Res<Time>, place: Res<Place>, camera: Single<&Transform, With<Camera3d>>, chips: Res<Chips>, ink: Res<Ink>, mut known: Local<Known>, mut wait: Local<f32>, mut count: Local<i32>) {
+fn rising(mut commands: Commands, time: Res<Time>, place: Res<Place>, camera: Single<&Transform, With<Camera3d>>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
     let eye = camera.translation;
-    if known.from.is_none_or(|from| from.distance(eye.xz()) > 40.0) {
-        let land = place.0.terrain;
-        known.from = Some(eye.xz());
-        known.drafts = land.regions_near(eye.xz(), SEEN + 420.0).into_iter().flat_map(|id| land.drafts(id)).collect();
-    }
     *wait += time.delta_secs();
     if *wait < 0.09 {
         return;
     }
     *wait = 0.0;
-    for draft in &known.drafts {
+    for draft in place.0.sites().flat_map(|site| &site.drafts) {
         let away = draft.at.xz().distance(eye.xz());
         if away > SEEN {
             continue;

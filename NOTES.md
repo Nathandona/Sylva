@@ -140,7 +140,8 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [x] Flashes on the screen while the land loads (`--monkey flash` looks for them)
 - [x] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
 - [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
-- [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+- [x] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+  - Built: massifs 56 to 82 m where four regions meet (cliffs of up to about 14 m with ledges, faces never above 21 m), 5 to 9 islands in one or two chains above each cloud region with an arch, one more chest a region (crown or highest island), 3 to 6 drafts a region. Rock overhead stops whoever rises (`raised` in `movement.rs`). To playtest: the climbs and the glides between islands
 - [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [x] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
@@ -149,10 +150,18 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 ### 10c. The order from here (2026-12-27)
 Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
 1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
-2. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
-3. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
-4. [ ] Step 11, then step 14
-No new weapon, biome or boss before the first hour is good.
+   - Each new journey starts somewhere else, by its seed (asked by Nathan): always a calm place, the same for every player of that world. A death still brings back to a heart-tree
+   - The chest and the root for tests leave the start, and the stalker and the elder are no longer 40 m from it
+2. [ ] **Regions with a character** (Nathan, 2026-12-28: "it looks repetitive"). Two regions of one biome look the same today. Each biome gets 4 or 5 kinds of region, chosen by the seed, with their own trees, ground, light, mix of enemies and one landmark seen from afar
+   - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
+   - Clouds: windy islands, stone arches, drowned temple, fields of white flowers
+   - Canyon: deep gorge, salt flats, forest of pillars, oasis
+   - Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
+3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
+4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
+5. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
+6. [ ] Step 11, then step 14
+The first hour comes before anything else.
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells

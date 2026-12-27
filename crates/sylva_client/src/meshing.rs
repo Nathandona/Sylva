@@ -347,6 +347,29 @@ impl MeshBuilder {
                         }
                         continue;
                     }
+                    if walls[at(i, k)] == Wall::Crag {
+                        // A lip of moss that drips, then flutes of rock that run up the whole face.
+                        let foot = centre(i, k) + n.as_vec2() * step * 0.4;
+                        let flute = (foot.x * 0.45).floor() as i32 * 31 + (foot.y * 0.45).floor() as i32;
+                        let drip = (h - 0.4 - hash(flute, 1, (foot.x * 1.3 + foot.y) as i32) * 1.8).max(low);
+                        wall(h, drip, mats[at(i, k)]);
+                        // Blocks start at whole quarters of a metre, which are exact: the loop always goes down.
+                        let shift = (hash(flute, 2, 0) * 24.0).floor() * 0.25;
+                        let mut top = drip;
+                        while top > low + 0.01 {
+                            let layer = ((top - shift) / 6.0).ceil() as i32 - 1;
+                            let bottom = (layer as f32 * 6.0 + shift).max(low);
+                            let tone = hash(flute, layer, 7);
+                            let mat = match () {
+                                _ if tone > 0.9 => Mat::LeafDark,
+                                _ if tone > 0.58 => Mat::RockDark,
+                                _ => Mat::Rock,
+                            };
+                            wall(top, bottom, mat as u8);
+                            top = bottom;
+                        }
+                        continue;
+                    }
                     // A pool has banks of sand.
                     wall(h, lip, if mats[at(i, k)] == Mat::Water as u8 { Mat::Path as u8 } else { mats[at(i, k)] });
                     if walls[at(i, k)] == Wall::Strata {

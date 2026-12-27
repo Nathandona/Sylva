@@ -48,8 +48,8 @@ enum Piece {
     Health,
     Balance,
     Name,
-    /// What makes the pale letters stand out from pale gravel.
-    NameShadow,
+    /// A strip of lacquer behind it: pale letters are lost on pale gravel.
+    NamePlate,
     /// The name across the screen, and its shadow.
     Title,
     Shadow,
@@ -79,6 +79,14 @@ fn frame() -> Assembly {
     })
 }
 
+/// The size of what is behind the name, and how far above its foot the letters stand.
+const PLATE: IVec2 = IVec2::new(80, 15);
+const PLATE_UNDER: f32 = 4.0;
+
+fn plate() -> Assembly {
+    carved([PLATE.x, PLATE.y, 1], |p| Some(if p.x == 0 || p.x == PLATE.x - 1 || p.y == 0 || p.y == PLATE.y - 1 { Mat::Malachite } else { Mat::Lacquer }))
+}
+
 fn bar(tall: i32, top: Mat, under: Mat) -> Assembly {
     carved([LONG, tall, 1], |p| Some(if p.y == 0 { under } else { top }))
 }
@@ -90,7 +98,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
         (Piece::Health, bar(HIGH, Mat::Cinnabar, Mat::CinnabarDark)),
         (Piece::Balance, bar(THIN, Mat::Glow, Mat::Ochre)),
         (Piece::Name, letters::line(NAME, Mat::Silk)),
-        (Piece::NameShadow, letters::line(NAME, Mat::Ink)),
+        (Piece::NamePlate, plate()),
         (Piece::Title, letters::line(NAME, Mat::Silk)),
         (Piece::Shadow, letters::line(NAME, Mat::Ink)),
     ];
@@ -133,8 +141,8 @@ fn show(
             Piece::Lost => (rises >= 1.0, at(left, (THIN + 3) as f32, 1.0), Vec3::new(lost.max(0.001), 1.0, 1.0)),
             Piece::Health => (rises >= 1.0, at(left, (THIN + 3) as f32, 3.0), Vec3::new(health.max(0.001), 1.0, 1.0)),
             Piece::Balance => (rises >= 1.0 && balance > 0.0, at(left, 1.0, 3.0), Vec3::new(balance.max(0.001), 1.0, 1.0)),
-            Piece::Name => (rises >= 1.0, at(-letters::width(NAME) as f32 / 2.0, (HIGH + THIN + 7) as f32, 3.0), Vec3::ONE),
-            Piece::NameShadow => (rises >= 1.0, at(-letters::width(NAME) as f32 / 2.0 + 0.8, (HIGH + THIN + 7) as f32 - 0.8, 1.0), Vec3::ONE),
+            Piece::Name => (rises >= 1.0, at(-letters::width(NAME) as f32 / 2.0, (HIGH + THIN + 4) as f32 + PLATE_UNDER, 3.0), Vec3::ONE),
+            Piece::NamePlate => (rises >= 1.0, at(-PLATE.x as f32 / 2.0, (HIGH + THIN + 4) as f32, 0.0), Vec3::ONE),
             Piece::Title | Piece::Shadow => {
                 let large = 4.0 * (0.85 + 0.15 * ((awake - CALLED.0) * 5.0).clamp(0.0, 1.0));
                 let out = if *piece == Piece::Shadow { Vec2::new(0.9, -0.9) } else { Vec2::ZERO };

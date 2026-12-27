@@ -4,7 +4,7 @@
 use crate::{
     Body, Gait, Intent,
     fight::{Fighter, Vitals},
-    movement::{floor, heading},
+    movement::{floor, heading, raised},
 };
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use std::f32::consts::{PI, TAU};
@@ -44,8 +44,6 @@ const RISE: f32 = 6.0;
 const EASES: f32 = 8.0;
 const DRAWS: f32 = 0.4;
 const DRAWN_MOST: f32 = 2.5;
-/// Hearts this close may have a draft over the hero.
-const DRAFTS_NEAR: f32 = 420.0;
 /// How high the wind of a Gale region holds a glider above the ground.
 const GALE_HIGH: f32 = 14.0;
 /// Above this much air under the feet, trunks are far below.
@@ -247,7 +245,7 @@ fn climb(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, vitals: O
     }
     let rises = if asked.y.abs() > 0.3 { CLIMBS * asked.y.signum() } else { 0.0 };
     body.velocity = Vec3::new(right.x * asked.x * SIDLES, rises, right.y * asked.x * SIDLES);
-    body.at.y += rises * dt;
+    body.at.y = raised(world, body.at, gait.radius, rises * dt);
     body.yaw = heading(into);
     body.grounded = false;
     let under = floor(world, body.at.xz(), body.at.y, gait.radius);
@@ -283,8 +281,7 @@ fn pull_over(body: &mut Body, world: &World, gait: &Gait, dt: f32) {
 
 /// The draft that holds this point, if any.
 pub fn draft_at(world: &World, p: Vec3) -> Option<sylva_worldgen::drafts::Draft> {
-    let land = world.terrain;
-    land.regions_near(p.xz(), DRAFTS_NEAR).into_iter().flat_map(|id| land.drafts(id)).find(|draft| draft.holds(p))
+    world.sites().flat_map(|site| &site.drafts).find(|draft| draft.holds(p)).copied()
 }
 
 /// The model: height and speed are one purse. Nose down fills it with speed, nose up spends it, and
@@ -356,7 +353,7 @@ fn fly(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
             }
         }
     }
-    body.at.y += vertical * dt;
+    body.at.y = raised(world, body.at, gait.radius, vertical * dt);
     body.footing = 0.0;
     body.grounded = false;
     let under = floor(world, body.at.xz(), body.at.y, gait.radius);

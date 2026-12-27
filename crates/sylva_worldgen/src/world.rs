@@ -10,6 +10,8 @@ use std::{collections::HashMap, thread::JoinHandle};
 /// How much wider than its square a list of solids looks, so that one list is enough for anyone
 /// who stands in the square.
 const MARGIN: f32 = 2.5;
+/// How tall a body is, for what hangs over it.
+pub const HEADROOM: f32 = 1.8;
 /// A site is known as soon as its heart-tree is this close. It is laid out on another thread, which
 /// starts well before.
 const SITE_REACH: f32 = 420.0;
@@ -158,12 +160,24 @@ impl World {
         (feet - WATER_LEVEL).abs() < 0.1 && self.terrain.surface(x, z) < WATER_LEVEL && self.frozen(x, z)
     }
 
-    /// Height of the ground for someone whose feet are at `feet`.
+    /// The rock of islands over a point, bottom and top.
+    fn isle_columns(&self, x: f32, z: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z))
+    }
+
+    /// The underside of the closest island over someone whose feet are at `feet`.
+    pub fn ceiling(&self, x: f32, z: f32, feet: f32) -> Option<f32> {
+        self.isle_columns(x, z).map(|(bottom, _)| bottom).filter(|bottom| feet + HEADROOM <= *bottom).min_by(f32::total_cmp)
+    }
+
+    /// Height of the ground for someone whose feet are at `feet`. An island counts from where their
+    /// head would be in its rock: from the side it is a wall, from above it is the ground.
     pub fn floor(&self, x: f32, z: f32, feet: f32) -> f32 {
         let mut ground = self.terrain.surface(x, z);
         if ground < WATER_LEVEL && ground > WATER_LEVEL - 2.0 && self.frozen(x, z) {
             ground = WATER_LEVEL;
         }
+        let ground = self.isle_columns(x, z).filter(|(bottom, _)| feet + HEADROOM > *bottom).fold(ground, |ground, (_, top)| ground.max(top));
         self.home().deck(x, z, feet).map_or(ground, |deck| ground.max(deck))
     }
 }
@@ -202,6 +216,23 @@ mod tests {
             feet = floor;
             assert!(!world.blocked(vec2(x, z), 0.4), "blocked at z = {z}");
         }
+    }
+
+    #[test]
+    fn an_island_is_ground_from_above_and_a_wall_from_the_side() {
+        let mut world = World::new(7);
+        let region = ivec2(0, -1);
+        world.follow(&[world.terrain.heart(region)]);
+        let isle = world.terrain.isles(region)[0];
+        let (p, under) = (isle.at, world.terrain.surface(isle.at.x, isle.at.y));
+        assert_eq!(world.floor(p.x, p.y, isle.top + 3.0), isle.top);
+        // Just under the rim one is stopped or set on top, never let in.
+        assert_eq!(world.floor(p.x, p.y, isle.top - 1.0), isle.top);
+        // Far below, the island is only something overhead.
+        assert_eq!(world.floor(p.x, p.y, under), under);
+        let (bottom, _) = isle.column(p.x, p.y).expect("its middle is rock");
+        assert_eq!(world.ceiling(p.x, p.y, under), Some(bottom));
+        assert!(world.site(region).is_some_and(|site| site.high.is_some_and(|(chest, _)| chest.y == isle.top)));
     }
 
     /// Every region has what a region needs, on dry land that nothing covers.

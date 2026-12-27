@@ -2,7 +2,7 @@
 
 use crate::{
     chart::Sign,
-    board::{BETWEEN, CAPS, Carved, Fade, KEY, LINE, MARGIN, Sheet, What, hang, hung, view_of},
+    board::{BETWEEN, CAPS, Carved, Fade, KEY, LINE, MARGIN, Sheet, What, key_wide, hang, hung, view_of},
     effects::Chips,
     letters,
     look::HudMaterial,
@@ -74,10 +74,10 @@ struct Hung {
     ink: Handle<HudMaterial>,
 }
 
-const WIDE: f32 = 290.0;
+const WIDE: f32 = 306.0;
 /// How wide the picture of the thing is, and the least a notice is high.
 const PICTURE: f32 = 32.0;
-const LEAST: f32 = 66.0;
+const LEAST: f32 = 56.0;
 /// From the middle of the view to its top edge: under the compass and the name it shows.
 const UNDER: f32 = 130.0;
 const LASTS: f32 = 7.0;
@@ -170,13 +170,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         }
         Notice::Gear(gear) => {
             picture = (20.0, What::Gear(gear, if gear.kind == sylva_sim::arms::Weapon::Staff { 38.0 } else { 28.0 }));
-            let seeds = if gear.slots == 1 { "one seed".into() } else { format!("{} seeds", gear.slots) };
-            let text = gear.knack.map(words::knack).map(String::from).or(gear.temper.map(words::temper)).map_or(String::new(), |text| format!(" {text}"));
             let than = match gear.power as i32 - arms.gear.power as i32 {
                 gap @ 1.. if gear.kind == arms.weapon() => format!(" ({gap} more than yours)"),
                 _ => String::new(),
             };
-            (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}, holds {seeds}.{text}", gear.power), if gear.kind == arms.weapon() { key(Do::Bag, "look at it") } else { Some((None, "It waits at the heart-tree.".into())) })
+            (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}", gear.power), if gear.kind == arms.weapon() { key(Do::Bag, "look at it") } else { Some((None, "It waits at the heart-tree.".into())) })
         }
         Notice::Fruit => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
@@ -186,9 +184,8 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             let wear = piece.wear;
             picture = (20.0, What::Wear(piece, 30.0));
             let help = if arms.outfit.at(wear.spot()) == Some(piece) { Some((None, format!("You wear {}.", words::it(wear)))) } else { key(Do::Bag, &format!("put {} on", words::it(wear))) };
-            let [gives, costs] = words::trade(&piece);
-            // The charm is what is new about it: the cost is in the bag.
-            let text = piece.charm.map_or(format!("{gives} {costs}"), |charm| format!("{gives} {}", words::charm(charm)));
+            // What it gives, in a few words: enemies are behind this board, and the bag tells the rest.
+            let [text, _] = words::trade(&piece);
             (format!("{} ({})", words::wear(wear), words::rank(words::piece_rank(&piece)).to_lowercase()), text, help)
         }
         Notice::HeartSeed => {
@@ -243,22 +240,29 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
     };
     let column = WIDE - 2.0 * MARGIN - PICTURE - BETWEEN;
     let lines = letters::wrap(&text, column as i32);
-    let foot = if help.is_some() { BETWEEN + KEY } else { 0.0 };
-    let high = (2.0 * MARGIN + CAPS + 14.0 + (lines.len() as f32 - 1.0) * LINE + foot).max(LEAST);
+    // Beside the name when there is room for both, so that the board stays low.
+    let beside = help.as_ref().and_then(|(what, says)| {
+        let long = letters::width(says) as f32 + what.map_or(0.0, |what| key_wide(&labels.of(settings.key(what))) + BETWEEN);
+        (long + 2.0 * BETWEEN + letters::width(&title) as f32 <= column).then_some(WIDE / 2.0 - MARGIN - long)
+    });
+    let foot = if help.is_some() && beside.is_none() { BETWEEN + KEY } else { 0.0 };
+    // A key is taller than the letters beside it.
+    let lower = if beside.is_some() { (KEY - CAPS) / 2.0 } else { 0.0 };
+    let high = (2.0 * MARGIN + CAPS + lower * 1.5 + 14.0 + (lines.len() as f32 - 1.0) * LINE + foot).max(LEAST);
     let mut out = Sheet::default();
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, high)));
     let (z, what) = picture;
     out.add(MARGIN - WIDE / 2.0 + PICTURE / 2.0, 0.0, z, what);
     let x = MARGIN - WIDE / 2.0 + PICTURE + BETWEEN;
-    let top = high / 2.0 - MARGIN - CAPS;
+    let top = high / 2.0 - MARGIN - CAPS - lower;
     out.text(x, top, 1.0, Mat::Silk, title);
-    let mut y = top - 14.0;
+    let mut y = top - 14.0 - lower / 2.0;
     for line in lines {
         out.text(x, y, 1.0, Mat::Silk, line);
         y -= LINE;
     }
     if let Some((what, says)) = help {
-        let middle = y + LINE - BETWEEN - KEY / 2.0;
+        let (x, middle) = beside.map_or((x, y + LINE - BETWEEN - KEY / 2.0), |x| (x, top + CAPS / 2.0));
         let after = what.map_or(0.0, |what| out.keycap(x, middle, &labels.of(settings.key(what))) + BETWEEN);
         out.text(x + after, middle - CAPS / 2.0, 1.0, Mat::SilkDim, says);
     }

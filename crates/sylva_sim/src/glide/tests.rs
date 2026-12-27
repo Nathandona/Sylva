@@ -206,6 +206,10 @@ fn climbs_a_cliff_and_gets_over() {
         app.update();
         held |= body(&app, hero).climbing.is_some();
         least = least.min(vitals(&app, hero).stamina);
+        // Up there, before walking on to wherever the land goes.
+        if held && body(&app, hero).climbing.is_none() && body(&app, hero).grounded {
+            break;
+        }
     }
     let b = body(&app, hero);
     assert!(held, "never took hold");
@@ -261,4 +265,25 @@ fn a_stride_comes_and_goes() {
     run(&mut app, 30);
     set(&mut app, hero, go);
     assert_eq!(stride_pace(&body(&app, hero)), 1.0, "an attack loses it");
+}
+
+/// Rock overhead stops whoever rises. It used to be taken for ground, and to put them on top.
+#[test]
+fn rising_under_an_island_never_ends_on_top_of_it() {
+    let (mut app, hero, _) = clouds();
+    let isle = app.world().resource::<Place>().0.terrain.isles(RegionId::new(0, -1))[0];
+    let (bottom, _) = isle.column(isle.at.x, isle.at.y).expect("its middle is rock");
+    for glides in [true, false] {
+        let at = Vec3::new(isle.at.x, bottom - 4.0, isle.at.y);
+        let mut b = Body::new(at);
+        (b.grounded, b.gliding, b.velocity) = (false, glides, Vec3::Y * 30.0);
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = b;
+        let mut top = f32::MIN;
+        for _ in 0..60 {
+            app.update();
+            top = top.max(body(&app, hero).at.y);
+        }
+        assert!(top > at.y + 0.5, "never rose");
+        assert!(top < isle.top - 2.0, "went through the rock, to {top} under a top of {}", isle.top);
+    }
 }

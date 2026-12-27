@@ -484,6 +484,10 @@ pub fn load(
     save.lay(&mut regions, &mut luck);
     let Some((_, mut flasks)) = flasks.iter_mut().find(|(player, _)| **player == Player(0)) else { return };
     save.resume(&mut flasks, &mut beaten, &mut remnants);
+    // The land has risen since some lights were left: none stays inside the rock.
+    for light in remnants.0.values_mut() {
+        light.at.y = light.at.y.max(place.0.terrain.surface(light.at.x, light.at.z));
+    }
     *tally = Tally { deaths: save.deaths, ended: save.ended };
     clock.played = if save.played.is_finite() { save.played.max(0.0) } else { 0.0 };
     let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
