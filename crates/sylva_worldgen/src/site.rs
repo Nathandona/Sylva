@@ -241,7 +241,7 @@ impl Site {
                     continue;
                 }
                 let at = site.free_spot(p, 1.0);
-                let around = site.free_spot(p + Vec2::from_angle(rng.angle()) * 4.5, 1.0);
+                let around = site.firm_spot(p + Vec2::from_angle(rng.angle()) * 4.5, 1.0, at);
                 site.chests.push((at, rng.angle()));
                 // The third one is only hidden.
                 if i < 2 {
@@ -304,7 +304,7 @@ impl Site {
                 let who = self.biome.folk()[rng.index(self.biome.folk().len())];
                 let p = camp + Vec2::from_angle(rng.angle()) * rng.range(1.5, 4.5);
                 if good(p) {
-                    let at = self.free_spot(p, 0.8);
+                    let at = self.firm_spot(p, 0.8, vec3(p.x, terrain.surface(p.x, p.y), p.y));
                     self.lairs.push((who, at));
                 }
             }
@@ -397,6 +397,12 @@ impl Site {
             p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.reach(p) + room + 0.1);
         }
         vec3(p.x, self.terrain.surface(p.x, p.y), p.y)
+    }
+
+    /// The same, unless that is over the edge of the land above the clouds.
+    fn firm_spot(&self, p: Vec2, room: f32, or: Vec3) -> Vec3 {
+        let at = self.free_spot(p, room);
+        if at.y <= CLOUD_LEVEL && self.terrain.shape(at.x, at.z).clouds > 0.5 { or } else { at }
     }
 
     fn plant(&mut self, rng: &mut Rng) {

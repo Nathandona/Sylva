@@ -34,12 +34,12 @@ pub const HAZY_SMALL: Detail = Detail { bark: 1.0, leaf: 1.1, girth: 1.0 };
 pub const SHADOW: Detail = Detail { bark: 0.5, leaf: 0.6, girth: 0.8 };
 pub const HEART_SHADOW: Detail = Detail { bark: 0.3, leaf: 0.6, girth: 0.8 };
 
-fn around(angle: f32) -> Vec3 {
+pub(crate) fn around(angle: f32) -> Vec3 {
     vec3(angle.cos(), 0.0, angle.sin())
 }
 
 /// Grows a branch along `points`, one leaning trunk section per step.
-fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel: f32, moss: f32) {
+pub(crate) fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel: f32, moss: f32) {
     let steps = points.len() - 1;
     for i in 0..steps {
         let (a, b) = (points[i], points[i + 1]);
@@ -83,7 +83,7 @@ fn limb(tree: &mut Assembly, points: &[Vec3], radius: impl Fn(f32) -> f32, voxel
     }
 }
 
-fn curve(a: Vec3, b: Vec3, bend: Vec3, steps: usize) -> Vec<Vec3> {
+pub(crate) fn curve(a: Vec3, b: Vec3, bend: Vec3, steps: usize) -> Vec<Vec3> {
     (0..=steps)
         .map(|i| {
             let t = i as f32 / steps as f32;
@@ -94,7 +94,7 @@ fn curve(a: Vec3, b: Vec3, bend: Vec3, steps: usize) -> Vec<Vec3> {
 
 /// Foliage shaped like the scrolling clouds of old Chinese paintings: rounded lobes
 /// on a flat base, light on top and dark underneath.
-fn cloud(rng: &mut Rng, radius: f32, detail: Detail, warm: f32) -> Part {
+pub(crate) fn cloud(rng: &mut Rng, radius: f32, detail: Detail, warm: f32) -> Part {
     let voxel = detail.leaf;
     let r = radius * detail.girth / voxel;
     let lobes: Vec<(Vec3, f32)> = (0..6)
@@ -133,7 +133,7 @@ fn cloud(rng: &mut Rng, radius: f32, detail: Detail, warm: f32) -> Part {
     Part::new(model, vec3(centre, 1.0, centre), Vec3::ZERO, Quat::IDENTITY, voxel).swaying(0.05)
 }
 
-fn place(mut part: Part, at: Vec3, rng: &mut Rng, tilt: f32) -> Part {
+pub(crate) fn place(mut part: Part, at: Vec3, rng: &mut Rng, tilt: f32) -> Part {
     let rotation = Quat::from_rotation_x(rng.range(-tilt, tilt))
         * Quat::from_rotation_z(rng.range(-tilt, tilt))
         * Quat::from_rotation_y(rng.angle());
@@ -496,6 +496,20 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
             let at = branch[4] - Vec3::Y * 0.2;
             gourds.parts.extend(gourd(at, drop, 0.11));
             lights.push(at - Vec3::Y * (drop + 0.7));
+        }
+    }
+    if over_clouds {
+        // Ribbons of pale cloth, tied where the branches leave the trunk, all carried one way.
+        for i in 0..16 {
+            let t = 0.12 + i as f32 / 16.0 * 0.6;
+            let at = sway(t) + around(i as f32 * 2.4) * (1.0 + i as f32 % 3.0);
+            let long = (rng.range(1.4, 3.6) / 0.14) as i32;
+            let mat = [Mat::Flower, Mat::ClothLight, Mat::Ochre][i % 3];
+            let strip = VoxelModel::from_fn(IVec3::new(8, long, 1), |p| {
+                let out = (long - 1 - p.y) / 5;
+                (p.x >= out.min(5) && p.x < out.min(5) + 3 - (p.y < 3) as i32).then_some(mat)
+            });
+            tree.push(Part::new(strip, vec3(1.5, long as f32, 0.5), at, Quat::from_rotation_y(rng.range(-0.6, 0.6)), 0.14).swaying(0.12));
         }
     }
     let crown = cloud(&mut rng, if in_canyon { 2.6 } else { 4.2 }, leaf, if in_canyon { 0.0 } else { 0.3 });

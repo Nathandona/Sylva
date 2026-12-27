@@ -1,5 +1,5 @@
-// The look of the sea of clouds: warm gold light on pale stone, azurite in every shadow, and a flat
-// white sea that carries the peaks. What people wear keeps the colours of `old_forest.ron`.
+// The look of the sea of clouds: warm gold light on pale stone, silver moss and grass, azurite in
+// every shadow, and a flat white sea that carries the peaks. What people wear keeps the colours of `old_forest.ron`.
 (
     // The two inks: every lit face takes the first, every shadow the second.
     light_ink: "#fff0cf",
@@ -15,7 +15,7 @@
     // Mist lies in the valley between these two heights.
     mist_height: (6.0, 22.0),
 
-    sky_top: "#8ebfca",
+    sky_top: "#7fabc6",
     sky_low: "#fbe9c6",
     sun: "#fff8e4",
     // Where the light comes from (x, y, z).
@@ -24,20 +24,20 @@
     glow: "#ff9a4a",
 
     palette: (
-        moss: "#a8cf63",
-        moss_dark: "#7fbd70",
-        path: "#ecd9b4",
+        moss: "#a9b491",
+        moss_dark: "#8c9e85",
+        path: "#e6cfa4",
         earth: "#b79a7c",
-        bark: "#a8694c",
-        bark_dark: "#7d4c42",
-        leaf_light: "#6cbf7e",
-        leaf_mid: "#2f9478",
-        leaf_dark: "#22707c",
+        bark: "#96787a",
+        bark_dark: "#665563",
+        leaf_light: "#8cbcaa",
+        leaf_mid: "#508e8c",
+        leaf_dark: "#346a7c",
         ochre: "#ecb653",
-        rock: "#ded8c6",
-        rock_dark: "#b3bcc4",
+        rock: "#e8e1d0",
+        rock_dark: "#adb8c6",
         water: "#66b3bd",
-        grass: "#a9d153",
+        grass: "#d9d3a9",
         bamboo: "#bcd27c",
         cinnabar: "#f04a30",
         cinnabar_dark: "#c43a34",

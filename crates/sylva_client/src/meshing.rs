@@ -9,7 +9,7 @@ use bevy::{
 use sylva_worldgen::{
     Assembly, Mat, Part, Terrain, stratum,
     noise::{fbm, hash},
-    terrain::{CLOUD_LEVEL, VOXEL, WATER_LEVEL},
+    terrain::{CLOUD_LEVEL, VOXEL, WATER_LEVEL, Wall},
 };
 
 /// Longest strip of voxels drawn as one face. Short strips read as brush strokes.
@@ -243,12 +243,12 @@ impl MeshBuilder {
         let centre = |i: i32, k: i32| origin + (Vec2::new(i as f32, k as f32) + 0.5) * step;
         let mut heights = vec![0.0f32; (side * side) as usize];
         let mut mats = vec![0u8; heights.len()];
-        let mut striped = vec![false; heights.len()];
+        let mut walls = vec![Wall::Earth; heights.len()];
         for k in -1..=cells {
             for i in -1..=cells {
                 let c = centre(i, k);
-                let (height, mat, layers) = terrain.column(c.x, c.y, rise);
-                striped[at(i, k)] = layers;
+                let (height, mat, wall) = terrain.column(c.x, c.y, rise);
+                walls[at(i, k)] = wall;
                 heights[at(i, k)] = height;
                 mats[at(i, k)] = mat as u8;
             }
@@ -334,9 +334,22 @@ impl MeshBuilder {
                         let corners = [corner(a, bottom), corner(b, bottom), corner(b, top), corner(a, top)];
                         self.quad(corners, normal, mat, TONE_FROM_POSITION);
                     };
+                    if walls[at(i, k)] == Wall::Stone {
+                        // All stone, in tall blocks, pale under each terrace.
+                        let foot = centre(i, k) + n.as_vec2() * step * 0.4;
+                        let mut top = h;
+                        while top > low + 0.01 {
+                            let layer = (top / 1.5).ceil() as i32 - 1;
+                            let bottom = (layer as f32 * 1.5).max(low);
+                            let dark = hash((foot.x * 0.8).floor() as i32, layer, (foot.y * 0.8).floor() as i32) > 0.68;
+                            wall(top, bottom, if dark { Mat::RockDark } else { Mat::Rock } as u8);
+                            top = bottom;
+                        }
+                        continue;
+                    }
                     // A pool has banks of sand.
                     wall(h, lip, if mats[at(i, k)] == Mat::Water as u8 { Mat::Path as u8 } else { mats[at(i, k)] });
-                    if striped[at(i, k)] {
+                    if walls[at(i, k)] == Wall::Strata {
                         // Layers of rock, at the same heights all over the canyon.
                         let foot = centre(i, k);
                         let mut top = lip;

@@ -17,7 +17,7 @@ use bevy::{
 use std::sync::Arc;
 use sylva_sim::Place;
 use sylva_worldgen::{
-    Assembly, Kind, Placement, RegionId, Terrain, flora, props,
+    Assembly, Kind, Placement, RegionId, Terrain, flora, props, skyland,
     woods::{PATCH, RANGE, TILE},
 };
 
@@ -124,7 +124,7 @@ const SHADOW: usize = 5;
 const SHARP: [f32; 3] = [20.0, 42.0, 72.0];
 
 fn is_tree(kind: Kind) -> bool {
-    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag)
+    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag | Kind::Cliffpine | Kind::Deadwood)
 }
 
 /// What stands on its own, each at the detail its distance asks for.
@@ -202,6 +202,12 @@ fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
         Kind::Sage => props::sage(seed, afar),
         Kind::Butte => props::butte(seed, 1),
         Kind::Arch => props::arch(seed, 1),
+        Kind::Cliffpine => skyland::cliffpine(seed, small),
+        Kind::Deadwood => skyland::deadwood(seed, small),
+        Kind::Cairn => skyland::cairn(variant),
+        Kind::Ribbons => skyland::ribbons(variant),
+        Kind::Cloudbloom => skyland::cloudbloom(variant, afar),
+        Kind::Fall => skyland::fall(variant),
     }
 }
 
@@ -218,12 +224,12 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     let all = |kinds: &[Kind], levels: &[usize]| -> Vec<(Kind, u32, usize)> {
         kinds.iter().flat_map(|kind| (0..kind.variants()).flat_map(move |variant| levels.iter().map(move |level| (*kind, variant, *level)))).collect()
     };
-    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag];
+    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood];
     let mut wanted = all(&trees, &[FINE, MIDDLE, FAR, DISTANT, SHADOW]);
     wanted.extend(all(&[Kind::Bamboo], &[FINE, MIDDLE]));
-    wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch], &[FINE]));
+    wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch, Kind::Cairn, Kind::Ribbons, Kind::Fall], &[FINE]));
     let mut joined = all(&trees, &[DISTANT, HAZY]);
-    joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Sage], &[FINE, MIDDLE]));
+    joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Sage, Kind::Cloudbloom], &[FINE, MIDDLE]));
     // On every core.
     let build = |wanted: Vec<(Kind, u32, usize)>| {
         let built = ComputeTaskPool::get().scope(|scope| {
@@ -303,7 +309,7 @@ impl Job {
                 vec![Thing::Mesh(builder.packed())]
             }
             Layer::Woods => {
-                let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Peak);
+                let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom | Kind::Peak);
                 let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind)));
                 if level > 0 {
                     return self.merge(plants.filter(|plant| is_tree(plant.kind)), [DISTANT, HAZY][level - 1]);
@@ -311,7 +317,7 @@ impl Job {
                 plants.map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).collect()
             }
             Layer::Grass => {
-                let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage);
+                let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom);
                 self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))), [FINE, MIDDLE][level])
             }
             Layer::Peak => {
