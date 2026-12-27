@@ -57,7 +57,7 @@ pub struct View {
     pub yaw: f32,
     pub pitch: f32,
     pub distance: f32,
-    walk: Vec2,
+    pub walk: Vec2,
 }
 
 /// Views far from the start: the region, then as above, from its heart-tree.
@@ -258,7 +258,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::heights::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -803,10 +803,17 @@ fn run(
             (find.at.xz() + way * view.at.y + way.perp() * view.at.x, { let to = way * view.at.y + way.perp() * view.at.x * 0.4; to.x.atan2(to.y) })
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
-        **body = Body::new(Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y));
+        let high = crate::heights::spot(&place.0.terrain, view.name);
+        let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
+        let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
+        **body = Body::new(Vec3::new(at.x, feet, at.y));
         *orbit = Orbit { yaw: turned, pitch: view.pitch, distance: view.distance, ..default() };
     }
     tame.0 = view.name.starts_with('5');
+    // Nor in those of the high places.
+    if view.name.starts_with('h') {
+        regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
+    }
     // No word of having arrived there, which would hide half the view.
     if CANYON.iter().any(|other| other.name == view.name) {
         let canyon = place.0.terrain.first_canyon();

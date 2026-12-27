@@ -16,6 +16,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use sylva_worldgen::{HOME, RegionId, World, terrain::CLOUD_LEVEL};
+use sylva_worldgen::site::HIGH_CHEST;
 
 /// Enemies are there this close to a hero, and gone this far from all of them.
 const WAKES: f32 = 88.0;
@@ -107,7 +108,8 @@ pub fn furnish(mut commands: Commands, place: Res<Place>, regions: Res<Regions>,
         }
     }
     for site in place.0.sites() {
-        for (which, (at, yaw)) in site.chests.iter().enumerate() {
+        let high = site.high.iter().map(|chest| (HIGH_CHEST, chest));
+        for (which, (at, yaw)) in site.chests.iter().enumerate().chain(high) {
             let lair = Lair { region: site.id, which };
             if chests.iter().any(|(_, other)| *other == lair) {
                 continue;
@@ -149,7 +151,8 @@ pub fn fall(place: Res<Place>, mut everyone: Query<(Entity, &mut Body, &mut Vita
         } else if body.at.y < CLOUD_LEVEL - LOST && place.0.terrain.shape(body.at.x, body.at.z).clouds > 0.55 && place.0.terrain.surface(body.at.x, body.at.z) < CLOUD_LEVEL - LOST {
             news.write(Fell { who, at: body.at });
             let towards = (body.firm - body.at).xz().normalize_or(Vec2::Y);
-            let firm = if place.0.terrain.surface(body.firm.x, body.firm.z) > CLOUD_LEVEL { body.firm } else { vitals.returns_to() };
+            // Firm ground may be that of an island, over nothing but clouds.
+            let firm = if place.0.floor(body.firm.x, body.firm.z, body.firm.y) > CLOUD_LEVEL { body.firm } else { vitals.returns_to() };
             *body = Body { yaw: body.yaw, ..Body::new(firm) };
             fighter.swing = None;
             if fighter.side == Side::Heroes {

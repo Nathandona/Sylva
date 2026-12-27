@@ -139,7 +139,8 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
 - [ ] Flashes on the screen while the land loads
 - [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
-- [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+- [x] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+  - Built: massifs 56 to 82 m where four regions meet (cliffs of up to about 14 m with ledges, faces never above 21 m), 5 to 9 islands in one or two chains above each cloud region with an arch, one more chest a region (crown or highest island), 3 to 6 drafts a region. To playtest once the glider and climbing are in: the climbs, the glides between islands, and `World::ceiling` under an island (movement does not ask it yet)
 - [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [ ] Numbers of the fight against those of other games of the kind
