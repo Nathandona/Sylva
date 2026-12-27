@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, SimSystems,
+    arms::Attack,
     fight::{FLINCH, Fighter},
     foe::Foe,
 };
@@ -173,25 +174,42 @@ fn animate(
             let blow = attack.blow();
             let t = fighter.since / blow.windup;
             if t < 1.0 {
-                (lean, heat) = (0.45 * ramp(0.0, 0.7, t), t);
+                (lean, heat) = (if attack == Attack::Bristle { 0.0 } else { 0.45 * ramp(0.0, 0.7, t) }, t);
             } else {
                 let after = (fighter.since - blow.windup) / (blow.strike + blow.recover);
-                (lean, heat, quick) = (-0.55 * (1.0 - ramp(0.15, 0.7, after)), 0.0, 32.0);
+                (lean, heat, quick) = (if attack == Attack::Bristle { 0.0 } else { -0.55 * (1.0 - ramp(0.15, 0.7, after)) }, 0.0, 32.0);
             }
         }
         drawn.lean += (lean - drawn.lean) * ease(quick);
         drawn.heat += (heat - drawn.heat) * ease(if heat > drawn.heat { 20.0 } else { 9.0 });
         let heat = drawn.heat;
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
+        // Twice: it tips to one side, then to the other. Before it shakes its spines out, it
+        // flattens to the ground, then turns on itself.
+        let (mut tip, mut flattened, mut spin) = (0.0, 0.0, 0.0);
+        if let Some(attack) = fighter.swing {
+            let blow = attack.blow();
+            let pressed = ramp(0.0, 0.6, fighter.since / blow.windup);
+            let struck = ((fighter.since - blow.windup) / (blow.strike * 2.0)).clamp(0.0, 1.0);
+            match attack {
+                Attack::Twin => tip = 0.5 * pressed * (1.0 - struck),
+                Attack::Respit => tip = -0.5 * pressed * (1.0 - struck),
+                Attack::Bristle => (flattened, spin) = (0.42 * pressed - 0.75 * struck * (1.0 - struck) * 4.0, struck * (2.0 - struck) * TAU),
+                _ => {}
+            }
+            if attack == Attack::Bristle {
+                flattened *= 1.0 - ramp(0.3, 0.8, (fighter.since - blow.windup) / blow.recover);
+            }
+        }
         let t = time.elapsed_secs() + root.translation.x.fract() * 7.0;
         let breath = (t * 2.1).sin() * 0.025;
         let shiver = (t * 47.0).sin() * 0.03 * heat * heat;
 
         root.translation = at.with_y(drawn.height + air * 0.24);
-        root.rotation = Quat::from_rotation_y(body.yaw);
-        let flat = breath + landed * 0.1 + heat * 0.12 + flinch * 0.15 - air * 0.1;
+        root.rotation = Quat::from_rotation_y(body.yaw + spin);
+        let flat = flattened + breath + landed * 0.1 + heat * 0.12 + flinch * 0.15 - air * 0.1;
         let squash = Vec3::new(1.0 + flat, 1.0 - flat, 1.0 + flat);
-        let turn = Quat::from_rotation_x(drawn.lean + flinch * 0.5) * Quat::from_rotation_z(shiver + (t * 0.8).sin() * 0.05);
+        let turn = Quat::from_rotation_x(drawn.lean + flinch * 0.5) * Quat::from_rotation_z(tip + shiver + (t * 0.8).sin() * 0.05);
         let middle = Vec3::Y * (MIDDLE - flat * 0.3);
         let on_bulb = |p: Vec3| middle + turn * (p * squash);
         for child in children.iter() {
@@ -207,7 +225,7 @@ fn animate(
                 }
                 Limb::Foot(i) => {
                     let out = Quat::from_rotation_y((*i as f32 + 0.5) * TAU / FEET as f32);
-                    let tuck = Quat::from_rotation_x(-0.25 - air * 0.7);
+                    let tuck = Quat::from_rotation_x(-0.25 - air * 0.7 - flattened.max(0.0) * 2.2);
                     joint(Vec3::Y * 0.36 + out * Vec3::Z * 0.16, out * tuck)
                 }
             };

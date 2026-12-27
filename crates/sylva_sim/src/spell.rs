@@ -363,7 +363,7 @@ impl Harm {
 
     fn land(self, victim: Entity, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
         let Ok((_, mut body, _, mut fighter, mut vitals)) = everyone.get_mut(victim) else { return };
-        if vitals.is_down() || vitals.arriving > 0.0 {
+        if vitals.is_down() || vitals.arriving > 0.0 || fighter.waking() {
             return;
         }
         let damage = fighter.marks.suffer(self.by, self.damage);
@@ -386,7 +386,7 @@ impl Harm {
 /// Health that drains away. Only the last of it is told.
 fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
     let Ok((_, body, _, mut fighter, mut vitals)) = everyone.get_mut(victim) else { return };
-    if vitals.is_down() || vitals.arriving > 0.0 {
+    if vitals.is_down() || vitals.arriving > 0.0 || fighter.waking() {
         return;
     }
     vitals.health = (vitals.health - damage).max(0.0);
@@ -399,7 +399,7 @@ fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut
 
 fn freeze(victim: Entity, everyone: &mut Everyone) {
     let Ok((_, mut body, _, mut fighter, vitals)) = everyone.get_mut(victim) else { return };
-    if vitals.is_down() {
+    if vitals.is_down() || fighter.waking() {
         return;
     }
     fighter.chill = fighter.chill.max(FROZEN);

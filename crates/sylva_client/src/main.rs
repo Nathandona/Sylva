@@ -1,3 +1,4 @@
+mod arena;
 mod blades;
 mod board;
 mod boulder;
@@ -34,6 +35,7 @@ mod scene;
 mod seeds;
 mod settings;
 mod shatter;
+mod signs;
 mod skyfolk;
 mod spells;
 mod stage;
@@ -152,7 +154,8 @@ fn main() {
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
-        (shatter::ShatterPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
+        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin),
+        (flask::FlaskPlugin, remnant::RemnantPlugin),
         spells::SpellsPlugin,
     ));
     if real {

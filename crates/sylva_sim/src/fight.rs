@@ -3,6 +3,7 @@
 use crate::{
     Body, Gait, Intent, Place,
     arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
+    forest,
     magic,
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
@@ -199,6 +200,18 @@ impl Fighter {
         Self { tough, ..self }
     }
 
+    /// Starts an attack that nobody asked for.
+    pub(crate) fn begin(&mut self, attack: Attack) {
+        (self.swing, self.since, self.flinch) = (Some(attack), 0.0, 0.0);
+        (self.charge, self.released, self.passed) = (0.0, false, false);
+        self.struck.clear();
+    }
+
+    /// A guardian in the middle of its change: it cannot be touched.
+    pub fn waking(&self) -> bool {
+        self.swing == Some(Attack::Wake)
+    }
+
     pub fn winding_up(&self) -> bool {
         self.swing.is_some_and(|a| self.since < a.blow().windup)
     }
@@ -227,7 +240,7 @@ impl Fighter {
 
     pub(crate) fn can_be_hurt_by(&self, side: Side, body: &Body, vitals: &Vitals) -> bool {
         let dodging = body.roll > ROLL_TIME * (1.0 - DODGE);
-        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing()
+        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing() && !self.waking()
     }
 
     /// Burrowing: out of reach until just before it comes out.
@@ -782,7 +795,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             if fighter.since < blow.windup {
                 // A foe follows its prey at first, then commits: that is the time to dodge.
                 // A hero aims until the last moment, and freely while charging.
-                let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * COMMITS;
+                let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * forest::commits(attack, COMMITS);
                 let charging = fighter.charge > 0.0 && fighter.target.is_none();
                 let homes = attack == Attack::Dash && fighter.target.is_some();
                 if follows && !homes && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
@@ -796,6 +809,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                     _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike * speed,
                     // As fast as its time goes, so that anger or cold do not change where it lands.
                     _ if attack.leaps() => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
+                    _ if let Some(far) = prey.filter(|_| fighter.side == Side::Foes)
+                        && let Some(fast) = forest::closing(attack, far, (blow.windup + blow.strike - fighter.since).max(dt)) => body.forward() * fast,
                     _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / ((blow.windup + blow.strike - fighter.since) / speed).max(dt)).clamp(0.0, LEAP),
                     _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge * speed,
                     _ => glide(&body, 10.0),
@@ -812,6 +827,7 @@ pub fn strike(
     mut everyone: Everyone,
     arms: Query<&Arms>,
     gaits: Query<&Gait>,
+    place: Res<Place>,
     mut news: MessageWriter<Struck>,
 ) {
     let mut blows = Vec::new();
@@ -823,7 +839,7 @@ pub fn strike(
         let Ok(arms) = arms.get(by) else { continue };
         let seeds = arms.seeds;
         // Spells are let go by `spell::cast`.
-        if attack == Attack::Spell {
+        if attack == Attack::Spell || attack == Attack::Wake {
             continue;
         }
         if let Shape::Arc { reach, half } = attack.blow().shape {
@@ -849,6 +865,10 @@ pub fn strike(
             let away = gap.xz().length();
             let ahead = away < 0.6 || angle_between(heading(gap.xz()), yaw) < half;
             if already.contains(&victim) || away > reach + girth || gap.y.abs() > 1.7 || !ahead {
+                continue;
+            }
+            // Inside a ring, or above a low sweep.
+            if away < forest::safe_within(attack) || forest::cleared(&place.0, attack, &body) {
                 continue;
             }
             if !fighter.can_be_hurt_by(side, &body, &vitals) {
@@ -939,7 +959,7 @@ pub fn tread(mut commands: Commands, mut everyone: Everyone, arms: Query<&Arms>,
 pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<Struck>) {
     let dt = time.delta_secs();
     for (victim, body, _, mut fighter, mut vitals) in &mut everyone {
-        if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 {
+        if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 || fighter.waking() {
             continue;
         }
         fighter.bleeds -= dt;

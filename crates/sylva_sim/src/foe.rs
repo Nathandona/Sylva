@@ -3,7 +3,8 @@
 use crate::{
     Body, Gait, Intent, Player,
     arms::{Arms, Attack, Weapon},
-    canyon,
+    canyon, clouds,
+    forest,
     fight::{Fighter, POUNCE, Side, Struck, Vitals},
 };
 use bevy_ecs::prelude::*;
@@ -89,11 +90,13 @@ pub struct Brain {
     /// how long ago.
     hurt_by: (bool, u8, f32),
     dice: u32,
+    /// It has struck in this hunt: from then on it may vary.
+    met: bool,
 }
 
 impl Brain {
     pub fn new(home: Vec3, dice: u32) -> Self {
-        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, great: 0.0, hurt_by: (false, 0, 0.0), dice: dice | 1 }
+        Self { mood: Mood::Rest, home, stroll: Vec2::ZERO, wait: 1.0, great: 0.0, hurt_by: (false, 0, 0.0), dice: dice | 1, met: false }
     }
 
     /// Hurt by an attack of this kind. Several seeds of the same cast count once.
@@ -245,6 +248,7 @@ pub fn think(
         if brain.mood != Mood::Rest && (far > GIVES_UP || strayed) {
             brain.mood = Mood::Rest;
         }
+        brain.met &= brain.mood != Mood::Rest;
         // It has seen this too often: it gets out of the way as the attack leaves, or strikes back
         // without waiting. Whoever changes between light and heavy attacks never meets this.
         let (heavy, times, _) = brain.hurt_by;
@@ -303,13 +307,18 @@ pub fn think(
                     match attack {
                         Attack::Quake => brain.great = QUAKE_REST * calm,
                         Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
-                        Attack::Claw if *kind == Dweller::Stalker => intent.attack = brain.roll() < RAKES,
+                        Attack::Claw if *kind == Dweller::Stalker => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
                         Attack::Scythe => {
                             if brain.roll() < canyon::BACKSWINGS {
                                 (intent.attack, intent.art) = (true, Some(Attack::Backswing));
                             }
                         }
-                        _ => brain.great = canyon::rests(attack).map_or(brain.great, |rest| rest * calm),
+                        _ => {
+                            brain.great = canyon::rests(attack).or_else(|| forest::rests(attack)).map_or(brain.great, |rest| rest * calm);
+                            if let Some(second) = forest::follows(attack) {
+                                (intent.attack, intent.art) = (true, Some(second));
+                            }
+                        }
                     }
                     continue;
                 }
@@ -320,11 +329,15 @@ pub fn think(
                 let beside = |at: Vec2| (here - at).normalize_or(Vec2::X) * (1.0 - here.distance(at) / 3.5).max(0.0);
                 let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
                 let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;
-                if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
+                let angry = fighter.is_angry(&vitals);
+                if let Some(attack) = clouds::opens(*kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+                    (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
+                    turns.extend(hero.map(|hero| (hero, 0.0)));
+                } else if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
                     || *kind == Dweller::Lion && brain.great < 0.0 && far < POUNCE.1
                     || *kind == Dweller::Stalker && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
                 {
-                    intent.heavy = true;
+                    (intent.heavy, intent.art, brain.met) = (true, None, true);
                     turns.extend(hero.map(|hero| (hero, 0.0)));
                 } else if let Some(attack) = canyon::opens(*kind, far, fighter.is_angry(&vitals), brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
                     (intent.attack, intent.art) = (true, Some(attack));
@@ -343,12 +356,18 @@ pub fn think(
                 } else {
                     brain.wait = 1.5;
                     intent.attack = true;
-                    intent.art = canyon::picks(*kind, far, || brain.roll());
+                    let met = std::mem::replace(&mut brain.met, true);
+                    intent.art = canyon::picks(*kind, far, || brain.roll())
+                        .or_else(|| forest::picks(*kind, far, angry, met, || brain.roll()))
+                        .or_else(|| clouds::picks(*kind, far, angry, met, || brain.roll()));
                     turns.extend(hero.map(|hero| (hero, 0.0)));
                 }
             }
             Mood::Circle(left) => {
                 intent.face = Some(ahead);
+                if fighter.winding_up() && fighter.swing.is_some_and(|attack| forest::creeps(attack, far)) {
+                    intent.walk = ahead;
+                }
                 if fighter.swing.is_some() || fighter.flinch > 0.0 {
                     continue;
                 }

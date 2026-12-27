@@ -4,9 +4,11 @@
 
 pub mod arms;
 pub mod canyon;
+pub mod clouds;
 pub mod fight;
 pub mod finds;
 pub mod foe;
+pub mod forest;
 pub mod ground;
 pub mod hours;
 pub mod loot;
@@ -34,6 +36,7 @@ impl Plugin for SimPlugin {
             .add_message::<fight::Struck>()
             .add_message::<magic::Fizzled>()
             .add_message::<magic::Burst>()
+            .add_message::<forest::Turned>()
             .add_message::<spell::Spelled>()
             .add_message::<spell::Refused>()
             .add_message::<spell::Reacted>()
@@ -58,7 +61,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),

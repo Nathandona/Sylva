@@ -7,6 +7,7 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use sylva_sim::{
+    forest::Turned,
     Body, Place,
     finds::{Lantern, Slain, Spring},
     fight::Struck,
@@ -213,6 +214,7 @@ pub fn reset(world: &mut World, open: Open) {
     world.resource_mut::<Messages<Reached>>().clear();
     world.resource_mut::<Messages<Planted>>().clear();
     world.resource_mut::<Messages<Struck>>().clear();
+    world.resource_mut::<Messages<Turned>>().clear();
     world.resource_mut::<Messages<Resting>>().clear();
     world.resource_mut::<Messages<Rested>>().clear();
     world.resource_mut::<Messages<Revived>>().clear();

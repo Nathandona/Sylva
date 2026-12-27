@@ -345,6 +345,11 @@ pub(crate) struct Pose {
     pub attack: Option<Attack>,
     /// How long ago anger came on, eased from 0 to 1.
     pub angry: f32,
+    /// How far through the windup and through the strike, 0 to 1.
+    pub ready: f32,
+    pub swung: f32,
+    /// How long after the strike, as a share of the time to recover.
+    pub after: f32,
 }
 
 fn animate(
@@ -391,7 +396,15 @@ fn animate(
         let angry = if fighter.is_angry(vitals) && !vitals.is_down() { 1.0 } else { 0.0 };
         drawn.angry += (angry - drawn.angry) * ease(3.0);
         let (sin, cos) = drawn.stride.sin_cos();
+        let (ready, swung, after) = fighter.swing.map_or((0.0, 0.0, 0.0), |attack| {
+            let blow = attack.blow();
+            let gone = fighter.since - blow.windup;
+            ((fighter.since / blow.windup).min(1.0), (gone / blow.strike).clamp(0.0, 1.0), ((gone - blow.strike) / blow.recover).max(0.0))
+        });
         let pose = Pose {
+            ready,
+            swung,
+            after,
             t: time.elapsed_secs() + root.translation.x.fract() * 7.0,
             moving,
             sin,
@@ -404,7 +417,12 @@ fn animate(
             angry: drawn.angry,
         };
         root.translation = at.with_y(drawn.height + drawn.aloft - drawn.sunk * DEEP);
-        root.rotation = Quat::from_rotation_y(body.yaw);
+        // A low sweep winds back, then goes all the way round.
+        let spin = match fighter.swing {
+            Some(Attack::Wingsweep | Attack::Swat) => -0.9 * ramp(0.0, 0.7, ready) * (1.0 - swung) + TAU * swung * (2.0 - swung),
+            _ => 0.0,
+        };
+        root.rotation = Quat::from_rotation_y(body.yaw + spin);
         root.scale = Vec3::splat(match drawn.kind {
             Dweller::Lion => 1.3,
             Dweller::Mantis => 1.25,
@@ -434,8 +452,12 @@ pub(crate) fn burns(pose: &Pose, rest: f32) -> Vec3 {
 
 fn crane_pose(limb: Limb, pose: &Pose) -> Transform {
     let (beat, rate) = ((pose.t * (2.6 + pose.moving * 4.0)).sin(), 1.0 - pose.through);
-    let float = HANGS + 0.35 + (pose.t * 1.7).sin() * 0.06 + pose.back * 0.35 - pose.through * 0.1;
-    let turn = Quat::from_rotation_x(pose.back * 0.55 - pose.through * 0.15 - pose.moving * 0.15 + pose.flinch * 0.5) * Quat::from_rotation_z((pose.t * 1.1).sin() * 0.06);
+    // It coils far longer and higher for the dart that comes late, and skims the ground to sweep.
+    let coils = if pose.attack == Some(Attack::Redart) { 1.0 } else { 0.0 };
+    let sweeps = pose.attack == Some(Attack::Wingsweep);
+    let low = if sweeps { ramp(0.0, 0.6, pose.ready) * (1.0 - ramp(0.2, 0.7, pose.after)) } else { 0.0 };
+    let float = HANGS + 0.35 + (pose.t * 1.7).sin() * 0.06 + pose.back * (0.35 + coils * 0.55) - pose.through * 0.1 - low * 0.75;
+    let turn = Quat::from_rotation_x(pose.back * (0.55 + coils * 0.45) * (1.0 - low) - pose.through * 0.15 - pose.moving * 0.15 + pose.flinch * 0.5) * Quat::from_rotation_z((pose.t * 1.1).sin() * 0.06);
     let middle = Vec3::new(0.0, float, pose.back * 0.2);
     let on = |p: Vec3| middle + turn * p;
     match limb {
@@ -445,6 +467,11 @@ fn crane_pose(limb: Limb, pose: &Pose) -> Transform {
         Limb::Wing(side) => {
             // Up and open before it darts, folded back during the dart.
             let up = (0.2 + beat * 0.42 * rate) * (1.0 - pose.back) + pose.back * 1.0 + pose.through * 0.25;
+            if sweeps {
+                // Both held out flat, and longer than one thought.
+                let flat = up + (-0.08 - up) * low;
+                return joint(on(Vec3::new(side * 0.12, 0.1, -0.05)), turn * Quat::from_rotation_z(side * flat)).with_scale(Vec3::splat(1.0 + low * 0.5));
+            }
             joint(on(Vec3::new(side * 0.12, 0.2, -0.05)), turn * Quat::from_rotation_y(-side * pose.through * 1.0) * Quat::from_rotation_z(side * up))
         }
         Limb::Tail => joint(on(Vec3::new(0.0, 0.2, 0.42)), turn * Quat::from_rotation_x(beat * 0.08)),
@@ -453,6 +480,19 @@ fn crane_pose(limb: Limb, pose: &Pose) -> Transform {
 }
 
 fn ram_pose(limb: Limb, pose: &Pose) -> Transform {
+    // Up on its hind legs, where it waits, then down with all its weight.
+    let rears = if pose.attack == Some(Attack::Trample) { ramp(0.0, 0.35, pose.ready) * (1.0 - ramp(0.0, 0.6, pose.swung)) } else { 0.0 };
+    if rears > 0.0 {
+        let plain = ram_pose(limb, &Pose { attack: None, back: 0.0, through: 0.0, ..*pose });
+        let hinge = Vec3::new(0.0, 0.3, 0.42);
+        let shake = (pose.t * 40.0).sin() * 0.02 * pose.ready;
+        let turn = Quat::from_rotation_x((0.95 + shake) * rears);
+        return match limb {
+            Limb::Leg(_, end) if end > 0.0 => plain,
+            Limb::Leg(..) => joint(hinge + turn * (plain.translation - hinge), turn * Quat::from_rotation_x(0.9 * rears)),
+            _ => joint(hinge + turn * (plain.translation - hinge), turn * plain.rotation).with_scale(plain.scale),
+        };
+    }
     let bounce = pose.sin.abs() * 0.06 * pose.moving;
     let turn = Quat::from_rotation_x(pose.back * 0.16 - pose.through * 0.12 + pose.flinch * 0.3) * Quat::from_rotation_z(pose.cos * 0.05 * pose.moving);
     let middle = Vec3::new(0.0, 0.82 + bounce - pose.back * 0.08, pose.back * 0.22);
@@ -478,9 +518,18 @@ fn bell_pose(limb: Limb, pose: &Pose) -> Transform {
     // Swings back, further and further, then forwards: that is what rings it.
     let swing = pose.back * 0.75 - pose.through * 0.4 + (pose.t * 1.4).sin() * 0.07 - pose.moving * 0.18 + pose.flinch * 0.5;
     let shiver = (pose.t * 46.0).sin() * 0.03 * pose.heat;
-    let turn = Quat::from_rotation_x(swing) * Quat::from_rotation_z(shiver + (pose.t * 0.9).sin() * 0.05);
-    let top = Vec3::new(0.0, HANGS + 1.25 + (pose.t * 1.9).sin() * 0.06, 0.0);
+    // Before it tolls it climbs, swells and hangs dead still, then drops and rings from side to side.
+    let tolls = pose.attack == Some(Attack::Toll);
+    let climbs = if tolls { ramp(0.0, 0.6, pose.ready) * (1.0 - ramp(0.0, 0.5, pose.swung)) } else { 0.0 };
+    let rings = if tolls && pose.swung > 0.0 { (pose.after * 26.0).sin() * (1.0 - ramp(0.0, 0.8, pose.after)) } else { 0.0 };
+    let swing = if tolls { 0.0 } else { swing };
+    let turn = Quat::from_rotation_x(swing) * Quat::from_rotation_z(shiver + rings * 0.55 + (pose.t * 0.9).sin() * 0.05);
+    let drops = if tolls { ramp(0.0, 1.0, pose.swung) * (1.0 - ramp(0.2, 0.8, pose.after)) } else { 0.0 };
+    let top = Vec3::new(0.0, HANGS + 1.25 + (pose.t * 1.9).sin() * 0.06 + climbs * 0.8 - drops * 0.45, 0.0);
     let on = |p: Vec3| top + turn * p;
+    if tolls && matches!(limb, Limb::Trunk) {
+        return joint(top, turn).with_scale(Vec3::splat(1.0 + climbs * 0.3));
+    }
     match limb {
         Limb::Trunk => joint(top, turn),
         Limb::Head => joint(on(Vec3::new(0.0, -0.6, -0.5)), turn * Quat::from_rotation_x(-0.1)),
@@ -491,6 +540,12 @@ fn bell_pose(limb: Limb, pose: &Pose) -> Transform {
 }
 
 fn lion_pose(limb: Limb, pose: &Pose) -> Transform {
+    match pose.attack {
+        Some(Attack::Wake) => return lion_wakes(limb, pose),
+        Some(Attack::Halo) => return lion_halo(limb, pose),
+        Some(Attack::Swat) => return lion_swat(limb, pose),
+        _ => {}
+    }
     let roars = pose.attack == Some(Attack::Roar);
     let leaps = pose.attack == Some(Attack::Pounce);
     let paw = !roars && !leaps;
@@ -522,4 +577,75 @@ fn lion_pose(limb: Limb, pose: &Pose) -> Transform {
         }
         _ => joint(head.0 + head.1 * Vec3::new(0.0, -0.16, -0.38), head.1).with_scale(burns(pose, 0.35)),
     }
+}
+
+/// Where the parts of a lion are when it only stands.
+fn lion_stands(limb: Limb, pose: &Pose) -> Transform {
+    lion_pose(limb, &Pose { attack: None, back: 0.0, through: 0.0, heat: 0.0, ..*pose })
+}
+
+/// Turns the whole lion about a point between its paws.
+fn about(hinge: Vec3, turn: Quat, part: Transform) -> Transform {
+    joint(hinge + turn * (part.translation - hinge), turn * part.rotation).with_scale(part.scale)
+}
+
+/// Its change: it rears on its hind legs with the head thrown back, and its mouth burns.
+fn lion_wakes(limb: Limb, pose: &Pose) -> Transform {
+    let up = ramp(0.15, 0.55, pose.ready) * (1.0 - ramp(0.2, 0.9, pose.after));
+    let shake = (pose.t * 38.0).sin() * 0.025 * up;
+    let plain = lion_stands(limb, pose);
+    let hinge = Vec3::new(0.0, 0.4, 0.75);
+    let turn = Quat::from_rotation_x((0.85 + shake) * up);
+    match limb {
+        Limb::Leg(_, end) if end > 0.0 => plain,
+        Limb::Head => about(hinge, turn, plain.with_rotation(Quat::from_rotation_x(0.4 * up))).with_scale(Vec3::splat(1.0 + up * 0.25)),
+        Limb::Fire => about(hinge, turn, plain).with_scale(Vec3::splat(0.35 + up * 1.4)),
+        _ => about(hinge, turn, plain),
+    }
+}
+
+/// Presses itself flat while its mane swells, then springs up on straight legs.
+fn lion_halo(limb: Limb, pose: &Pose) -> Transform {
+    let flat = ramp(0.0, 0.6, pose.ready) * (1.0 - ramp(0.0, 0.4, pose.swung));
+    let spring = ramp(0.0, 0.6, pose.swung) * (1.0 - ramp(0.2, 0.8, pose.after));
+    let mut part = lion_stands(limb, pose);
+    let drop = Vec3::Y * (spring * 0.35 - flat * 0.62);
+    match limb {
+        Limb::Leg(side, end) => {
+            part.translation += Vec3::new(side * flat * 0.3, spring * 0.35 - flat * 0.1, end * flat * 0.3);
+            part.rotation = Quat::from_rotation_z(side * flat * 0.9) * Quat::from_rotation_x(-end * flat * 0.5);
+        }
+        Limb::Head => {
+            part.translation += drop;
+            part.scale = Vec3::splat(1.0 + flat * 0.35);
+            part.rotation = Quat::from_rotation_x(spring * 0.6 - flat * 0.2);
+        }
+        Limb::Fire => {
+            part.translation += drop;
+            part.scale = Vec3::splat(0.35 + pose.heat * 1.1);
+        }
+        _ => part.translation += drop,
+    }
+    part
+}
+
+/// Low on its side, with a forepaw stretched out along the ground, and round it goes.
+fn lion_swat(limb: Limb, pose: &Pose) -> Transform {
+    let low = ramp(0.0, 0.65, pose.ready) * (1.0 - ramp(0.15, 0.7, pose.after));
+    let mut part = lion_stands(limb, pose);
+    let drop = Vec3::Y * -low * 0.4;
+    match limb {
+        Limb::Leg(side, end) if side > 0.0 && end < 0.0 => {
+            part.translation += Vec3::new(low * 0.35, -low * 0.2, 0.0);
+            part.rotation = Quat::from_rotation_z(low * 1.45);
+            part.scale = Vec3::new(1.0, 1.0 + low * 0.45, 1.0);
+        }
+        Limb::Leg(side, end) => part.translation += Vec3::new(side * low * 0.15, 0.0, end * low * 0.15),
+        Limb::Trunk => {
+            part.translation += drop;
+            part.rotation = part.rotation * Quat::from_rotation_z(-low * 0.3);
+        }
+        _ => part.translation += drop,
+    }
+    part
 }
