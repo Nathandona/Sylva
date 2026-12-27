@@ -272,6 +272,8 @@ pub enum Sign {
     Fell,
     /// A larger bag.
     Bag,
+    /// The mask of a guardian that has changed.
+    Mask,
     /// What stands between two heart-trees.
     Camp,
     Lanterns,
@@ -284,6 +286,7 @@ pub enum Sign {
 
 const TREE: [&str; 9] = ["..###..", ".#####.", "#######", ".#####.", "...o...", "..o.o..", "..o.o..", ".oo.oo.", "......."];
 const BAG: [&str; 9] = ["..ooo..", ".o...o.", "#######", "##ooo##", "#######", "###o###", "#######", "#######", ".#####."];
+const MASK: [&str; 9] = ["#.....#", "##...##", "#######", "o##o##o", "#oo#oo#", "###o###", "#######", ".#ooo#.", "..###.."];
 const CAMP: [&str; 9] = ["...o...", "...##..", "..###..", "..####.", ".#####.", ".##o##.", "..ooo..", "o..o..o", ".ooooo."];
 const GOURD: [&str; 9] = ["...o...", "..###..", "..###..", "...o...", ".#####.", "#######", "#######", ".#####.", "..ooo.."];
 const DROP: [&str; 9] = ["...#...", "...#...", "..###..", "..###..", ".#####.", ".#####.", ".#o###.", ".##o##.", "..###.."];
@@ -308,6 +311,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Waystone => (&STONE, [Mat::Rock, Mat::Sprout], 0),
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
+        Sign::Mask => (&MASK, [Mat::Flower, Mat::Cinnabar], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
     };
     let (wide, high) = (rows[0].len() as i32, rows.len() as i32);

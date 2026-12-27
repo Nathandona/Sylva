@@ -202,7 +202,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), format!("{bag} opens it."))
         }
         Notice::Turned(kind) => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Ember));
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Mask, 4.0));
             let (title, text) = words::turned(kind);
             (title.into(), text.into(), String::new())
         }
