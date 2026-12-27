@@ -1,7 +1,8 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
 use crate::{cloth, effects::Edge, flask, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
-use bevy::prelude::*;
+use bevy::{math::Affine3A, prelude::*};
+use sylva_worldgen::Assembly;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Player, SimSystems,
@@ -500,6 +501,45 @@ fn pose(m: &Motion) -> Pose {
         // Bottom up, its neck to the lips.
         gourd: joint(left_hand, upper.rotation * Quat::from_rotation_x(-0.6 - m.drink * 1.5)).with_scale(Vec3::splat(ramp(0.2, 0.6, m.drink))),
     }
+}
+
+/// Metres from the feet to the tip of a staff held up.
+pub const STANDS: f32 = 2.6;
+
+/// The hero standing still, in what is given: all the limbs as one shape, around its middle, for
+/// the boards to show. A metre of it is `1.0 / STANDS`.
+pub fn figure(gear: &Gear, outfit: &Outfit) -> Assembly {
+    let daggers = gear.kind == Weapon::Daggers;
+    let pose = pose(&Motion {
+        time: 0.0, stride: 0.0, moving: 0.0, running: 0.0, bank: 0.0, air: 0.0, rising: 0.0, crouch: 0.0, tuck: 0.0, way: Vec2::Y,
+        stance: Stance::default(), armed: 0.0, pair: if daggers { 1.0 } else { 0.0 }, flinch: 0.0, drink: 0.0,
+    });
+    let [hat, cloak, boots] = Spot::ALL.map(|spot| outfit.at(spot));
+    let mut limbs = vec![
+        (torso(), pose.torso),
+        (thigh(), pose.thighs[0]),
+        (thigh(), pose.thighs[1]),
+        (clothes::shin(boots), pose.shins[0]),
+        (clothes::shin(boots), pose.shins[1]),
+        (arm(0.45), pose.arms[0]),
+        (arm(0.0), pose.arms[1]),
+        (scarf(), pose.cloak),
+        (clothes::cloak(cloak), pose.cloak),
+        (head(hat), pose.head),
+    ];
+    if daggers {
+        limbs.extend(pose.blades.map(|at| (dagger(gear), at)));
+    } else {
+        limbs.push((staff(gear), pose.staff));
+    }
+    let mut out = Assembly::default();
+    let down = Affine3A::from_translation(Vec3::new(0.0, -STANDS / 2.0, 0.0));
+    let small = Affine3A::from_scale(Vec3::splat(1.0 / STANDS));
+    for (shape, mut at) in limbs {
+        at.translation *= UNIT;
+        out.parts.extend(shape.transformed(small * down * at.compute_affine()));
+    }
+    out
 }
 
 /// Lowest point of the body once turned, so that a roll follows the ground.

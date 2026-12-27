@@ -10,6 +10,7 @@ use crate::{
     magic,
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
+    numbers::{BREATH, ROLL_COST, force},
     risk::{ALONE, DRINK_PACE, Rally},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
 };
@@ -613,7 +614,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             continue;
         }
         if vitals.rested > 0.5 {
-            vitals.stamina = (vitals.stamina + 40.0 * wears.breath() * dt).min(vitals.stamina_most);
+            vitals.stamina = (vitals.stamina + BREATH * wears.breath() * dt).min(vitals.stamina_most);
         }
         // Wounds of enemies close once left in peace. Those of heroes never do, see `risk.rs`.
         if fighter.side == Side::Foes && vitals.calm > 12.0 {
@@ -705,7 +706,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         }
 
         if fighter.wants_roll && may_roll && body.can_roll() && vitals.stamina > TIRED {
-            vitals.spend(20.0 * wears.rolls_for());
+            vitals.spend(ROLL_COST * wears.rolls_for());
             fighter.opening = ROLL_TIME + OPENING;
             fighter.swing = None;
             fighter.wants_roll = false;
@@ -785,7 +786,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             }
             fighter.swings += 1;
             vitals.spend(blow.stamina * arms.gear.effort() * wears.effort(heavy));
-            fighter.force = wears.hits(fighter.opening > 0.0) * arms.gear.hits(heavy, attack.ends_chain());
+            fighter.force = force(&wears, &arms.gear, heavy, attack, fighter.opening > 0.0);
             fighter.opening = 0.0;
             fighter.swing = Some(attack);
             fighter.since = 0.0;

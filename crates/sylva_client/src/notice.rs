@@ -233,17 +233,17 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             (title, text, format!("{} opens the map.", labels.of(settings.key(Do::Map))))
         }
         Notice::Full => {
-            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Warn));
             ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
         }
     };
-    out.text(x, top, 1.0, Mat::Ink, title);
-    let y = out.wrapped(x, top - 14.0, wide, Mat::Ink, &text);
+    out.text(x, top, 1.0, Mat::Silk, title);
+    let y = out.wrapped(x, top - 14.0, wide, Mat::Silk, &text);
     // Beside the title when the text needs the room.
     if y > -TALL / 2.0 + 11.0 {
-        out.text(x, y - 1.0, 1.0, Mat::BarkDark, help);
+        out.text(x, y - 1.0, 1.0, Mat::SilkDim, help);
     } else {
-        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::BarkDark, help);
+        out.text(x + wide - letters::width(&help) as f32, top, 1.0, Mat::SilkDim, help);
     }
     out
 }

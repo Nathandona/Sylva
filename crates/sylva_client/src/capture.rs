@@ -167,6 +167,8 @@ const VIEWS: &[View] = &[
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-sound", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-bag-empty", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-bag-compare", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-clothes", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-silk", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-silk-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
@@ -818,7 +820,7 @@ fn run(
     }
     if frame == 0 {
         menu.page = match view.name {
-            "12-weapon" | "12-large" | "13-seed" | "16-clothes" => Some(Page::Bag),
+            "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
@@ -864,8 +866,30 @@ fn run(
             "16-clothes" => {
                 arms.bag.truncate(1);
                 arms.bag[0].kind = Weapon::Daggers;
-                menu.focus = 9;
+                menu.sort = crate::menu::Sort::New;
+                menu.focus = 12;
                 menu.fresh_clothes = arms.folded[3..].to_vec();
+            }
+            // Nothing but what a journey begins with.
+            "16-bag-empty" => {
+                **arms = Arms::hero();
+                menu.focus = 1;
+            }
+            // A better staff with a knack, pointed at, seeds to carry into it, and clothes on.
+            "16-bag-compare" => {
+                let mut luck = Luck::new(8);
+                **arms = Arms::hero();
+                [Seed::Frost, Seed::Ember].into_iter().for_each(|seed| {
+                    arms.found.toggle(seed);
+                    arms.plant(seed);
+                });
+                arms.gear = Gear { rank: Rank::Fine, power: 10, slots: 2, temper: Some((Temper::Swift, 9)), ..Gear::worn(Weapon::Staff) };
+                [Wear::LeatherHat, Wear::LeatherCloak, Wear::BarkBoots].into_iter().for_each(|wear| arms.receive(luck.sew(wear, 0.0)));
+                arms.bag.push(Gear { power: 19, ..rare });
+                arms.bag.extend((0..5).map(|_| Gear { kind: Weapon::Staff, ..luck.find(0.3, 1) }));
+                [Wear::SilkHat, Wear::BarkCloak, Wear::SilkBoots].into_iter().for_each(|wear| arms.receive(luck.sew(wear, 1.0)));
+                menu.sort = crate::menu::Sort::Power;
+                menu.focus = 10;
             }
             "17-notice-wear" => notices.waiting = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
             "13-seed" => menu.focus = 8,
@@ -900,6 +924,7 @@ fn run(
                 let kind = arms.gear.kind;
                 arms.bag.extend((0..31).map(|_| Gear { kind, ..luck.find(0.3, 2) }));
                 (menu.focus, menu.row) = (12, 2);
+                arms.outfit = Outfit::default();
             }
             "17-notice-bag" => notices.waiting = [Notice::Bag(30)].into(),
             "17-notice-reached" => notices.waiting = [Notice::Reached(sylva_worldgen::Biome::CloudSea, 2)].into(),

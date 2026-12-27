@@ -558,9 +558,9 @@ fn plaque(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str,
 
 fn small(out: &mut Sheet<Act>, focus: usize, at: Vec2, wide: f32, label: &str, act: Act) {
     let chosen = out.buttons.len() == focus;
-    out.add(at.x, at.y, 6.5, What::Slab(Vec2::new(wide, 19.0), Mat::Earth));
-    out.add(at.x, at.y, 7.0, What::Slab(Vec2::new(wide - 3.0, 16.0), if chosen { Mat::Ochre } else { Mat::Path }));
-    out.centred(at.x, at.y - 3.5, 1.0, Mat::Ink, label);
+    let (fill, line) = if chosen { (Mat::LacquerMarked, Mat::Gold) } else { (Mat::LacquerLit, Mat::Malachite) };
+    out.add(at.x, at.y, 6.5, What::Card(Vec2::new(wide, 19.0), fill, line));
+    out.centred(at.x, at.y - 3.5, 1.0, Mat::Silk, label);
     out.buttons.push((at, Vec2::new(wide, 19.0), act));
 }
 
@@ -593,23 +593,22 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
         }
         Page::Journeys => {
             out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(432.0, 258.0)));
-            out.text(-190.0, 96.0, 2.0, Mat::Ink, "Journeys");
+            out.text(-190.0, 96.0, 2.0, Mat::Silk, "Journeys");
             for (i, card) in front.cards.iter().enumerate() {
                 let (slot, y) = (i + 1, 54.0 - i as f32 * 54.0);
-                out.add(0.0, y, 6.2, What::Slab(Vec2::new(396.0, 46.0), Mat::Earth));
-                out.add(0.0, y, 6.4, What::Slab(Vec2::new(393.0, 43.0), Mat::Path));
+                out.add(0.0, y, 6.2, What::Card(Vec2::new(396.0, 46.0), Mat::LacquerLit, Mat::LacquerMarked));
                 match card {
                     Some(card) => {
-                        out.text(-186.0, y + 5.0, 1.5, Mat::Ink, place_of(card));
+                        out.text(-186.0, y + 5.0, 1.5, Mat::Silk, place_of(card));
                         let planted = if card.facts.planted == 0 { "nothing planted".into() } else { many(card.facts.planted, "region") + " planted" };
                         let seeds = if card.facts.seeds == 0 { "no seed yet".into() } else { many(card.facts.seeds, "seed") };
-                        out.text(-186.0, y - 14.0, 1.0, Mat::BarkDark, format!("{planted}, {seeds}, {}", days_ago(card.played_last)));
+                        out.text(-186.0, y - 14.0, 1.0, Mat::SilkDim, format!("{planted}, {seeds}, {}", days_ago(card.played_last)));
                         let sure = front.sure == Some(slot);
                         small(&mut out, focus, Vec2::new(105.0, y), 52.0, "Play", Act::Play(slot));
                         small(&mut out, focus, Vec2::new(166.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
                     }
                     None => {
-                        out.text(-186.0, y - 5.0, 1.5, Mat::BarkDark, "Empty");
+                        out.text(-186.0, y - 5.0, 1.5, Mat::SilkDim, "Empty");
                         small(&mut out, focus, Vec2::new(150.0, y), 90.0, "New journey", Act::Begin(slot));
                     }
                 }
@@ -619,14 +618,14 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
                 None if front.full => "All three journeys are taken. Erase one to begin another.",
                 None => "",
             };
-            out.centred(0.0, -100.0, 1.0, Mat::Ink, line);
+            out.centred(0.0, -100.0, 1.0, Mat::Silk, line);
             small(&mut out, focus, Vec2::new(166.0, 103.0), 58.0, "Back", Act::Back);
         }
         Page::New => {
             out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(300.0, 186.0)));
-            out.centred(0.0, 58.0, 2.0, Mat::Ink, "New journey");
-            out.centred(0.0, 17.0, 3.0, Mat::Ink, format!("World {}", front.seed));
-            out.centred(0.0, 0.0, 1.0, Mat::BarkDark, "Type a number to share a world with a friend.");
+            out.centred(0.0, 58.0, 2.0, Mat::Silk, "New journey");
+            out.centred(0.0, 17.0, 3.0, Mat::Silk, format!("World {}", front.seed));
+            out.centred(0.0, 0.0, 1.0, Mat::SilkDim, "Type a number to share a world with a friend.");
             small(&mut out, focus, Vec2::new(-66.0, -27.0), 110.0, "Roll another", Act::Roll);
             small(&mut out, focus, Vec2::new(66.0, -27.0), 110.0, "Begin", Act::Start);
             small(&mut out, focus, Vec2::new(0.0, -58.0), 70.0, "Back", Act::Back);

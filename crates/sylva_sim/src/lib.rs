@@ -20,6 +20,7 @@ pub mod loot;
 pub mod magic;
 pub mod movement;
 pub mod night;
+pub mod numbers;
 pub mod packs;
 pub mod region;
 pub mod risk;

@@ -124,10 +124,10 @@ fn sheet(tip: &Tip, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
         let (text, key) = piece;
         let middle = x + long / 2.0;
         if *key {
-            out.add(middle, 0.0, 6.5, What::Slab(Vec2::new(long, 17.0), Mat::BarkDark));
-            out.add(middle, 0.5, 7.0, What::Slab(Vec2::new(long - 2.0, 14.0), Mat::Flower));
+            out.add(middle, 0.0, 6.5, What::Slab(Vec2::new(long, 17.0), Mat::Malachite));
+            out.add(middle, 0.5, 7.0, What::Slab(Vec2::new(long - 2.0, 14.0), Mat::Silk));
         }
-        out.centred(middle, -3.0, 1.0, Mat::Ink, text.as_str());
+        out.centred(middle, -3.0, 1.0, if *key { Mat::Ink } else { Mat::Silk }, text.as_str());
         x += long + GAP;
     }
     (out, wide)

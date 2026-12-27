@@ -141,7 +141,7 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
 - [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
 - [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
-- [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
+- [x] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [ ] Numbers of the fight against those of other games of the kind
 
 ### 11. Sword and shield
@@ -241,6 +241,7 @@ Decided on 2026-12-26 unless marked as open.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons and clothes can be dropped, even those that are worn: they stay on the ground until the game is closed, and any hero can take them. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
+- **The boards are dark lacquer, the bag fills the view** (`menu/bag.rs`): the hero in the middle, what is carried on the left, the comparison and the numbers on the right. A later filter for crafting has room beside Seeds. Awaiting his playtest.
 - **One bag** (`BAG` in `arms.rs`, 24 cells, more as regions are freed) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
 - **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: drops of one's own for each player.
 

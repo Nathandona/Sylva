@@ -333,3 +333,153 @@ pub const CARVED: [&str; 6] = [
     "Five trees in new leaf will loosen the roots around the old one.",
     "Walk towards the oldest tree, and bring more than one kind of seed.",
 ];
+
+/// What the spell of a seed is, in a few words, for the sockets of the bag.
+pub fn spell_short(seed: Seed, weapon: Weapon) -> &'static str {
+    match (seed, weapon) {
+        (Seed::Frost, Weapon::Daggers) => "Ice leap",
+        (Seed::Frost, _) => "Closing ice",
+        (Seed::Thorn, Weapon::Daggers) => "Bramble dash",
+        (Seed::Thorn, _) => "Bramble wall",
+        (Seed::Bloom, Weapon::Daggers) => "Lotus mark",
+        (Seed::Bloom, _) => "Great lotus",
+        (Seed::Ember, Weapon::Daggers) => "Clinging fire",
+        (Seed::Ember, _) => "Falling fire",
+        (Seed::Gale, Weapon::Daggers) => "Diving wind",
+        (Seed::Gale, _) => "Whirlwind",
+    }
+}
+
+/// One thing that changes from what the hero is to what they would be, and whether it is for the
+/// better. The numbers come from the rules, so that the bag cannot tell anything else.
+pub fn differences(now: &Arms, then: &Arms) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let (old, new) = (&now.gear, &then.gear);
+    if old != new {
+        let gap = new.power as i32 - old.power as i32;
+        if gap != 0 {
+            out.push((gap > 0, format!("Power {}, {} {}", new.power, gap.abs(), if gap > 0 { "more" } else { "less" })));
+        }
+        let gap = new.slots as i32 - old.slots as i32;
+        if gap != 0 {
+            out.push((gap > 0, format!("Holds {}, {} {}", if new.slots == 1 { "1 seed".into() } else { format!("{} seeds", new.slots) }, gap.abs(), if gap > 0 { "more" } else { "less" })));
+        }
+        match (old.temper, new.temper) {
+            (Some((was, much)), Some((is, more))) if was == is => {
+                if more != much {
+                    out.push((more > much, format!("{}, was {much}%", temper((is, more)).trim_end_matches('.'))));
+                }
+            }
+            (was, is) => {
+                out.extend(is.map(|is| (true, temper(is).trim_end_matches('.').to_string())));
+                out.extend(was.map(|was| (false, format!("No longer {}", temper_short(was)))));
+            }
+        }
+        if old.knack != new.knack {
+            out.extend(new.knack.map(|is| (true, knack(is).trim_end_matches('.').to_string())));
+            out.extend(old.knack.map(|_| (false, "You lose what yours does besides".to_string())));
+        }
+        let out_of_it = now.planted().count().saturating_sub(then.planted().count());
+        if out_of_it > 0 {
+            out.push((false, format!("{} of your seeds would come out", out_of_it)));
+        }
+    }
+    outfits(now, then, &mut out);
+    out
+}
+
+fn outfits(now: &Arms, then: &Arms, out: &mut Vec<(bool, String)>) {
+    let (a, b) = (&now.outfit, &then.outfit);
+    if a == b {
+        return;
+    }
+    // A number of the rules before and after, whether more of it is good, and what to say of each way.
+    let mut share = |was: f32, is: f32, more_is_good: bool, more: &str, less: &str| {
+        let much = if was == 0.0 { 0.0 } else { ((is / was - 1.0) * 100.0).round() };
+        if much != 0.0 {
+            out.push(((much > 0.0) == more_is_good, (if much > 0.0 { more } else { less }).replace("{}", &format!("{:.0}%", much.abs()))));
+        }
+    };
+    share(a.feels(false, false), b.feels(false, false), false, "Blows hurt you {} more", "Blows hurt you {} less");
+    let steady = |wears: &sylva_sim::wear::Outfit| wears.feels(false, true) / wears.feels(false, false);
+    share(steady(a), steady(b), false, "Blows mid attack hurt {} more", "Blows mid attack hurt {} less");
+    share(a.rolls_for(), b.rolls_for(), false, "Rolls cost {} more", "Rolls cost {} less");
+    share(a.rolls(), b.rolls(), true, "You roll {} further", "You roll {} less far");
+    share(a.breath(), b.breath(), true, "Stamina comes back {} faster", "Stamina comes back {} slower");
+    share(a.effort(true), b.effort(true), false, "Heavy attacks cost {} more", "Heavy attacks cost {} less");
+    share(a.pace(), b.pace(), true, "You walk and run {} faster", "You walk and run {} slower");
+    share(a.glides(0.3), b.glides(0.3), true, "You move {} more in attacks", "You move {} less in attacks");
+    share(a.thrown(), b.thrown(), false, "Blows throw you {} further", "Blows throw you {} less far");
+    share(a.hits(true), b.hits(true), true, "After a roll you hit {} harder", "After a roll you hit {} softer");
+    share(a.hits(false), b.hits(false), true, "Other attacks hurt {} more", "Other attacks hurt {} less");
+    share(a.reaches(), b.reaches(), true, "Attacks reach {} further", "Attacks reach {} less far");
+    share(a.drinks(), b.drinks(), true, "Healing gives {} more", "Healing gives {} less");
+    share(a.sips(), b.sips(), false, "Drinking takes {} longer", "Drinking takes {} less time");
+    share(a.draws(), b.draws(), true, "You draw {} more sap", "You draw {} less sap");
+    let flasks = b.fewer_flasks() as i32 - a.fewer_flasks() as i32;
+    if flasks != 0 {
+        out.push((flasks < 0, format!("You carry {} flask {}", flasks.abs(), if flasks > 0 { "less" } else { "more" })));
+    }
+    // What a piece does to others, which is told as long as it lasts.
+    let mut lasts = |was: f32, is: f32, says: &str| {
+        if is != was {
+            out.push((is > was, if is > 0.0 { says.replace("{}", &format!("{is:.1} s")) } else { format!("No longer: {}", lower(says.split(" {}").next().unwrap_or(says))) }));
+        }
+    };
+    lasts(a.freezes(), b.freezes(), "Close attackers freeze for {}");
+    lasts(a.tears(), b.tears(), "Those you roll past bleed for {}");
+    let fire = (a.scorches(), b.scorches());
+    if fire.0 != fire.1 {
+        out.push((fire.1 > fire.0, if fire.1 > 0.0 { format!("Rolls leave fire, {:.0}% of a heavy hit", fire.1 * 100.0) } else { "Rolls leave no fire".into() }));
+    }
+    // The charms that no number above speaks of.
+    for one in [Charm::Bramble, Charm::Dew, Charm::Warmth, Charm::Shell] {
+        match (a.charmed(one), b.charmed(one)) {
+            (false, true) => out.push((true, format!("Charm: {}", charm_name(one)))),
+            (true, false) => out.push((false, format!("Charm lost: {}", charm_name(one)))),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sylva_sim::wear::Outfit;
+
+    fn said(now: &Arms, then: &Arms) -> Vec<(bool, String)> {
+        differences(now, then)
+    }
+
+    #[test]
+    fn a_weapon_is_compared_line_by_line() {
+        let mut now = Arms::hero();
+        now.gear.temper = Some((Temper::Swift, 9));
+        let mut then = now.clone();
+        then.gear = Gear { power: 19, slots: 2, temper: Some((Temper::Heavy, 27)), rank: Rank::Fine, ..now.gear };
+        let lines = said(&now, &then);
+        let has = |better: bool, line: &str| assert!(lines.contains(&(better, line.into())), "{line} is not in {lines:?}");
+        has(true, "Power 19, 9 more");
+        has(true, "Holds 2 seeds, 1 more");
+        has(true, "Heavy attacks hurt 27% more");
+        has(false, "No longer 9% faster");
+        assert!(said(&now, &now).is_empty());
+    }
+
+    #[test]
+    fn clothes_are_compared_by_what_the_rules_give() {
+        let now = Arms::hero();
+        let mut then = now.clone();
+        then.outfit.put(Piece { gain: 25, ..Piece::plain(Wear::LeatherCloak) });
+        then.outfit.put(Piece::plain(Wear::SilkHat));
+        let lines = said(&now, &then);
+        let has = |better: bool, line: &str| assert!(lines.contains(&(better, line.into())), "{line} is not in {lines:?}");
+        has(true, "Rolls cost 25% less");
+        has(false, "Blows hurt you 15% more");
+        has(false, "Drinking takes 50% longer");
+        // The same the other way around.
+        assert!(said(&then, &now).contains(&(false, "Rolls cost 33% more".into())));
+        assert_eq!(then.outfit.rolls_for(), 0.75);
+        assert_eq!(Outfit::default().feels(false, false) * 1.15, then.outfit.feels(false, false));
+    }
+}
