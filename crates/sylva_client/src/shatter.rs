@@ -157,7 +157,8 @@ fn part(
     let (eye, projection) = *camera;
     for (owner, body, vitals, player, children, broken, mut shown) in &mut bodies {
         let mine = player == Some(&Player(0));
-        let holds = if mine { HERO_HOLDS } else { FOE_HOLDS };
+        // Whoever a friend may still help up lies there whole for as long.
+        let holds = if mine { HERO_HOLDS + vitals.waits() } else { FOE_HOLDS };
         let falls = vitals.is_down() && vitals.down > holds && broken.is_none();
         let gathers = !vitals.is_down() && vitals.arriving > 0.0 && broken.as_ref().is_none_or(|b| !b.gathering);
 
@@ -293,7 +294,7 @@ fn fly(
         };
         let home = home(&limb.compute_transform(), &piece.crumb);
         let (t, along) = if vitals.is_down() {
-            let t = ((vitals.down - HERO_HOLDS - piece.leaves * 0.5) / 1.05).clamp(0.0, 1.0);
+            let t = ((vitals.down - HERO_HOLDS - vitals.waits() - piece.leaves * 0.5) / 1.05).clamp(0.0, 1.0);
             // Comes loose slowly, then rushes to the lens.
             (t, t * t * t * (4.0 - 3.0 * t))
         } else {

@@ -727,10 +727,10 @@ fn at_root(
     let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     menu.at_root = body.at.distance(place.0.around(body.at).rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
-    let near = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter(), lanterns.iter());
+    let near = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter(), lanterns.iter());
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
-    menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down();
+    menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down() && regions.awaits(arms, place.0.around(body.at)).is_some();
 }
 
 #[allow(clippy::too_many_arguments)]

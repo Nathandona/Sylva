@@ -18,7 +18,7 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
-use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions, wild::Lair};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, region::Regions, risk::Remnants, wild::Lair};
 use sylva_worldgen::{Assembly, FindKind, Kind, Site, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
 
 /// The chart is read in every game, and written only by those that are remembered.
@@ -55,7 +55,7 @@ pub struct Chart {
     seen: HashSet<IVec2>,
     /// What stands in the regions met so far. Long to find out, and always the same.
     places: HashMap<RegionId, Vec<Spot>>,
-    /// Where the hero was last beaten, until they come back to it.
+    /// The light where the hero was beaten, until they take back what it keeps.
     pub fell: Option<Vec3>,
     pub zoom: usize,
     /// What the picture on the board shows, and how many were drawn.
@@ -409,8 +409,8 @@ pub fn places(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, rea
     near.into_iter().map(|(_, spot)| spot).collect()
 }
 
-fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)>) {
-    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body)>, remnants: Res<Remnants>) {
+    let Some((_, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let here = cell_of(body.at.xz());
     if chart.last != Some(here) {
         chart.last = Some(here);
@@ -418,12 +418,9 @@ fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)
         let sight = SIGHT + (body.at.y * 1.2).clamp(0.0, 40.0);
         chart.learn(body.at.xz(), sight);
     }
-    if vitals.is_down() {
-        if vitals.down < 0.2 {
-            chart.fell = Some(body.at);
-        }
-    } else if chart.fell.is_some_and(|fell| fell.distance(body.at) < 5.0) {
-        chart.fell = None;
+    let fell = remnants.0.get(&0).map(|light| light.at);
+    if chart.fell != fell {
+        chart.fell = fell;
     }
 }
 

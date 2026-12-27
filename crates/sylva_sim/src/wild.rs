@@ -10,11 +10,11 @@ use crate::{
     loot::{Chest, Luck, SETTLED, fill},
     movement::heading,
     region::Regions,
+    risk::Beaten,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use std::collections::HashMap;
 use sylva_worldgen::{HOME, RegionId, World, terrain::CLOUD_LEVEL};
 
 /// Enemies are there this close to a hero, and gone this far from all of them.
@@ -29,10 +29,6 @@ pub struct Lair {
     pub region: RegionId,
     pub which: usize,
 }
-
-/// Enemies that were beaten and then left behind, and how long they still rest.
-#[derive(Resource, Default, Debug)]
-pub struct Beaten(HashMap<Lair, f32>);
 
 /// A hero came to a heart-tree for the first time.
 #[derive(Message, Clone, Copy, Debug)]
@@ -69,7 +65,7 @@ pub fn populate(
         return;
     }
     *wait = 0.4;
-    beaten.0.retain(|_, left| {
+    beaten.resting.retain(|_, left| {
         *left -= 0.4;
         *left > 0.0
     });
@@ -77,8 +73,8 @@ pub fn populate(
     let mut here = Vec::new();
     for (entity, lair, body, brain, vitals) in &foes {
         if brain.is_none_or(|brain| brain.mood == Mood::Rest) && !near(body.at.xz(), LEAVES) {
-            if vitals.is_down() {
-                beaten.0.insert(*lair, vitals.returns_in());
+            if vitals.is_down() && !beaten.down.contains(lair) {
+                beaten.resting.insert(*lair, vitals.returns_in());
             }
             commands.entity(entity).despawn();
         } else {
@@ -89,7 +85,7 @@ pub fn populate(
         let far = place.0.terrain.far(site.id);
         for (which, (kind, home)) in site.lairs.iter().enumerate() {
             let lair = Lair { region: site.id, which };
-            if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.0.contains_key(&lair) || slain.has(&regions, site, lair) {
+            if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.resting.contains_key(&lair) || beaten.down.contains(&lair) || slain.has(&regions, site, lair) {
                 continue;
             }
             let dice = 7919 * (which as u32 + 1) + (site.id.x * 31 + site.id.y * 1009).unsigned_abs();

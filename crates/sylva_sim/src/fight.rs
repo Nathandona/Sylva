@@ -6,6 +6,7 @@ use crate::{
     magic,
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
+    risk::{ALONE, DRINK_PACE, Rally},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
 };
 use bevy_ecs::prelude::*;
@@ -74,7 +75,7 @@ const LEAP: f32 = 27.0;
 const NEARLY_DEAD: f32 = 0.35;
 const REAPS: f32 = 1.5;
 /// Health that a kill gives to a harvester.
-const HARVEST: f32 = 12.0;
+pub(crate) const HARVEST: f32 = 8.0;
 /// Share of a blow that an ember seed spreads around it, and damage of the blast of a kill by daggers.
 const BLASTS: f32 = 0.45;
 const LAST_BLAST: f32 = 18.0;
@@ -139,6 +140,8 @@ pub struct Fighter {
     /// Whether this roll or dash already dodged something, and what it just slipped out of: who, and
     /// whether it was a shot.
     dodged: bool,
+    /// Drinking or helping a friend up: they only walk.
+    pub(crate) sipping: bool,
     pub(crate) slipped: Option<(Entity, bool)>,
 }
 
@@ -182,6 +185,7 @@ impl Fighter {
             swings: 0,
             drawn: [(0, 0); 4],
             dodged: false,
+            sipping: false,
             slipped: None,
         }
     }
@@ -274,6 +278,8 @@ pub struct Vitals {
     pub arriving: f32,
     /// How much any healing gives, compared to the usual.
     drinks: f32,
+    /// What was lost a moment ago, and a bloom seed may give back.
+    rally: Rally,
     returns_to: Vec3,
     returns_after: f32,
 }
@@ -291,13 +297,14 @@ impl Vitals {
             down: 0.0,
             arriving: 0.0,
             drinks: 1.0,
+            rally: Rally::new(health),
             returns_to,
             returns_after,
         }
     }
 
     pub fn hero(spawn: Vec3) -> Self {
-        Self::new(100.0, spawn, 2.4)
+        Self::new(100.0, spawn, ALONE)
     }
 
     pub fn foe(home: Vec3, health: f32, returns_after: f32) -> Self {
@@ -327,7 +334,36 @@ impl Vitals {
     }
 
     pub(crate) fn heal(&mut self, health: f32) {
+        self.rally.note(self.health);
+        let before = self.health;
         self.health = (self.health + health * self.drinks).min(self.health_most);
+        self.rally.healed(self.health - before, self.health);
+    }
+
+    /// Healing that only gives back what was lost a moment ago: that of a bloom seed in a weapon.
+    pub(crate) fn win_back(&mut self, health: f32) {
+        let held = self.rally.held(self.health);
+        self.heal((health * self.drinks).min(held) / self.drinks);
+    }
+
+    /// Health that a bloom seed could still give back.
+    pub fn winnable(&self) -> f32 {
+        self.rally.held(self.health).min(self.health_most - self.health).max(0.0)
+    }
+
+    pub(crate) fn remember(&mut self, dt: f32) {
+        self.rally.note(self.health);
+        self.rally.pass(dt);
+    }
+
+    /// How long the dead lie before they come back.
+    pub(crate) fn wait(&mut self, seconds: f32) {
+        self.returns_after = seconds;
+    }
+
+    /// How much longer than usual a hero lies there, for a friend to come.
+    pub fn waits(&self) -> f32 {
+        (self.returns_after - ALONE).max(0.0)
     }
 
     pub(crate) fn draw(&mut self, sap: f32) {
@@ -376,7 +412,7 @@ fn from_behind(body: &Body, towards: Vec2) -> bool {
 }
 
 impl Wound {
-    /// Health a bloom seed gives back to the attacker.
+    /// Health a bloom seed wins back for the attacker.
     /// Daggers only drink from the back, but deeper.
     pub fn heals(&self, news: &Struck) -> f32 {
         let share = match self.attack.is_dagger() {
@@ -384,8 +420,12 @@ impl Wound {
             true => 0.0,
             false => 0.25,
         };
-        let drunk = if self.seeds.has(Seed::Bloom) { self.damage * share * self.seeds.depth(Seed::Bloom) } else { 0.0 };
-        drunk + if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
+        if self.seeds.has(Seed::Bloom) { self.damage * share * self.seeds.depth(Seed::Bloom) } else { 0.0 }
+    }
+
+    /// Health a harvester gets from a kill, which is not limited as that of a bloom seed is.
+    pub fn reaps(&self, news: &Struck) -> f32 {
+        if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
     }
 
     /// Damage of the blast this sets off. Blasts only set off others by killing.
@@ -498,7 +538,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
         (fighter.wears, vitals.drinks) = (wears, wears.drinks());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired(), if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
         vitals.calm += dt;
@@ -516,9 +556,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         if vitals.rested > 0.5 {
             vitals.stamina = (vitals.stamina + 40.0 * wears.breath() * dt).min(vitals.stamina_most);
         }
-        // Wounds close once left in peace.
-        let closes = if fighter.side == Side::Heroes { wears.closes() } else { Some(12.0) };
-        if closes.is_some_and(|closes| vitals.calm > closes) {
+        // Wounds of enemies close once left in peace. Those of heroes never do, see `risk.rs`.
+        if fighter.side == Side::Foes && vitals.calm > 12.0 {
             vitals.health = (vitals.health + 7.0 * dt).min(vitals.health_most);
         }
 
@@ -803,7 +842,7 @@ pub fn strike(
 
     for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge, might, knack, swing) in blows {
         let blow = attack.blow();
-        let (mut landed, mut healed, mut frozen) = (Vec::new(), 0.0, 0.0f32);
+        let (mut landed, mut healed, mut reaped, mut frozen) = (Vec::new(), 0.0, 0.0, 0.0f32);
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let gap = body.at - from;
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
@@ -829,6 +868,7 @@ pub fn strike(
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            reaped += wound.reaps(&told);
             frozen = frozen.max(fighter.wears.freezes());
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(magic::Blast::new(by, side, seeds, body.at, damage));
@@ -842,7 +882,8 @@ pub fn strike(
                 fighter.taps(&mut vitals, swing, attack);
             }
             fighter.struck.extend(landed);
-            vitals.heal(healed);
+            vitals.win_back(healed);
+            vitals.heal(reaped);
             if frozen > 0.0 {
                 fighter.chill = CHILL;
                 if !fighter.tough {
@@ -920,7 +961,6 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
             continue;
         }
         vitals.down += time.delta_secs();
-        vitals.sap = 0.0;
         if vitals.down < vitals.returns_after {
             continue;
         }

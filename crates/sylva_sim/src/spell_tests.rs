@@ -112,12 +112,13 @@ fn hits_draw_sap() {
     attack(&mut app, hero, true);
     run(&mut app, 90);
     assert_eq!(vitals(&app, hero).sap, LIGHT_SAP + HEAVY_SAP);
-    // Kept after the fight, lost with life.
+    // Kept after the fight. Death leaves it under a light.
     run(&mut app, 60 * 20);
     assert_eq!(vitals(&app, hero).sap, LIGHT_SAP + HEAVY_SAP);
     app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 0.0;
-    run(&mut app, 2);
+    run(&mut app, 60 * 4);
     assert_eq!(vitals(&app, hero).sap, 0.0);
+    assert_eq!(app.world().resource::<crate::risk::Remnants>().0[&0].sap, LIGHT_SAP + HEAVY_SAP);
 }
 
 #[test]

@@ -11,7 +11,9 @@ use sylva_sim::{
     fight::Vitals,
     hours::Clock,
     loot::{HEALTH_LIMIT, Luck, SPARED},
+    spell::SAP_MOST,
     region::Regions,
+    risk::{Beaten, Flasks, Remnant, Remnants},
     wear::{Charm, Piece, Wear},
     wild::Lair,
 };
@@ -153,6 +155,10 @@ fn weapon(kind: Held) -> Weapon {
     if kind == Held::Daggers { Weapon::Daggers } else { Weapon::Staff }
 }
 
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 struct Save {
@@ -194,11 +200,20 @@ struct Save {
     awaited: (u32, u32),
     /// Seconds played in this world, from which the hour and the weather follow.
     played: f64,
+    /// Empty flasks.
+    #[serde(skip_serializing_if = "is_zero")]
+    flasks: u8,
+    /// Ordinary enemies that stay beaten until a rest.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    beaten: Vec<((i32, i32), usize)>,
+    /// Where the hero's light stands, with the sap and the heart-seeds it keeps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    light: Option<((f32, f32, f32), f32, u32)>,
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0 }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None }
     }
 }
 
@@ -257,6 +272,25 @@ impl Save {
         regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
         regions.read.extend(self.read.iter().map(id));
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
+    }
+
+    /// Adds what was risked: flasks, beaten enemies and the light.
+    fn risking(mut self, flasks: &Flasks, beaten: &Beaten, remnants: &Remnants) -> Self {
+        self.flasks = flasks.used;
+        self.beaten = beaten.down.iter().map(|lair| ((lair.region.x, lair.region.y), lair.which)).collect();
+        self.beaten.sort_unstable();
+        self.light = remnants.0.get(&0).map(|light| ((light.at.x, light.at.y, light.at.z), light.sap, light.hearts));
+        self
+    }
+
+    fn resume(&self, flasks: &mut Flasks, beaten: &mut Beaten, remnants: &mut Remnants) {
+        flasks.used = self.flasks;
+        beaten.down.extend(self.beaten.iter().map(|((x, z), which)| Lair { region: RegionId::new(*x, *z), which: *which }));
+        if let Some(((x, y, z), sap, hearts)) = self.light
+            && [x, y, z, sap].iter().all(|value| value.is_finite())
+        {
+            remnants.0.insert(0, Remnant { at: Vec3::new(x, y, z), sap: sap.clamp(0.0, SAP_MOST), hearts: hearts.min(HEARTS_LIMIT) });
+        }
     }
 
     /// Whatever the file says, nobody gets more than the game can give.
@@ -406,24 +440,27 @@ pub fn load(
     mut luck: ResMut<Luck>,
     mut regions: ResMut<Regions>,
     mut clock: ResMut<Clock>,
+    (mut flasks, mut beaten, mut remnants): (Query<(&Player, &mut Flasks)>, ResMut<Beaten>, ResMut<Remnants>),
 ) {
     let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file).moved();
     save.give(&mut arms, &mut vitals);
     save.lay(&mut regions, &mut luck);
+    let Some((_, mut flasks)) = flasks.iter_mut().find(|(player, _)| **player == Player(0)) else { return };
+    save.resume(&mut flasks, &mut beaten, &mut remnants);
     clock.played = if save.played.is_finite() { save.played.max(0.0) } else { 0.0 };
     let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
     if rests_in != HOME && regions.reached.contains(&rests_in) {
         body.at = Site::new(place.0.terrain, rests_in).spawn;
         vitals.return_to(body.at);
     }
-    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck) });
+    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants) });
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
-    let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+fn keep(mut slot: ResMut<Slot>, (beaten, remnants): (Res<Beaten>, Res<Remnants>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
+    let Some((_, arms, vitals, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rests_in = place.0.terrain.region(vitals.returns_to().xz());
-    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck) };
+    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants) };
     // The time alone is written once a minute.
     if slot.last.as_ref() == Some(&now) && (clock.played - now.played).abs() < 60.0 {
         return;
@@ -448,6 +485,25 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("sylva-test-{}-{name}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn what_was_risked_is_remembered() {
+        let mut flasks = Flasks::default();
+        flasks.used = 2;
+        let mut beaten = Beaten::default();
+        beaten.down.insert(Lair { region: RegionId::new(1, -2), which: 4 });
+        let mut remnants = Remnants::default();
+        remnants.fall(0, Vec3::new(3.0, 1.0, -8.0), 35.0, 1);
+        let text = ron::to_string(&Save::default().risking(&flasks, &beaten, &remnants)).unwrap();
+        let save: Save = ron::from_str(&text).unwrap();
+        let (mut again, mut down, mut lights) = (Flasks::default(), Beaten::default(), Remnants::default());
+        save.resume(&mut again, &mut down, &mut lights);
+        assert_eq!((again.used, down.down, lights.0), (2, beaten.down, remnants.0));
+        // An older file says nothing of it.
+        flasks.used = 3;
+        ron::from_str::<Save>("()").unwrap().resume(&mut flasks, &mut Beaten::default(), &mut Remnants::default());
+        assert_eq!(flasks.used, 0);
     }
 
     #[test]
@@ -517,6 +573,8 @@ mod tests {
             .insert_resource(Place(sylva_worldgen::World::new(7)))
             .init_resource::<Luck>()
             .init_resource::<Regions>()
+            .init_resource::<Beaten>()
+            .init_resource::<Remnants>()
             .init_resource::<Clock>()
             .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
             .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())

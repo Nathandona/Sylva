@@ -16,7 +16,8 @@ use sylva_sim::{
     magic::{Blast, Roots, Shot},
     region::{Lotus, Planted, Regions},
     spell::Field,
-    wild::{Beaten, Reached},
+    risk::{Beaten, Remnants, Rested, Resting, Revived},
+    wild::Reached,
 };
 use sylva_worldgen::World as Land;
 
@@ -198,6 +199,7 @@ pub fn reset(world: &mut World, open: Open) {
     world.insert_resource(Clock { held, ..default() });
     world.insert_resource(Slain::default());
     world.insert_resource(Beaten::default());
+    world.insert_resource(Remnants::default());
     world.insert_resource(Luck::new(now() as u32 ^ open.seed as u32));
     let distance = world.resource::<Orbit>().distance;
     world.insert_resource(Orbit { distance, ..default() });
@@ -211,6 +213,9 @@ pub fn reset(world: &mut World, open: Open) {
     world.resource_mut::<Messages<Reached>>().clear();
     world.resource_mut::<Messages<Planted>>().clear();
     world.resource_mut::<Messages<Struck>>().clear();
+    world.resource_mut::<Messages<Resting>>().clear();
+    world.resource_mut::<Messages<Rested>>().clear();
+    world.resource_mut::<Messages<Revived>>().clear();
 
     let failed = world.run_system_once(crate::hero::spawn).is_err()
         || world.run_system_once(crate::scene::bridge).is_err()

@@ -13,6 +13,7 @@ pub mod loot;
 pub mod magic;
 pub mod movement;
 pub mod region;
+pub mod risk;
 pub mod spell;
 pub mod wear;
 pub mod wild;
@@ -45,15 +46,19 @@ impl Plugin for SimPlugin {
             .add_message::<wild::Travelled>()
             .init_resource::<region::Regions>()
             .init_resource::<hours::Clock>()
+            .init_resource::<risk::Beaten>()
+            .init_resource::<risk::Remnants>()
+            .add_message::<risk::Resting>()
+            .add_message::<risk::Rested>()
+            .add_message::<risk::Revived>()
             .init_resource::<finds::Slain>()
             .add_message::<finds::Solved>()
-            .init_resource::<wild::Beaten>()
             .init_resource::<loot::Luck>()
             .add_systems(
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, (fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),
@@ -70,6 +75,7 @@ pub struct Place(pub World);
 
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+#[require(risk::Flasks)]
 pub struct Player(pub u8);
 
 /// What a player wants to do. The only thing a client may write.
@@ -83,6 +89,8 @@ pub struct Intent {
     /// The jump key is still down: letting go early makes a lower jump.
     pub jump_held: bool,
     pub roll: bool,
+    /// Drink from a flask.
+    pub drink: bool,
     pub attack: bool,
     pub heavy: bool,
     /// Still pressed: holds a heavy attack back.

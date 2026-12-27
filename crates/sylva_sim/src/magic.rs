@@ -317,7 +317,7 @@ pub fn fly(
             Attack::Coals | Attack::Shards => 0.4,
             _ => 0.2,
         };
-        let mut healed = 0.0;
+        let (mut healed, mut reaped) = (0.0, 0.0);
         let mut hit = false;
         let mut hit_one = false;
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
@@ -335,6 +335,7 @@ pub fn fly(
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed = wound.heals(&told);
+            reaped = wound.reaps(&told);
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(Blast::new(shot.by, shot.side, shot.seeds, body.at, damage));
             }
@@ -346,9 +347,8 @@ pub fn fly(
             break;
         }
         if let Ok((_, _, _, mut fighter, mut vitals)) = everyone.get_mut(shot.by) {
-            if healed > 0.0 {
-                vitals.heal(healed);
-            }
+            vitals.win_back(healed);
+            vitals.heal(reaped);
             if hit_one && let Some(swing) = shot.swing {
                 fighter.taps(&mut vitals, swing, shot.attack);
             }
@@ -381,7 +381,7 @@ pub fn spread(
             commands.entity(entity).despawn();
             continue;
         }
-        let mut healed = 0.0;
+        let (mut healed, mut reaped) = (0.0, 0.0);
         let mut touched = 0;
         for (someone, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let girth = gaits.get(someone).map_or(0.3, |gait| gait.radius);
@@ -391,7 +391,7 @@ pub fn spread(
                 continue;
             }
             if line.seeds.has(Seed::Bloom) && fighter.side == line.side && !vitals.is_down() {
-                vitals.heal(BLOOM_HEALS * line.seeds.depth(Seed::Bloom) * dt);
+                vitals.win_back(BLOOM_HEALS * line.seeds.depth(Seed::Bloom) * dt);
             }
             // They hurt where they come out, not once they stand there: whoever lets the wave pass is safe.
             let growing = line.age * line.speed + 0.4 - along < line.speed * WAVE;
@@ -407,6 +407,7 @@ pub fn spread(
             let told = wound.land(someone, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            reaped += wound.reaps(&told);
             touched += 1;
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(Blast::new(line.by, line.side, line.seeds, body.at, damage));
@@ -418,9 +419,8 @@ pub fn spread(
             }
         }
         if let Ok((_, _, _, mut fighter, mut vitals)) = everyone.get_mut(line.by) {
-            if healed > 0.0 {
-                vitals.heal(healed);
-            }
+            vitals.win_back(healed);
+            vitals.heal(reaped);
             if let Some(swing) = line.swing {
                 for _ in 0..touched {
                     fighter.taps(&mut vitals, swing, line.attack);

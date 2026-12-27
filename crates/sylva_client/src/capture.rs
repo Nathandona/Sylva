@@ -35,6 +35,7 @@ use sylva_sim::{
     arms::{Arms, Attack, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
+    risk::{Flasks, Remnant, Remnants},
     ground::Sprout,
     hours::Clock,
     loot::{Fallen, Gift, Luck},
@@ -193,6 +194,10 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "54-road-night", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "60-sprout", at: Vec2::new(-1.6, 2.2), yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
     View { name: "61-sprouts", at: Vec2::new(-2.0, 4.5), yaw: -0.2, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
+    // The flasks and what can be won back, then the light where a hero fell, near and far.
+    View { name: "19-flask", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "19-light", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "19-light-far", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: 0.0, distance: AWAY, walk: Vec2::ZERO },
     // Spells and reactions, played out by `stage.rs`.
     View { name: "s70-frost-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "s71-thorn-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
@@ -278,7 +283,7 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake).chain().after(crate::camera::command_hero));
 }
 
 /// What each pass costs the graphics card, the heaviest first.
@@ -328,7 +333,7 @@ fn fall_from(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "drink"];
 
 /// The seed of an act that casts its spell.
 fn spell_of(act: &str) -> Option<Seed> {
@@ -452,7 +457,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "pod" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" | "clothes") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "pod" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" | "clothes" | "drink") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "gale" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") {
         intent.walk = Vec2::ZERO;
     }
@@ -557,6 +562,9 @@ fn act(
             commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
         }
     }
+    if *name == "drink" && since == warm {
+        (vitals.health, intent.drink) = (40.0, true);
+    }
     if *name == "death" && since == warm {
         vitals.health = 0.0;
     }
@@ -573,13 +581,14 @@ fn act(
         "menu" => 2,
         "chest" | "drop" => 8,
         "heart" => 12,
+        "drink" => 6,
         "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 15,
         _ if spell.is_some() => 4,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "drink" => 14, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -587,6 +596,26 @@ fn act(
         let path = capture.folder.join(format!("{name}-{angle}-{shot:02}.png"));
         commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
     }
+}
+
+/// What some views need of flasks and lights, once the hero is set.
+fn stake(capture: Res<Capture>, place: Res<Place>, mut heroes: Query<(&mut Flasks, &mut Vitals, &Body), With<Player>>, mut remnants: ResMut<Remnants>) {
+    let named = |view: &&View| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name);
+    let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
+    let Ok((mut flasks, mut vitals, body)) = heroes.single_mut() else { return };
+    flasks.used = 0;
+    remnants.0.clear();
+    if name == "19-flask" {
+        flasks.used = 1;
+        (vitals.health_most, vitals.health) = (140.0, 45.0);
+    }
+    let far = match name {
+        "19-light" => 5.0,
+        "19-light-far" => 55.0,
+        _ => return,
+    };
+    let at = body.at.xz() - Vec2::new(0.12f32.sin(), 0.12f32.cos()) * far;
+    remnants.0.insert(0, Remnant { at: Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y), sap: 40.0, hearts: 1 });
 }
 
 fn aim_at_image(mut commands: Commands, capture: Res<Capture>, camera: Single<Entity, With<Camera3d>>) {
