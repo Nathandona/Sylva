@@ -8,7 +8,7 @@ use crate::{
     letters,
     look::{BiomeFile, HudMaterial},
     settings::{Do, Labels, Settings},
-    tips, words,
+    tips, title::Stays, words,
 };
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
@@ -30,11 +30,14 @@ use sylva_worldgen::{Mat, RegionId, World};
 
 pub struct MenuPlugin;
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MenuSystems;
+
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Menu>()
             .add_systems(PostStartup, spawn)
-            .add_systems(PreUpdate, (at_root, steer, draw, veil, wait).chain().after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, (at_root, steer, draw, veil, wait).chain().in_set(MenuSystems).after(bevy::input::InputSystems));
     }
 }
 
@@ -63,6 +66,10 @@ pub struct Menu {
     had_mouse: bool,
     /// Closed this very frame: the click that did it must not also attack.
     just_closed: bool,
+    /// The title screen has the keys, and only lends its settings page.
+    pub title: bool,
+    /// Asked to leave the journey for the title screen.
+    pub leave: bool,
     /// Something was chosen this frame, and the highlight dips.
     pressed: bool,
     /// The hero stands at the root, where weapons of all kinds can be taken.
@@ -93,7 +100,17 @@ impl Menu {
         self.page.is_some()
     }
 
-    fn go(&mut self, page: Option<Page>) {
+    /// Keeps nothing of the hero that was.
+    pub fn forget(&mut self) {
+        *self = Menu { title: self.title, ..default() };
+    }
+
+    /// The click or the key that did something else must not also attack.
+    pub fn swallow(&mut self) {
+        self.just_closed = true;
+    }
+
+    pub fn go(&mut self, page: Option<Page>) {
         (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         self.row = 0;
@@ -119,14 +136,20 @@ impl Menu {
     }
 }
 
-pub fn closed(menu: Res<Menu>) -> bool {
+/// Closed, whoever else has the keys.
+pub fn closed_but_title(menu: &Menu) -> bool {
     !menu.is_open() && !menu.just_closed
+}
+
+pub fn closed(menu: Res<Menu>) -> bool {
+    !menu.is_open() && !menu.just_closed && !menu.title
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Act {
     Go(Page),
     Close,
+    Leave,
     Quit,
     /// Holds, puts on or takes off.
     Use(Own),
@@ -214,12 +237,13 @@ fn spawn(
     mut veils: ResMut<Assets<StandardMaterial>>,
 ) {
     let ink = huds.add(HudMaterial::default());
-    commands.spawn((Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
+    commands.spawn((Stays, Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
         board.spawn((Leaf, Transform::default(), Visibility::default()));
         board.spawn((Mark, chips.of(Mat::Ochre), MeshMaterial3d(ink), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
     });
     // Too small to be seen until it is needed, but drawn, so that its shader is ready.
     commands.spawn((
+        Stays,
         Veil,
         Mesh3d(meshes.add(Rectangle::new(2.0, 2.0))),
         MeshMaterial3d(veils.add(StandardMaterial { unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, base_color: Color::NONE, ..default() })),
@@ -383,8 +407,11 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         }
         Page::Pause => {
             out.centred(0.0, top - 14.0, 3.0, Mat::Ink, "Paused");
-            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings)), ("Quit the game", Act::Quit)].into_iter().enumerate() {
+            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
                 button(&mut out, Vec2::new(0.0, top - 46.0 - i as f32 * 25.0), Vec2::new(150.0, 20.0), label, act);
+            }
+            for (x, label, act) in [(-56.0, "Leave to title", Act::Leave), (56.0, "Quit the game", Act::Quit)] {
+                button(&mut out, Vec2::new(x, top - 150.0), Vec2::new(106.0, 20.0), label, act);
             }
             out.centred(0.0, -TALL / 2.0 + 18.0, 1.0, Mat::BarkDark, "Your progress is always saved.");
         }
@@ -403,7 +430,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
                 ("Small round map in the corner", word(set.round), Act::Round),
-                ("Teach the keys while playing", word(set.taught < tips::COUNT), Act::Tips),
+                ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
                 let y = top - 28.0 - i as f32 * 18.5;
@@ -493,6 +520,13 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
             out.add(at.x, at.y, 8.2, What::Slab(Vec2::splat(28.0), Mat::Ink));
         }
         out.add(at.x, at.y, 11.0, if found { What::Kept(seed, 25.0) } else { What::Shade(seed, 25.0) });
+        if let Some(slot) = arms.planted().position(|other| other == seed) {
+            let key = seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]));
+            let wide = (letters::width(&key) as f32 + 5.0).max(11.0);
+            let tag = at + Vec2::new(-17.0 + wide / 2.0, 13.0);
+            out.add(tag.x, tag.y, 14.0, What::Slab(Vec2::new(wide, 12.0), Mat::Flower));
+            out.add((tag.x - letters::width(&key) as f32 / 2.0).round(), tag.y - 4.0, 15.5, What::Text(key, 1.0, Mat::Ink));
+        }
     }
     out.text(left + 184.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
     out.text(left + 184.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
@@ -642,23 +676,31 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
     }
     out.add(x + wide - 24.0, y - 14.0, 18.0, What::Seed(seed, 40.0));
     out.text(x, y, 1.0, Mat::Ink, format!("{} seed", words::seed(seed)));
-    out.text(x, y - 13.0, 1.0, Mat::BarkDark, if arms.seeds.has(seed) { "In your weapon" } else { "Not planted" });
-    let mut y = y - 48.0;
+    let slot = arms.planted().position(|other| other == seed);
+    let place = match slot {
+        Some(slot) => format!("In your weapon, on {}", seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]))),
+        None => "Not in your weapon".into(),
+    };
+    out.text(x, y - 13.0, 1.0, Mat::BarkDark, place);
+    let mut y = y - 40.0;
     // Only what is true now: with another weapon in hand, the board says something else.
-    out.text(x, y, 1.0, Mat::BarkDark, format!("With your {}", words::kind(arms.weapon())));
-    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 6.0;
+    out.text(x, y, 1.0, Mat::BarkDark, format!("Its spell, {}", words::costs(seed)));
+    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::spell(seed, arms.weapon())) - 5.0;
+    out.text(x, y, 1.0, Mat::BarkDark, format!("While in your {}", words::kind(arms.weapon())));
+    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 5.0;
     if arms.seeds.trees(seed) > 0 {
         out.text(x, y, 1.0, Mat::BarkDark, format!("Grows in {}", words::trees(arms.seeds.trees(seed))));
-        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 6.0;
+        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 5.0;
     }
-    let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
-    let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
-    y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time.")) - 6.0;
-    out.wrapped(x, y, wide, Mat::BarkDark, "It does something else in other weapons.");
+    match (seen.may_take, slot) {
+        (false, _) => out.wrapped(x, y, wide, Mat::CinnabarDark, "Not in the middle of a fight."),
+        (true, Some(_)) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to take it out."),
+        (true, None) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to put it in."),
+    };
 }
 
 /// The closest button in a direction.
-fn next(buttons: &[(Vec2, Vec2, Act)], focus: usize, way: Vec2) -> usize {
+pub fn next<A>(buttons: &[(Vec2, Vec2, A)], focus: usize, way: Vec2) -> usize {
     let Some((from, ..)) = buttons.get(focus) else { return 0 };
     let cost = |at: Vec2| {
         let gap = at - *from;
@@ -728,6 +770,7 @@ fn steer(
     let mut chosen: Option<Act> = None;
     let mut step = 1.0;
     match menu.page {
+        None if menu.title => {}
         None if escape => menu.go(Some(Page::Pause)),
         None if menu.asked => {
             menu.go(Some(Page::Tree));
@@ -804,7 +847,7 @@ fn steer(
         }
     }
     moved.clear();
-    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Use(_))));
+    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Use(_) | Act::Plant(_))));
 
     match chosen {
         None | Some(Act::Look) => {}
@@ -817,6 +860,10 @@ fn steer(
             };
         }
         Some(Act::Close) => menu.go(None),
+        Some(Act::Leave) => {
+            menu.go(None);
+            menu.leave = true;
+        }
         Some(Act::Quit) => drop(exit.write(AppExit::Success)),
         Some(Act::Use(own)) if menu.at_root || menu.settled => {
             wish(&mut heroes, |intent| intent.hold = Some(own));
@@ -826,7 +873,8 @@ fn steer(
             }
         }
         Some(Act::Use(_)) => {}
-        Some(Act::Plant(seed)) => wish(&mut heroes, |intent| intent.plant = Some(seed)),
+        Some(Act::Plant(seed)) if menu.at_root || menu.settled => wish(&mut heroes, |intent| intent.plant = Some(seed)),
+        Some(Act::Plant(_)) => {}
         Some(Act::Zoom(way)) => chart.zoom = chart.zoom.saturating_add_signed(way as isize).min(ZOOMS.len() - 1),
         Some(Act::Travel(to)) => {
             if menu.leads.contains(&to) {
@@ -848,11 +896,18 @@ fn steer(
         Some(Act::Fullscreen) => settings.fullscreen ^= true,
         Some(Act::Lively) => settings.lively ^= true,
         Some(Act::Round) => settings.round ^= true,
-        Some(Act::Tips) => settings.taught = if settings.taught < tips::COUNT { tips::COUNT } else { 0 },
+        Some(Act::Tips) => {
+            let teaching = settings.taught < tips::COUNT || settings.moments != tips::ALL_MOMENTS;
+            (settings.taught, settings.moments) = if teaching { (tips::COUNT, tips::ALL_MOMENTS) } else { (0, 0) };
+        }
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),
     }
 
+    // There is no pause on the title screen: back from the settings is back to it.
+    if menu.title && menu.page == Some(Page::Pause) {
+        menu.go(None);
+    }
     menu.just_closed = was.is_some() && !menu.is_open();
     if was.is_some() == menu.is_open() {
         return;

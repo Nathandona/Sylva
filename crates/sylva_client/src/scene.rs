@@ -1,23 +1,23 @@
 //! The one bridge laid by hand, and the leaves in the air.
 
-use crate::{grown::Air, look::Ink, meshing::mesh_of};
+use crate::{grown::Air, journey::Bound, look::Ink, meshing::mesh_of};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{Place, arms::Seed};
 use sylva_worldgen::{Assembly, Mat, World, props};
 
-const SEED: i32 = 7;
-
-pub struct ScenePlugin;
+pub struct ScenePlugin {
+    pub seed: i32,
+}
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Place(World::new(SEED))).add_systems(Startup, (bridge, drifting_leaves)).add_systems(Update, (drift, turn_leaves));
+        app.insert_resource(Place(World::new(self.seed))).add_systems(Startup, (bridge, drifting_leaves)).add_systems(Update, (drift, turn_leaves));
     }
 }
 
-fn bridge(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
+pub fn bridge(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
     let Some(at) = place.0.home().bridge else { return };
-    commands.spawn((Mesh3d(meshes.add(mesh_of(&props::bridge()))), MeshMaterial3d(ink.0.clone()), Transform::from_translation(at)));
+    commands.spawn((Bound, Mesh3d(meshes.add(mesh_of(&props::bridge()))), MeshMaterial3d(ink.0.clone()), Transform::from_translation(at)));
 }
 
 #[derive(Component)]

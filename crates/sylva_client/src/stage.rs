@@ -1,0 +1,268 @@
+//! The views of spells and reactions for `--capture`: each is played out tick by tick, and drawn at
+//! its moment.
+
+use crate::{camera::Orbit, capture::Capture, menu::Menu, notice::Notices};
+use bevy::{
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    time::TimeUpdateStrategy,
+};
+use std::time::{Duration, Instant};
+use sylva_sim::{
+    Body, Intent, Place, Player, TICKS_PER_SECOND,
+    arms::{Arms, Gear, Seed, Weapon},
+    fight::{Fighter, Vitals},
+    foe::{Foe, foe},
+    magic::Shot,
+    spell::{Dodged, Field, Reacted, Reaction, Returned, SAP_MOST},
+};
+use sylva_worldgen::Dweller;
+
+/// What the hero or the enemies are asked to do.
+#[derive(Clone, Copy)]
+enum Cue {
+    Cast(u8),
+    Heavy,
+    /// The first enemy strikes.
+    Theirs,
+    /// Roll at the last moment of their blow.
+    Slip,
+    /// Push once a shot is close.
+    Push,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum News {
+    Reacted(Reaction),
+    Dodged,
+    Returned,
+}
+
+enum Until {
+    Tick(u32),
+    /// So many ticks after it happened.
+    After(News, u32),
+}
+
+struct Scene {
+    name: &'static str,
+    weapon: Weapon,
+    seeds: &'static [Seed],
+    /// What the enemies are, and where from the hero: right, and ahead.
+    foes: &'static [(Dweller, f32, f32)],
+    cues: &'static [(u32, Cue)],
+    until: Until,
+}
+
+use Cue::{Cast, Heavy, Push, Slip, Theirs};
+use Dweller::{Hollow, Thistle};
+use Seed::{Bloom, Ember, Frost, Gale, Thorn};
+use Weapon::{Daggers, Staff};
+
+const AHEAD: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 6.0), (Hollow, 1.4, 6.6), (Hollow, -1.5, 5.6)];
+const ROUND: &[(Dweller, f32, f32)] = &[(Hollow, 0.2, 1.8), (Hollow, 1.6, 0.6), (Hollow, -1.6, 0.9)];
+/// Within reach of the staff's roots, when they are not charged.
+const NEAR: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 4.2), (Hollow, 1.4, 4.8), (Hollow, -1.5, 4.0)];
+const ONE: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 3.6)];
+
+const fn scene(name: &'static str, weapon: Weapon, seeds: &'static [Seed], foes: &'static [(Dweller, f32, f32)], cues: &'static [(u32, Cue)], until: Until) -> Scene {
+    Scene { name, weapon, seeds, foes, cues, until }
+}
+
+const ONCE: &[(u32, Cue)] = &[(0, Cast(0))];
+
+const SCENES: &[Scene] = &[
+    scene("s70-frost-staff", Staff, &[Frost], AHEAD, ONCE, Until::Tick(60)),
+    scene("s71-thorn-staff", Staff, &[Thorn], AHEAD, ONCE, Until::Tick(90)),
+    scene("s72-bloom-staff", Staff, &[Bloom], AHEAD, ONCE, Until::Tick(75)),
+    scene("s73-ember-fall", Staff, &[Ember], AHEAD, ONCE, Until::Tick(44)),
+    scene("s73-ember-staff", Staff, &[Ember], AHEAD, ONCE, Until::Tick(66)),
+    scene("s73-ember-ground", Staff, &[Ember], AHEAD, ONCE, Until::Tick(130)),
+    scene("s74-gale-staff", Staff, &[Gale], AHEAD, ONCE, Until::Tick(90)),
+    scene("s75-frost-daggers", Daggers, &[Frost], ROUND, ONCE, Until::Tick(34)),
+    scene("s76-thorn-daggers", Daggers, &[Thorn], ONE, ONCE, Until::Tick(60)),
+    scene("s77-bloom-daggers", Daggers, &[Bloom], ONE, ONCE, Until::Tick(60)),
+    scene("s78-ember-daggers", Daggers, &[Ember], ONE, ONCE, Until::Tick(60)),
+    scene("s79-gale-dive", Daggers, &[Gale], ONE, ONCE, Until::Tick(46)),
+    scene("s79-gale-daggers", Daggers, &[Gale], ONE, ONCE, Until::Tick(72)),
+    scene("s80-shatter", Staff, &[Frost], NEAR, &[(0, Cast(0)), (60, Heavy)], Until::After(News::Reacted(Reaction::Shatter), 5)),
+    scene("s81-ignite", Staff, &[Thorn, Ember], AHEAD, &[(0, Cast(0)), (60, Cast(1))], Until::After(News::Reacted(Reaction::Ignite), 5)),
+    scene("s82-firestorm", Staff, &[Ember, Gale], AHEAD, &[(0, Cast(0)), (52, Cast(1))], Until::After(News::Reacted(Reaction::Firestorm), 28)),
+    scene("s83-slam", Daggers, &[Gale], &[(Hollow, 0.0, 4.0), (Hollow, 0.0, 5.3)], ONCE, Until::After(News::Reacted(Reaction::Slam), 6)),
+    scene("s84-dodge", Staff, &[Frost], &[(Hollow, 0.0, 1.7)], &[(10, Theirs), (11, Slip)], Until::After(News::Dodged, 6)),
+    scene("s85-returned", Staff, &[Frost], &[(Thistle, 0.0, 5.5)], &[(10, Theirs), (11, Push)], Until::After(News::Returned, 7)),
+    scene("s86-many", Staff, &[Thorn, Bloom, Gale], AHEAD, &[(60, Cast(0)), (120, Cast(1)), (180, Cast(2))], Until::Tick(330)),
+];
+
+/// The one with several fields alive, whose frames are counted: before any spell, then with all.
+const MANY: &str = "s86-many";
+const CALM: (u32, u32) = (10, 58);
+const FULL: (u32, u32) = (210, 310);
+
+pub fn is_scene(name: &str) -> bool {
+    SCENES.iter().any(|scene| scene.name == name)
+}
+
+/// The health of those a scene brings, which tells them from whoever lives there.
+const STURDY: f32 = 600.0;
+/// Ticks before a scene begins, for what the last one left to be gone.
+const SETTLE: u32 = 50;
+
+#[derive(Default)]
+pub struct Played {
+    /// When what is waited for happened.
+    happened: Option<u32>,
+    /// Cues that still wait for their moment.
+    slips: bool,
+    pushes: bool,
+    drawn: Option<u32>,
+    since: Option<Instant>,
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn play(
+    mut commands: Commands,
+    mut capture: ResMut<Capture>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
+    mut foes: Query<(Entity, &Fighter, &mut Vitals), (With<Foe>, Without<Player>)>,
+    (shots, fields): (Query<&Shot>, Query<Entity, With<Field>>),
+    (mut reacted, mut dodged, mut returned): (MessageReader<Reacted>, MessageReader<Dodged>, MessageReader<Returned>),
+    (place, mut orbit, mut menu, mut notices): (Res<Place>, ResMut<Orbit>, ResMut<Menu>, ResMut<Notices>),
+    mut time: ResMut<TimeUpdateStrategy>,
+    mut played: Local<Played>,
+) {
+    let heard: Vec<News> = reacted
+        .read()
+        .map(|news| News::Reacted(news.kind))
+        .chain(dodged.read().map(|_| News::Dodged))
+        .chain(returned.read().map(|_| News::Returned))
+        .collect();
+    let Some((view, frame)) = capture.current() else { return };
+    let Some(scene) = SCENES.iter().find(|scene| scene.name == view.name) else {
+        if matches!(*time, TimeUpdateStrategy::ManualDuration(_)) {
+            *time = TimeUpdateStrategy::Automatic;
+        }
+        return;
+    };
+    let (body, intent, vitals, arms) = &mut *hero;
+    let settle = if capture.first() { SETTLE * 6 } else { SETTLE };
+    if frame <= 4 {
+        // One tick for each frame, however slow the drawing is.
+        *time = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / TICKS_PER_SECOND));
+        *played = Played::default();
+        menu.page = None;
+        notices.waiting.clear();
+    }
+    let ground = |x: f32, z: f32| Vec3::new(x, place.0.terrain.surface(x, z), z);
+    let at = ground(view.at.x, view.at.y);
+    *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, ..default() };
+    if frame == 4 {
+        fields.iter().for_each(|field| commands.entity(field).despawn());
+        foes.iter().for_each(|(foe, ..)| commands.entity(foe).despawn());
+    }
+    if frame == 5 {
+        arms.gear = Gear { slots: 3, ..Gear::worn(scene.weapon) };
+        arms.bag.clear();
+        for seed in Seed::ALL {
+            if !arms.found.has(seed) {
+                arms.found.toggle(seed);
+            }
+            if arms.seeds.has(seed) {
+                arms.seeds.toggle(seed);
+            }
+        }
+        scene.seeds.iter().for_each(|seed| arms.plant(*seed));
+        for (kind, right, ahead) in scene.foes {
+            let home = ground(at.x + right, at.z - ahead);
+            // Sturdy, to be seen with what is on them. They only pose.
+            let mut spawned = commands.spawn(foe(*kind, home, 1));
+            spawned.remove::<sylva_sim::foe::Brain>().insert((Vitals::foe(home, STURDY, 25.0), Intent { face: Some(Vec2::Y), ..default() }));
+        }
+    }
+    if frame < settle {
+        // Held in place until the scene begins.
+        **body = Body::new(at);
+        **vitals = Vitals::hero(at);
+        vitals.sap = SAP_MOST;
+        return;
+    }
+    let tick = frame - settle;
+    (vitals.health, vitals.stamina) = (vitals.health_most, vitals.stamina_most);
+    let mut rolls = false;
+    for (foe, fighter, mut health) in &mut foes {
+        let staged = health.health_most == STURDY;
+        health.health = health.health_most;
+        // They turn towards the hero and stay where the rules put them.
+        if tick == 0 {
+            commands.entity(foe).insert(Intent { face: Some(Vec2::Y), ..default() });
+        }
+        let close = |shot: &Shot| shot.side == fighter.side && shot.at.distance(body.at + Vec3::Y) < 3.2;
+        // Rolled aside as the blow arrives.
+        if played.slips && staged && fighter.swing.is_some_and(|attack| fighter.since >= attack.blow().windup - 0.06) {
+            intent.roll = true;
+            intent.walk = Vec2::X;
+            (played.slips, rolls) = (false, true);
+        }
+        if played.pushes && shots.iter().any(close) {
+            intent.attack = true;
+            played.pushes = false;
+        }
+    }
+    intent.look = Some(Vec2::NEG_Y);
+    if tick > 0 && !rolls {
+        intent.walk = Vec2::ZERO;
+    }
+    for (when, cue) in scene.cues {
+        if *when != tick {
+            continue;
+        }
+        match cue {
+            Cast(slot) => {
+                vitals.sap = SAP_MOST * 0.9;
+                intent.cast = Some(*slot);
+            }
+            Heavy => intent.heavy = true,
+            Theirs => {
+                if let Some((foe, ..)) = foes.iter().find(|(.., health)| health.health_most == STURDY) {
+                    let attack = Intent { face: Some(Vec2::Y), attack: true, ..default() };
+                    commands.entity(foe).insert(attack);
+                }
+            }
+            Slip => played.slips = true,
+            Push => played.pushes = true,
+        }
+    }
+    let when = match scene.until {
+        Until::Tick(when) => Some(when),
+        Until::After(news, wait) => {
+            if heard.contains(&news) {
+                played.happened.get_or_insert(tick);
+            }
+            played.happened.map(|happened| happened + wait)
+        }
+    };
+    if scene.name == MANY {
+        for (from, to, label) in [(CALM.0, CALM.1, "before the spells"), (FULL.0, FULL.1, "with brambles, lotus and whirlwind")] {
+            if tick == from {
+                played.since = Some(Instant::now());
+            }
+            if tick == to
+                && let Some(since) = played.since.take()
+            {
+                println!("{:.1} ms per frame {label}", since.elapsed().as_secs_f64() * 1000.0 / (to - from) as f64);
+            }
+        }
+    }
+    if played.drawn.is_none() && (when == Some(tick) || tick > 600) {
+        if tick > 600 {
+            println!("{}: what was waited for never happened", scene.name);
+        }
+        let path = capture.folder.join(format!("{}.png", scene.name));
+        commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
+        played.drawn = Some(tick);
+        println!("{}: drawn at tick {tick}", scene.name);
+    }
+    if played.drawn.is_some_and(|drawn| tick > drawn + 8) {
+        capture.next();
+    }
+}

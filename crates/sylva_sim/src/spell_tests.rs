@@ -594,3 +594,19 @@ fn spells_are_about_a_third_of_the_harm() {
         assert!((0.2..0.45).contains(&share), "{weapon:?}: {share} {shares:?}");
     }
 }
+
+#[test]
+fn a_charged_dash_protects_only_once_released() {
+    let (mut app, hero, _) = scene(Weapon::Daggers, &[], 3.0);
+    wish(&mut app, hero, |intent| (intent.heavy, intent.heavy_held) = (true, true));
+    for _ in 0..120 {
+        app.update();
+        assert!(!fighter(&app, hero).dashing(), "held back, the hero has not left");
+    }
+    wish(&mut app, hero, |intent| intent.heavy_held = false);
+    let dashed = (0..20).any(|_| {
+        app.update();
+        fighter(&app, hero).dashing()
+    });
+    assert!(dashed);
+}

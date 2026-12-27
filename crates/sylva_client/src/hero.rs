@@ -8,6 +8,7 @@ use sylva_sim::{
     arms::{Arms, Attack, Gear, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
     movement::ROLL_TIME,
+    spell::{Flies, Flight},
     wear::{Outfit, Spot},
 };
 
@@ -87,6 +88,35 @@ impl Stance {
             left: self.left.lerp(to.left, t),
             left_around: mix(self.left_around, to.left_around),
             left_up: mix(self.left_up, to.left_up),
+        }
+    }
+
+    /// Gathering a spell, then letting it go. The staff is raised high and thrust forward. The
+    /// daggers are drawn wide apart behind, then thrown together in front.
+    fn casting(weapon: Weapon) -> [Self; 2] {
+        let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low, ..default() };
+        if weapon == Weapon::Daggers {
+            [
+                stance([14.0, 23.0, 6.0], -2.2, 1.0, 0.0, 0.22, 0.45).with_left([-14.0, 23.0, 6.0], 2.2, 1.0),
+                stance([3.0, 17.0, -10.0], 0.25, 0.1, 0.0, -0.34, 0.6).with_left([-3.0, 17.0, -10.0], -0.25, 0.1),
+            ]
+        } else {
+            [
+                stance([10.0, 27.0, 2.0], -0.2, 1.75, -0.6, 0.24, 0.1),
+                stance([3.0, 19.0, -11.0], 0.0, 0.3, 0.5, -0.32, 0.55),
+            ]
+        }
+    }
+
+    /// The daggers' moves that follow some spells: leaping back with the blades before them, dashing
+    /// with them spread, both raised on the way up, both pointed at the ground on the way down.
+    fn flying(flight: &Flight) -> Self {
+        let stance = |hand: [f32; 3], around, up, lean, low| Self { hand: hand.into(), around, up, lean, low, ..default() };
+        match flight.kind {
+            Flies::Back => stance([10.0, 17.0, -8.0], -0.7, -0.15, 0.3, 0.3).with_left([-10.0, 17.0, -8.0], 0.7, -0.15),
+            Flies::Forth => Self::of(Attack::Dash)[1],
+            Flies::Dive if flight.age < RISES => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),
+            Flies::Dive => stance([4.0, 15.0, -9.0], 0.1, -1.35, -0.7, 0.2).with_left([-4.0, 15.0, -9.0], -0.1, -1.35),
         }
     }
 
@@ -172,7 +202,7 @@ pub enum Limb {
     LeftBlade,
 }
 
-fn spawn(
+pub fn spawn(
     mut commands: Commands,
     place: Res<sylva_sim::Place>,
     ink: Res<Ink>,
@@ -195,6 +225,7 @@ fn spawn(
     ];
     commands
         .spawn((
+            crate::journey::Bound,
             Player(0),
             Body::new(at),
             Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default() },
@@ -471,14 +502,26 @@ fn turned_over(t: f32) -> f32 {
     even.clamp(0.0, 1.0)
 }
 
+/// A dive goes up this long, then comes down. In seconds.
+const RISES: f32 = 0.34;
+/// How high a leap back hops, for the eyes only, in metres.
+const HOPS: f32 = 0.75;
+const HOP_LASTS: f32 = 0.35;
+
 /// Draws the staff back, strikes, then lets go. The simulation keeps the time.
-fn take_stance(hero: &mut Hero, fighter: &Fighter, ease: f32) {
+fn take_stance(hero: &mut Hero, fighter: &Fighter, weapon: Weapon, ease: f32) {
+    if let Some(flight) = &fighter.flight {
+        hero.stance = hero.stance.lerp(Stance::flying(flight), (ease * 3.0).min(1.0));
+        hero.armed = 1.0;
+        return;
+    }
     let Some(attack) = fighter.swing else {
         hero.armed -= hero.armed * ease;
         hero.since = f32::MAX;
         return;
     };
-    let [ready, through] = Stance::of(attack);
+    let casting = attack == Attack::Spell;
+    let [ready, through] = if casting { Stance::casting(weapon) } else { Stance::of(attack) };
     if fighter.since < hero.since {
         let stance = if hero.armed < 0.15 { ready } else { hero.stance };
         hero.came_from = (stance, hero.armed);
@@ -496,7 +539,9 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, ease: f32) {
         hero.stance.lean += fighter.charge * 0.08;
     } else {
         let t = ((since - blow.windup) / blow.strike).min(1.0);
-        hero.stance = ready.lerp(through, 1.0 - (1.0 - t).powi(2));
+        // A spell is thrown past its mark, and comes back to it.
+        let along = if casting { 1.0 + 2.7 * (t - 1.0).powi(3) + 1.7 * (t - 1.0).powi(2) } else { 1.0 - (1.0 - t).powi(2) };
+        hero.stance = ready.lerp(through, along);
         let after = (since - blow.windup - blow.strike) / blow.recover;
         hero.armed = 1.0 - ramp(0.45, 1.0, after);
     }
@@ -553,7 +598,7 @@ pub fn animate(
         }
         let pair = (arms.weapon() == Weapon::Daggers) as i32 as f32;
         hero.pair += (pair - hero.pair).clamp(-dt * 3.2, dt * 3.2);
-        take_stance(&mut hero, fighter, ease(9.0));
+        take_stance(&mut hero, fighter, arms.weapon(), ease(9.0));
         // Holding a charge back takes the whole body.
         let strain = if fighter.winding_up() { fighter.charge } else { 0.0 };
         let tremble = (time.elapsed_secs() * 44.0).sin() * 0.03 * strain;
@@ -581,6 +626,10 @@ pub fn animate(
         hero.shoulders = pose.cloak;
         hero.shoulders.translation *= UNIT;
         root.translation = hero.feet;
+        // Leaping back from the ice is a hop: the rules only move along the ground.
+        if let Some(flight) = fighter.flight.filter(|flight| flight.kind == Flies::Back) {
+            root.translation.y += (flight.age / HOP_LASTS * PI).sin().max(0.0) * HOPS;
+        }
         root.rotation = Quat::from_rotation_y(body.yaw);
         // Longer when fast in the air, flatter on impact.
         let stretch = hero.air * (body.velocity.y / 8.0).abs().min(1.0) * 0.1 - hero.crouch * 0.14;

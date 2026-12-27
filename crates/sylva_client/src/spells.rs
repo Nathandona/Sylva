@@ -1,0 +1,896 @@
+//! How spells look: what each leaves in the world, the marks it puts on enemies, and the bursts of
+//! reactions, perfect dodges and shots sent back. The rules are in `spell.rs` of the simulation.
+//!
+//! Everything that stays is made of pieces that live as long as what they show: they arrive fast
+//! and a little too far, say on the ground how wide they reach, and leave by sinking or closing.
+
+use crate::{
+    camera::Orbit,
+    effects::{Chip, Chips, ring, shades, streak},
+    hero::Hero,
+    hud::above,
+    look::Ink,
+    magic::{self, Shines},
+    meshing::mesh_of,
+    seeds::seed_shape,
+    shatter::Crumbs,
+};
+use bevy::{light::NotShadowCaster, prelude::*};
+use std::f32::consts::{PI, TAU};
+use sylva_sim::{
+    Body, Place, Player, SimSystems,
+    arms::{Seed, Seeds},
+    fight::{Fighter, Side, Vitals},
+    foe::Foe,
+    spell::{Dodged, FALLS, FIRE, Field, GUST, Kind, LOTUS, PRISON, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
+};
+use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
+
+pub struct SpellsPlugin;
+
+impl Plugin for SpellsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, carve)
+            .add_systems(Update, (appear, mark, cast_off, react, dodged, returned).after(SimSystems))
+            .add_systems(PostUpdate, (animate, glow).before(TransformSystems::Propagate));
+    }
+}
+
+/// Seconds a piece takes to arrive, and to leave.
+const ARRIVES: f32 = 0.22;
+const LEAVES: f32 = 0.35;
+/// How high the fire seed starts to fall.
+const FALLS_FROM: f32 = 4.2;
+
+#[derive(Resource)]
+struct Shapes {
+    arches: Vec<Handle<Mesh>>,
+    petal: Handle<Mesh>,
+    /// Strokes of wind, from the narrowest, then the same on fire.
+    wind: [Vec<Handle<Mesh>>; 2],
+    leaves: Vec<Handle<Mesh>>,
+    coil: Handle<Mesh>,
+    seed: Handle<Mesh>,
+    stuck: Handle<Mesh>,
+}
+
+fn one(model: VoxelModel, pivot: Vec3, voxel: f32) -> Assembly {
+    let mut out = Assembly::default();
+    out.push(Part::new(model, pivot, Vec3::ZERO, Quat::IDENTITY, voxel));
+    out
+}
+
+/// A thorny stem that leaves the ground and dives back into it. Crossing others, it makes a wall.
+fn arch(salt: i32) -> Assembly {
+    let (long, high) = (20, 12);
+    let mut model = VoxelModel::new(long, high + 3, 9);
+    let mut put = |p: IVec3, mat: Mat| {
+        if p.cmpge(IVec3::ZERO).all() && p.cmplt(IVec3::new(long, high + 3, 9)).all() {
+            model.set(p, mat);
+        }
+    };
+    for i in 0..=80 {
+        let u = i as f32 / 80.0;
+        let lean = (u * 7.0 + salt as f32).sin() * 1.8;
+        let top = high as f32 - 1.0 - 2.0 * hash(salt, 1, 3);
+        let at = Vec3::new(1.0 + u * (long - 3) as f32, (u * PI).sin() * top + (u * 19.0).sin() * 0.6, 4.0 + lean);
+        let p = at.round().as_ivec3();
+        let mat = if hash(i / 6, salt, 5) > 0.7 { Mat::Earth } else { Mat::Bark };
+        for dot in [IVec3::ZERO, IVec3::X, IVec3::Y, IVec3::Z] {
+            put(p + dot, mat);
+        }
+        if i % 8 == 4 {
+            // A thorn, and it shines: what hurts says so.
+            let out = [IVec3::Y, IVec3::Z, IVec3::NEG_Z, IVec3::X][(hash(i, salt, 7) * 4.0) as usize % 4];
+            put(p + out * 2, Mat::Sprout);
+            put(p + out * 3, Mat::Sprout);
+        }
+        if i == 26 {
+            for k in 0..9 {
+                let leaf = IVec3::new(k % 3 - 1, k / 3 % 2, k / 3 - 1);
+                put(p + leaf + IVec3::Y, if k % 4 == 0 { Mat::LeafMid } else { Mat::LeafDark });
+            }
+        }
+    }
+    one(model, Vec3::new(long as f32 / 2.0, 0.0, 4.5), 0.075)
+}
+
+/// A petal of a great lotus, lying from its root towards +z, cupped and with its tip raised.
+fn petal() -> Assembly {
+    let model = VoxelModel::from_fn(IVec3::new(11, 7, 18), |p| {
+        let along = p.z as f32 / 17.0;
+        let wide = (along.powf(0.75) * PI).sin().max(0.08) * 5.2;
+        let side = (p.x as f32 - 5.0).abs();
+        let cup = (side / 5.0).powi(2) * 2.0 + along.powi(3) * 4.0;
+        (side < wide && (p.y as f32 - cup).abs() < 0.75).then(|| match () {
+            _ if along < 0.18 => Mat::Sprout,
+            _ if side > wide - 1.3 || along > 0.85 => Mat::Flower,
+            _ if side < 0.5 => Mat::Glow,
+            _ => Mat::Petal,
+        })
+    });
+    one(model, Vec3::new(5.5, 0.0, 0.0), 0.062)
+}
+
+/// A third of a circle of wind, thick and bright at its head, a thread at its tail.
+fn stroke(radius: f32, burning: bool) -> Assembly {
+    const VOXEL: f32 = 0.075;
+    let r = radius / VOXEL;
+    let half = r as i32 + 3;
+    let model = VoxelModel::from_fn(IVec3::new(half * 2 + 1, 2, half * 2 + 1), |p| {
+        let at = Vec2::new((p.x - half) as f32, (p.z - half) as f32);
+        let turn = at.y.atan2(at.x).rem_euclid(TAU);
+        let along = turn / 2.2;
+        let wide = 0.45 + 1.5 * along * along;
+        (along < 1.0 && (at.length() - r).abs() < wide && (p.y == 0 || along > 0.6)).then(|| match () {
+            _ if along > 0.82 => Mat::Flower,
+            _ if !burning => Mat::Gale,
+            _ if along > 0.4 => Mat::Glow,
+            _ => Mat::Flame,
+        })
+    });
+    one(model, Vec3::new(half as f32 + 0.5, 1.0, half as f32 + 0.5), VOXEL)
+}
+
+fn leaf(mat: Mat) -> Assembly {
+    let model = VoxelModel::from_fn(IVec3::new(5, 1, 3), |p| ((p.x - 2).abs() + (p.z - 1).abs() * 2 <= 2).then_some(mat));
+    one(model, Vec3::new(2.5, 0.5, 1.5), 0.085)
+}
+
+/// A thorny vine wound round whoever bleeds.
+fn coil() -> Assembly {
+    let model = VoxelModel::from_fn(IVec3::new(17, 11, 17), |p| {
+        let at = Vec2::new((p.x - 8) as f32, (p.z - 8) as f32);
+        let turn = at.y.atan2(at.x);
+        let y = p.y as f32;
+        let ring = at.length();
+        // Two turns that cross.
+        let height = |way: f32| 4.0 + (turn * way).sin() * 3.0;
+        let on = (ring - 6.0).abs() < 0.8 && ((y - height(1.0)).abs() < 0.8 || (y - height(-2.0) - 2.0).abs() < 0.8);
+        let thorn = (ring - 7.4).abs() < 0.7 && (y - height(1.0)).abs() < 0.6 && (turn * 4.0).sin() > 0.86;
+        if thorn { Some(Mat::Sprout) } else { on.then_some(if hash(p.x, p.y, p.z) > 0.7 { Mat::LeafDark } else { Mat::BarkDark }) }
+    });
+    one(model, Vec3::new(8.5, 0.0, 8.5), 0.065)
+}
+
+fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let mut cut = |shape: Assembly| meshes.add(mesh_of(&shape));
+    commands.insert_resource(Shapes {
+        arches: (0..3).map(|i| cut(arch(i * 5 + 1))).collect(),
+        petal: cut(petal()),
+        wind: [false, true].map(|burning| [0.55, 1.0, 1.55, 2.1].into_iter().map(|radius| cut(stroke(radius, burning))).collect()),
+        leaves: [Mat::LeafLight, Mat::Ochre, Mat::LeafMid].into_iter().map(|mat| cut(leaf(mat))).collect(),
+        coil: cut(coil()),
+        seed: cut(seed_shape(Seed::Ember, 0.065)),
+        stuck: cut(seed_shape(Seed::Ember, 0.036)),
+    });
+}
+
+/// What a spell left on someone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    Frozen,
+    Bleeding,
+    Lotus,
+    Seed,
+    Open,
+    Stunned,
+}
+
+impl Sign {
+    const ALL: [Sign; 5] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open];
+
+    fn holds(self, fighter: &Fighter) -> bool {
+        let marks = &fighter.marks;
+        match self {
+            Sign::Frozen => marks.frozen > 0.0,
+            Sign::Bleeding => marks.bleeding > 0.0,
+            Sign::Lotus => marks.lotus > 0.0,
+            Sign::Seed => marks.seed.is_some(),
+            Sign::Open => marks.open > 0.0,
+            Sign::Stunned => fighter.flinch > 0.0,
+        }
+    }
+}
+
+/// The signs that are drawn on someone, one bit for each.
+#[derive(Component, Default)]
+struct Marked(u8);
+
+/// What a piece lives as long as.
+#[derive(Clone, Copy)]
+enum Of {
+    Field(Entity),
+    On(Entity, Sign),
+}
+
+/// How a piece arrives, moves and leaves, from where it rests.
+#[derive(Clone, Copy)]
+enum How {
+    /// Out of the ground, past its height, and back into it.
+    Shoot,
+    /// Swells past its size, and shrinks away.
+    Pop,
+    /// Flat on the ground, there at once.
+    Lay,
+    /// A petal: from upright to open.
+    Open,
+    /// Turns round its middle, so far from it, so high, so fast.
+    Turn { radius: f32, height: f32, phase: f32, speed: f32 },
+    /// Climbs from the ground again and again.
+    Climb { far: f32, speed: f32, phase: f32 },
+    /// Falls from the sky onto its place.
+    Fall,
+    /// A ring that closes on its middle while the seed falls.
+    Close { radius: f32, turn: f32 },
+}
+
+#[derive(Component)]
+struct Piece {
+    of: Of,
+    /// Seconds since it came, those it waited before, and since what it shows is over.
+    age: f32,
+    delay: f32,
+    gone: f32,
+    how: How,
+    rest: Transform,
+}
+
+/// Puts pieces in the world, all of them the same way.
+struct Builder<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    ink: &'a Ink,
+    chips: &'a Chips,
+    of: Of,
+}
+
+impl Builder<'_, '_, '_> {
+    fn add(&mut self, mesh: Mesh3d, how: How, delay: f32, rest: Transform) {
+        let hidden = rest.with_scale(Vec3::splat(0.001));
+        let piece = Piece { of: self.of, age: 0.0, delay, gone: 0.0, how, rest };
+        self.commands.spawn((piece, mesh, MeshMaterial3d(self.ink.0.clone()), hidden, NotShadowCaster));
+    }
+
+    fn shape(&mut self, mesh: &Handle<Mesh>, how: How, delay: f32, rest: Transform) {
+        self.add(Mesh3d(mesh.clone()), how, delay, rest);
+    }
+
+    /// One voxel stretched to this size.
+    fn chip(&mut self, mat: Mat, size: Vec3, how: How, delay: f32, at: Vec3, turn: Quat) {
+        self.add(self.chips.of(mat), how, delay, Transform::from_translation(at).with_rotation(turn).with_scale(size));
+    }
+
+    /// Dashes on the ground that say how far something reaches. They are there at once.
+    #[allow(clippy::too_many_arguments)]
+    fn circle(&mut self, place: &Place, at: Vec3, radius: f32, count: usize, mat: Mat, wide: f32) {
+        let long = TAU * radius / count as f32 * 0.66;
+        for i in 0..count {
+            let turn = i as f32 * TAU / count as f32;
+            let p = at + Vec3::new(turn.cos(), 0.0, turn.sin()) * radius;
+            let p = p.with_y(place.0.floor(p.x, p.z, at.y + 0.5) + 0.03);
+            self.chip(mat, Vec3::new(wide, 0.045, long), How::Lay, i as f32 * 0.002, p, Quat::from_rotation_y(-turn));
+        }
+    }
+}
+
+fn floor(place: &Place, x: f32, z: f32, y: f32) -> Vec3 {
+    Vec3::new(x, place.0.floor(x, z, y + 0.6), z)
+}
+
+/// Builds what a new field shows.
+#[allow(clippy::too_many_arguments)]
+fn appear(
+    mut commands: Commands,
+    new: Query<(Entity, &Field), Added<Field>>,
+    place: Res<Place>,
+    shapes: Res<Shapes>,
+    spikes: Res<magic::Shapes>,
+    ink: Res<Ink>,
+    chips: Res<Chips>,
+    mut orbit: ResMut<Orbit>,
+    mut count: Local<i32>,
+) {
+    for (entity, field) in &new {
+        *count = (*count + 1) % 1000;
+        let salt = *count * 31;
+        let at = field.at;
+        if field.kind == Kind::Embers {
+            // Every seed of fire that bursts, fallen or stuck on someone.
+            fire_burst(&mut commands, &chips, &ink, at, salt);
+            orbit.shake = orbit.shake.max(0.7);
+        }
+        if field.kind == Kind::Gust {
+            gust(&mut commands, &chips, &ink, at, salt);
+            orbit.shake = orbit.shake.max(0.6);
+        }
+        let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::Field(entity) };
+        match field.kind {
+            Kind::Prison => {
+                b.circle(&place, at, PRISON, 30, Mat::Ice, 0.16);
+                b.circle(&place, at, PRISON * 0.72, 18, Mat::Flower, 0.07);
+                // Crystals in a ring, leaning out, with room between them to see who is caught.
+                const SHARDS: i32 = 17;
+                for i in 0..SHARDS {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let turn = i as f32 * TAU / SHARDS as f32 + dice(1) * 0.15;
+                    let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                    let p = at + out * (PRISON - 0.15 - dice(2) * 0.2);
+                    let p = floor(&place, p.x, p.z, at.y) - Vec3::Y * 0.06;
+                    let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * (0.3 + dice(3) * 0.3)).normalize());
+                    let high = if i % 2 == 0 { 0.85 } else { 0.5 } + dice(4) * 0.2;
+                    let rest = Transform::from_translation(p).with_rotation(lean).with_scale(Vec3::new(0.75, high, 0.75));
+                    b.shape(&spikes.ice[i as usize % 3], How::Shoot, dice(5) * 0.07, rest);
+                }
+                // Frost that hangs in the air.
+                for i in 0..14 {
+                    let dice = |k: i32| hash(i, k, salt + 3);
+                    let how = How::Climb { far: 1.4, speed: 0.25 + dice(1) * 0.3, phase: dice(2) };
+                    let p = at + Vec3::new(dice(3) - 0.5, 0.0, dice(4) - 0.5) * PRISON * 1.6;
+                    b.chip(Mat::Flower, Vec3::splat(0.04), how, 0.1, p, Quat::from_rotation_z(0.8));
+                }
+            }
+            Kind::Brambles => {
+                let way = Vec3::new(field.way.x, 0.0, field.way.y);
+                let across = Vec3::Y.cross(way);
+                let many = ((field.half * 2.0 / 0.62).ceil() as i32).max(2);
+                for i in 0..=many {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let along = -field.half + field.half * 2.0 * i as f32 / many as f32;
+                    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let p = at + way * along + across * side * 0.13;
+                    let p = floor(&place, p.x, p.z, at.y);
+                    // Crossing each other, one way then the other, as one weaves.
+                    let turn = (-way.z).atan2(way.x) + side * (0.45 + dice(1) * 0.2);
+                    let rest = Transform::from_translation(p - Vec3::Y * 0.08).with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::new(0.9, 0.75 + dice(2) * 0.4, 0.9));
+                    b.shape(&shapes.arches[(i % 3) as usize], How::Shoot, i as f32 * 0.035, rest);
+                    // The line itself, at once.
+                    let p = floor(&place, at.x + way.x * along, at.z + way.z * along, at.y) + Vec3::Y * 0.02;
+                    b.chip(Mat::LeafDark, Vec3::new(0.4, 0.04, 0.55), How::Lay, 0.0, p, Quat::from_rotation_y((-way.z).atan2(way.x)));
+                }
+            }
+            Kind::Lotus => {
+                b.circle(&place, at, LOTUS, 28, Mat::Petal, 0.12);
+                for (count, far, size, wait, up) in [(11, 1.15, 1.0, 0.0, 0.0), (7, 0.45, 0.62, 0.1, 0.4)] {
+                    for i in 0..count {
+                        let turn = i as f32 * TAU / count as f32 + far;
+                        let out = Vec3::new(turn.sin(), 0.0, turn.cos());
+                        let p = at + out * far;
+                        let rest = Transform::from_translation(floor(&place, p.x, p.z, at.y) + Vec3::Y * 0.02).with_rotation(Quat::from_rotation_y(turn) * Quat::from_rotation_x(-up)).with_scale(Vec3::splat(size));
+                        b.shape(&shapes.petal, How::Open, wait + i as f32 * 0.012, rest);
+                    }
+                }
+                for i in 0..16 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let how = How::Climb { far: 1.6, speed: 0.3 + dice(1) * 0.3, phase: dice(2) };
+                    let turn = dice(3) * TAU;
+                    let p = at + Vec3::new(turn.cos(), 0.1, turn.sin()) * (0.3 + dice(4) * 1.9);
+                    let mat = [Mat::Petal, Mat::Glow, Mat::Flower][i as usize % 3];
+                    b.chip(mat, Vec3::splat(0.05), how, dice(5) * 0.3, p, Quat::from_rotation_z(0.8));
+                }
+            }
+            Kind::FireSeed => {
+                b.circle(&place, at, FIRE, 30, Mat::Flame, 0.24);
+                b.circle(&place, at, FIRE * 0.45, 14, Mat::Glow, 0.16);
+                for i in 0..20 {
+                    let turn = i as f32 * TAU / 20.0;
+                    b.chip(Mat::Glow, Vec3::new(0.14, 0.06, 0.55), How::Close { radius: FIRE, turn }, 0.0, at + Vec3::Y * 0.07, Quat::IDENTITY);
+                }
+                b.shape(&shapes.seed, How::Fall, 0.0, Transform::from_translation(at + Vec3::Y * 0.5));
+                // Its tail.
+                for i in 0..6 {
+                    let size = 0.34 - i as f32 * 0.045;
+                    let mat = if i < 2 { Mat::Glow } else { Mat::Flame };
+                    let rest = at + Vec3::Y * (1.1 + i as f32 * 0.42);
+                    b.chip(mat, Vec3::new(size, 0.4, size), How::Fall, 0.0, rest, Quat::IDENTITY);
+                }
+            }
+            Kind::Embers => {
+                for i in 0..44 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let turn = dice(1) * TAU;
+                    let p = at + Vec3::new(turn.cos(), 0.0, turn.sin()) * (dice(2).sqrt() * FIRE * 0.85);
+                    let p = floor(&place, p.x, p.z, at.y);
+                    // Scorched flecks, with small flames among them.
+                    if i % 3 == 0 {
+                        b.chip(Mat::BarkDark, Vec3::new(0.45, 0.03, 0.3), How::Lay, 0.0, p + Vec3::Y * 0.015, Quat::from_rotation_y(turn));
+                    } else {
+                        let how = How::Climb { far: 0.45 + dice(3) * 0.4, speed: 0.9 + dice(4), phase: dice(5) };
+                        let mat = if i % 3 == 1 { Mat::Flame } else { Mat::Glow };
+                        b.chip(mat, Vec3::new(0.11, 0.24, 0.11), how, dice(6) * 0.2, p, Quat::from_rotation_y(turn));
+                    }
+                }
+            }
+            Kind::Whirlwind => {
+                let fire = field.burning as usize;
+                b.circle(&place, at, WHIRL, 24, if field.burning { Mat::Flame } else { Mat::Gale }, 0.1);
+                for i in 0..11 {
+                    let size = (i * 3 / 10) as usize;
+                    let how = How::Turn { radius: 0.0, height: 0.15 + i as f32 * 0.24, phase: i as f32 * 2.4, speed: 11.0 - i as f32 * 0.35 };
+                    b.shape(&shapes.wind[fire][size.min(3)], how, i as f32 * 0.012, Transform::from_translation(at));
+                }
+                for i in 0..24 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let height = 0.15 + dice(1) * 2.4;
+                    let how = How::Turn { radius: 0.45 + height * 0.65 + dice(2) * 0.35, height, phase: dice(3) * TAU, speed: 6.0 + dice(4) * 4.0 };
+                    let rest = Transform::from_translation(at).with_rotation(Quat::from_euler(EulerRot::XYZ, dice(5) * 2.0, 0.0, dice(6) * 2.0));
+                    if field.burning {
+                        b.chip(if i % 2 == 0 { Mat::Flame } else { Mat::Glow }, Vec3::splat(0.09), how, 0.05, at, rest.rotation);
+                    } else {
+                        b.shape(&shapes.leaves[i as usize % 3], how, 0.05, rest);
+                    }
+                }
+            }
+            Kind::Gust => {}
+        }
+    }
+}
+
+/// A great burst of fire: a flat flash, rings and tongues.
+fn fire_burst(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, salt: i32) {
+    ring(commands, chips, ink, &[Mat::Flower, Mat::Glow, Mat::Flame], at + Vec3::Y * 0.3, Vec3::Y, 36, 14.0, 1.0, 0.3);
+    ring(commands, chips, ink, &[Mat::Flame, Mat::Glow], at + Vec3::Y * 1.1, Vec3::Y, 22, 8.0, 0.6, 0.34);
+    for i in 0..22 {
+        let dice = |k: i32| hash(i, k, salt + 7);
+        let turn = i as f32 * 2.4;
+        let far = dice(1).sqrt() * FIRE * 0.7;
+        let foot = at + Vec3::new(turn.cos() * far, 0.0, turn.sin() * far);
+        let high = 0.6 + dice(2) * 1.6 * (1.2 - far / FIRE);
+        let mat = [Mat::Flame, Mat::Glow, Mat::Flame, Mat::Flower][i as usize % 4];
+        streak(commands, chips, ink, mat, foot, foot + Vec3::Y * high, 0.1 + dice(3) * 0.08, 0.3 + dice(4) * 0.3);
+        fling(commands, chips, ink, mat, foot + Vec3::Y * high, Vec3::new(turn.cos() * 2.0, 3.0 + dice(5) * 3.0, turn.sin() * 2.0), 9.0, 0.5 + dice(6) * 0.4, Vec3::splat(0.09));
+    }
+}
+
+/// The wind of a dive: rings that run out along the ground, with dust.
+fn gust(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, salt: i32) {
+    ring(commands, chips, ink, &[Mat::Flower, Mat::Gale], at + Vec3::Y * 0.2, Vec3::Y, 30, 11.0, 0.8, 0.34);
+    ring(commands, chips, ink, &[Mat::Gale], at + Vec3::Y * 0.7, Vec3::Y, 18, 7.0, 0.5, 0.3);
+    for i in 0..28 {
+        let dice = |k: i32| hash(i, k, salt + 11);
+        let turn = i as f32 * TAU / 28.0;
+        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+        let mat = [Mat::Path, Mat::Gale, Mat::Flower, Mat::Earth][i as usize % 4];
+        let speed = out * (GUST * 2.0 + dice(1) * 3.0) + Vec3::Y * (1.0 + dice(2) * 3.0);
+        fling(commands, chips, ink, mat, at + out * 0.5 + Vec3::Y * 0.1, speed, 10.0, 0.5 + dice(3) * 0.3, Vec3::splat(0.07 + dice(4) * 0.09));
+    }
+}
+
+/// A loose piece, long along the way it flies.
+#[allow(clippy::too_many_arguments)]
+fn fling(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, at: Vec3, speed: Vec3, weight: f32, life: f32, size: Vec3) {
+    let turn = Quat::from_rotation_arc(Vec3::Z, speed.normalize_or(Vec3::Z));
+    commands.spawn((
+        Chip { speed, weight, life, size, floor: at.y - 1.4, ..default() },
+        chips.of(mat),
+        MeshMaterial3d(ink.0.clone()),
+        Transform::from_translation(at).with_rotation(turn).with_scale(size),
+        NotShadowCaster,
+    ));
+}
+
+/// Draws the signs that spells left on enemies.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn mark(
+    mut commands: Commands,
+    mut fighters: Query<(Entity, &Fighter, &Vitals, Option<&Foe>, Option<&mut Marked>), With<Body>>,
+    shapes: Res<Shapes>,
+    spikes: Res<magic::Shapes>,
+    ink: Res<Ink>,
+    chips: Res<Chips>,
+) {
+    for (who, fighter, vitals, foe, marked) in &mut fighters {
+        if fighter.side != Side::Foes {
+            continue;
+        }
+        let Some(mut marked) = marked else {
+            commands.entity(who).insert(Marked::default());
+            continue;
+        };
+        let (high, large) = foe.map_or((2.25, 1.0), |foe| above(foe.0));
+        for (bit, sign) in Sign::ALL.into_iter().enumerate() {
+            let shows = sign.holds(fighter) && !vitals.is_down();
+            let shown = marked.0 & 1 << bit != 0;
+            if shows == shown {
+                continue;
+            }
+            marked.0 ^= 1 << bit;
+            if !shows {
+                continue;
+            }
+            let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::On(who, sign) };
+            // All of it is placed from the feet of whom it is on, who looks towards -z.
+            match sign {
+                Sign::Frozen => {
+                    // A crust round the feet, and a few crystals up the body: the face stays clear.
+                    for i in 0..11 {
+                        let dice = |k: i32| hash(i, k, 41);
+                        let turn = i as f32 * TAU / 11.0;
+                        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                        let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * (0.25 + dice(1) * 0.5)).normalize());
+                        let size = 0.3 + dice(2) * 0.3;
+                        let rest = Transform::from_translation(out * 0.42 * large - Vec3::Y * 0.05).with_rotation(lean).with_scale(Vec3::new(0.9, size, 0.9) * large);
+                        b.shape(&spikes.ice[i as usize % 3], How::Shoot, dice(3) * 0.08, rest);
+                    }
+                    for i in 0..5 {
+                        let dice = |k: i32| hash(i, k, 43);
+                        let turn = 0.4 + i as f32 * 1.4;
+                        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                        let lean = Quat::from_rotation_arc(Vec3::Y, (out + Vec3::Y * (0.3 + dice(1))).normalize());
+                        let rest = Transform::from_translation((out * 0.24 + Vec3::Y * (0.55 + dice(2) * 0.8)) * large).with_rotation(lean).with_scale(Vec3::new(0.5, 0.32, 0.5) * large);
+                        b.shape(&spikes.ice[i as usize % 3], How::Pop, 0.05 + dice(3) * 0.08, rest);
+                    }
+                }
+                Sign::Bleeding => {
+                    for (height, turn, size) in [(0.12, 0.0, 1.05), (0.75, 2.0, 0.85)] {
+                        let rest = Transform::from_translation(Vec3::Y * height * large).with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(size * large));
+                        b.shape(&shapes.coil, How::Pop, height * 0.1, rest);
+                    }
+                }
+                Sign::Lotus => {
+                    // On the back, and one above the head so that it is seen from anywhere.
+                    let back = Transform::from_translation(Vec3::new(0.0, high - 0.65, 0.5 * large)).with_rotation(Quat::from_rotation_x(0.6)).with_scale(Vec3::splat(2.2 * large));
+                    b.shape(&spikes.flower, How::Pop, 0.0, back);
+                    for i in 0..6 {
+                        let turn = i as f32 * TAU / 6.0;
+                        let rest = Transform::from_translation(Vec3::Y * (high - 0.1)).with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(0.55 * large));
+                        b.shape(&shapes.petal, How::Turn { radius: 0.0, height: 0.0, phase: turn, speed: 1.6 }, 0.0, rest);
+                    }
+                }
+                Sign::Seed => {
+                    let rest = Transform::from_translation(Vec3::new(0.0, high + 0.05, 0.3 * large)).with_scale(Vec3::splat(large));
+                    b.shape(&shapes.stuck, How::Pop, 0.0, rest);
+                    for i in 0..10 {
+                        let turn = i as f32 * TAU / 10.0;
+                        b.chip(Mat::Flame, Vec3::new(0.1, 0.06, 0.3) * large, How::Turn { radius: 0.75 * large, height: 0.06, phase: turn, speed: 1.2 }, 0.0, Vec3::ZERO, Quat::IDENTITY);
+                    }
+                }
+                Sign::Open => {
+                    for i in 0..3 {
+                        let how = How::Turn { radius: 0.42 * large, height: high - 0.2, phase: i as f32 * TAU / 3.0, speed: 5.0 };
+                        b.chip(Mat::Flower, Vec3::splat(0.11 * large), how, 0.0, Vec3::ZERO, Quat::from_rotation_z(0.8));
+                    }
+                }
+                Sign::Stunned => {}
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn animate(
+    mut commands: Commands,
+    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    fields: Query<&Field>,
+    people: Query<(&Fighter, &Body, &Vitals, &Transform), Without<Piece>>,
+    mut pieces: Query<(Entity, &mut Piece, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    let t = time.elapsed_secs();
+    for (entity, mut piece, mut drawn) in &mut pieces {
+        piece.age += dt;
+        // Where it is anchored, and what of the field it follows.
+        let (anchor, field, alive) = match piece.of {
+            Of::Field(of) => {
+                let field = fields.get(of).ok().copied();
+                (None, field, field.is_some())
+            }
+            Of::On(who, sign) => match people.get(who) {
+                Ok((fighter, body, vitals, root)) => {
+                    let at = Transform::from_translation(root.translation).with_rotation(Quat::from_rotation_y(body.yaw));
+                    (Some(at), None, sign.holds(fighter) && !vitals.is_down())
+                }
+                Err(_) => {
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+            },
+        };
+        // A sign that left does not come back: a new one is drawn.
+        if !alive || piece.gone > 0.0 {
+            piece.gone += dt;
+        }
+        // The seed is there one moment, and burst the next.
+        let sudden = matches!(piece.how, How::Fall | How::Close { .. });
+        if piece.gone >= LEAVES || sudden && !alive {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let age = piece.age - piece.delay;
+        if age < 0.0 {
+            continue;
+        }
+        let t_in = (age / ARRIVES).min(1.0);
+        // Past its size, then back.
+        let over = 1.0 + 2.7 * (t_in - 1.0).powi(3) + 1.7 * (t_in - 1.0).powi(2);
+        let left = 1.0 - (piece.gone / LEAVES).powi(2);
+        let rest = piece.rest;
+        let mut now = rest;
+        match piece.how {
+            How::Shoot => {
+                now.scale = rest.scale * Vec3::new(0.5 + 0.5 * t_in, over, 0.5 + 0.5 * t_in) * Vec3::new(1.0, left, 1.0);
+                now.translation.y -= (1.0 - left) * 0.25;
+            }
+            How::Pop => now.scale = rest.scale * over * left,
+            How::Lay => {
+                let in_fast = (age / 0.06).min(1.0);
+                now.scale = rest.scale * Vec3::new(left, 1.0, in_fast * (0.4 + 0.6 * left));
+            }
+            How::Open => {
+                // A lotus that has given much is smaller.
+                let full = field.map_or(0.0, |field| field.full().clamp(0.0, 1.0));
+                let open = (age / 0.5).min(1.0);
+                let open = 1.0 + 2.7 * (open - 1.0).powi(3) + 1.7 * (open - 1.0).powi(2);
+                let breath = (age * 2.2).sin() * 0.04;
+                let closing = piece.gone / LEAVES;
+                let raised = 1.5 - (0.95 - breath) * open * (1.0 - closing);
+                now.rotation = rest.rotation * Quat::from_rotation_x(-raised);
+                let size = if alive { 0.7 + 0.3 * full } else { 0.7 };
+                now.scale = rest.scale * size * (0.3 + 0.7 * t_in) * left;
+            }
+            How::Turn { radius, height, phase, speed } => {
+                let turn = phase + t * speed;
+                let spread = (0.25 + 0.75 * over) * (1.0 + (1.0 - left) * 0.8);
+                let at = Vec3::new(turn.cos() * radius, height, turn.sin() * radius) * Vec3::new(spread, 1.0, spread);
+                now.translation = rest.translation + at;
+                // A stroke of wind has its head ahead of its tail.
+                now.rotation = Quat::from_rotation_y(-turn) * rest.rotation;
+                now.scale = rest.scale * Vec3::new(spread, 1.0, spread) * t_in.max(0.05) * left;
+            }
+            How::Climb { far, speed, phase } => {
+                let up = (age * speed + phase).fract();
+                now.translation.y += up * far;
+                now.translation.x += (t * 1.7 + phase * TAU).sin() * 0.08;
+                now.rotation = rest.rotation * Quat::from_rotation_y(age * 3.0);
+                now.scale = rest.scale * (up * PI).sin().max(0.05) * left * t_in;
+            }
+            How::Fall => {
+                let Some(field) = field else { continue };
+                let fallen = ((field.age + fixed.overstep_fraction() / 60.0) / FALLS).clamp(0.0, 1.0);
+                now.translation.y += FALLS_FROM * (1.0 - fallen * fallen);
+                now.rotation = Quat::from_rotation_y(t * 9.0);
+            }
+            How::Close { radius, turn } => {
+                let Some(field) = field else { continue };
+                let fallen = (field.age / FALLS).clamp(0.0, 1.0);
+                let far = radius * (1.0 - fallen * 0.92);
+                now.translation += Vec3::new(turn.cos(), 0.0, turn.sin()) * far;
+                now.rotation = Quat::from_rotation_y(-turn);
+                now.scale.z *= 1.0 - fallen * 0.6;
+            }
+        }
+        // A seed that is about to burst beats faster and faster.
+        if let Of::On(who, Sign::Seed) = piece.of
+            && matches!(piece.how, How::Pop)
+            && let Ok((fighter, ..)) = people.get(who)
+            && let Some(stuck) = fighter.marks.seed
+        {
+            let near = 1.0 - (stuck.left / STUCK).clamp(0.0, 1.0);
+            now.scale *= 1.0 + (age * (5.0 + near * 14.0)).sin().max(0.0) * 0.35;
+        }
+        if let Some(anchor) = anchor {
+            now = anchor * now;
+        }
+        now.scale = now.scale.max(Vec3::splat(0.001));
+        *drawn = now;
+    }
+}
+
+/// A light that a burst throws, and that dies out.
+#[derive(Component)]
+struct Flash {
+    reach: f32,
+    age: f32,
+}
+
+fn flash(commands: &mut Commands, at: Vec3, reach: f32) {
+    commands.spawn((Flash { reach, age: 0.0 }, Shines(reach), Transform::from_translation(at)));
+}
+
+fn glow(mut commands: Commands, time: Res<Time>, mut flashes: Query<(Entity, &mut Flash, &mut Shines)>) {
+    for (entity, mut flash, mut shines) in &mut flashes {
+        flash.age += time.delta_secs();
+        let left = 1.0 - flash.age / 0.35;
+        if left <= 0.0 {
+            commands.entity(entity).despawn();
+        }
+        shines.0 = flash.reach * left.max(0.0);
+    }
+}
+
+fn only(seed: Seed) -> Seeds {
+    let mut seeds = Seeds::default();
+    seeds.toggle(seed);
+    seeds
+}
+
+/// Light rises round whoever lets a spell go, in the colour of its seed.
+fn cast_off(mut commands: Commands, mut news: MessageReader<Spelled>, casters: Query<&Body>, chips: Res<Chips>, ink: Res<Ink>) {
+    for spelled in news.read() {
+        let Ok(body) = casters.get(spelled.by) else { continue };
+        let shades = shades(only(spelled.seed));
+        ring(&mut commands, &chips, &ink, &shades, body.at + Vec3::Y * 0.12, Vec3::Y, 16, 4.0, 0.35, 0.28);
+        for i in 0..10 {
+            let turn = i as f32 * TAU / 10.0;
+            let foot = body.at + Vec3::new(turn.cos(), 0.1, turn.sin()) * 0.55;
+            streak(&mut commands, &chips, &ink, shades[i % shades.len()], foot, foot + Vec3::Y * (0.5 + (i % 3) as f32 * 0.25), 0.05, 0.24);
+        }
+        flash(&mut commands, body.at + Vec3::Y * 1.4, 3.5);
+    }
+}
+
+/// A star of white light: long rays that stay an instant.
+fn star(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, mat: Mat, long: f32) {
+    for i in 0..9 {
+        let turn = i as f32 * 2.4;
+        let way = Vec3::new(turn.cos(), ((i % 3) as f32 - 1.0) * 0.8 + 0.2, turn.sin()).normalize();
+        let size = long * if i % 2 == 0 { 1.0 } else { 0.6 };
+        streak(commands, chips, ink, Mat::Flower, at + way * 0.15, at + way * size, 0.13, 0.16);
+        streak(commands, chips, ink, mat, at + way * size * 0.5, at + way * size * 1.35, 0.07, 0.24);
+    }
+}
+
+/// Reactions are the loudest thing in a fight, each with a shape of its own.
+#[allow(clippy::too_many_arguments)]
+fn react(
+    mut commands: Commands,
+    mut news: MessageReader<Reacted>,
+    players: Query<&Player>,
+    place: Res<Place>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    mut orbit: ResMut<Orbit>,
+    fields: Query<(Entity, &Field)>,
+    shapes: Res<Shapes>,
+    pieces: Query<(Entity, &Piece)>,
+    mut count: Local<i32>,
+) {
+    for reacted in news.read() {
+        *count = (*count + 1) % 1000;
+        let salt = *count * 17;
+        let at = reacted.at;
+        let mine = players.get(reacted.by) == Ok(&Player(0));
+        orbit.shake = orbit.shake.max(if mine { 1.3 } else { 0.5 });
+        flash(&mut commands, at + Vec3::Y * 0.4, 7.0);
+        let dice = |i: i32, k: i32| hash(i, k, salt);
+        match reacted.kind {
+            // Ice bursts into long splinters that fly and fall.
+            Reaction::Shatter => {
+                star(&mut commands, &chips, &ink, at, Mat::Ice, 1.7);
+                for i in 0..34 {
+                    let turn = i as f32 * 2.4;
+                    let out = Vec3::new(turn.cos(), dice(i, 1) * 1.4 - 0.2, turn.sin());
+                    let speed = out * (4.0 + dice(i, 2) * 5.0) + Vec3::Y * 2.0;
+                    let mat = if i % 3 == 0 { Mat::Flower } else { Mat::Ice };
+                    let size = Vec3::new(0.07, 0.07, 0.2 + dice(i, 3) * 0.35);
+                    fling(&mut commands, &chips, &ink, mat, at + out * 0.2, speed, 13.0, 0.55 + dice(i, 4) * 0.4, size);
+                }
+                ring(&mut commands, &chips, &ink, &[Mat::Ice, Mat::Flower], at - Vec3::Y * 0.85, Vec3::Y, 30, SPLINTERED * 4.5, 0.9, 0.34);
+            }
+            // What was left to bleed goes up in one column of fire.
+            Reaction::Ignite => {
+                star(&mut commands, &chips, &ink, at, Mat::Flame, 1.3);
+                let foot = at - Vec3::Y;
+                for i in 0..34 {
+                    let turn = i as f32 * 2.4;
+                    let out = Vec3::new(turn.cos(), 0.0, turn.sin()) * (0.15 + dice(i, 1) * 0.45);
+                    let from = foot + out + Vec3::Y * dice(i, 2) * 0.8;
+                    let mat = [Mat::Flame, Mat::Glow, Mat::Flame, Mat::Flower][i as usize % 4];
+                    streak(&mut commands, &chips, &ink, mat, from, from + Vec3::Y * (0.6 + dice(i, 3) * 1.1), 0.07 + dice(i, 4) * 0.07, 0.3 + dice(i, 5) * 0.3);
+                    fling(&mut commands, &chips, &ink, mat, from, out * 2.0 + Vec3::Y * (3.0 + dice(i, 6) * 4.0), 2.0, 0.6, Vec3::splat(0.08));
+                }
+                for height in [0.1, 2.4] {
+                    ring(&mut commands, &chips, &ink, &[Mat::Flame, Mat::Glow], foot + Vec3::Y * height, Vec3::Y, 20, 6.0, 0.55, 0.34);
+                }
+            }
+            // The wind takes the fire: a wide ring, and flames that wind up.
+            Reaction::Firestorm => {
+                ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow, Mat::Flame], at + Vec3::Y * 0.4, Vec3::Y, 40, 13.0, 1.2, 0.36);
+                for i in 0..48 {
+                    let up = i as f32 / 48.0;
+                    let turn = i as f32 * 0.55;
+                    let radius = 0.6 + up * 2.0;
+                    let from = at + Vec3::new(turn.cos() * radius, up * 3.6, turn.sin() * radius);
+                    let way = Vec3::new(-turn.sin(), 0.35, turn.cos());
+                    let mat = [Mat::Flame, Mat::Glow, Mat::Flame][i as usize % 3];
+                    streak(&mut commands, &chips, &ink, mat, from, from + way * 0.8, 0.16, 0.3 + up * 0.35);
+                }
+                // The whirlwind that caught fire is built again in its new colours.
+                for (entity, field) in &fields {
+                    if field.kind == Kind::Whirlwind && field.at.distance(at) < 0.5 {
+                        for (piece, shown) in &pieces {
+                            if matches!(shown.of, Of::Field(of) if of == entity) {
+                                commands.entity(piece).despawn();
+                            }
+                        }
+                        let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::Field(entity) };
+                        blaze(&mut b, &place, &shapes, field.at, salt);
+                    }
+                }
+            }
+            // Thrown into something: a white blow, stones, and dust along the ground.
+            Reaction::Slam => {
+                star(&mut commands, &chips, &ink, at, Mat::Glow, 1.5);
+                let foot = at - Vec3::Y * 0.9;
+                ring(&mut commands, &chips, &ink, &[Mat::Path, Mat::Flower], foot, Vec3::Y, 24, 7.0, 0.6, 0.4);
+                for i in 0..22 {
+                    let turn = i as f32 * TAU / 22.0;
+                    let speed = Vec3::new(turn.cos(), 0.0, turn.sin()) * (2.0 + dice(i, 1) * 3.0) + Vec3::Y * (2.0 + dice(i, 2) * 4.0);
+                    let mat = [Mat::Rock, Mat::Path, Mat::Earth, Mat::Flower][i as usize % 4];
+                    fling(&mut commands, &chips, &ink, mat, foot + Vec3::Y * 0.1, speed, 14.0, 0.6 + dice(i, 3) * 0.3, Vec3::splat(0.08 + dice(i, 4) * 0.13));
+                }
+                if let Some(victim) = reacted.victim {
+                    let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::On(victim, Sign::Stunned) };
+                    for i in 0..5 {
+                        let how = How::Turn { radius: 0.5, height: 1.9, phase: i as f32 * TAU / 5.0, speed: 6.0 };
+                        let mat = if i % 2 == 0 { Mat::Glow } else { Mat::Flower };
+                        b.chip(mat, Vec3::splat(0.13), how, 0.05, Vec3::ZERO, Quat::from_rotation_z(0.8));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pieces of a whirlwind on fire.
+fn blaze(b: &mut Builder, place: &Place, shapes: &Shapes, at: Vec3, salt: i32) {
+    b.circle(place, at, WHIRL, 24, Mat::Flame, 0.14);
+    for i in 0..11 {
+        let size = (i * 3 / 10) as usize;
+        let how = How::Turn { radius: 0.0, height: 0.15 + i as f32 * 0.25, phase: i as f32 * 2.4, speed: 12.0 - i as f32 * 0.35 };
+        b.shape(&shapes.wind[1][size.min(3)], how, i as f32 * 0.008, Transform::from_translation(at));
+    }
+    for i in 0..30 {
+        let dice = |k: i32| hash(i, k, salt);
+        let height = 0.1 + dice(1) * 2.9;
+        let how = How::Turn { radius: 0.4 + height * 0.65 + dice(2) * 0.4, height, phase: dice(3) * TAU, speed: 7.0 + dice(4) * 5.0 };
+        let mat = [Mat::Flame, Mat::Glow, Mat::Flame][i as usize % 3];
+        b.chip(mat, Vec3::new(0.08, 0.16, 0.08), how, 0.0, at, Quat::from_rotation_z(dice(5) - 0.5));
+    }
+}
+
+/// A perfect dodge leaves an image of the hero where the blow went through, in a bright ring.
+fn dodged(
+    mut commands: Commands,
+    mut news: MessageReader<Dodged>,
+    heroes: Query<(&Body, &Children), With<Hero>>,
+    limbs: Query<(&Crumbs, &GlobalTransform)>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+) {
+    for dodge in news.read() {
+        let Ok((body, children)) = heroes.get(dodge.by) else { continue };
+        // Where they were a moment ago.
+        let behind = -body.velocity.with_y(0.0) * 0.09;
+        for child in children.iter() {
+            let Ok((crumbs, limb)) = limbs.get(child) else { continue };
+            let limb = limb.compute_transform();
+            // The weapon that is put away.
+            if limb.scale.x < 0.1 {
+                continue;
+            }
+            for (i, (at, size)) in crumbs.pieces().enumerate().step_by(4) {
+                let at = limb.transform_point(at) + behind;
+                let size = Vec3::splat(size * limb.scale.x * 1.35);
+                let mat = if i % 3 == 0 { Mat::Ice } else { Mat::Flower };
+                fling(&mut commands, &chips, &ink, mat, at, Vec3::Y * 0.25, -0.1, 0.55, size);
+            }
+        }
+        let chest = body.at + Vec3::Y * 1.0;
+        ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow], chest, Vec3::Y, 30, 7.5, 0.55, 0.3);
+        ring(&mut commands, &chips, &ink, &[Mat::Flower], body.at + Vec3::Y * 0.1, Vec3::Y, 24, 4.0, 0.4, 0.4);
+        flash(&mut commands, chest, 4.5);
+    }
+}
+
+fn returned(mut commands: Commands, mut news: MessageReader<Returned>, mut orbit: ResMut<Orbit>, players: Query<&Player>, chips: Res<Chips>, ink: Res<Ink>, bodies: Query<&Body>) {
+    for back in news.read() {
+        let towards = bodies.get(back.whom).map_or(Vec3::Z, |body| (body.at + Vec3::Y - back.at).normalize_or(Vec3::Z));
+        ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow], back.at, towards, 20, 6.5, 0.5, 0.28);
+        star(&mut commands, &chips, &ink, back.at, Mat::Glow, 0.9);
+        flash(&mut commands, back.at, 5.0);
+        if players.get(back.by) == Ok(&Player(0)) {
+            orbit.shake = orbit.shake.max(0.5);
+        }
+    }
+}

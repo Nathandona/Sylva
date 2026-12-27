@@ -10,14 +10,14 @@ use crate::{
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{Body, Player, SimSystems, fight::Vitals, foe::Foe};
+use sylva_sim::{Body, Player, SimSystems, arms::Arms, fight::{Fighter, Vitals}, foe::Foe, spell::{self, Dodged}};
 use sylva_worldgen::Mat;
 
 pub struct TipsPlugin;
 
 impl Plugin for TipsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn).add_systems(Update, show.after(SimSystems));
+        app.add_systems(PostStartup, spawn).add_systems(Update, show.after(SimSystems).run_if(not(resource_exists::<crate::journey::AtTitle>)));
     }
 }
 
@@ -47,6 +47,21 @@ const TIPS: [Tip; COUNT] = [
     Tip { pieces: &[Key(Do::Map), Word("for the map: great trees lead to each other")], foe: false },
 ];
 pub const COUNT: usize = 8;
+
+/// Those that come when what they are about first matters, whatever was learnt before. Each has a
+/// bit in `Settings::moments`.
+const MOMENTS: [Tip; 3] = [
+    Tip { pieces: &[Word("Your blows draw sap, the amber bar. Spells need it.")], foe: false },
+    Tip { pieces: &[Key(Do::Spell1), Word("to cast the spell of your seed")], foe: false },
+    Tip { pieces: &[Key(Do::Roll), Word("at the last moment: a perfect dodge gives sap")], foe: true },
+];
+const OF_SAP: usize = 0;
+const OF_SPELL: usize = 1;
+const OF_DODGE: usize = 2;
+pub const ALL_MOMENTS: u8 = (1 << MOMENTS.len()) - 1;
+/// The dodge is only told to whoever knows how to roll, and faces a blow this close, in metres.
+const KNOWS_ROLL: usize = 4;
+const THREATENED: f32 = 5.0;
 /// The one about the bag, which is learnt with the game stopped.
 const OF_BAG: usize = 5;
 const OF_MAP: usize = 7;
@@ -67,6 +82,8 @@ struct Hung {
     /// How long it was up, and how long each half of what it asks for was done.
     age: f32,
     did: [f32; 2],
+    /// The one that waits for its moment and has found it.
+    moment: Option<usize>,
 }
 
 fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut huds: ResMut<Assets<HudMaterial>>) {
@@ -117,8 +134,9 @@ fn show(
     menu: Res<Menu>,
     mut settings: ResMut<Settings>,
     labels: Res<Labels>,
-    heroes: Query<(&Player, &Body, &Vitals)>,
-    foes: Query<&Body, With<Foe>>,
+    heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms)>,
+    foes: Query<(&Body, &Fighter), With<Foe>>,
+    mut dodged: MessageReader<Dodged>,
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
     mut carved: ResMut<Carved>,
@@ -127,15 +145,27 @@ fn show(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (root, board, drawn) = &mut *board;
-    let step = settings.taught;
-    if step >= COUNT && board.sheet.is_none() {
-        return;
-    }
-    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((hero, _, body, vitals, arms)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs().min(0.05);
     let playing = !menu.is_open() && !vitals.is_down();
-    let tip = TIPS.get(step);
-    let of_use = tip.is_some_and(|tip| !tip.foe || foes.iter().any(|foe| foe.at.distance(body.at) < CLOSE));
+    let slipped = dodged.read().filter(|dodge| dodge.by == hero).count() > 0;
+    if board.moment.is_none() {
+        let cheapest = arms.planted().map(spell::cost).fold(f32::MAX, f32::min);
+        let threatened = || foes.iter().any(|(foe, fighter)| fighter.winding_up() && foe.at.distance(body.at) < THREATENED);
+        let now = [
+            vitals.sap > 0.0 && vitals.sap < cheapest && cheapest < f32::MAX,
+            vitals.sap >= cheapest,
+            settings.taught >= KNOWS_ROLL && threatened(),
+        ];
+        board.moment = (0..MOMENTS.len()).find(|i| now[*i] && settings.moments & 1 << i == 0).filter(|_| playing);
+    }
+    // Numbered after the others.
+    let step = board.moment.map_or(settings.taught, |moment| COUNT + moment);
+    if step >= COUNT && board.moment.is_none() && board.sheet.is_none() {
+        return;
+    }
+    let tip = board.moment.map_or(TIPS.get(step), |moment| MOMENTS.get(moment));
+    let of_use = tip.is_some_and(|tip| board.moment.is_some() || !tip.foe || foes.iter().any(|(foe, _)| foe.at.distance(body.at) < CLOSE));
     // The last one leaves before the next one comes.
     let up = of_use && playing && (board.sheet.is_none() || board.step == step);
 
@@ -159,21 +189,29 @@ fn show(
         4 => [(held(Do::Lock) || mouse.pressed(MouseButton::Middle), 0.01), (true, 0.0)],
         OF_BAG => [(menu.page == Some(Page::Bag), 0.01), (true, 0.0)],
         OF_MAP => [(menu.page == Some(Page::Map), 0.01), (true, 0.0)],
+        _ if step == COUNT + OF_SPELL => [(Do::SPELLS.into_iter().any(held), 0.01), (true, 0.0)],
+        _ if step == COUNT + OF_DODGE => [(slipped, 0.0001), (true, 0.0)],
         // Nothing to try: it stays for as long as it takes to read.
         _ => [(up, 6.0), (true, 0.0)],
     };
-    if step < COUNT && (playing || step == OF_BAG || step == OF_MAP) {
+    if tip.is_some() && (playing || step == OF_BAG || step == OF_MAP) {
         for (did, (now, _)) in board.did.iter_mut().zip(done) {
             *did += if now { dt } else { 0.0 };
         }
         let learnt = board.did.iter().zip(done).all(|(did, (_, enough))| *did >= enough);
-        if learnt && (board.age > 1.2 || !of_use) || board.age > PATIENCE {
-            settings.taught += 1;
+        // The one about sap only has to be read.
+        let read = step == COUNT + OF_SAP && board.age > 7.0;
+        if learnt && (board.age > 1.2 || !of_use) && step != COUNT + OF_SAP || read || board.age > PATIENCE {
+            match board.moment.take() {
+                Some(moment) => settings.moments |= 1 << moment,
+                None => settings.taught += 1,
+            }
             (board.age, board.did) = (0.0, [0.0; 2]);
         }
     }
 
-    board.fade.go(up && settings.taught == step, settings.lively, dt);
+    let current = board.moment.map_or(settings.taught, |moment| COUNT + moment);
+    board.fade.go(up && current == step, settings.lively, dt);
     board.fade.paint(&board.ink, &mut huds);
     if !up && board.fade.shown == 0.0 && board.sheet.take().is_some() {
         commands.entity(*root).despawn_related::<Children>();
@@ -188,7 +226,7 @@ mod tests {
 
     #[test]
     fn tips_leave_room_for_the_bars() {
-        for tip in &TIPS {
+        for tip in TIPS.iter().chain(&MOMENTS) {
             let (sheet, wide) = sheet(tip, &Settings::default(), &Labels::default());
             assert!(wide < 350.0, "{wide}");
             assert!(sheet.things.iter().all(|(at, _)| at.x.abs() < wide / 2.0));

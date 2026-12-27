@@ -100,6 +100,8 @@ pub struct Fighter {
     /// How long the attack was held back, 0 to 1.
     pub charge: f32,
     pub(crate) released: bool,
+    /// The key of a charged attack is still held: nothing has left yet.
+    holding: bool,
     /// Seconds left of being slowed, and of being held in place.
     pub chill: f32,
     pub held: f32,
@@ -155,6 +157,7 @@ impl Fighter {
             target: None,
             charge: 0.0,
             released: false,
+            holding: false,
             chill: 0.0,
             held: 0.0,
             bleeds: 0.0,
@@ -245,7 +248,8 @@ impl Fighter {
         // From just before it leaves until just after it lands.
         let blow = Attack::Dash.blow();
         let landed = blow.windup + blow.strike;
-        self.under() || self.flight.is_some() || self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
+        // While the key is still held, the hero has not left.
+        self.under() || self.flight.is_some() || self.swing == Some(Attack::Dash) && !self.holding && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
     }
 
     pub fn striking(&self) -> bool {
@@ -567,6 +571,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 vitals.rested = 0.0;
             }
         }
+        fighter.holding = fighter.swing.is_some_and(|attack| attack.blow().charge > 0.0 && !fighter.released && intent.heavy_held && fighter.since <= attack.blow().windup);
         // A tree ends a boulder's roll, and leaves it dazed.
         if fighter.swing == Some(Attack::Tumble) && fighter.striking() {
             let ahead = body.at.xz() + body.forward() * 0.2;

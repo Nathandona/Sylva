@@ -13,6 +13,9 @@ use crate::{
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 use sylva_sim::{
+    arms::{Gear, Knack, Rank, SLOTS_LIMIT, Weapon},
+    fight::Vitals,
+    spell::SAP_MOST,
     Body, Place, Player, SimSystems,
     arms::{Arms, Attack, Seed, Shape},
     hours::Clock,
@@ -116,16 +119,16 @@ pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: 
 }
 
 /// The region as it would be once planted, or a hero who carries a heart-seed to a wild one.
-pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut Arms, With<Player>>) + use<> {
+pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<(&mut Arms, &mut Vitals), With<Player>>) + use<> {
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "thorn" => Some(Seed::Thorn),
         "bloom" => Some(Seed::Bloom),
         "ember" => Some(Seed::Ember),
         "gale" => Some(Seed::Gale),
-        "wild" | "armor" | "new" | "dusk" | "night" | "rain" => None,
+        "wild" | "armor" | "spells" | "new" | "dusk" | "night" | "rain" => None,
         other => {
-            eprintln!("unknown region {other}. Choose wild, frost, thorn, bloom, ember, gale, armor, dusk, night, rain or new");
+            eprintln!("unknown region {other}. Choose wild, frost, thorn, bloom, ember, gale, armor, spells, dusk, night, rain or new");
             std::process::exit(2);
         }
     };
@@ -136,7 +139,7 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut
         "rain" => Some(Clock { held: Some(1.0), ..Clock::at(0.5) }),
         _ => None,
     };
-    let (clothes, new) = (name == "armor", name == "new");
+    let (clothes, new, spells) = (name == "armor", name == "new", name == "spells");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
     move |mut regions, mut clock, mut heroes| {
         // Somebody who has nothing yet, in a wild region: see `main.rs`.
@@ -146,11 +149,18 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut
         if new || sky.is_some() {
             return;
         }
+        if spells {
+            for (mut arms, mut vitals) in &mut heroes {
+                arm_for_spells(&mut arms);
+                vitals.sap = SAP_MOST;
+            }
+            return;
+        }
         regions.forget(HOME);
         if let Some(seed) = seed {
             regions.plant(HOME, seed);
         }
-        for mut arms in &mut heroes {
+        for (mut arms, _) in &mut heroes {
             arms.hearts = (seed.is_none() && !clothes) as u32;
             if clothes {
                 // One of everything, some of it rare, and weapons of the kind in hand to compare.
@@ -172,6 +182,26 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut
             }
         }
     }
+}
+
+/// A rare staff with three slots in hand, rare daggers for the heart-tree to keep, every seed, and
+/// the three of the first test in the staff.
+fn arm_for_spells(arms: &mut Arms) {
+    let rare = |kind, knack| Gear { kind, rank: Rank::Rare, power: 14, slots: SLOTS_LIMIT, knack: Some(knack), temper: None };
+    let daggers = rare(Weapon::Daggers, Knack::Breath);
+    let staff = rare(Weapon::Staff, Knack::Spring);
+    // What was in hand goes to the bag, as nothing is lost.
+    let before = std::mem::replace(&mut arms.gear, staff);
+    arms.bag.extend([before, daggers]);
+    for seed in Seed::ALL {
+        if !arms.found.has(seed) {
+            arms.found.toggle(seed);
+        }
+        if arms.seeds.has(seed) {
+            arms.seeds.toggle(seed);
+        }
+    }
+    [Seed::Frost, Seed::Ember, Seed::Gale].into_iter().for_each(|seed| arms.plant(seed));
 }
 
 /// A seed for the whole region: a dark kernel that opens on its light, with a first leaf.

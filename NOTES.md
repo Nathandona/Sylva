@@ -72,6 +72,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Enemies stronger with distance, and finds with higher numbers
 - [x] Heart-trees as distant landmarks and fast travel
 - [x] A compass strip at the top of the screen, a map (M) that fills in as one explores, from which to travel, and a small round map to turn on in the settings
+- [x] The map opens wider and shows every region around with its borders. Land nobody has seen is dark, without its roads, peaks or places (`Sight` in `chart.rs`)
 - [x] Larger bags: 6 more places for each region freed from its guardian, up to 48 (`BAG_MORE` in `arms.rs`). Every hero of the game gets them
 - [x] Day, night, rain and snow (`hours.rs`, `weather.rs`, colours in `hours.ron`). A day lasts 24 minutes, less than a third of it dark. For the eyes only: no rule of a fight changes
 - [x] Places to find, about six in each region, most of them near a road (`finds.rs` in all three crates): camps under a column of smoke, whose chest opens once all who keep it are beaten and which stay empty for good; four gourds of stone to light before the first goes out; springs that heal, then fill again; and waystones, which put every place and every hidden chest of their region on the map
@@ -89,15 +90,16 @@ In order. Each step should be playable before the next one starts.
 
 ### 7. Depth of the fight: sap and spells
 Decided on 2026-12-27: depth before new classes. The numbers are first guesses, to be settled by playing.
-The rules of sap, of all ten spells, perfect dodges and reactions are built and tested (`spell.rs`). Still to do in the client: draw them, the sap bar and the messages, Q, E and R in place of 1 to 5, and seeds changed from the bag out of fights (the rules already refuse it in a fight).
-- [ ] **Sap**, a second bar of 100, empty at first. It never fills by itself: light hit 3, heavy hit 8, perfect dodge 20, shot sent back 25, reaction 10. A spell costs 40 to 60
-- [ ] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots. A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
-- [ ] **Perfect dodge**: a blow that would have landed in the first 0.15 s of a roll gives sap and leaves its owner open for a second. Time never slows, because of co-op
-- [ ] **Reactions.** Only spells prepare an enemy, and only a blow or another spell sets it off, so that none happens by accident. It works between two heroes. Shatter: heavy attack on a frozen enemy. Ignite: fire on a bleeding one deals the rest of the bleeding at once. Firestorm: wind carries fire to the others. Slam: thrown into a tree or another enemy, it is stunned
+The rules are in `spell.rs` of the simulation, and what they look like in `spells.rs` of the client. All of it is built, none of it is played yet: `cargo run -- --try spells`.
+- [x] **Sap**, a second bar of 100, empty at first. It never fills by itself: light hit 3, heavy hit 8, perfect dodge 20, shot sent back 25, reaction 10. A spell costs 40 to 60
+- [x] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots. A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
+- [x] **Perfect dodge**: a blow that would have landed in the first 0.15 s of a roll gives sap and leaves its owner open for a second. Time never slows, because of co-op
+- [x] **Reactions.** Only spells prepare an enemy, and only a blow or another spell sets it off, so that none happens by accident. It works between two heroes. Shatter: heavy attack on a frozen enemy. Ignite: fire on a bleeding one deals the rest of the bleeding at once. Firestorm: wind carries fire to the others. Slam: thrown into a tree or another enemy, it is stunned
 - [x] The push of the staff sends shots back
-- [ ] Seeds are changed out of fights only, like weapons, and from the bag. Keys 1 to 5 are free again
-- [ ] First test: staff only, with Frost, Ember and Gale, and `--try spells` that gives a weapon with three slots
-- [ ] Then Thorn and Bloom, then all five for the daggers
+- [x] Seeds are changed out of fights only, like weapons, and from the bag. Keys 1 to 5 are free again
+- [x] First test: staff only, with Frost, Ember and Gale, and `--try spells` that gives a weapon with three slots
+- [x] Then Thorn and Bloom, then all five for the daggers
+- [ ] Playtest: is each spell worth its price, is sap drawn fast enough, can the marks on an enemy be read in the thick of a fight, and do the daggers' leaps feel good with the camera?
 
 | Seed | Spell | Staff | Daggers |
 |---|---|---|---|
@@ -179,6 +181,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Music for each biome
 
 ### 16. Share it
+- [x] Title screen, three journeys with a world of their own, and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
 - [ ] First few minutes that teach the game, and hero customisation
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux
