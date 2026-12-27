@@ -1,6 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, effects::Edge, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, flask, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
@@ -8,6 +8,7 @@ use sylva_sim::{
     arms::{Arms, Attack, Gear, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
     movement::ROLL_TIME,
+    risk::Flasks,
     spell::{Flies, Flight},
     wear::{Outfit, Spot},
 };
@@ -54,6 +55,8 @@ pub struct Hero {
     holds: Option<Gear>,
     /// The clothes as they are drawn.
     wears: Outfit,
+    /// 1 with the gourd at the mouth.
+    drink: f32,
 }
 
 /// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
@@ -157,7 +160,8 @@ impl Stance {
                 stance([11.0, 26.0, 2.0], 0.4, 2.0, -0.6, 0.18, 0.25),
                 stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
             ],
-            Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw | Attack::Rake | Attack::Pounce | Attack::Dart | Attack::Butt | Attack::Pincer | Attack::Sting | Attack::Snap | Attack::Burrow | Attack::Scour | Attack::Scythe | Attack::Backswing | Attack::Stoop => [
+            Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw | Attack::Rake | Attack::Pounce | Attack::Dart | Attack::Butt | Attack::Pincer | Attack::Sting | Attack::Snap | Attack::Burrow | Attack::Scour | Attack::Scythe | Attack::Backswing | Attack::Stoop
+            | Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake | Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],
@@ -200,6 +204,8 @@ pub enum Limb {
     Staff,
     RightBlade,
     LeftBlade,
+    /// Only there while drinking.
+    Gourd,
 }
 
 pub fn spawn(
@@ -222,13 +228,14 @@ pub fn spawn(
         (Limb::Staff, staff(&Gear::worn(Weapon::Staff))),
         (Limb::RightBlade, dagger(&Gear::worn(Weapon::Daggers))),
         (Limb::LeftBlade, dagger(&Gear::worn(Weapon::Daggers))),
+        (Limb::Gourd, flask::gourd(true, UNIT * 0.6)),
     ];
     commands
         .spawn((
             crate::journey::Bound,
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default() },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0 },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
@@ -313,6 +320,7 @@ struct Pose {
     staff: Transform,
     /// Right, then left.
     blades: [Transform; 2],
+    gourd: Transform,
 }
 
 /// What the pose depends on, all worked out from the simulated body.
@@ -337,6 +345,8 @@ struct Motion {
     pair: f32,
     /// 1 when just wounded.
     flinch: f32,
+    /// 1 with the gourd at the mouth.
+    drink: f32,
 }
 
 fn joint(at: Vec3, rotation: Quat) -> Transform {
@@ -458,11 +468,15 @@ fn pose(m: &Motion) -> Pose {
     } else {
         free.slerp(holding, m.armed * 0.9)
     };
-    let left = joint(shoulder, left);
+    // Drinking, the free hand brings the gourd to the mouth.
+    let mouth = above(-1.0, NECK + 0.5, -5.0);
+    let raised = Quat::from_rotation_arc(Vec3::NEG_Y, (mouth - shoulder).normalize_or(Vec3::NEG_Y));
+    let left = joint(shoulder, left.slerp(raised, m.drink));
     let left_hand = left.transform_point(Vec3::new(0.0, -9.0, 0.0));
 
     // The head stays level while the body moves under it.
-    let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75);
+    // Thrown back to drink.
+    let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75 + m.drink * 0.3);
     Pose {
         torso: joint(above(0.0, HIPS, 0.0), upper.rotation).with_scale(Vec3::new(1.0, curl, 1.0 + m.tuck * 0.15)),
         thighs,
@@ -473,10 +487,11 @@ fn pose(m: &Motion) -> Pose {
         head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 1.5, -0.3 - m.tuck * 2.5), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
         staff: joint(hand, held).with_scale(Vec3::splat(1.0 - ramp(0.0, 0.6, m.pair))),
         blades: [
-            joint(hand, blade(1.0).slerp(aimed, m.armed)),
-            joint(left_hand, blade(-1.0).slerp(point(m.stance.left_around, m.stance.left_up), m.armed)),
-        ]
-        .map(|blade| blade.with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair)))),
+            joint(hand, blade(1.0).slerp(aimed, m.armed)).with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair))),
+            joint(left_hand, blade(-1.0).slerp(point(m.stance.left_around, m.stance.left_up), m.armed)).with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair) * (1.0 - m.drink))),
+        ],
+        // Bottom up, its neck to the lips.
+        gourd: joint(left_hand, upper.rotation * Quat::from_rotation_x(-0.6 - m.drink * 1.5)).with_scale(Vec3::splat(ramp(0.2, 0.6, m.drink))),
     }
 }
 
@@ -550,12 +565,12 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, weapon: Weapon, ease: f32) {
 pub fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Arms, &Children)>,
+    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Arms, &Children, &Flasks)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Hero>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, mut hero, mut root, mut edge, fighter, vitals, arms, children) in &mut heroes {
+    for (body, mut hero, mut root, mut edge, fighter, vitals, arms, children, flasks) in &mut heroes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - hero.feet.y;
         // Voxel steps are smoothed, so they shake neither the hero nor the camera.
@@ -599,6 +614,7 @@ pub fn animate(
         let pair = (arms.weapon() == Weapon::Daggers) as i32 as f32;
         hero.pair += (pair - hero.pair).clamp(-dt * 3.2, dt * 3.2);
         take_stance(&mut hero, fighter, arms.weapon(), ease(9.0));
+        hero.drink += (flasks.drinking.is_some() as i32 as f32 - hero.drink) * ease(14.0);
         // Holding a charge back takes the whole body.
         let strain = if fighter.winding_up() { fighter.charge } else { 0.0 };
         let tremble = (time.elapsed_secs() * 44.0).sin() * 0.03 * strain;
@@ -620,6 +636,7 @@ pub fn animate(
             armed: hero.armed,
             pair: hero.pair,
             flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
+            drink: hero.drink,
         });
 
         hero.tuck = tuck;
@@ -668,6 +685,7 @@ pub fn animate(
                 Limb::Staff => pose.staff,
                 Limb::RightBlade => pose.blades[0],
                 Limb::LeftBlade => pose.blades[1],
+                Limb::Gourd => pose.gourd,
             };
             drawn.translation *= UNIT;
         }

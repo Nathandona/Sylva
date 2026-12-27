@@ -11,6 +11,7 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
+    arms::Attack,
     Body, SimSystems,
     fight::{FLINCH, Fighter},
     foe::{Brain, Foe, Mood},
@@ -45,6 +46,8 @@ struct Drawn {
     stride: f32,
     pace: f32,
     awake: f32,
+    /// How high above its usual stance, in metres.
+    lifted: f32,
     heat: f32,
     /// Balled up to roll.
     balled: f32,
@@ -157,7 +160,18 @@ fn animate(
         drawn.awake += (awake as i32 as f32 - drawn.awake) * ease(5.0);
 
         let (mut heat, mut balled, mut back) = (0.0, 0.0, 0.0);
-        if let Some(attack) = fighter.swing {
+        // The stamp: up on its feet, as high as they reach, then flat into the ground.
+        let mut lifted = 0.0;
+        if fighter.swing == Some(Attack::Stomp) {
+            let blow = Attack::Stomp.blow();
+            let t = fighter.since / blow.windup;
+            heat = if t < 1.0 { t } else { 0.0 };
+            lifted = if t < 1.0 {
+                0.75 * ramp(0.0, 0.75, t)
+            } else {
+                -0.22 * (1.0 - ramp(0.3, 0.8, (fighter.since - blow.windup) / blow.recover))
+            };
+        } else if let Some(attack) = fighter.swing {
             let blow = attack.blow();
             let t = fighter.since / blow.windup;
             if t < 1.0 {
@@ -169,7 +183,8 @@ fn animate(
         drawn.heat += (heat - drawn.heat) * ease(if heat > drawn.heat { 20.0 } else { 5.0 });
         drawn.balled += (balled - drawn.balled) * ease(12.0);
 
-        let rolling = fighter.striking();
+        drawn.lifted += (lifted - drawn.lifted) * ease(if lifted < drawn.lifted { 30.0 } else { 9.0 });
+        let rolling = fighter.striking() && fighter.swing == Some(Attack::Tumble);
         if rolling && speed < 30.0 {
             drawn.turned += gone.dot(body.forward()) / RADIUS;
         } else {
@@ -187,7 +202,7 @@ fn animate(
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
         let shiver = (t * 52.0).sin() * 0.035 * drawn.heat * (1.0 - rolling as i32 as f32);
         let reel = if dazed { Vec2::new((t * 6.0).sin(), (t * 6.0).cos()) * 0.24 } else { Vec2::ZERO };
-        let up = RADIUS * 0.86 + (1.0 - drawn.balled) * drawn.awake * 0.1 + sin.abs() * 0.05 * moving;
+        let up = RADIUS * 0.86 + (1.0 - drawn.balled) * drawn.awake * 0.1 + sin.abs() * 0.05 * moving + drawn.lifted;
         let turn = Quat::from_rotation_z(cos * 0.13 * moving + shiver + reel.x)
             * Quat::from_rotation_x(back * 0.5 + flinch * 0.25 + reel.y - drawn.turned);
 
@@ -207,7 +222,8 @@ fn animate(
                     let phase = drawn.stride + if side == end { 0.0 } else { PI };
                     let lift = phase.sin().max(0.0) * 0.12 * moving;
                     let out = drawn.awake * (1.0 - drawn.balled);
-                    let stands = Vec3::new(side * 0.4, 0.13 + lift, end * 0.34 - phase.cos() * 0.13 * moving);
+                    let wide = 1.0 - drawn.lifted.min(0.0) * 2.0;
+                    let stands = Vec3::new(side * 0.4 * wide, 0.13 + lift + drawn.lifted.max(0.0) * 0.25, end * 0.34 * wide - phase.cos() * 0.13 * moving);
                     joint(middle.lerp(stands, out), Quat::from_rotation_y(side * end * 0.5)).with_scale(Vec3::splat(0.3 + out * 0.7))
                 }
             };

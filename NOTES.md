@@ -112,20 +112,20 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 **Go on when** the staff test is more fun than the fight of today, and spells are used by choice and not as soon as they are ready.
 
 ### 8. Risk
-- [ ] **Health never comes back by itself.** Three flasks, 40% of health each, a second to drink while walking slowly. A fourth and a fifth come with the second and fourth region freed. Heart-trees fill them, and springs do too
-- [ ] Ordinary enemies stay beaten until a hero rests at a heart-tree, instead of coming back after 25 s
-- [ ] **Bloom gives back only health lost in the last 5 seconds**: strike back at once or lose it. Otherwise weak enemies would be walking flasks
-- [ ] Other rules that change with it: the leather cloak and the lotus hat need a new cost, and Harvest, lotuses and seeds found again need new numbers
-- [ ] **Dying** leaves the sap and any heart-seed where the hero fell, under a light seen from afar and on the map. The heart-seed waits there for good and is saved. Weapons, clothes and seeds are never lost
-- [ ] In co-op: friends revive each other
+- [x] **Health never comes back by itself.** Three flasks, 40% of health each, a second to drink while walking slowly. A fourth and a fifth come with the second and fourth region freed. Heart-trees fill them, and springs do too
+- [x] Ordinary enemies stay beaten until a hero rests at a heart-tree, instead of coming back after 25 s
+- [x] **Bloom gives back only health lost in the last 5 seconds**: strike back at once or lose it. Otherwise weak enemies would be walking flasks
+- [x] Other rules that change with it: the leather cloak and the lotus hat need a new cost, and Harvest, lotuses and seeds found again need new numbers
+- [x] **Dying** leaves the sap and any heart-seed where the hero fell, under a light seen from afar and on the map. The heart-seed waits there for good and is saved. Weapons, clothes and seeds are never lost
+- [x] In co-op: friends revive each other
 
 **Go on when** Nathan sometimes turns back to a heart-tree by choice, and a death makes them want to try again at once.
 
 ### 9. Enemies worth reading
-- [ ] Two or three attacks for each ordinary enemy instead of one: a delayed one, a low sweep to jump over, two in a row. All are announced, with a sign of their own for each kind
+- [x] Two or three attacks for each ordinary enemy instead of one: a delayed one, a low sweep to jump over, two in a row. All are announced, with a sign of their own for each kind
 - [ ] **Balance**, a bar on guardians, stalkers and elites, filled by heavy attacks, reactions, perfect dodges and shots sent back, emptied by time. Once full they fall for 3 seconds. It replaces the flinch every 6 seconds
 - [ ] Groups with roles: one that shields, one that heals, one that calls. Which to beat first becomes a question
-- [ ] A real second phase for the elder and the lion: new attacks and a changed arena, not only more speed
+- [x] A real second phase for the elder and the lion: new attacks and a changed arena, not only more speed
 - [ ] Elites of every ordinary enemy, each with one rule of its own
 - [ ] Enemies answer to spells: some break ice, some are fed by fire
 - [ ] Something that only comes out at night, and leaves what the day does not
@@ -220,9 +220,9 @@ Decided on 2026-12-26 unless marked as open.
 | | Hat | Cloak | Boots |
 |---|---|---|---|
 | Silk, to cast (each: blows hurt 15% more) | Stamina back 25 to 60% faster | Heavy attacks cost 20 to 50% less stamina | Attacking slows the steps 40 to 100% less |
-| Leather, to roll | 25 to 65% more damage right after a roll, 15% less otherwise | Rolls cost 25 to 60% less, wounds close later | Rolls 15 to 40% further, thrown twice as far |
+| Leather, to roll | 25 to 65% more damage right after a roll, 15% less otherwise | Rolls cost 25 to 60% less, a drink takes half as long again | Rolls 15 to 40% further, thrown twice as far |
 | Bark, to stand | Attacks are not interrupted, blows hurt 5 to 25% less meanwhile, stamina back 30% slower | Blows hurt 10 to 30% less, 12% slower | Pushed 40 to 100% less, no sliding on ice, rolls 25% shorter |
-| Planted region | Lotus (Bloom): healing gives 25 to 60% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | Briar (Thorn): enemies a roll goes past bleed for 2 to 5 s, blows hurt 15% more |
+| Planted region | Lotus (Bloom): healing gives 25 to 60% more, one flask fewer | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | Briar (Thorn): enemies a roll goes past bleed for 2 to 5 s, blows hurt 15% more |
 | Planted region | Crane (Gale): attacks reach 12 to 30% further, thrown twice as far | Cinder (Ember): each roll leaves an explosion, 40 to 90% of a heavy attack, rolls cost 50% more | |
 
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.

@@ -1,3 +1,4 @@
+mod arena;
 mod blades;
 mod board;
 mod boulder;
@@ -13,6 +14,7 @@ mod compass;
 mod effects;
 mod fauna;
 mod finds;
+mod flask;
 mod gifts;
 mod grown;
 mod hero;
@@ -26,12 +28,14 @@ mod menu;
 mod meshing;
 mod monkey;
 mod notice;
+mod remnant;
 mod rest;
 mod save;
 mod scene;
 mod seeds;
 mod settings;
 mod shatter;
+mod signs;
 mod skyfolk;
 mod spells;
 mod stage;
@@ -150,7 +154,8 @@ fn main() {
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
-        shatter::ShatterPlugin,
+        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin),
+        (flask::FlaskPlugin, remnant::RemnantPlugin),
         spells::SpellsPlugin,
     ));
     if real {

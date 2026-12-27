@@ -50,7 +50,7 @@ const MIRED: f32 = 0.5;
 pub const LOTUS: f32 = 2.6;
 pub const LOTUS_LASTS: f32 = 6.0;
 const LOTUS_GIVES: f32 = 10.0;
-const LOTUS_HOLDS: f32 = 40.0;
+const LOTUS_HOLDS: f32 = 25.0;
 /// The fire seed: how long it falls, how wide it bursts, what it hurts, and how long the ground
 /// stays hot enough to set a whirlwind alight.
 pub const FALLS: f32 = 0.7;
@@ -73,7 +73,7 @@ const FORTH: (f32, f32) = (6.0, 0.25);
 /// Bloom: how long the mark stays, the share of each hit on it that heals, and how much in all.
 pub const MARKED: f32 = 6.0;
 const DRAINS: f32 = 0.4;
-const DRAINS_MOST: f32 = 40.0;
+const DRAINS_MOST: f32 = 25.0;
 /// Ember: how long the seed waits, and what it hurts when set off from behind, or by itself.
 pub const STUCK: f32 = 6.0;
 const SET_OFF: f32 = 100.0;
@@ -363,7 +363,7 @@ impl Harm {
 
     fn land(self, victim: Entity, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
         let Ok((_, mut body, _, mut fighter, mut vitals)) = everyone.get_mut(victim) else { return };
-        if vitals.is_down() || vitals.arriving > 0.0 {
+        if vitals.is_down() || vitals.arriving > 0.0 || fighter.waking() {
             return;
         }
         let damage = fighter.marks.suffer(self.by, self.damage);
@@ -386,7 +386,7 @@ impl Harm {
 /// Health that drains away. Only the last of it is told.
 fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
     let Ok((_, body, _, mut fighter, mut vitals)) = everyone.get_mut(victim) else { return };
-    if vitals.is_down() || vitals.arriving > 0.0 {
+    if vitals.is_down() || vitals.arriving > 0.0 || fighter.waking() {
         return;
     }
     vitals.health = (vitals.health - damage).max(0.0);
@@ -399,7 +399,7 @@ fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut
 
 fn freeze(victim: Entity, everyone: &mut Everyone) {
     let Ok((_, mut body, _, mut fighter, vitals)) = everyone.get_mut(victim) else { return };
-    if vitals.is_down() {
+    if vitals.is_down() || fighter.waking() {
         return;
     }
     fighter.chill = fighter.chill.max(FROZEN);

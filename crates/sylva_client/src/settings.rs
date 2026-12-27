@@ -51,6 +51,7 @@ pub enum Do {
     Spell2,
     Spell3,
     Map,
+    Drink,
     /// What older settings could bind, and nothing does any more. It is forgotten once read.
     #[serde(alias = "Seed1", alias = "Seed2", alias = "Seed3", alias = "Seed4", alias = "Seed5")]
     Gone,
@@ -58,7 +59,7 @@ pub enum Do {
 
 impl Do {
     #[rustfmt::skip]
-    pub const ALL: [(Do, &str, KeyCode); 16] = [
+    pub const ALL: [(Do, &str, KeyCode); 17] = [
         (Do::Ahead, "Walk forwards", KeyCode::KeyW), (Do::Back, "Walk backwards", KeyCode::KeyS),
         (Do::Left, "Walk left", KeyCode::KeyA), (Do::Right, "Walk right", KeyCode::KeyD),
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
@@ -67,6 +68,7 @@ impl Do {
         (Do::Reach, "Open or take", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
         (Do::Spell1, "First spell", KeyCode::KeyQ), (Do::Spell2, "Second spell", KeyCode::KeyE),
         (Do::Spell3, "Third spell", KeyCode::KeyR), (Do::Map, "Map", KeyCode::KeyM),
+        (Do::Drink, "Drink from a flask", KeyCode::KeyX),
     ];
 
     /// The keys of the spells, in the order of the slots of the weapon.

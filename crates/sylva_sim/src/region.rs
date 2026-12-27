@@ -29,7 +29,7 @@ const MENDS_WITHIN: f32 = 8.0;
 pub const LOTUS_REACH: f32 = 1.3;
 const LOTUS_HEALS: f32 = 12.0;
 const LOTUS_HOLDS: f32 = 36.0;
-const LOTUS_FILLS: f32 = 25.0;
+const LOTUS_FILLS: f32 = 150.0;
 
 /// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
@@ -353,7 +353,7 @@ pub(crate) mod tests {
         assert!((first - LOTUS_HOLDS).abs() < 1.0, "healed {first}");
         assert_eq!(drink(&mut app, hero), 0.0, "closed");
         app.world_mut().get_mut::<Body>(hero).unwrap().at = at + Vec3::Z * 5.0;
-        (0..60 * 26).for_each(|_| app.update());
+        (0..60 * 151).for_each(|_| app.update());
         assert!(drink(&mut app, hero) > 30.0);
     }
 

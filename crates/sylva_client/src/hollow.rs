@@ -325,11 +325,26 @@ fn animate(
 
         // The whole body says when the blow comes: it rears up, waits, and lets go.
         let pounce = fighter.swing == Some(Attack::Pounce);
-        let both = pounce || fighter.swing == Some(Attack::Quake) || (fighter.swing.is_none() && drawn.swing.z == 0.0);
+        let sweeps = matches!(fighter.swing, Some(Attack::Reap | Attack::Lash));
+        let held = matches!(fighter.swing, Some(Attack::Fell | Attack::Crush | Attack::Maul));
+        let wakes = fighter.swing == Some(Attack::Wake);
+        let both = pounce || wakes || matches!(fighter.swing, Some(Attack::Quake | Attack::Fell | Attack::Crush)) || (fighter.swing.is_none() && drawn.swing.z == 0.0);
         if fighter.swing.is_some() {
             drawn.left = fighter.swing == Some(Attack::Rake);
         }
-        let (ready, through) = if pounce {
+        let (ready, through) = if sweeps {
+            // Bent to the ground with one arm far behind, then all the way round.
+            (Vec4::new(-2.3, -0.65, -1.15, -0.7), Vec4::new(2.1, -0.65, 1.25, -0.75))
+        } else if fighter.swing == Some(Attack::Maul) {
+            // One claw high behind the head, the body turned away.
+            (Vec4::new(-1.1, 1.45, -0.95, 0.4), Vec4::new(0.35, -1.1, 0.6, -0.95))
+        } else if held {
+            // Both arms straight up, on tiptoe.
+            (Vec4::new(0.12, 1.55, 0.0, 0.5), Vec4::new(0.05, -1.25, 0.0, -1.05))
+        } else if wakes {
+            // Curled in on itself, then wide open to the sky.
+            (Vec4::new(-0.2, -1.2, 0.0, -0.85), Vec4::new(-1.45, 1.05, 0.0, 0.5))
+        } else if pounce {
             // Crouched with both claws behind, then thrown forwards.
             (Vec4::new(0.55, -2.5, 0.0, -0.62), Vec4::new(0.12, -0.75, 0.0, -0.8))
         } else if drawn.left {
@@ -346,8 +361,9 @@ fn animate(
             let blow = attack.blow();
             if fighter.since < blow.windup {
                 let t = fighter.since / blow.windup;
-                drawn.armed = drawn.armed.max(ramp(0.0, 0.65, t));
-                let wanted = ready + if pounce { Vec4::new(0.0, -0.15, 0.0, -0.12) } else { Vec4::new(0.0, 0.12, if both { 0.0 } else { -0.12 }, 0.06) } * ramp(0.6, 1.0, t);
+                // A held blow is up early, and then nothing moves but a shiver.
+                drawn.armed = drawn.armed.max(ramp(0.0, if held { 0.3 } else { 0.65 }, t));
+                let wanted = if wakes { ready.lerp(through, ramp(0.4, 0.65, t)) } else { ready } + if wakes { Vec4::ZERO } else if held { Vec4::new(0.0, 0.1, 0.0, 0.06) * ramp(0.86, 1.0, t) } else if pounce { Vec4::new(0.0, -0.15, 0.0, -0.12) } else { Vec4::new(0.0, 0.12, if both { 0.0 } else { -0.12 }, 0.06) } * ramp(0.6, 1.0, t);
                 // From one swipe to the next without a jump.
                 let gap = wanted - drawn.swing;
                 let quick = if fighter.since < 0.05 && drawn.armed < 0.35 { 1.0 } else { ease(18.0) };
@@ -358,6 +374,8 @@ fn animate(
                 drawn.swing = if pounce {
                     // Claws up on the way, and down as it lands.
                     ready.lerp(Vec4::new(0.35, 1.25, 0.0, 0.15), ramp(0.0, 0.45, t)).lerp(through, ramp(0.7, 1.0, t))
+                } else if wakes {
+                    through
                 } else {
                     ready.lerp(through, 1.0 - (1.0 - t).powi(2))
                 };
@@ -379,12 +397,13 @@ fn animate(
         let aside = if body.roll > 0.0 { 1.0 - body.roll / ROLL_TIME } else { 0.0 };
         let high = flight * (1.0 - flight) * 4.0 * LEAP + aside * (1.0 - aside) * 4.0 * HOP;
         drawn.aloft = if high > 0.0 { high } else { drawn.aloft - drawn.aloft * ease(22.0) };
-        let crouch = if pounce && fighter.winding_up() { armed * 0.24 } else { 0.0 };
+        let crouch = if sweeps { armed * 0.24 } else if pounce && fighter.winding_up() { armed * 0.24 } else if held && fighter.winding_up() { -armed * 0.16 } else { 0.0 };
         let heat = if angry { heat.max(0.45) } else { heat };
         let mix = |rest: f32, blow: f32| rest + (blow - rest) * armed;
         let flinch = ramp(0.0, FLINCH * 0.8, fighter.flinch);
 
-        let twist = mix(sin * 0.14 * moving, drawn.swing.z) + flinch * 0.4;
+        let shiver = if held && fighter.winding_up() { (t * 45.0).sin() * 0.04 * heat } else { 0.0 };
+        let twist = mix(sin * 0.14 * moving, drawn.swing.z) + flinch * 0.4 + shiver;
         let lean = mix(-0.1 - running * 0.22 + breath * 0.02, drawn.swing.w) + flinch * 0.45 - (aside * PI).sin() * 0.35;
         let sway = cos * 0.1 * moving;
         let upper = Quat::from_rotation_z(sway) * Quat::from_rotation_x(lean) * Quat::from_rotation_y(twist);

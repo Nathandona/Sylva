@@ -18,7 +18,7 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
-use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions, wild::Lair};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, region::Regions, risk::Remnants, wild::Lair};
 use sylva_worldgen::{Assembly, FindKind, Kind, Site, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
 
 /// The chart is read in every game, and written only by those that are remembered.
@@ -55,7 +55,7 @@ pub struct Chart {
     seen: HashSet<IVec2>,
     /// What stands in the regions met so far. Long to find out, and always the same.
     places: HashMap<RegionId, Vec<Spot>>,
-    /// Where the hero was last beaten, until they come back to it.
+    /// The light where the hero was beaten, until they take back what it keeps.
     pub fell: Option<Vec3>,
     pub zoom: usize,
     /// What the picture on the board shows, and how many were drawn.
@@ -272,6 +272,8 @@ pub enum Sign {
     Fell,
     /// A larger bag.
     Bag,
+    /// The mask of a guardian that has changed.
+    Mask,
     /// What stands between two heart-trees.
     Camp,
     Lanterns,
@@ -284,6 +286,7 @@ pub enum Sign {
 
 const TREE: [&str; 9] = ["..###..", ".#####.", "#######", ".#####.", "...o...", "..o.o..", "..o.o..", ".oo.oo.", "......."];
 const BAG: [&str; 9] = ["..ooo..", ".o...o.", "#######", "##ooo##", "#######", "###o###", "#######", "#######", ".#####."];
+const MASK: [&str; 9] = ["#.....#", "##...##", "#######", "o##o##o", "#oo#oo#", "###o###", "#######", ".#ooo#.", "..###.."];
 const CAMP: [&str; 9] = ["...o...", "...##..", "..###..", "..####.", ".#####.", ".##o##.", "..ooo..", "o..o..o", ".ooooo."];
 const GOURD: [&str; 9] = ["...o...", "..###..", "..###..", "...o...", ".#####.", "#######", "#######", ".#####.", "..ooo.."];
 const DROP: [&str; 9] = ["...#...", "...#...", "..###..", "..###..", ".#####.", ".#####.", ".#o###.", ".##o##.", "..###.."];
@@ -308,6 +311,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Waystone => (&STONE, [Mat::Rock, Mat::Sprout], 0),
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
+        Sign::Mask => (&MASK, [Mat::Flower, Mat::Cinnabar], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
     };
     let (wide, high) = (rows[0].len() as i32, rows.len() as i32);
@@ -409,8 +413,8 @@ pub fn places(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, rea
     near.into_iter().map(|(_, spot)| spot).collect()
 }
 
-fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)>) {
-    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body)>, remnants: Res<Remnants>) {
+    let Some((_, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let here = cell_of(body.at.xz());
     if chart.last != Some(here) {
         chart.last = Some(here);
@@ -418,12 +422,9 @@ fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)
         let sight = SIGHT + (body.at.y * 1.2).clamp(0.0, 40.0);
         chart.learn(body.at.xz(), sight);
     }
-    if vitals.is_down() {
-        if vitals.down < 0.2 {
-            chart.fell = Some(body.at);
-        }
-    } else if chart.fell.is_some_and(|fell| fell.distance(body.at) < 5.0) {
-        chart.fell = None;
+    let fell = remnants.0.get(&0).map(|light| light.at);
+    if chart.fell != fell {
+        chart.fell = fell;
     }
 }
 

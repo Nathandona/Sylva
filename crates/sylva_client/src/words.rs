@@ -24,8 +24,8 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
         (Seed::Frost, _) => "Bolts slow enemies, and roots hold them in place.",
         (Seed::Thorn, Weapon::Daggers) => "Your cuts make enemies bleed.",
         (Seed::Thorn, _) => "Bolts and roots split in three, each one weaker.",
-        (Seed::Bloom, Weapon::Daggers) => "Your hits from behind heal you.",
-        (Seed::Bloom, _) => "Your hits heal you, and roots leave flowers that heal too.",
+        (Seed::Bloom, Weapon::Daggers) => "Your hits from behind win back health you just lost.",
+        (Seed::Bloom, _) => "Your hits win back health you just lost, and roots leave flowers that do too.",
         (Seed::Ember, Weapon::Daggers) => "Your third cut explodes, and so do the enemies you kill.",
         (Seed::Ember, _) => "Bolts and roots explode, and hurt every enemy close by.",
         (Seed::Gale, Weapon::Daggers) => "Your third cut sends a blade of wind ahead, and your cuts throw enemies back.",
@@ -116,12 +116,12 @@ pub fn trade(piece: &Piece) -> [String; 2] {
         Wear::SilkCloak => [format!("Heavy attacks cost {much} less stamina."), thin],
         Wear::SilkBoots => [format!("Attacking slows your steps {much} less."), thin],
         Wear::LeatherHat => [format!("Right after a roll, your attack hurts {much} more."), format!("Your other attacks hurt {} less.", percent(wear::BLUNT))],
-        Wear::LeatherCloak => [format!("Rolling costs {much} less stamina."), "Your wounds take twice as long to start closing.".into()],
+        Wear::LeatherCloak => [format!("Rolling costs {much} less stamina."), "Drinking from a flask takes half as long again.".into()],
         Wear::LeatherBoots => [format!("You roll {much} further."), "Blows throw you twice as far.".into()],
         Wear::BarkHat => [format!("Blows do not interrupt your attacks, and hurt {much} less meanwhile."), format!("Your stamina comes back {} slower.", percent(wear::STIFLED))],
         Wear::BarkCloak => [format!("Blows hurt you {much} less."), format!("You walk and run {} slower.", percent(wear::HEAVY))],
         Wear::BarkBoots => [format!("Blows push you {much} less, and you do not slide on ice."), format!("You roll {} less far.", percent(wear::SHORT))],
-        Wear::LotusHat => [format!("Everything that heals you gives {much} more."), "Your wounds never close by themselves.".into()],
+        Wear::LotusHat => [format!("Everything that heals you gives {much} more."), "You carry one flask less.".into()],
         Wear::RimeCloak => [format!("Whoever strikes you up close freezes for {}.", much.replace(" s", " seconds")), thin],
         Wear::BriarBoots => [format!("Enemies you roll past bleed for {}.", much.replace(" s", " seconds")), thin],
         Wear::CinderCloak => [format!("Each roll leaves an explosion behind, {much} as strong as a heavy attack."), format!("Rolling costs {} more stamina.", percent(wear::BURNING))],
@@ -297,5 +297,14 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
             }
         }
         Gift::Gear(found) => format!("{} ({})", gear(&found), rank(found.rank).to_lowercase()),
+    }
+}
+
+/// What a guardian does to its ground once half beaten: what to call it, and what to do.
+pub fn turned(kind: sylva_worldgen::Dweller) -> (&'static str, &'static str) {
+    if kind == sylva_worldgen::Dweller::Lion {
+        ("The clouds close in", "Stay away from the rim: whoever lingers in them is eaten away.")
+    } else {
+        ("The elder wakes the roots", "Walls of roots turn around the clearing. Jump them, or keep ahead.")
     }
 }

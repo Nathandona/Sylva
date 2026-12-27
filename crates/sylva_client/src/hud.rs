@@ -16,6 +16,7 @@ use sylva_sim::{
     fight::{Fighter, Side, Vitals},
     foe::Foe,
     loot::HEALTH_LIMIT,
+    risk::Flasks,
     spell::{self, Refused, SAP_MOST},
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
@@ -33,12 +34,12 @@ impl Plugin for HudPlugin {
 
 const PIPS: i32 = 10;
 /// What one berry of the health bar holds. More health makes the staff longer.
-const BERRY: f32 = 10.0;
+pub(crate) const BERRY: f32 = 10.0;
 /// Distance from the camera, and width of one voxel there.
 const AWAY: f32 = 0.5;
-const VOXEL: f32 = 0.0021;
+pub(crate) const VOXEL: f32 = 0.0021;
 /// Pips and their bars, in voxels: width of a pip with its gap, height, left end, bottom.
-const HEALTH: [i32; 4] = [8, 7, 19, 13];
+pub(crate) const HEALTH: [i32; 4] = [8, 7, 19, 13];
 const STAMINA: [i32; 4] = [6, 3, 19, 7];
 const SAP: [i32; 4] = [6, 3, 19, 1];
 /// Where the heart of the crook is.
@@ -72,7 +73,7 @@ struct Shapes {
 }
 
 #[derive(Component, Default)]
-struct Bars {
+pub(crate) struct Bars {
     /// 0 out of the view, 1 in place.
     shown: f32,
     /// What the bars show, which follows the real values.
@@ -336,7 +337,7 @@ fn own_bars(
     mut commands: Commands,
     time: Res<Time>,
     lock: Res<Lock>,
-    heroes: Query<(Entity, &Player, &Vitals, &Arms)>,
+    heroes: Query<(Entity, &Player, &Vitals, &Arms, &Flasks)>,
     mut refused: MessageReader<Refused>,
     projection: Single<&Projection, With<Camera3d>>,
     mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
@@ -346,7 +347,7 @@ fn own_bars(
     mut sockets: Query<(&Socket, &mut Transform), (Without<Planted>, Without<Heart>, Without<Bars>, Without<Pip>)>,
     mut beat: Local<f32>,
 ) {
-    let Some((hero, _, vitals, arms)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
+    let Some((hero, _, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let (group, bars, place) = &mut *bars;
@@ -387,7 +388,7 @@ fn own_bars(
     }
     // Out of the way when there is nothing to tell.
     bars.sap += (vitals.sap - bars.sap) * ease(14.0);
-    let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most;
+    let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most && flasks.used == 0;
     let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 
