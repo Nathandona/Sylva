@@ -4,6 +4,7 @@ use crate::{
     Body, Gait, Intent, Place,
     arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
     magic,
+    spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
 };
@@ -30,6 +31,8 @@ const MERCY: f32 = 0.6;
 const DODGE: f32 = 0.65;
 /// How far an enemy leaps aside, compared to the roll of a hero.
 const ASIDE: f32 = 0.6;
+/// A shot this close that comes straight on is pushed rather than answered with a bolt.
+const INCOMING: f32 = 4.0;
 /// A press made this early still counts.
 const EARLY: f32 = 0.25;
 const TIRED: f32 = 5.0;
@@ -91,12 +94,12 @@ pub struct Fighter {
     firm: f32,
     mercy: f32,
     struck: Vec<Entity>,
-    aim: f32,
+    pub(crate) aim: f32,
     /// Who the attack is meant for.
     pub(crate) target: Option<Entity>,
     /// How long the attack was held back, 0 to 1.
     pub charge: f32,
-    released: bool,
+    pub(crate) released: bool,
     /// Seconds left of being slowed, and of being held in place.
     pub chill: f32,
     pub held: f32,
@@ -122,6 +125,19 @@ pub struct Fighter {
     /// Seconds left in which an attack still follows a roll, and how hard the current one hits.
     opening: f32,
     pub(crate) force: f32,
+    /// What spells and reactions left on them.
+    pub marks: Marks,
+    /// The seed of the spell being cast, and the move of the daggers that follows some.
+    pub casting: Option<Seed>,
+    pub flight: Option<Flight>,
+    wants_cast: Option<Seed>,
+    /// Attacks so far, and how many hits of the latest ones gave sap.
+    pub(crate) swings: u32,
+    pub(crate) drawn: [(u32, u8); 4],
+    /// Whether this roll or dash already dodged something, and what it just slipped out of: who, and
+    /// whether it was a shot.
+    dodged: bool,
+    pub(crate) slipped: Option<(Entity, bool)>,
 }
 
 impl Fighter {
@@ -156,6 +172,14 @@ impl Fighter {
             wears: Outfit::default(),
             opening: 0.0,
             force: 1.0,
+            marks: Marks::default(),
+            casting: None,
+            flight: None,
+            wants_cast: None,
+            swings: 0,
+            drawn: [(0, 0); 4],
+            dodged: false,
+            slipped: None,
         }
     }
 
@@ -205,12 +229,23 @@ impl Fighter {
         self.swing == Some(Attack::Burrow) && (blow.windup * COMMITS..blow.windup + blow.strike * ALOFT).contains(&self.since)
     }
 
+    /// Notes a blow or a shot of `by` that a roll or a dash has just slipped out of.
+    pub(crate) fn slips(&mut self, by: Entity, side: Side, body: &Body, vitals: &Vitals, shot: bool) {
+        let blow = Attack::Dash.blow();
+        let rolls = body.roll > ROLL_TIME - PERFECT;
+        let dashes = self.swing == Some(Attack::Dash) && (blow.windup..blow.windup + PERFECT).contains(&self.since);
+        if self.side == Side::Heroes && side != self.side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !self.dodged && (rolls || dashes) {
+            self.dodged = true;
+            self.slipped = Some((by, shot));
+        }
+    }
+
     /// Too fast to be touched, or to be stopped by anyone in the way.
     pub fn dashing(&self) -> bool {
         // From just before it leaves until just after it lands.
         let blow = Attack::Dash.blow();
         let landed = blow.windup + blow.strike;
-        self.under() || self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
+        self.under() || self.flight.is_some() || self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
     }
 
     pub fn striking(&self) -> bool {
@@ -224,6 +259,8 @@ pub struct Vitals {
     pub health_most: f32,
     pub stamina: f32,
     pub stamina_most: f32,
+    /// What spells are cast with, up to `spell::SAP_MOST`. Only fighting well draws it.
+    pub sap: f32,
     /// Seconds since the last effort, and since the last wound.
     rested: f32,
     pub calm: f32,
@@ -244,6 +281,7 @@ impl Vitals {
             health_most: health,
             stamina: 100.0,
             stamina_most: 100.0,
+            sap: 0.0,
             rested: 0.0,
             calm: 100.0,
             down: 0.0,
@@ -288,6 +326,10 @@ impl Vitals {
         self.health = (self.health + health * self.drinks).min(self.health_most);
     }
 
+    pub(crate) fn draw(&mut self, sap: f32) {
+        self.sap = (self.sap + sap).min(spell::SAP_MOST);
+    }
+
     fn spend(&mut self, effort: f32) {
         self.stamina = (self.stamina - effort).max(0.0);
         self.rested = 0.0;
@@ -319,6 +361,9 @@ pub(crate) struct Wound {
     pub towards: Vec2,
     /// Half the width of the victim.
     pub girth: f32,
+    /// The number of the attack, if it is the weapon itself: only then does it draw sap and set off
+    /// what spells left.
+    pub swing: Option<u32>,
 }
 
 /// Whether a blow that goes `towards` someone comes from where they do not look.
@@ -358,7 +403,16 @@ impl Wound {
         let behind = self.attack.is_dagger() && from_behind(body, towards);
         let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
-        vitals.health = (vitals.health - self.damage * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 }).max(0.0);
+        let damage = self.damage * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 };
+        vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(0.0);
+        if self.swing.is_some() {
+            let heavy = matches!(self.attack, Attack::Roots | Attack::Dash);
+            fighter.marks.struck(self.by, heavy, self.seeds.has(Seed::Ember), from_behind(body, towards));
+        }
+        // A spell that is not let go yet is lost, whatever the wound.
+        if fighter.swing == Some(Attack::Spell) && fighter.winding_up() {
+            fighter.swing = None;
+        }
         vitals.calm = 0.0;
         fighter.hurt_by = Some(self.by);
         let deadly = vitals.is_down();
@@ -376,6 +430,9 @@ impl Wound {
         }
         if self.seeds.has(Seed::Gale) && !fighter.tough {
             body.shove += towards * THROWS * self.seeds.depth(Seed::Gale);
+            if fighter.side == Side::Foes {
+                fighter.marks.throw(self.by);
+            }
         }
         body.shove *= fighter.wears.thrown();
         if self.seeds.has(Seed::Frost) {
@@ -413,7 +470,7 @@ fn angle_between(a: f32, b: f32) -> f32 {
     ((a - b + PI).rem_euclid(TAU) - PI).abs()
 }
 
-pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>, place: Res<Place>) {
+pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>, place: Res<Place>, shots: Query<&magic::Shot>, mut refused: MessageWriter<Refused>) {
     let dt = time.delta_secs();
     let standing: Vec<(Entity, Side, Vec2)> = everyone
         .iter()
@@ -437,7 +494,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
         (fighter.wears, vitals.drinks) = (wears, wears.drinks());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace(), if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired(), if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
         vitals.calm += dt;
@@ -447,6 +504,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.swing = None;
             fighter.wants_blow = None;
             fighter.wants_roll = false;
+            fighter.wants_cast = None;
+            fighter.flight = None;
             body.driven = Some(Vec2::ZERO);
             continue;
         }
@@ -459,7 +518,17 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             vitals.health = (vitals.health + 7.0 * dt).min(vitals.health_most);
         }
 
+        let slot = intent.cast.take();
+        // The move of a spell goes on to its end, led by `spell::cast`.
+        if fighter.flight.is_some() {
+            (intent.attack, intent.heavy, intent.roll) = (false, false, false);
+            continue;
+        }
+        if body.roll == 0.0 && !fighter.dashing() {
+            fighter.dodged = false;
+        }
         if intent.attack || intent.heavy {
+            fighter.wants_cast = None;
             fighter.wants_blow = Some(intent.heavy);
             fighter.wants_roll = false;
             fighter.patience = EARLY;
@@ -467,7 +536,17 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         if intent.roll {
             fighter.wants_roll = true;
             fighter.wants_blow = None;
+            fighter.wants_cast = None;
             fighter.patience = EARLY;
+        }
+        let casts = fighter.side == Side::Heroes && matches!(arms.weapon(), Weapon::Staff | Weapon::Daggers);
+        if let Some(seed) = slot.filter(|_| casts).and_then(|slot| arms.planted().nth(slot as usize)) {
+            if vitals.sap < spell::cost(seed) {
+                refused.write(Refused { by: entity, why: Why::Sap });
+            } else {
+                (fighter.wants_cast, fighter.wants_blow, fighter.wants_roll) = (Some(seed), None, false);
+                fighter.patience = EARLY;
+            }
         }
         (intent.attack, intent.heavy, intent.roll) = (false, false, false);
 
@@ -504,7 +583,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let blow = attack.blow();
             let landed = blow.windup + blow.strike;
             may_chain = fighter.since > landed + blow.recover * 0.4;
-            may_roll = fighter.since < blow.windup * if blow.charge > 0.0 { 1.0 } else { 0.6 } || fighter.since > landed;
+            may_roll = fighter.since < blow.windup * if blow.charge > 0.0 || attack == Attack::Spell { 1.0 } else { 0.6 } || fighter.since > landed;
             waiting = true;
             if fighter.since > landed + blow.recover {
                 fighter.swing = None;
@@ -519,6 +598,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         if fighter.patience == 0.0 && !waiting {
             fighter.wants_blow = None;
             fighter.wants_roll = false;
+            fighter.wants_cast = None;
         }
 
         if fighter.wants_roll && may_roll && body.can_roll() && vitals.stamina > TIRED {
@@ -526,7 +606,34 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.opening = ROLL_TIME + OPENING;
             fighter.swing = None;
             fighter.wants_roll = false;
+            fighter.dodged = false;
             intent.roll = true;
+        } else if let Some(seed) = fighter.wants_cast
+            && may_chain
+            && body.grounded
+            && body.roll == 0.0
+        {
+            // Aims as attacks do, as far as a spell goes.
+            let here = body.at.xz();
+            let looks = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk));
+            let aim = looks.map_or(body.yaw, heading);
+            let target = standing
+                .iter()
+                .filter(|(_, side, _)| *side != fighter.side)
+                .map(|(foe, _, at)| (*foe, *at - here, angle_between(heading(*at - here), aim)))
+                .filter(|(_, gap, off)| gap.length() < spell::FAR && *off < 0.4)
+                .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
+            fighter.wants_cast = None;
+            if target.is_none() && arms.weapon() == Weapon::Daggers && matches!(seed, Seed::Bloom | Seed::Ember) {
+                refused.write(Refused { by: entity, why: Why::Nobody });
+            } else {
+                fighter.target = target.map(|(foe, ..)| foe);
+                fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
+                fighter.casting = Some(seed);
+                fighter.swing = Some(Attack::Spell);
+                (fighter.since, fighter.charge, fighter.released) = (0.0, 0.0, false);
+                (fighter.passed, fighter.chain) = (false, 0.0);
+            }
         } else if let Some(heavy) = fighter.wants_blow
             && may_chain
             && body.grounded
@@ -542,6 +649,14 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let far = wears.reaches();
             let arm = if arms.weapon() == Weapon::Mane { NEAR_LION } else { 1.9 };
             let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < arm && angle_between(heading(gap), aim) < 1.4);
+            // A shot about to arrive calls for the push too, which sends it back.
+            let incoming = (arms.weapon() == Weapon::Staff && !heavy)
+                .then(|| {
+                    let coming = shots.iter().filter(|shot| shot.side != fighter.side).map(|shot| (shot.at.xz() - here, shot.way.xz()));
+                    coming.filter(|(gap, way)| gap.length() < INCOMING && way.normalize_or_zero().dot(-gap.normalize_or_zero()) > 0.8).map(|(gap, _)| gap).next()
+                })
+                .flatten();
+            let close = close || incoming.is_some();
             if fighter.chain == 0.0 {
                 fighter.step = 0;
             }
@@ -562,6 +677,10 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
             fighter.target = target.map(|(foe, ..)| foe);
             fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
+            if let Some(gap) = incoming.filter(|_| attack == Attack::Push) {
+                fighter.aim = heading(gap);
+            }
+            fighter.swings += 1;
             vitals.spend(blow.stamina * arms.gear.effort() * wears.effort(heavy));
             fighter.force = wears.hits(fighter.opening > 0.0) * arms.gear.hits(heavy, attack.ends_chain());
             fighter.opening = 0.0;
@@ -659,8 +778,12 @@ pub fn strike(
         }
         let Ok(arms) = arms.get(by) else { continue };
         let seeds = arms.seeds;
+        // Spells are let go by `spell::cast`.
+        if attack == Attack::Spell {
+            continue;
+        }
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach * arms.outfit.reaches(), half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach * arms.outfit.reaches(), half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack, fighter.swings));
         } else if !fighter.released {
             magic::cast(&mut commands, by, &body, &fighter, arms, attack);
         }
@@ -673,7 +796,7 @@ pub fn strike(
         fighter.released = true;
     }
 
-    for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge, might, knack) in blows {
+    for (by, side, from, yaw, forward, attack, seeds, reach, half, already, charge, might, knack, swing) in blows {
         let blow = attack.blow();
         let (mut landed, mut healed, mut frozen) = (Vec::new(), 0.0, 0.0f32);
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
@@ -681,15 +804,16 @@ pub fn strike(
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
             let away = gap.xz().length();
             let ahead = away < 0.6 || angle_between(heading(gap.xz()), yaw) < half;
-            if already.contains(&victim) || !fighter.can_be_hurt_by(side, &body, &vitals) {
+            if already.contains(&victim) || away > reach + girth || gap.y.abs() > 1.7 || !ahead {
                 continue;
             }
-            if away > reach + girth || gap.y.abs() > 1.7 || !ahead {
+            if !fighter.can_be_hurt_by(side, &body, &vitals) {
+                fighter.slips(by, side, &body, &vitals, false);
                 continue;
             }
             landed.push(victim);
             let towards = (gap.xz().normalize_or(forward) + forward).normalize_or(forward);
-            let wound = Wound { by, attack, seeds, knack, damage: blow.damage * might, towards, girth };
+            let wound = Wound { by, attack, seeds, knack, damage: blow.damage * might, towards, girth, swing: Some(swing) };
             let mut wound = wound;
             if attack == Attack::Dash {
                 // Charged, it also cuts deeper.
@@ -709,6 +833,9 @@ pub fn strike(
             && let Ok((_, mut body, _, mut fighter, mut vitals)) = everyone.get_mut(by)
         {
             body.freeze = blow.freeze;
+            for _ in &landed {
+                fighter.taps(&mut vitals, swing, attack);
+            }
             fighter.struck.extend(landed);
             vitals.heal(healed);
             if frozen > 0.0 {
@@ -788,6 +915,7 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
             continue;
         }
         vitals.down += time.delta_secs();
+        vitals.sap = 0.0;
         if vitals.down < vitals.returns_after {
             continue;
         }

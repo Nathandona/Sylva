@@ -405,6 +405,8 @@ pub enum Attack {
     Stoop,
     Shards,
     Upheaval,
+    /// The gesture of a spell. It does nothing by itself: see `spell.rs`.
+    Spell,
 }
 
 /// What an attack does once it is let go.
@@ -441,6 +443,16 @@ pub struct Blow {
 }
 
 pub const CHARGED: f32 = 1.2;
+
+impl Blow {
+    /// Reach and half angle of what touches around.
+    pub(crate) fn arc(&self) -> Option<(f32, f32)> {
+        match self.shape {
+            Shape::Arc { reach, half } => Some((reach, half)),
+            _ => None,
+        }
+    }
+}
 
 impl Weapon {
     /// `step` counts the light attacks of a chain. `close` when an enemy is within arm's reach.
@@ -582,6 +594,11 @@ impl Attack {
             Attack::Upheaval => &Blow {
                 windup: 1.30, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 11.0, long: 11.0, speed: 9.0 }, damage: 20.0,
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
+            // The range is what a spell is aimed within.
+            Attack::Spell => &Blow {
+                windup: 0.30, strike: 0.35, recover: 0.20, shape: Shape::Shot { range: 11.0, speed: 0.0 }, damage: 0.0,
+                shove: 0.0, lunge: 0.0, glide: 0.3, stamina: 0.0, freeze: 0.0, staggers: false, breaks: false, charge: 0.0,
             },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,
