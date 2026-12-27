@@ -1,7 +1,7 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
 use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
-use sylva_sim::{Body, arms::Seed, fight::{Fighter, Side, Vitals}};
+use sylva_sim::{Body, fight::{Fighter, Side, Vitals}};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -176,7 +176,7 @@ fn look_around(
 
 /// The local player only writes an intent, in world space. The simulation does the rest.
 /// Keys go by their place, so WASD on QWERTY is ZQSD on AZERTY.
-fn command_hero(
+pub(crate) fn command_hero(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
@@ -205,9 +205,9 @@ fn command_hero(
         intent.attack |= now(Do::Light) || clicked(MouseButton::Left);
         intent.heavy_held = held(Do::Heavy) || (mouse && buttons.pressed(MouseButton::Right));
         intent.look = Some(Vec2::new(-sin, -cos));
-        for seed in Seed::ALL {
-            if now(Do::plant(seed)) {
-                intent.plant = Some(seed);
+        for (slot, what) in Do::SPELLS.into_iter().enumerate() {
+            if now(what) {
+                intent.cast = Some(slot as u8);
             }
         }
         intent.reach_out |= now(Do::Reach);

@@ -40,7 +40,7 @@ pub struct Shapes {
     heads: Vec<Handle<Mesh>>,
     seeds: Vec<Handle<Mesh>>,
     burnt: Vec<Handle<Mesh>>,
-    flower: Handle<Mesh>,
+    pub flower: Handle<Mesh>,
 }
 
 /// `tip` is what glows at its end: the colour of who called it.
@@ -169,19 +169,34 @@ fn dress_shots(mut commands: Commands, new: Query<(Entity, &Shot), Added<Shot>>,
             MeshMaterial3d(ink.0.clone()),
             Transform::from_translation(shot.at).with_scale(Vec3::splat(size)),
             Shines(if great { 4.5 } else { 3.0 }),
-            Wake::default(),
+            Wake(0.0, shot.side),
             NotShadowCaster,
         ));
     }
 }
 
-/// How far a shot has flown.
-#[derive(Component, Default)]
-struct Wake(f32);
+/// How far a shot has flown, and whose it was: one that is sent back changes its colour.
+#[derive(Component)]
+struct Wake(f32, Side);
 
 /// A tail like a comet's: a thick bright line, with two threads wound close around it.
-fn move_shots(mut commands: Commands, fixed: Res<Time<Fixed>>, mut shots: Query<(&Shot, &mut Transform, &mut Wake)>, chips: Res<Chips>, ink: Res<Ink>) {
-    for (shot, mut drawn, mut wake) in &mut shots {
+/// How much larger a shot is once it was sent back.
+const SENT_BACK: f32 = 1.7;
+
+fn move_shots(
+    mut commands: Commands,
+    fixed: Res<Time<Fixed>>,
+    mut shots: Query<(Entity, &Shot, &mut Transform, &mut Wake)>,
+    shapes: Res<Shapes>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+) {
+    for (entity, shot, mut drawn, mut wake) in &mut shots {
+        if wake.1 != shot.side {
+            wake.1 = shot.side;
+            commands.entity(entity).insert((Mesh3d(shapes.heads[head(shot) as usize].clone()), Shines(4.5)));
+            drawn.scale = Vec3::splat(SENT_BACK);
+        }
         let last = drawn.translation;
         let now = shot.before.lerp(shot.at, fixed.overstep_fraction());
         let gone = last.distance(now);

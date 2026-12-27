@@ -49,10 +49,15 @@ Nothing magic is a loose cloud of cubes. A bolt is a pointed seed with fins and 
 
 Daggers are a pair of pale bamboo leaves on red cord. At a run they swing low with the arms, and in a dash they spread like wings. Their wakes take the colours of the seeds planted, which circle the hero instead of the weapon. A dash draws the hero out into threads, red from the cloak and light wound around it. A blade in the back leaves two long crossing cuts.
 
+## Spells and reactions
+Every spell is known by its shape alone, says on the ground at once how far it reaches, arrives fast and a little too far, and leaves by sinking or closing, never by vanishing. It never hides who is caught in it. **Frost** is a ring of crystals leaning out. **Thorn** is a woven wall of arching stems with lit thorns. **Bloom** is a great lotus that opens, smaller as it empties. **Fire** is a seed that falls inside a ring that closes on it, then tongues of flame and scorched ground. **Wind** is long strokes and leaves turning, orange once it burns. A mark left on an enemy stands clear of its body, to be seen from the front: a crust of ice, a thorny coil, a lotus on the back, a lit seed over the head.
+
+A reaction is the loudest thing in a fight: a star, a flash, a kick of the camera, and a burst of its own (splinters, a column of fire, a spiral of flames, stones and dust). A perfect dodge leaves a pale image of the hero in a bright ring, and a shot sent back changes colour and grows.
+
 ## Bars and marks
 Carved like the hero's staff: a crook around a glowing seed that beats faster when health is low, berries for health, bamboo for stamina. Plain colours that light does not change. They hide when there is nothing to tell. What is lost falls off.
 
-There are as many sockets as the weapon holds seeds. Seeds that were found but are not planted wait beside them, small.
+There are as many sockets as the weapon holds seeds, each with the key of its spell above it. A seed sits small and still until there is sap enough to cast it, then fills its socket, rocks, and a ring of gold pops round it. Sap is a thin third row of amber drops under the other two, notched at what each spell costs, and it shakes when a spell is refused. Seeds that are not planted are only in the bag.
 
 ## Boards
 Menus and messages are boards of pale wood with a rim of bark and moss. They fade in while growing a little, in place, and the world behind darkens. Nothing falls or bounces: menus are opened all the time. Another page is on the back: the board turns over. The highlight slides from one button to the next and dips when pressed, and what was not there a moment ago pops in. All of it is short (0.3 s at most), never makes the player wait, and can be switched off. Letters are our own voxel alphabet, in dark ink (`letters.rs`). Ochre marks what is chosen, cinnabar only warnings. In the bag, fine things have a blue rim and rare ones an ochre rim, and what was not looked at yet says "New". States are written, not coded in coloured marks. Secondary text is dark bark, never the paler one, which is too hard to read on the wood. Whatever a board talks about is there as an object that turns, not as an icon. Full sentences, few of them.

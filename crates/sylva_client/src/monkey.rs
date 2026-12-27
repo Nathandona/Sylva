@@ -2,6 +2,7 @@
 //! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds,
 //! and from 200 on in the red canyon.
 
+use crate::title;
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
@@ -23,6 +24,7 @@ pub fn install(app: &mut App, seed: i32) {
     app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)));
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
+    app.add_plugins(title::TitlePlugin { root: None, opens: false }).insert_resource(title::Deaf);
     app.insert_resource(Monkey { seed, tick: 0, fallen: 0, beaten: 0, down: Vec::new() })
         .insert_resource(Luck::new(seed as u32 * 7919))
         // Each at another hour, every other one in the rain.
@@ -48,6 +50,7 @@ fn press(
     mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
     (chests, mut lanterns): (Query<&Chest>, Query<&mut Lantern>),
     (mut exit, mut reacted): (MessageWriter<AppExit>, MessageReader<Reacted>),
+    (mut commands, drawn): (Commands, Query<(), With<Transform>>),
 ) {
     monkey.tick += 1;
     let (seed, tick) = (monkey.seed, monkey.tick);
@@ -114,6 +117,13 @@ fn press(
     }
     for reacted in reacted.read() {
         println!("monkey {seed}: {:?}", reacted.kind);
+    }
+    // Another world every ten seconds or so: two new ones, then the first again as the title screen.
+    if tick % (TICKS / 5) == 0 && tick < TICKS {
+        let turn = tick / (TICKS / 5);
+        let (next, to_title) = [(48213, false), (90001, false), (7, true), (7, false)][turn as usize - 1];
+        println!("monkey {seed}: {} things, then world {next}", drawn.iter().count());
+        commands.queue(move |world: &mut World| title::turn_over(world, next, to_title));
     }
     let root = place.0.around(body.at).heart_tree + Vec3::Z * 2.0;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.

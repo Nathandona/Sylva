@@ -112,12 +112,13 @@ fn hits_draw_sap() {
     attack(&mut app, hero, true);
     run(&mut app, 90);
     assert_eq!(vitals(&app, hero).sap, LIGHT_SAP + HEAVY_SAP);
-    // Kept after the fight, lost with life.
+    // Kept after the fight. Death leaves it under a light.
     run(&mut app, 60 * 20);
     assert_eq!(vitals(&app, hero).sap, LIGHT_SAP + HEAVY_SAP);
     app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 0.0;
-    run(&mut app, 2);
+    run(&mut app, 60 * 4);
     assert_eq!(vitals(&app, hero).sap, 0.0);
+    assert_eq!(app.world().resource::<crate::risk::Remnants>().0[&0].sap, LIGHT_SAP + HEAVY_SAP);
 }
 
 #[test]
@@ -593,4 +594,20 @@ fn spells_are_about_a_third_of_the_harm() {
         println!("{weapon:?}: {share:.2}");
         assert!((0.2..0.45).contains(&share), "{weapon:?}: {share} {shares:?}");
     }
+}
+
+#[test]
+fn a_charged_dash_protects_only_once_released() {
+    let (mut app, hero, _) = scene(Weapon::Daggers, &[], 3.0);
+    wish(&mut app, hero, |intent| (intent.heavy, intent.heavy_held) = (true, true));
+    for _ in 0..120 {
+        app.update();
+        assert!(!fighter(&app, hero).dashing(), "held back, the hero has not left");
+    }
+    wish(&mut app, hero, |intent| intent.heavy_held = false);
+    let dashed = (0..20).any(|_| {
+        app.update();
+        fighter(&app, hero).dashing()
+    });
+    assert!(dashed);
 }

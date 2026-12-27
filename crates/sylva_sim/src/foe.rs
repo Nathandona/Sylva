@@ -1084,10 +1084,13 @@ mod tests {
                 let quake = blow.swing == Some(Attack::Quake) && blow.since < 2.7;
                 let danger = !quake && left.is_some_and(|left| (0.0..0.2).contains(&left));
                 let ready = vitals(&app, hero).stamina > 50.0;
+                // Nothing comes back by itself: the flasks are part of the fight.
+                let hurt = vitals(&app, hero).health < 55.0;
                 wish(&mut app, hero, |intent| {
                     intent.face = Some(ahead);
                     intent.walk = if quake { if gap.length() < 3.4 { -ahead } else { Vec2::ZERO } } else { ahead };
                     intent.run = gap.length() > 4.0;
+                    intent.drink = hurt && !danger;
                     intent.heavy = danger && gap.length() < 6.0;
                     intent.attack = !danger && !quake && ready && gap.length() < 2.6 && tick % 10 == 0;
                 });
@@ -1161,7 +1164,7 @@ mod tests {
         app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 50.0;
         power(&mut app, hero, 10, Some(Knack::Harvest));
         press(&mut app, hero, false, 25);
-        assert!(vitals(&app, foe).is_down() && vitals(&app, hero).health >= 62.0);
+        assert!(vitals(&app, foe).is_down() && vitals(&app, hero).health >= 50.0 + crate::fight::HARVEST);
         // Winter: the third cut holds.
         let (mut app, hero, foe) = with_daggers(Dweller::Hollow, 1.5);
         turn(&mut app, foe, true);

@@ -1,11 +1,13 @@
-//! Health, stamina and what hangs over an enemy. All of it is carved like the hero's staff,
+//! Health, stamina, sap, the spells and what hangs over an enemy. All of it is carved like the hero's staff,
 //! from voxels, in front of the camera or above a head.
 
 use crate::{
     camera::{Lock, Orbit},
+    letters,
     look::HudInk,
     meshing::mesh_of,
     seeds::seed_shape,
+    settings::{Do, Labels, Settings},
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
@@ -15,6 +17,7 @@ use sylva_sim::{
     foe::Foe,
     loot::HEALTH_LIMIT,
     risk::Flasks,
+    spell::{self, Refused, SAP_MOST},
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -23,7 +26,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (dress_foes, own_bars, lengthen, fall).after(SimSystems))
+            .add_systems(Update, (dress_foes, own_bars, spells, lengthen, fall).after(SimSystems))
             // After the camera has moved.
             .add_systems(PostUpdate, (foe_bars, mark).before(TransformSystems::Propagate));
     }
@@ -36,13 +39,31 @@ pub(crate) const BERRY: f32 = 10.0;
 const AWAY: f32 = 0.5;
 pub(crate) const VOXEL: f32 = 0.0021;
 /// Pips and their bars, in voxels: width of a pip with its gap, height, left end, bottom.
-pub(crate) const HEALTH: [i32; 4] = [8, 7, 19, 9];
-const STAMINA: [i32; 4] = [6, 3, 19, 3];
+pub(crate) const HEALTH: [i32; 4] = [8, 7, 19, 13];
+const STAMINA: [i32; 4] = [6, 3, 19, 7];
+const SAP: [i32; 4] = [6, 3, 19, 1];
+/// Where the heart of the crook is.
+const CROOK: Vec2 = Vec2::new(10.0, 13.0);
+/// Seconds the bar shakes when a spell is refused, and how far, in voxels.
+const SHAKES: f32 = 0.35;
+const SHAKE: f32 = 2.5;
 /// The view's corner shows things from the side, so what hangs there is nearly flat.
 const FLAT: f32 = 0.4;
 /// Voxels of a foe's bar are larger, as it is far.
 const FOE_VOXEL: f32 = 0.026;
 const FOE_WIDTH: i32 = 30;
+
+/// The ring of light round the socket of a spell that can be cast, by slot.
+#[derive(Component)]
+struct Ready(usize);
+
+/// The key of a spell, above its socket.
+#[derive(Component)]
+struct Key(usize);
+
+/// A notch in the sap bar at what a spell costs, by slot.
+#[derive(Component)]
+struct Notch(usize);
 
 #[derive(Resource)]
 struct Shapes {
@@ -62,6 +83,9 @@ pub(crate) struct Bars {
     /// Seeds shown, and seconds left to show that they changed.
     seeds: Seeds,
     changed: f32,
+    sap: f32,
+    /// Seconds left of shaking, after a spell that could not be cast.
+    refused: f32,
 }
 
 /// A seed in its socket, or waiting beside them.
@@ -76,10 +100,27 @@ struct Socket(usize);
 #[derive(Component)]
 struct Carved(i32);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Bar {
+    Health,
+    Stamina,
+    Sap,
+}
+
+impl Bar {
+    fn measures(self) -> [i32; 4] {
+        match self {
+            Bar::Health => HEALTH,
+            Bar::Stamina => STAMINA,
+            Bar::Sap => SAP,
+        }
+    }
+}
+
 #[derive(Component)]
 struct Pip {
     index: i32,
-    stamina: bool,
+    bar: Bar,
 }
 
 /// The seed in the crook: it beats like a heart.
@@ -118,11 +159,12 @@ fn carved(size: [i32; 3], pivot: [f32; 3], voxel: f32, f: impl FnMut(IVec3) -> O
 
 /// The staff laid down: its crook on the left, two hollows for the pips, and a last twig.
 fn frame(berries: i32) -> Mesh {
-    let centre = Vec2::new(10.0, 11.0);
+    let centre = CROOK;
     let [step, high, left, low] = HEALTH;
     let [small, thin, start, bottom] = STAMINA;
     let (end, short_end) = (left + berries * step, start + PIPS * small);
-    carved([42 + berries * HEALTH[0], 26, 7], [0.0; 3], VOXEL, move |p| {
+    let (sap_high, sap_bottom) = (SAP[1], SAP[3]);
+    carved([42 + berries * HEALTH[0], 29, 7], [0.0; 3], VOXEL, move |p| {
         let at = Vec2::new(p.x as f32, p.y as f32);
         let wood = |salt: i32| match hash(p.x / 5, p.y, salt) {
             v if v > 0.72 => Mat::Earth,
@@ -149,7 +191,9 @@ fn frame(berries: i32) -> Mesh {
             }
         };
         if p.x >= 17 {
-            let found = hollow(left, end - 1, low, low + high).or_else(|| hollow(start, short_end - 1, bottom, bottom + thin));
+            let found = hollow(left, end - 1, low, low + high)
+                .or_else(|| hollow(start, short_end - 1, bottom, bottom + thin))
+                .or_else(|| hollow(start, short_end - 1, sap_bottom, sap_bottom + sap_high));
             if found.is_some() {
                 return found;
             }
@@ -177,13 +221,20 @@ fn frame(berries: i32) -> Mesh {
     })
 }
 
-fn pip(stamina: bool) -> Mesh {
-    let [step, high, ..] = if stamina { STAMINA } else { HEALTH };
+fn pip(bar: Bar) -> Mesh {
+    let [step, high, ..] = bar.measures();
     let wide = step - 1;
-    let deep = if stamina { 2 } else { 4 };
+    let deep = if bar == Bar::Health { 4 } else { 2 };
     carved([wide, high, deep], [0.0, 0.0, 0.0], VOXEL, move |p| {
-        if stamina {
-            return Some(if p.x == wide - 1 { Mat::LeafMid } else { Mat::Bamboo });
+        match bar {
+            Bar::Stamina => return Some(if p.x == wide - 1 { Mat::LeafMid } else { Mat::Bamboo }),
+            // Drops of amber, with one glint.
+            Bar::Sap => return Some(match () {
+                _ if p.y == high - 1 && p.x == 1 && p.z == deep - 1 => Mat::Flower,
+                _ if p.y == 0 || p.x == wide - 1 => Mat::Ochre,
+                _ => Mat::Glow,
+            }),
+            Bar::Health => {}
         }
         let corner = (p.x == 0 || p.x == wide - 1) && (p.y == 0 || p.y == high - 1);
         if corner {
@@ -203,7 +254,13 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     let seed = meshes.add(carved([7, 7, 7], [3.5; 3], VOXEL, |p| {
         ((p - 3).as_vec3().length() < 3.4).then_some(Mat::Glow)
     }));
-    let pips = [false, true].map(|stamina| meshes.add(pip(stamina)));
+    let pips = [Bar::Health, Bar::Stamina, Bar::Sap].map(|bar| meshes.add(pip(bar)));
+    // Gold round the socket of a spell that is ready.
+    let ready = meshes.add(carved([23, 23, 1], [11.5, 11.5, 0.0], VOXEL, |p| {
+        let r = Vec2::new(p.x as f32 - 11.0, p.y as f32 - 11.0).length();
+        (9.2..11.3).contains(&r).then_some(if r < 10.2 { Mat::Flower } else { Mat::Glow })
+    }));
+    let notch = meshes.add(carved([1, SAP[1] + 2, 1], [0.5, 1.0, 0.0], VOXEL, |p| Some(if p.y > SAP[1] { Mat::Flower } else { Mat::Ink })));
     let whole = meshes.add(frame(PIPS));
     // Knots in the wood, as many as the weapon holds seeds.
     let socket = meshes.add(carved([19, 19, 3], [9.5, 9.5, 0.0], VOXEL, |p| {
@@ -225,10 +282,15 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
             for (kind, mesh) in Seed::ALL.into_iter().zip(sockets) {
                 bars.spawn((Planted(kind), drawn(mesh))).insert(Transform::from_translation(row(0.0)).with_scale(Vec3::ZERO));
             }
-            for (stamina, count) in [(false, (HEALTH_LIMIT / BERRY) as i32), (true, PIPS)] {
+            for (bar, count) in [(Bar::Health, (HEALTH_LIMIT / BERRY) as i32), (Bar::Stamina, PIPS), (Bar::Sap, PIPS)] {
                 for index in 0..count {
-                    bars.spawn((Pip { index, stamina }, drawn(pips[stamina as usize].clone())));
+                    bars.spawn((Pip { index, bar }, drawn(pips[bar as usize].clone())));
                 }
+            }
+            for slot in 0..SLOTS_LIMIT {
+                bars.spawn((Ready(slot), drawn(ready.clone()))).insert(Transform::from_translation(row(slot as f32) + Vec3::Z * 3.0 * VOXEL).with_scale(Vec3::ZERO));
+                bars.spawn((Notch(slot), drawn(notch.clone()))).insert(Transform::from_scale(Vec3::ZERO));
+                bars.spawn((Key(slot), Transform::from_translation(row(slot as f32)), Visibility::default()));
             }
         });
     });
@@ -261,7 +323,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
 
 /// A place in the row of sockets.
 fn row(i: f32) -> Vec3 {
-    Vec3::new(31.0 + i * 21.0, 31.0, 0.0) * VOXEL
+    Vec3::new(31.0 + i * 22.0, 33.0, 0.0) * VOXEL
 }
 
 /// Half of the view's width and height, one metre away.
@@ -275,7 +337,8 @@ fn own_bars(
     mut commands: Commands,
     time: Res<Time>,
     lock: Res<Lock>,
-    heroes: Query<(&Player, &Vitals, &Arms, &Flasks)>,
+    heroes: Query<(Entity, &Player, &Vitals, &Arms, &Flasks)>,
+    mut refused: MessageReader<Refused>,
     projection: Single<&Projection, With<Camera3d>>,
     mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
@@ -284,34 +347,47 @@ fn own_bars(
     mut sockets: Query<(&Socket, &mut Transform), (Without<Planted>, Without<Heart>, Without<Bars>, Without<Pip>)>,
     mut beat: Local<f32>,
 ) {
-    let Some((_, vitals, arms, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((hero, _, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let (group, bars, place) = &mut *bars;
     bars.changed -= dt;
+    bars.refused = (bars.refused - dt).max(0.0);
+    if refused.read().filter(|no| no.by == hero).count() > 0 {
+        bars.refused = SHAKES;
+        bars.changed = bars.changed.max(2.5);
+    }
+    if (vitals.sap - bars.sap).abs() > 0.5 {
+        bars.changed = bars.changed.max(2.0);
+    }
     if bars.seeds != arms.seeds {
         bars.seeds = arms.seeds;
         bars.changed = 2.5;
     }
     for (Planted(kind), mut drawn) in &mut planted {
-        // One that waits outside the weapon is small, and stands after the sockets.
         let within = arms.planted().position(|seed| seed == *kind);
-        let waits = || Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed) && !arms.seeds.has(*seed));
-        let wanted = if within.is_some() { 1.0 } else if arms.found.has(*kind) { 0.5 } else { 0.0 };
-        let place = within.map(|i| i as f32).or_else(|| Some(arms.gear.slots as f32 - 0.1 + waits().position(|seed| seed == *kind)? as f32 * 0.6));
-        if let Some(place) = place {
-            let at = row(place) + Vec3::Z * 6.0 * VOXEL;
+        // Small and still until there is sap enough for its spell.
+        let ready = vitals.sap >= spell::cost(*kind);
+        let wanted = match within {
+            Some(_) if ready => 1.0,
+            Some(_) => 0.62,
+            None => 0.0,
+        };
+        if let Some(place) = within {
+            let at = row(place as f32) + Vec3::Z * 6.0 * VOXEL;
             drawn.translation = if drawn.scale.x < 0.01 { at } else { drawn.translation.lerp(at, ease(14.0)) };
         }
         let size = drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0);
         drawn.scale = Vec3::splat(size.max(0.001));
-        drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.25, (time.elapsed_secs() * 1.3).sin() * 0.6, 0.0);
+        let rocks = if ready { (time.elapsed_secs() * 1.3).sin() * 0.6 } else { 0.0 };
+        drawn.rotation = Quat::from_euler(EulerRot::XYZ, 0.25, rocks, 0.0);
     }
     for (Socket(i), mut drawn) in &mut sockets {
         let wanted = (*i < arms.gear.slots) as i32 as f32;
         drawn.scale = Vec3::splat((drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0)).max(0.001));
     }
     // Out of the way when there is nothing to tell.
+    bars.sap += (vitals.sap - bars.sap) * ease(14.0);
     let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most && flasks.used == 0;
     let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
@@ -343,17 +419,24 @@ fn own_bars(
     let alive = if vitals.is_down() { 0.0 } else { 1.0 };
     let size = alive * (0.8 + 0.3 * (1.0 - weak) + thump * (0.06 + weak * 0.3));
     let shrunk = seed.scale.x + (size - seed.scale.x) * ease(20.0);
-    **seed = Transform::from_translation(Vec3::new(10.5, 11.5, 3.5) * VOXEL)
+    **seed = Transform::from_translation((CROOK + 0.5).extend(3.5) * VOXEL)
         .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.3, t * 0.4, 0.2))
         .with_scale(Vec3::splat(shrunk.max(0.001)));
 
+    // Only the sap bar shakes: it is what was asked for.
+    let shaken = (t * 70.0).sin() * SHAKE * (bars.refused / SHAKES);
     for (pip, mut drawn, mesh, ink) in &mut pips {
-        let ([step, _, left, low], value) = if pip.stamina { (STAMINA, bars.stamina) } else { (HEALTH, bars.health) };
+        let [step, _, left, low] = pip.bar.measures();
+        let (value, aside) = match pip.bar {
+            Bar::Health => (bars.health, 0.0),
+            Bar::Stamina => (bars.stamina, 0.0),
+            Bar::Sap => (bars.sap / SAP_MOST * PIPS as f32, shaken),
+        };
         let part = |value: f32| (value - pip.index as f32).clamp(0.0, 1.0);
         // It empties from its right side.
-        let at = Vec3::new((left + pip.index * step) as f32, low as f32, 1.0) * VOXEL;
+        let at = Vec3::new((left + pip.index * step) as f32 + aside, low as f32, 1.0) * VOXEL;
         *drawn = Transform::from_translation(at).with_scale(if part(value) > 0.03 { Vec3::new(part(value), 1.0, 1.0) } else { Vec3::ZERO });
-        if !pip.stamina && part(before) > 0.3 && part(value) < 0.05 && health < before - 0.2 {
+        if pip.bar == Bar::Health && part(before) > 0.3 && part(value) < 0.05 && health < before - 0.2 {
             let dice = |salt: i32| hash(pip.index, (t * 60.0) as i32, salt) - 0.5;
             commands.spawn((
                 Lost { speed: Vec3::new(dice(1) * 0.16, 0.13 + dice(2) * 0.08, 0.03), spin: dice(3) * 22.0 },
@@ -364,6 +447,66 @@ fn own_bars(
                 ChildOf(*group),
             ));
         }
+    }
+}
+
+/// The keys over the sockets, the rings of those that are ready, and the notches in the sap bar.
+#[allow(clippy::too_many_arguments)]
+fn spells(
+    mut commands: Commands,
+    time: Res<Time>,
+    heroes: Query<(&Player, &Vitals, &Arms)>,
+    (settings, labels, ink): (Res<Settings>, Res<Labels>, Res<HudInk>),
+    bars: Single<&Bars>,
+    mut rings: Query<(&Ready, &mut Transform), (Without<Notch>, Without<Key>)>,
+    mut notches: Query<(&Notch, &mut Transform), (Without<Ready>, Without<Key>)>,
+    mut keys: Query<(Entity, &Key, &mut Transform), (Without<Ready>, Without<Notch>)>,
+    mut cut: Local<[String; SLOTS_LIMIT]>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some((_, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let ease = 1.0 - (-14.0 * time.delta_secs()).exp();
+    let planted: Vec<Seed> = arms.planted().collect();
+    let ready = |slot: usize| planted.get(slot).is_some_and(|seed| vitals.sap >= spell::cost(*seed));
+    for (Ready(slot), mut drawn) in &mut rings {
+        // Pops past its size when the spell becomes ready.
+        let wanted = if ready(*slot) { 1.0 } else { 0.0 };
+        let size = drawn.scale.x + (wanted - drawn.scale.x) * ease;
+        let pop = 1.0 + (size * std::f32::consts::PI).sin() * 0.3;
+        drawn.scale = Vec3::new(size * pop, size * pop, 1.0).max(Vec3::splat(0.001));
+        if size < 0.02 {
+            drawn.scale = Vec3::ZERO;
+        }
+    }
+    let shaken = (time.elapsed_secs() * 70.0).sin() * SHAKE * (bars.refused / SHAKES);
+    for (Notch(slot), mut drawn) in &mut notches {
+        let [step, _, left, low] = SAP;
+        let at = planted.get(*slot).map(|seed| spell::cost(*seed) / SAP_MOST * PIPS as f32);
+        *drawn = match at {
+            Some(pips) => Transform::from_translation(Vec3::new(left as f32 + pips * step as f32 - 1.0 + shaken, low as f32, 4.0) * VOXEL),
+            None => Transform::from_scale(Vec3::ZERO),
+        };
+    }
+    for (entity, Key(slot), mut drawn) in &mut keys {
+        let label = if planted.len() > *slot { labels.short(settings.key(Do::SPELLS[*slot])) } else { String::new() };
+        if cut[*slot] != label {
+            cut[*slot] = label.clone();
+            commands.entity(entity).despawn_related::<Children>();
+            if !label.is_empty() {
+                let wide = letters::width(&label);
+                let tag = carved([(wide + 4).max(9), 11, 2], [(wide + 4).max(9) as f32 / 2.0, 5.5, 2.0], VOXEL, |p| Some(if p.y == 0 { Mat::Path } else { Mat::Flower }));
+                let letters_at = Vec3::new(-(wide as f32) / 2.0, -3.5, 0.6) * VOXEL;
+                // Letters are cut one unit to a voxel, the tag in metres.
+                let text = (mesh_of(&letters::line(&label, Mat::Ink)), Transform::from_translation(letters_at).with_scale(Vec3::splat(VOXEL)));
+                for (mesh, at) in [(tag, Transform::default()), text] {
+                    commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.0.clone()), at, NotShadowCaster, ChildOf(entity)));
+                }
+            }
+        }
+        let wanted = if ready(*slot) { 1.0 } else { 0.8 };
+        let size = drawn.scale.x + (wanted - drawn.scale.x) * ease;
+        drawn.translation = row(*slot as f32) + Vec3::new(0.0, 15.0, 5.0) * VOXEL;
+        drawn.scale = Vec3::splat(size);
     }
 }
 
@@ -408,7 +551,7 @@ fn dress_foes(mut commands: Commands, new: Query<(Entity, &Fighter), Added<Fight
 }
 
 /// Height of an enemy's bar above its feet, and how much larger it is.
-fn above(kind: Dweller) -> (f32, f32) {
+pub fn above(kind: Dweller) -> (f32, f32) {
     match kind {
         Dweller::Hollow => (2.25, 1.0),
         Dweller::Thistle => (1.75, 1.0),

@@ -66,7 +66,7 @@ impl Rally {
         self.seen = health;
     }
 
-    fn pass(&mut self, dt: f32) {
+    pub(crate) fn pass(&mut self, dt: f32) {
         self.age += dt;
         if self.age >= RALLY / SLICES as f32 {
             self.age -= RALLY / SLICES as f32;

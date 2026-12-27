@@ -87,6 +87,8 @@ const DIVE_HURTS: f32 = 70.0;
 const GUST_HURTS: f32 = 20.0;
 pub const GUST: f32 = 2.5;
 const BLOWN: f32 = 16.0;
+/// The short stop of whom a reaction happens to, longer than that of a blow.
+const REACT_FREEZE: f32 = 0.11;
 /// How long what only shows stays.
 const SHOWS: f32 = 0.5;
 
@@ -410,6 +412,13 @@ fn freeze(victim: Entity, everyone: &mut Everyone) {
     }
 }
 
+/// Holds whom a reaction happens to still for a moment, so that it is felt. Never the whole fight.
+fn jolt(victim: Entity, everyone: &mut Everyone) {
+    if let Ok((_, mut body, ..)) = everyone.get_mut(victim) {
+        body.freeze = REACT_FREEZE;
+    }
+}
+
 fn reward(by: Entity, everyone: &mut Everyone) {
     if let Ok((.., mut vitals)) = everyone.get_mut(by) {
         vitals.draw(REACTION_SAP);
@@ -703,6 +712,7 @@ pub fn resolve(
     }
     for (who, by, at) in slams {
         Harm::new(by, Seed::Gale, SLAMS * might(by)).land(who, &mut everyone, &mut news);
+        jolt(who, &mut everyone);
         reacted.write(Reacted { kind: Reaction::Slam, at: at + Vec3::Y, by, victim: Some(who) });
         reward(by, &mut everyone);
     }
@@ -817,6 +827,7 @@ pub fn resolve(
         }
         (fighter.marks.frozen, fighter.held, fighter.chill) = (0.0, 0.0, 0.0);
         Harm::new(by, Seed::Frost, SHATTERS * might(by)).land(who, &mut everyone, &mut news);
+        jolt(who, &mut everyone);
         for (other, there) in within(&standing, at, SPLINTERED).filter(|(other, _)| *other != who) {
             let towards = (there - at).xz().normalize_or_zero();
             Harm { towards, shove: 4.0, ..Harm::new(by, Seed::Frost, SPLINTERS * might(by)) }.land(other, &mut everyone, &mut news);
@@ -832,6 +843,7 @@ pub fn resolve(
         }
         fighter.marks.bleeding = 0.0;
         Harm::new(by, Seed::Ember, rest * IGNITES).land(who, &mut everyone, &mut news);
+        jolt(who, &mut everyone);
         reacted.write(Reacted { kind: Reaction::Ignite, at: at + Vec3::Y, by, victim: Some(who) });
         reward(by, &mut everyone);
     }

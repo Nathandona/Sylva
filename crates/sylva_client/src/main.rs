@@ -19,6 +19,7 @@ mod grown;
 mod hero;
 mod hollow;
 mod hud;
+mod journey;
 mod letters;
 mod look;
 mod magic;
@@ -34,9 +35,12 @@ mod seeds;
 mod settings;
 mod shatter;
 mod skyfolk;
+mod spells;
+mod stage;
 mod stream;
 mod thistle;
 mod tips;
+mod title;
 mod wanderer;
 mod weather;
 mod words;
@@ -72,14 +76,16 @@ fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
     let mut args = std::env::args().skip(1);
-    let (mut motion, mut monkey, mut tried) = (false, None, None);
+    let (mut motion, mut monkey, mut tried, mut walks) = (false, None, None, false);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
             Some(PathBuf::from(args.next().unwrap_or("captures".into())))
         }
         Some("--monkey") => {
-            monkey = Some(args.next().and_then(|seed| seed.parse().ok()).unwrap_or(1));
+            let which = args.next();
+            walks = which.as_deref() == Some("title");
+            monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
             Some(PathBuf::new())
         }
         Some("--try") => {
@@ -87,11 +93,33 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title]]");
             std::process::exit(2);
         }
         None => None,
     };
+
+    // A journey is only kept in a game that is played: --try reads the last one and writes nothing,
+    // pictures and tests read none.
+    if walks && std::env::var_os("XDG_DATA_HOME").is_none_or(|folder| folder.is_empty()) {
+        eprintln!("--monkey title writes and erases journeys: set XDG_DATA_HOME to a folder with a copy of a save");
+        std::process::exit(2);
+    }
+    let real = folder.is_none() || walks;
+    let plays = real && tried.is_none();
+    let root = real.then(journey::root).flatten();
+    if plays
+        && let Some(root) = &root
+        && let Err(error) = journey::migrate(root)
+    {
+        eprintln!("the old save could not be copied into a journey: {error}");
+    }
+    let slot = root.as_deref().filter(|_| tried.as_deref() != Some("new")).and_then(journey::last);
+    let journey_file = |file: fn(&std::path::Path, usize) -> PathBuf| root.as_deref().zip(slot).map(|(root, slot)| file(root, slot));
+    // Before the first save of all, the one of old is read where it lies.
+    let saved = journey_file(journey::save_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("save.ron")).flatten());
+    let map = journey_file(journey::map_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("map.ron")).flatten());
+    let open = journey::Open { slot, seed: root.as_deref().zip(slot).map_or(journey::FIRST_SEED, |(root, slot)| journey::seed(root, slot)) };
 
     let plugins = DefaultPlugins.set(AssetPlugin {
         file_path: assets_dir().to_string_lossy().into_owned(),
@@ -104,6 +132,8 @@ fn main() {
         app.add_plugins(plugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sylva".into(),
+                // How a Linux desktop finds the icon: see `assets/icon/install.sh`.
+                name: Some("sylva".into()),
                 present_mode: PresentMode::AutoVsync,
                 ..default()
             }),
@@ -113,39 +143,48 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
-        (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
+        (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         (shatter::ShatterPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
+        spells::SpellsPlugin,
     ));
-    if folder.is_none() {
+    if real {
         // Every game finds something else.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
         app.insert_resource(sylva_sim::loot::Luck::new(now));
         // Without the save, everything starts over, and the save stays as it is.
         if tried.as_deref() != Some("new") {
-            app.add_plugins(save::SavePlugin { keeps: tried.is_none() });
+            app.add_plugins(save::SavePlugin { keeps: plays, file: saved });
+        }
+        if plays {
+            app.add_plugins(title::TitlePlugin { root: root.clone(), opens: true });
         }
         if let Some(tried) = tried {
             app.add_systems(PostStartup, grown::try_out(&tried).after(save::load));
         }
     }
     if let Some(folder) = folder {
-        if let Some(seed) = monkey {
+        if walks {
+            title::walk::install(&mut app, root.expect("checked above"));
+        } else if let Some(seed) = monkey {
             monkey::install(&mut app, seed);
         } else if motion {
             app.insert_resource(capture::Acts(args.collect()));
             capture::install_motion(&mut app, folder);
         } else {
             let mut rest: Vec<String> = args.collect();
-            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
+            if let Some(place) = rest.iter().position(|word| ["wild", "spells", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
                 app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
+            }
+            if rest.iter().any(|word| word.starts_with("title")) {
+                app.add_plugins(title::TitlePlugin { root: None, opens: false });
             }
             capture::install(&mut app, folder, rest);
         }
