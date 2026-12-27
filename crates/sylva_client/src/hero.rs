@@ -184,7 +184,7 @@ impl Stance {
                 stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
             ],
             Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw | Attack::Rake | Attack::Pounce | Attack::Dart | Attack::Butt | Attack::Pincer | Attack::Sting | Attack::Snap | Attack::Burrow | Attack::Scour | Attack::Scythe | Attack::Backswing | Attack::Stoop
-            | Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake | Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat | Attack::Snip | Attack::Sweep | Attack::Cleave | Attack::Tend | Attack::Hex => [
+            | Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake | Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat | Attack::Hex => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],

@@ -35,6 +35,8 @@ const EARLY_JUMP: f32 = 0.12;
 /// How well feet hold on ice, compared to 14 on the ground, and how fast a push fades there.
 const ICE_GRIP: f32 = 2.4;
 const ICE_FADES: f32 = 3.5;
+/// Anyone wider than this is not pushed about.
+const HEAVY: f32 = 1.5;
 /// Highest ledge that can be walked up without jumping.
 const STEP_UP: f32 = 0.55;
 /// Nobody careful goes down more than this at once.
@@ -94,11 +96,17 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
         if apart || dashes || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
             continue;
         }
-        let push = gap.normalize_or(Vec2::X) * (room - gap.length()) * 0.5;
-        a.at.x -= push.x;
-        a.at.z -= push.y;
-        b.at.x += push.x;
-        b.at.z += push.y;
+        let push = gap.normalize_or(Vec2::X) * (room - gap.length());
+        // Nobody moves a colossus: whoever leans on it gives way alone.
+        let gives = match (gait_a.radius > HEAVY, gait_b.radius > HEAVY) {
+            (true, false) => 0.0,
+            (false, true) => 1.0,
+            _ => 0.5,
+        };
+        a.at.x -= push.x * gives;
+        a.at.z -= push.y * gives;
+        b.at.x += push.x * (1.0 - gives);
+        b.at.z += push.y * (1.0 - gives);
     }
 }
 

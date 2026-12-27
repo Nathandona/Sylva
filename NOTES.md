@@ -141,7 +141,7 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [x] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
 - [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
 - [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
-- [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
+- [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
 - [ ] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play
@@ -177,6 +177,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
 - [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
 - [x] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The last fight rebuilt** (2026-12-27): a colossus of pruned wood in a sunk stone garden between the roots, reached by an avenue of clipped trees. Nine blows, each with one answer, the mask brought down by a broken balance, its name and a wide bar, three layers of music, and a death that leaves a living tree
 - [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 

@@ -96,7 +96,14 @@ fn shape(rows: &[&str; TALL]) -> Assembly {
 }
 
 #[derive(Resource)]
-struct Signs(Vec<(Tell, Handle<Mesh>)>);
+pub struct Signs(Vec<(Tell, Handle<Mesh>)>);
+
+impl Signs {
+    /// The sign of a tell, for what warns of something other than a swing.
+    pub fn of(&self, tell: Tell) -> Option<Handle<Mesh>> {
+        self.0.iter().find(|(own, _)| *own == tell).map(|(_, mesh)| mesh.clone())
+    }
+}
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.insert_resource(Signs(SIGNS.iter().map(|(tell, rows)| (*tell, meshes.add(mesh_of(&shape(rows))))).collect()));

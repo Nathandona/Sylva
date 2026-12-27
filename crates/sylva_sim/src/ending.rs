@@ -18,7 +18,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use std::collections::{HashMap, HashSet};
-use sylva_worldgen::{Dweller, RegionId, first_tree::{ARENA_AT, CHAMBERS_AT, GATE_AT, ground_at}, noise::hash};
+use sylva_worldgen::{Dweller, RegionId, first_tree::{ARENA, ARENA_AT, CHAMBERS_AT, GATE_AT, ground_at}, noise::hash};
 
 /// The roots open with this many regions planted, holding at least this many kinds of seed.
 pub const TO_OPEN: usize = 5;
@@ -92,7 +92,7 @@ pub fn law(regions: &Regions, first: RegionId) -> Option<Seed> {
 /// Whether a hero is in the last place: past the roots, or just before them.
 pub fn inside(place: &Place, at: Vec3) -> bool {
     let (out, aside) = place.0.terrain.last().measure(at.xz());
-    (0.0..GATE_AT).contains(&out) && aside.abs() < 20.0
+    (0.0..GATE_AT).contains(&out) && aside.abs() < ARENA + 1.0
 }
 
 /// The roots draw back once enough was planted.
