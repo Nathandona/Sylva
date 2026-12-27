@@ -7,6 +7,7 @@ use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     light::ShadowFilteringMethod,
     prelude::*,
+    render::view::NoIndirectDrawing,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 use std::f32::consts::{PI, TAU};
@@ -60,6 +61,8 @@ fn spawn(mut commands: Commands, settings: Res<Settings>, mut orbit: ResMut<Orbi
         Tonemapping::None,
         flashes([Vec4::ZERO; MAX_FLASHES], Vec3::ZERO),
         Msaa::Sample4,
+        // A few hundred things in view: letting the card sort them out costs more than it saves.
+        NoIndirectDrawing,
         // Crisp edges suit flat light, and they are the cheapest.
         ShadowFilteringMethod::Hardware2x2,
         DebandDither::Disabled,

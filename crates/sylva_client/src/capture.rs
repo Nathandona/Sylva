@@ -15,8 +15,10 @@ use crate::{
 use bevy::{
     app::ScheduleRunnerPlugin,
     camera::{RenderTarget, visibility::VisibleEntities},
+    diagnostic::DiagnosticsStore,
     prelude::*,
     render::{
+        diagnostic::RenderDiagnosticsPlugin,
         render_resource::{TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, save_to_disk},
     },
@@ -160,7 +162,7 @@ pub fn headless(plugins: bevy::app::PluginGroupBuilder) -> bevy::app::PluginGrou
 
 pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
     std::fs::create_dir_all(&folder).expect("cannot create the capture folder");
-    app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
+    app.add_plugins((ScheduleRunnerPlugin::run_loop(Duration::ZERO), RenderDiagnosticsPlugin));
     let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
@@ -169,6 +171,21 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         .add_systems(Update, run);
+}
+
+/// What each pass costs the graphics card, the heaviest first.
+fn tell_passes(passes: &DiagnosticsStore) {
+    let mean = |path: String| passes.iter().find(|d| d.path().as_str() == path).and_then(|d| d.average()).unwrap_or(0.0);
+    let mut told: Vec<(f64, String)> = passes
+        .iter()
+        .filter_map(|d| Some((d.average()?, d.path().as_str().strip_suffix("/elapsed_gpu")?.to_string())))
+        .filter(|(ms, _)| *ms > 0.05)
+        .collect();
+    told.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (ms, pass) in told {
+        let of = |what: &str| mean(format!("{pass}/{what}")) / 1.0e6;
+        println!("  {ms:5.2} ms {pass}: {:.2} M vertices, {:.2} M triangles, {:.2} M pixels", of("vertex_shader_invocations"), of("clipper_invocations"), of("fragment_shader_invocations"));
+    }
 }
 
 /// `sylva --motion <folder>`: the hero seen from the side, from behind and from the front, a few
@@ -430,7 +447,7 @@ fn run(
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
     (place, stream, mut chart, mut regions, mut clock, mut usual): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>, ResMut<Clock>, Local<Option<Clock>>),
-    (time, mut tame): (Res<Time<Real>>, ResMut<Tame>),
+    (time, mut tame, passes): (Res<Time<Real>>, ResMut<Tame>, Res<DiagnosticsStore>),
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
     foes: Query<(Entity, &Body, &Foe), Without<Player>>,
@@ -461,6 +478,7 @@ fn run(
             20 => capture.started = time.elapsed_secs_f64(),
             f if f == 20 + MEASURE => {
                 println!("{:.1} ms per frame at {}x{}", counted(capture.started), SIZE.x, SIZE.y);
+                tell_passes(&passes);
                 for (foe, _, _) in foes.iter().filter(|(_, _, foe)| foe.0 == Dweller::Elder) {
                     commands.entity(foe).insert(Intent { face: Some(Vec2::Y), heavy: true, ..default() });
                 }

@@ -14,17 +14,25 @@ pub struct Detail {
     pub girth: f32,
 }
 
+// Each is used from where its voxels look no larger than those of the one before it did.
 pub const NEAR: Detail = Detail { bark: 0.14, leaf: 0.17, girth: 1.0 };
+pub const MIDDLE: Detail = Detail { bark: 0.24, leaf: 0.31, girth: 1.0 };
 pub const FAR: Detail = Detail { bark: 0.45, leaf: 0.55, girth: 1.0 };
-/// Heart-trees, which are larger, and how they look from the next hill.
+/// Giants up close: nobody comes near their leaves.
+pub const NEAR_GIANT: Detail = Detail { bark: 0.14, leaf: 0.25, girth: 1.0 };
+/// Heart-trees, which are larger, then from further and further away.
 pub const HEART: Detail = Detail { bark: 0.18, leaf: 0.24, girth: 1.0 };
+pub const HEART_MIDDLE: Detail = Detail { bark: 0.32, leaf: 0.45, girth: 1.0 };
 pub const HEART_FAR: Detail = Detail { bark: 0.6, leaf: 0.8, girth: 1.0 };
-/// Beyond a hundred metres, where a tree is a shape in the mist.
+/// Where a tree is a shape in the mist.
 pub const DISTANT: Detail = Detail { bark: 0.9, leaf: 1.15, girth: 1.0 };
+pub const HAZY: Detail = Detail { bark: 1.6, leaf: 1.9, girth: 1.0 };
 /// The same for smaller trees.
 pub const DISTANT_SMALL: Detail = Detail { bark: 0.6, leaf: 0.7, girth: 1.0 };
+pub const HAZY_SMALL: Detail = Detail { bark: 1.0, leaf: 1.1, girth: 1.0 };
 /// Never seen, only casts shadows.
 pub const SHADOW: Detail = Detail { bark: 0.5, leaf: 0.6, girth: 0.8 };
+pub const HEART_SHADOW: Detail = Detail { bark: 0.3, leaf: 0.6, girth: 0.8 };
 
 fn around(angle: f32) -> Vec3 {
     vec3(angle.cos(), 0.0, angle.sin())
@@ -223,8 +231,9 @@ fn rng_size(i: usize) -> f32 {
     1.85 - i as f32 * 0.14
 }
 
-/// A clump of bamboo: ringed culms leaning apart, with thin sprays of leaves.
-pub fn bamboo(seed: u32) -> Assembly {
+/// A clump of bamboo: ringed culms leaning apart, with thin sprays of leaves. From `afar` the rings
+/// are gone and the leaves are larger voxels.
+pub fn bamboo(seed: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(seed);
     let mut clump = Assembly::default();
     for _ in 0..9 {
@@ -232,7 +241,7 @@ pub fn bamboo(seed: u32) -> Assembly {
         let lean = (foot * 0.12 + around(rng.angle()) * 0.06 + Vec3::Y).normalize();
         let culm = (rng.range(5.0, 9.5) / 0.11) as i32;
         let model = VoxelModel::from_fn(IVec3::new(1, culm, 1), |p| {
-            Some(if p.y % 9 == 0 { Mat::LeafDark } else { Mat::Bamboo })
+            Some(if p.y % 9 == 0 && !afar { Mat::LeafDark } else { Mat::Bamboo })
         });
         let rotation = Quat::from_rotation_arc(Vec3::Y, lean);
         clump.push(Part::new(model, vec3(0.5, 2.0, 0.5), foot, rotation, 0.11).rooted(0.16));
@@ -248,15 +257,20 @@ pub fn bamboo(seed: u32) -> Assembly {
                     Mat::LeafMid
                 })
             });
-            let part = Part::new(spray, vec3(1.0, 1.0, 2.5), Vec3::ZERO, Quat::IDENTITY, 0.12);
+            let part = if afar {
+                let spray = VoxelModel::from_fn(IVec3::new(4, 2, 2), |p| (p.y == (p.x % 3 != 0) as i32).then_some(if p.x > 1 { Mat::LeafLight } else { Mat::LeafMid }));
+                Part::new(spray, vec3(0.5, 0.5, 1.0), Vec3::ZERO, Quat::IDENTITY, 0.25)
+            } else {
+                Part::new(spray, vec3(1.0, 1.0, 2.5), Vec3::ZERO, Quat::IDENTITY, 0.12)
+            };
             clump.push(place(part, at, &mut rng, 0.35).swaying(0.14));
         }
     }
     clump
 }
 
-/// Arching fronds around a centre.
-pub fn fern(seed: u32) -> Assembly {
+/// Arching fronds around a centre. From `afar` they are whole, of voxels twice as large.
+pub fn fern(seed: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(seed);
     let mut plant = Assembly::default();
     let fronds = 7;
@@ -274,18 +288,28 @@ pub fn fern(seed: u32) -> Assembly {
         });
         let turn = i as f32 / fronds as f32 * TAU + rng.range(-0.3, 0.3);
         let rotation = Quat::from_rotation_y(turn);
+        if afar {
+            let model = VoxelModel::from_fn(IVec3::new(length / 2, 4, 2), |p| {
+                let t = (p.x as f32 + 0.5) * 2.0 / length as f32;
+                let arc = ((t * PI * 0.8).sin() * 2.75) as i32;
+                (p.y == arc && (p.z == 0 || t < 0.7)).then_some(if t > 0.55 { Mat::LeafLight } else { Mat::LeafMid })
+            });
+            plant.push(Part::new(model, vec3(0.0, 0.25, 1.0), Vec3::ZERO, rotation, 0.18).rooted(0.05));
+            continue;
+        }
         plant.push(Part::new(model, vec3(0.0, 0.5, 2.5), Vec3::ZERO, rotation, 0.09).rooted(0.05));
     }
     plant
 }
 
-/// A tuft of grass, sometimes with flowers.
-pub fn tuft(seed: u32) -> Assembly {
+/// A tuft of grass, sometimes with flowers. From `afar` it has half as many blades, twice as wide.
+pub fn tuft(seed: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(seed);
     let mut tuft = Assembly::default();
     let flowers = seed % 6 == 0;
     for i in 0..6 {
         let height = rng.range(4.0, 11.0) as i32;
+        let (height, voxel) = if afar { ((height + 1) / 2, 0.09) } else { (height, 0.045) };
         let model = VoxelModel::from_fn(IVec3::new(1, height, 1), |p| {
             let tip = flowers && i < 2 && p.y == height - 1;
             Some(if tip { Mat::Flower } else { Mat::Grass })
@@ -293,7 +317,9 @@ pub fn tuft(seed: u32) -> Assembly {
         let foot = around(rng.angle()) * rng.range(0.02, 0.24);
         let lean = (Vec3::Y + around(rng.angle()) * 0.4).normalize();
         let rotation = Quat::from_rotation_arc(Vec3::Y, lean);
-        tuft.push(Part::new(model, vec3(0.5, 0.5, 0.5), foot, rotation, 0.045).rooted(0.06));
+        if !afar || i % 2 == 0 {
+            tuft.push(Part::new(model, vec3(0.5, 0.5, 0.5), foot, rotation, voxel).rooted(0.06));
+        }
     }
     tuft
 }
@@ -364,13 +390,13 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
                 vec3(side * angle.sin() * r, centre - angle.cos() * r, 0.0)
             })
             .collect();
-        limb(&mut tree, &ring, |t| 1.35 - t * 0.1, bark, 0.45);
+        limb(&mut tree, &ring, |t| detail.girth * (1.35 - t * 0.1), bark, 0.45);
         for i in 0..6 {
             let from = ring[1 + i % 3];
             let out = vec3(side * rng.range(0.3, 1.0), 0.0, rng.range(-1.0, 1.0)).normalize();
             let to = vec3(from.x, 0.0, 0.0) + out * rng.range(3.0, 6.0) - Vec3::Y * 0.7;
             let to = vec3(to.x.abs().max(radius + 1.0) * side, to.y, to.z);
-            limb(&mut tree, &curve(from, to, out * 0.6 + Vec3::Y * 0.5, 6), |t| 0.75 - t * 0.5, bark, 0.6);
+            limb(&mut tree, &curve(from, to, out * 0.6 + Vec3::Y * 0.5, 6), |t| detail.girth * (0.75 - t * 0.5), bark, 0.6);
         }
     }
 
@@ -391,7 +417,7 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
                 sway(t) + around(strand + t * 7.5) * (1.25 * (1.0 - t * 0.55))
             })
             .collect();
-        limb(&mut tree, &points, |t| 1.35 - t * 0.75, bark, 0.3);
+        limb(&mut tree, &points, |t| detail.girth * (1.35 - t * 0.75), bark, 0.3);
     }
 
     for i in 0..15 {
@@ -400,7 +426,7 @@ pub fn heart_tree(biome: Biome, region: RegionId, detail: Detail) -> HeartTree {
         let reach = rng.range(5.0, 9.0) * (1.35 - t * 0.6);
         let to = from + around(i as f32 * 2.4 + 0.6) * reach + Vec3::Y * rng.range(0.8, 2.6);
         let branch = curve(from, to, Vec3::Y * -0.9, 6);
-        limb(&mut tree, &branch, |t| 0.62 - t * 0.42, bark, 0.15);
+        limb(&mut tree, &branch, |t| detail.girth * (0.62 - t * 0.42), bark, 0.15);
         let size = rng.range(3.4, 4.6) * (1.2 - t * 0.3);
         let warm = if over_clouds { 0.0 } else { 0.3 };
         let mut pad = cloud(&mut rng, size, leaf, warm);

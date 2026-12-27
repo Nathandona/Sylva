@@ -51,6 +51,8 @@ struct Land {
     then: Look,
     // How far from the first heart-tree everything belongs to its region.
     inside: vec4<f32>,
+    // A ball around everything the gourds light.
+    lit: vec4<f32>,
     looks: array<Look, 12>,
     regions: array<vec4<f32>, 8>,
     // Position and reach of the gourd lights.
@@ -70,6 +72,10 @@ fn ink_at(day: vec4<f32>, dusk: vec4<f32>, night: vec4<f32>, dark: f32) -> vec4<
 
 // The same for what lies far away and above, which rain also washes out.
 fn far_at(day: vec4<f32>, dusk: vec4<f32>, night: vec4<f32>, rain: vec4<f32>, sky: vec2<f32>) -> vec3<f32> {
+    // A dry day.
+    if (sky.x + sky.y == 0.0) {
+        return day.rgb;
+    }
     let low = mix(day.rgb, dusk.rgb, dusk.w);
     let late = mix(day.rgb, night.rgb, night.w);
     let c = mix(mix(day.rgb, low, min(sky.x, 1.0)), late, max(sky.x - 1.0, 0.0));

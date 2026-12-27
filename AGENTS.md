@@ -6,7 +6,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 
 ## Commands
 - Play: `cargo run`
-- Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
+- Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, ms per frame, calm and in the elder's quake, and what each pass costs the graphics card)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
 - Try a planted region: `cargo run -- --try frost` (or `thorn`, `bloom`, `ember`, `gale`, `new` to start from nothing, `wild` to start with a heart-seed to plant, `armor` to have one of every piece of clothing and some weapons, different each time, `dusk`, `night` or `rain`). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named, and `night`, `rain` or `dusk` in place of `frost` changes the sky
 - Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game at another hour, odd ones in the rain, and from 100 on in the sea of clouds)
@@ -27,6 +27,9 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Everything visible is voxels, leaning freely off the grid. No textures, no smooth meshes.
 - Target machine: Intel Iris Xe at 1080p. Measure with `cargo run -- --capture captures` before adding anything heavy.
 - Detailed trees never cast shadows themselves (it cost 34 ms a frame). Rough stand-ins on the `SUN_ONLY` layer do.
+- Shapes of the land go through `standing(...).packed()` (`meshing.rs`): no faces inside other parts, half the memory, nothing kept by the processor. `mesh_of` is for what moves or is changed later. What stands on its own needs a rougher shape for each distance (`grow` and `sharp` in `stream.rs`).
+- Everything else that has a mesh is hidden beyond 120 to 240 m (`hide_far` in `stream.rs`), unless it carries `Landmark`.
+- The fragment shader runs four times for each pixel of the screen, because the forest hides itself: test distances before doing anything dear there. Asking every lamp at every pixel cost 5.6 ms a frame.
 - Never change the shared `InkMaterial` every frame: it is sent again for every object (7 ms a frame). Lights that move, the hour and the rain go through `flashes` in `look.rs`.
 - Never swap an entity from one type of material to another: spawn a new one instead. It crashed the renderer when the hero died.
 - Bevy is pinned. Upgrade only between milestones.

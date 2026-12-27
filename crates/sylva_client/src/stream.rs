@@ -5,11 +5,10 @@
 use crate::{
     grown::Gourds,
     look::{Glows, Ink, MAX_GLOWS, SUN_ONLY},
-    meshing::{MeshBuilder, mesh_of, placed},
+    meshing::{MeshBuilder, Strokes, mesh_of, placed, standing},
 };
 use bevy::{
-    asset::RenderAssetUsages,
-    camera::visibility::RenderLayers,
+    camera::{primitives::Aabb, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
     light::NotShadowCaster,
     platform::collections::{HashMap, HashSet},
     prelude::*,
@@ -26,7 +25,7 @@ pub struct StreamPlugin;
 
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (follow, glow));
+        app.add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (follow, sharpen, glow, hide_far));
     }
 }
 
@@ -34,6 +33,9 @@ impl Plugin for StreamPlugin {
 enum Layer {
     /// Ground, water and clouds.
     Ground,
+    /// The same further away, in squares sixteen times as large: a thousand small ones cost more to
+    /// go through than to draw.
+    Vast,
     /// Trees and rocks.
     Woods,
     /// Grass and ferns.
@@ -43,13 +45,14 @@ enum Layer {
     Heart,
 }
 
-const LAYERS: [Layer; 5] = [Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart];
+const LAYERS: [Layer; 6] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart];
 
 impl Layer {
     /// Side of one square, in metres.
     fn side(self) -> f32 {
         match self {
             Layer::Ground | Layer::Woods => TILE,
+            Layer::Vast => TILE * VAST as f32,
             Layer::Grass => PATCH,
             Layer::Peak => RANGE,
             Layer::Heart => 1.0,
@@ -59,15 +62,20 @@ impl Layer {
     /// How far each level of detail goes, the finest first.
     fn reaches(self) -> &'static [f32] {
         match self {
-            Layer::Ground => &[36.0, 72.0, 130.0, 230.0, 400.0, 680.0],
-            Layer::Woods => &[30.0, 60.0, 92.0, 290.0],
-            Layer::Grass => &[46.0],
+            Layer::Ground => &[36.0, 72.0, 130.0, 230.0, 420.0],
+            Layer::Vast => &[420.0, 760.0],
+            // Trees of the first square choose their own detail (see `sharpen`).
+            Layer::Woods => &[92.0, 160.0, 290.0],
+            Layer::Grass => &[24.0, 46.0],
             Layer::Peak => &[130.0, 760.0],
-            Layer::Heart => &[130.0, 700.0],
+            Layer::Heart => &[45.0, 130.0, 700.0],
         }
     }
 }
 
+/// Small squares along the side of a large one, and how far the middle of a large one has to be.
+const VAST: i32 = 4;
+const VAST_FROM: f32 = 270.0;
 /// Metres one has to go further before something is replaced by a rougher version, or a walk along
 /// the limit would build the same thing over and over.
 const GRIP: f32 = 7.0;
@@ -84,28 +92,57 @@ struct Square {
     level: Option<usize>,
     shown: Vec<Entity>,
     coming: Option<(usize, Task<Vec<Thing>>)>,
+    /// Nothing asks for it any more.
+    leaves: bool,
 }
 
 /// What a task hands over.
 enum Thing {
     Mesh(Mesh),
-    /// One of the shapes that many share. The last one says if only the sun sees it.
-    Shared(Kind, u32, usize, Transform, bool),
-    Heart { wood: Mesh, gourds: Assembly, lights: Vec<Vec3>, at: Vec3, region: RegionId },
+    /// One of the shapes that many share.
+    Shared(Kind, u32, Transform),
+    Heart { wood: Mesh, shade: Option<Mesh>, gourds: Assembly, lights: Vec<Vec3>, at: Vec3, region: RegionId },
 }
 
 /// Shapes grown once and used everywhere.
 #[derive(Resource)]
 pub struct Shapes {
-    shared: HashMap<(Kind, u32, usize), Handle<Mesh>>,
+    shared: HashMap<(Kind, u32, usize), (Handle<Mesh>, Triangles)>,
     /// Those that are merged into the mesh of their square.
-    merged: Arc<HashMap<(Kind, u32), Assembly>>,
+    merged: Arc<HashMap<(Kind, u32, usize), MeshBuilder>>,
 }
 
-/// Levels of `Shapes::shared`.
+/// Levels of `Shapes`.
 const FINE: usize = 0;
-const ROUGH: usize = 1;
-const SHADOW: usize = 2;
+const MIDDLE: usize = 1;
+const FAR: usize = 2;
+const DISTANT: usize = 3;
+const HAZY: usize = 4;
+/// Trees that only the sun sees.
+const SHADOW: usize = 5;
+/// How far the first of them go, one tree at a time.
+const SHARP: [f32; 3] = [20.0, 42.0, 72.0];
+
+fn is_tree(kind: Kind) -> bool {
+    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine)
+}
+
+/// What stands on its own, each at the detail its distance asks for.
+#[derive(Component)]
+struct Grown {
+    kind: Kind,
+    variant: u32,
+    level: usize,
+}
+
+/// The detail of something this far away.
+fn sharp(kind: Kind, away: f32) -> usize {
+    match kind {
+        _ if is_tree(kind) => SHARP.iter().position(|reach| away < *reach).unwrap_or(DISTANT),
+        Kind::Bamboo if away > SHARP[0] => MIDDLE,
+        _ => FINE,
+    }
+}
 
 #[derive(Resource)]
 pub struct Stream {
@@ -129,57 +166,69 @@ impl Stream {
 #[derive(Component, Clone, Copy)]
 pub struct Triangles(pub usize);
 
+/// Counted before it goes: from then on only the graphics card knows it.
+fn sent(meshes: &mut Assets<Mesh>, mesh: Mesh) -> (Handle<Mesh>, Triangles) {
+    let count = Triangles(mesh.indices().map_or(0, |indices| indices.len() / 3));
+    (meshes.add(mesh), count)
+}
+
 /// The lights of each heart-tree that is shown.
 #[derive(Component)]
 struct Lights(Vec<Vec3>);
 
 fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
     let seed = variant * 13 + 3;
-    let detail = [flora::NEAR, flora::FAR, flora::SHADOW][level];
+    let detail = [flora::NEAR, flora::MIDDLE, flora::FAR, flora::DISTANT, flora::HAZY, flora::SHADOW][level];
+    let small = [flora::NEAR, flora::MIDDLE, flora::FAR, flora::DISTANT_SMALL, flora::HAZY_SMALL, flora::SHADOW][level];
+    let afar = level > FINE;
     match kind {
-        Kind::Giant => flora::giant(seed, detail),
+        Kind::Giant => flora::giant(seed, if level == FINE { flora::NEAR_GIANT } else { detail }),
         Kind::Crooked => flora::crooked(seed, detail),
-        Kind::Pine => flora::pine(seed, detail),
-        Kind::Bamboo => flora::bamboo(seed),
-        Kind::Fern => flora::fern(seed),
-        Kind::Tuft => flora::tuft(variant),
+        Kind::Pine => flora::pine(seed, small),
+        Kind::Bamboo => flora::bamboo(seed, afar),
+        Kind::Fern => flora::fern(seed, afar),
+        Kind::Tuft => flora::tuft(variant, afar),
         Kind::Boulder => props::boulder(seed),
         Kind::ScholarRock => props::scholar_rock(seed),
         Kind::Peak => props::peak(seed, 1),
         Kind::Isle => props::isle(variant),
         Kind::Stump => props::stump(variant),
-        Kind::Flowers => props::flowers(variant),
-        Kind::Mushrooms => props::mushrooms(variant),
+        Kind::Flowers => props::flowers(variant, afar),
+        Kind::Mushrooms => props::mushrooms(variant, afar),
         Kind::Wayside => props::wayside(),
     }
 }
 
-/// How a tree looks from more than a hundred metres. Smaller things are not seen at all.
-fn distant(kind: Kind, variant: u32) -> Option<Assembly> {
-    let seed = variant * 13 + 3;
-    match kind {
-        Kind::Giant => Some(flora::giant(seed, flora::DISTANT)),
-        Kind::Crooked => Some(flora::crooked(seed, flora::DISTANT)),
-        Kind::Pine => Some(flora::pine(seed, flora::DISTANT_SMALL)),
-        _ => None,
-    }
+fn faces(kind: Kind, variant: u32, level: usize) -> MeshBuilder {
+    let strokes = match level {
+        FINE => Strokes::Short,
+        SHADOW => Strokes::None,
+        _ => Strokes::Long,
+    };
+    standing(&grow(kind, variant, level), strokes)
 }
 
 fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Assets<Mesh>>) {
-    let mut wanted = Vec::new();
-    for kind in [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Bamboo, Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle] {
-        let levels: &[usize] = if matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine) { &[FINE, ROUGH, SHADOW] } else { &[FINE] };
-        wanted.extend((0..kind.variants()).flat_map(|variant| levels.iter().map(move |level| (kind, variant, *level))));
-    }
+    let all = |kinds: &[Kind], levels: &[usize]| -> Vec<(Kind, u32, usize)> {
+        kinds.iter().flat_map(|kind| (0..kind.variants()).flat_map(move |variant| levels.iter().map(move |level| (*kind, variant, *level)))).collect()
+    };
+    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine];
+    let mut wanted = all(&trees, &[FINE, MIDDLE, FAR, DISTANT, SHADOW]);
+    wanted.extend(all(&[Kind::Bamboo], &[FINE, MIDDLE]));
+    wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle], &[FINE]));
+    let mut joined = all(&trees, &[DISTANT, HAZY]);
+    joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms], &[FINE, MIDDLE]));
     // On every core.
-    let built = ComputeTaskPool::get().scope(|scope| {
-        for (kind, variant, level) in &wanted {
-            scope.spawn(async move { mesh_of(&grow(*kind, *variant, *level)) });
-        }
-    });
-    let shared = wanted.into_iter().zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
-    let all = [Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Giant, Kind::Crooked, Kind::Pine].into_iter().flat_map(|kind| (0..kind.variants()).map(move |variant| (kind, variant)));
-    let merged = all.map(|(kind, variant)| ((kind, variant), distant(kind, variant).unwrap_or_else(|| grow(kind, variant, FINE)))).collect();
+    let build = |wanted: Vec<(Kind, u32, usize)>| {
+        let built = ComputeTaskPool::get().scope(|scope| {
+            for (kind, variant, level) in &wanted {
+                scope.spawn(async move { faces(*kind, *variant, *level) });
+            }
+        });
+        wanted.into_iter().zip(built)
+    };
+    let shared = build(wanted).map(|(shape, faces)| (shape, sent(&mut meshes, faces.packed()))).collect();
+    let merged = build(joined).collect();
     commands.insert_resource(Shapes { shared, merged: Arc::new(merged) });
     commands.insert_resource(Stream {
         squares: HashMap::default(),
@@ -194,7 +243,7 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
 struct Job {
     terrain: Terrain,
     by_hand: Arc<Vec<Placement>>,
-    merged: Arc<HashMap<(Kind, u32), Assembly>>,
+    merged: Arc<HashMap<(Kind, u32, usize), MeshBuilder>>,
 }
 
 impl Job {
@@ -205,14 +254,12 @@ impl Job {
         })
     }
 
-    fn merge(&self, plants: impl Iterator<Item = Placement>) -> Vec<Thing> {
+    fn merge(&self, plants: impl Iterator<Item = Placement>, level: usize) -> Vec<Thing> {
         let mut builder = MeshBuilder::default();
         for plant in plants {
-            for part in self.merged[&(plant.kind, plant.variant)].transformed(placed(plant.at, plant.yaw, plant.scale)) {
-                builder.part(&part);
-            }
+            builder.stamp(&self.merged[&(plant.kind, plant.variant, level)], placed(plant.at, plant.yaw, plant.scale));
         }
-        if builder.is_empty() { Vec::new() } else { vec![Thing::Mesh(builder.build())] }
+        if builder.is_empty() { Vec::new() } else { vec![Thing::Mesh(builder.packed())] }
     }
 
     fn build(&self, (layer, at): Key, level: usize) -> Vec<Thing> {
@@ -220,52 +267,50 @@ impl Job {
         let stands = |plant: &Placement| Transform::from_translation(plant.at).with_rotation(Quat::from_rotation_y(plant.yaw)).with_scale(Vec3::splat(plant.scale));
         match layer {
             Layer::Ground => {
-                let step = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0][level];
+                let step = [0.25, 0.5, 1.0, 2.0, 4.0][level];
                 let mut builder = MeshBuilder::default();
                 builder.ground(&self.terrain, corner, (TILE / step) as i32, step);
-                builder.clouds(&self.terrain, corner, TILE, [2.0, 2.0, 4.0, 4.0, 8.0, 8.0][level]);
-                vec![Thing::Mesh(builder.build())]
+                builder.clouds(&self.terrain, corner, TILE, [2.0, 2.0, 4.0, 4.0, 8.0][level]);
+                vec![Thing::Mesh(builder.packed())]
+            }
+            Layer::Vast => {
+                let step = [4.0, 8.0][level];
+                let mut builder = MeshBuilder::default();
+                builder.ground(&self.terrain, corner, (layer.side() / step) as i32, step);
+                builder.clouds(&self.terrain, corner, layer.side(), 8.0);
+                vec![Thing::Mesh(builder.packed())]
             }
             Layer::Woods => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Peak);
                 let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind)));
-                if level == 3 {
-                    return self.merge(plants.filter(|plant| matches!(plant.kind, Kind::Giant | Kind::Crooked | Kind::Pine)));
+                if level > 0 {
+                    return self.merge(plants.filter(|plant| is_tree(plant.kind)), [DISTANT, HAZY][level - 1]);
                 }
-                let mut things = Vec::new();
-                for plant in plants {
-                    let is_tree = matches!(plant.kind, Kind::Giant | Kind::Crooked | Kind::Pine);
-                    things.push(Thing::Shared(plant.kind, plant.variant, if is_tree { level.min(ROUGH) } else { FINE }, stands(&plant), false));
-                    // Detailed trees are far too heavy to draw again for shadows, so rough copies
-                    // that only the sun can see cast them.
-                    if is_tree && level < 2 {
-                        things.push(Thing::Shared(plant.kind, plant.variant, SHADOW, stands(&plant), true));
-                    }
-                }
-                things
+                plants.map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).collect()
             }
             Layer::Grass => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern);
-                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))))
+                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))), [FINE, MIDDLE][level])
             }
             Layer::Peak => {
                 let peaks = self.terrain.peak(at).into_iter().chain(self.by_hand(corner, RANGE).filter(|plant| plant.kind == Kind::Peak));
                 let peak = |plant: Placement| {
                     if level > 0 {
-                        return Thing::Shared(plant.kind, plant.variant, FINE, stands(&plant), false);
+                        return Thing::Shared(plant.kind, plant.variant, stands(&plant));
                     }
                     let mut builder = MeshBuilder::default();
                     props::peak(plant.seed(), 4).transformed(placed(plant.at, plant.yaw, plant.scale)).for_each(|part| builder.part(&part));
-                    Thing::Mesh(builder.build())
+                    Thing::Mesh(builder.packed())
                 };
-                let isles = self.terrain.isle(at).map(|isle| Thing::Shared(isle.kind, isle.variant, FINE, stands(&isle), false));
+                let isles = self.terrain.isle(at).map(|isle| Thing::Shared(isle.kind, isle.variant, stands(&isle)));
                 peaks.map(peak).chain(isles).collect()
             }
             Layer::Heart => {
                 let heart = self.terrain.heart(at);
                 let foot = Vec3::new(heart.x, self.terrain.surface(heart.x, heart.y), heart.y);
-                let tree = flora::heart_tree(self.terrain.biome(at), at, if level == 0 { flora::HEART } else { flora::HEART_FAR });
-                vec![Thing::Heart { wood: mesh_of(&tree.wood), gourds: tree.gourds, lights: tree.lights.iter().map(|light| *light + foot).collect(), at: foot, region: at }]
+                let grown = |detail| flora::heart_tree(self.terrain.biome(at), at, detail);
+                let tree = grown([flora::HEART, flora::HEART_MIDDLE, flora::HEART_FAR][level]);
+                vec![Thing::Heart { wood: standing(&tree.wood, if level == 0 { Strokes::Short } else { Strokes::Long }).packed(), shade: (level < 2).then(|| standing(&grown(flora::HEART_SHADOW).wood, Strokes::None).packed()), gourds: tree.gourds, lights: tree.lights.iter().map(|light| *light + foot).collect(), at: foot, region: at }]
             }
         }
     }
@@ -306,18 +351,29 @@ impl Stream {
                 }
                 continue;
             }
+            // Whether the large square around a place is far enough to be drawn as one.
+            let is_vast = |at: IVec2| {
+                let side = Layer::Vast.side();
+                let shown = self.squares.contains_key(&(Layer::Vast, at));
+                ((at.as_vec2() + 0.5) * side).distance(eye) > VAST_FROM + if shown { -GRIP } else { GRIP }
+            };
             let side = layer.side();
             let middle = (eye / side).floor().as_ivec2();
             let count = (most / side).ceil() as i32 + 1;
             for z in -count..=count {
                 for x in -count..=count {
                     let at = middle + IVec2::new(x, z);
+                    if layer == Layer::Vast && !is_vast(at) || layer == Layer::Ground && is_vast(at.div_euclid(IVec2::splat(VAST))) {
+                        continue;
+                    }
                     look((layer, at), ((at.as_vec2() + 0.5) * side).distance(eye));
                 }
             }
         }
         self.squares.retain(|key, square| {
-            let keep = wanted.contains(key);
+            // Large squares and small ones take each other's place, and leave once the others stand.
+            square.leaves = !wanted.contains(key) && matches!(key.0, Layer::Ground | Layer::Vast) && !square.shown.is_empty();
+            let keep = wanted.contains(key) || square.leaves;
             if !keep {
                 square.shown.drain(..).for_each(|entity| commands.entity(entity).despawn());
             }
@@ -330,11 +386,28 @@ impl Stream {
     /// Builds all that is missing before it returns.
     fn finish(&mut self, commands: &mut Commands, shapes: &Shapes, ink: &Ink, meshes: &mut Assets<Mesh>, eye: Vec2) {
         self.plan(commands, eye);
+        // Nobody is there to see the old place go.
+        self.squares.values_mut().filter(|square| square.leaves).for_each(|square| square.shown.drain(..).for_each(|entity| commands.entity(entity).despawn()));
+        self.squares.retain(|_, square| !square.leaves);
         while !self.is_ready() {
             self.start(shapes, 64);
-            self.show(commands, shapes, ink, meshes, usize::MAX);
+            self.show(commands, shapes, ink, meshes, eye, usize::MAX);
             std::thread::sleep(std::time::Duration::from_micros(300));
         }
+        self.clear(commands);
+    }
+
+    /// Takes down the ground that something else has replaced.
+    fn clear(&mut self, commands: &mut Commands) {
+        if !self.squares.values().any(|square| square.leaves) || self.waiting.iter().any(|(key, _)| matches!(key.0, Layer::Ground | Layer::Vast)) || self.squares.values().any(|square| !square.leaves && square.level.is_none()) {
+            return;
+        }
+        self.squares.retain(|_, square| {
+            if square.leaves {
+                square.shown.drain(..).for_each(|entity| commands.entity(entity).despawn());
+            }
+            !square.leaves
+        });
     }
 
     fn start(&mut self, shapes: &Shapes, at_once: usize) {
@@ -347,7 +420,7 @@ impl Stream {
         }
     }
 
-    fn show(&mut self, commands: &mut Commands, shapes: &Shapes, ink: &Ink, meshes: &mut Assets<Mesh>, most: usize) {
+    fn show(&mut self, commands: &mut Commands, shapes: &Shapes, ink: &Ink, meshes: &mut Assets<Mesh>, eye: Vec2, most: usize) {
         let mut shown = 0;
         for square in self.squares.values_mut() {
             if shown == most {
@@ -361,31 +434,35 @@ impl Stream {
             square.level = Some(level);
             square.shown.drain(..).for_each(|entity| commands.entity(entity).despawn());
             let ink = || MeshMaterial3d(ink.0.clone());
-            // Only the graphics card keeps it: there are hundreds of megabytes of ground.
-            let mut sent = |mut mesh: Mesh| {
-                let count = Triangles(mesh.indices().map_or(0, |indices| indices.len() / 3));
-                mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
-                (Mesh3d(meshes.add(mesh)), count)
+            let mut sent = |mesh: Mesh| {
+                let (mesh, count) = sent(meshes, mesh);
+                (Mesh3d(mesh), count)
+            };
+            let shared = |kind, variant, level| {
+                let (mesh, count) = shapes.shared[&(kind, variant, level)].clone();
+                (Mesh3d(mesh), count)
             };
             for thing in things {
                 match thing {
                     Thing::Mesh(mesh) => square.shown.push(commands.spawn((sent(mesh), ink(), NotShadowCaster)).id()),
-                    Thing::Shared(kind, variant, level, at, for_sun) => {
-                        let mut entity = commands.spawn((Mesh3d(shapes.shared[&(kind, variant, level)].clone()), ink(), at));
-                        if for_sun {
-                            entity.insert(RenderLayers::layer(SUN_ONLY));
-                        } else if !matches!(kind, Kind::Boulder | Kind::ScholarRock | Kind::Stump | Kind::Wayside) {
+                    Thing::Shared(kind, variant, at) => {
+                        let level = sharp(kind, at.translation.xz().distance(eye));
+                        let mut entity = commands.spawn((Grown { kind, variant, level }, shared(kind, variant, level), ink(), at));
+                        if !matches!(kind, Kind::Boulder | Kind::ScholarRock | Kind::Stump | Kind::Wayside) {
                             entity.insert(NotShadowCaster);
                         }
                         square.shown.push(entity.id());
-                    }
-                    Thing::Heart { wood, gourds, lights, at, region } => {
-                        let near = level == 0;
-                        let mut wood = commands.spawn((sent(wood), ink(), Transform::from_translation(at)));
-                        if !near {
-                            wood.insert(NotShadowCaster);
+                        // Detailed trees are far too heavy to draw again for shadows, so rough copies
+                        // that only the sun can see cast them.
+                        if is_tree(kind) {
+                            square.shown.push(commands.spawn((shared(kind, variant, SHADOW), ink(), at, RenderLayers::layer(SUN_ONLY))).id());
                         }
-                        square.shown.push(wood.id());
+                    }
+                    Thing::Heart { wood, shade, gourds, lights, at, region } => {
+                        square.shown.push(commands.spawn((sent(wood), ink(), Transform::from_translation(at), NotShadowCaster)).id());
+                        if let Some(shade) = shade {
+                            square.shown.push(commands.spawn((sent(shade), ink(), Transform::from_translation(at), RenderLayers::layer(SUN_ONLY))).id());
+                        }
                         square.shown.push(commands.spawn((sent(mesh_of(&gourds)), Gourds(gourds, region), ink(), Transform::from_translation(at), Lights(lights))).id());
                     }
                 }
@@ -412,8 +489,42 @@ fn follow(mut commands: Commands, mut stream: ResMut<Stream>, shapes: Res<Shapes
     if moved > 5.0 {
         stream.plan(&mut commands, eye);
     }
-    stream.show(&mut commands, &shapes, &ink, &mut meshes, SHOWN);
+    stream.show(&mut commands, &shapes, &ink, &mut meshes, eye, SHOWN);
     stream.start(&shapes, AT_ONCE);
+    stream.clear(&mut commands);
+}
+
+/// Gives each tree the detail its distance asks for.
+fn sharpen(camera: Single<&Transform, With<Camera3d>>, shapes: Res<Shapes>, mut from: Local<Vec2>, mut trees: Query<(&mut Grown, &Transform, &mut Mesh3d, &mut Triangles)>) {
+    let eye = camera.translation.xz();
+    if from.distance(eye) < 1.0 {
+        return;
+    }
+    *from = eye;
+    for (mut grown, at, mut mesh, mut count) in &mut trees {
+        let away = at.translation.xz().distance(eye);
+        let level = sharp(grown.kind, away);
+        // A little further than the limit before it changes back, or it would flicker.
+        if level < grown.level || level > grown.level && sharp(grown.kind, away - 2.0) > grown.level {
+            grown.level = level;
+            (mesh.0, *count) = shapes.shared[&(grown.kind, grown.variant, level)].clone();
+        }
+    }
+}
+
+/// For what must be seen from any distance.
+#[derive(Component)]
+pub struct Landmark;
+
+/// Camps, animals and enemies come with their region, and most of them are hundreds of metres away.
+/// They are not drawn before they are large enough to be noticed.
+#[allow(clippy::type_complexity)]
+fn hide_far(mut commands: Commands, new: Query<(Entity, &Aabb), (Added<Aabb>, Without<Triangles>, Without<Landmark>, Without<NoFrustumCulling>)>) {
+    for (entity, aabb) in &new {
+        // Few different values, because each takes its place on the graphics card.
+        let reach = ((aabb.half_extents.length() * 28.0 / 40.0).ceil() * 40.0).clamp(120.0, 240.0);
+        commands.entity(entity).try_insert(VisibilityRange::abrupt(0.0, reach));
+    }
 }
 
 /// The lamps of the closest heart-tree.

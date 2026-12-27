@@ -7,7 +7,8 @@ use crate::{
     hero::ramp,
     look::Ink,
     magic::Shines,
-    meshing::mesh_of,
+    meshing::{Strokes, mesh_of, standing},
+    stream::Landmark,
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
@@ -340,10 +341,10 @@ fn stand(
             match (find.kind, find.chest) {
                 (FindKind::Camp, Some(which)) => {
                     let camp = Lair { region: site.id, which };
-                    commands.spawn((Stands(site.id), Mesh3d(meshes.add(mesh_of(&self::camp(find)))), ink(), foot));
+                    commands.spawn((Stands(site.id), Mesh3d(meshes.add(standing(&self::camp(find), Strokes::Short).build())), ink(), foot));
                     commands.spawn((Stands(site.id), Fire(camp), Shines(0.0), Mesh3d(shapes.embers.clone()), ink(), foot, NotShadowCaster));
                     for which in 0..PUFFS {
-                        commands.spawn((Stands(site.id), Puff { camp, foot: find.at, which }, Mesh3d(shapes.puff.clone()), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
+                        commands.spawn((Stands(site.id), Puff { camp, foot: find.at, which }, Landmark, Mesh3d(shapes.puff.clone()), ink(), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
                     }
                 }
                 (FindKind::Waystone, _) => {
@@ -385,7 +386,7 @@ fn dress(
     for (entity, spring) in &springs {
         let terrain = place.0.terrain;
         let brim = brim(&terrain, spring.at);
-        commands.entity(entity).insert((Mesh3d(meshes.add(mesh_of(&rim(&terrain, spring.at)))), ink(), Transform::from_translation(spring.at), Visibility::default(), Shines(0.0))).with_children(|on| {
+        commands.entity(entity).insert((Mesh3d(meshes.add(standing(&rim(&terrain, spring.at), Strokes::Short).build())), ink(), Transform::from_translation(spring.at), Visibility::default(), Shines(0.0))).with_children(|on| {
             on.spawn((Pool, Mesh3d(water.clone()), ink(), Transform::from_xyz(0.0, brim, 0.0), NotShadowCaster));
         });
     }

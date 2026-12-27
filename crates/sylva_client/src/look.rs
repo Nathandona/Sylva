@@ -1,5 +1,6 @@
 //! The biome's look: colours read from a file, handed to every shader, reloaded on save.
 
+use crate::meshing::FACE;
 use bevy::{
     light::NotShadowCaster,
     mesh::MeshVertexBufferLayoutRef,
@@ -254,6 +255,8 @@ pub struct LandUniform {
     then: LookUniform,
     /// How far from the first heart-tree everything belongs to its region.
     inside: Vec4,
+    /// A ball around everything the gourds light.
+    lit: Vec4,
     looks: [LookUniform; BIOMES.len()],
     /// Where its heart-tree stands (x, z), its look when wild, and the one of what grows there: -1
     /// for nothing, 100 more while the wave of a planting goes through it. The closest first.
@@ -345,6 +348,25 @@ impl Material for InkMaterial {
     fn enable_prepass() -> bool {
         false
     }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Shadows only need to know where things are.
+        if !layout.0.contains(FACE) || descriptor.vertex.shader_defs.contains(&"PREPASS_PIPELINE".into()) {
+            return Ok(());
+        }
+        descriptor.vertex.buffers = vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0), FACE.at_shader_location(1)])?];
+        let defs = ["PACKED", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_UVS_B"];
+        descriptor.vertex.shader_defs.extend(defs.map(Into::into));
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.extend(defs.map(Into::into));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
@@ -356,6 +378,11 @@ pub struct SkyMaterial {
 impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef {
         "shaders/sky.wesl".into()
+    }
+
+    /// Not see-through at all: this way it is drawn last, and only where nothing hides it.
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
     }
 
     fn enable_prepass() -> bool {
@@ -518,6 +545,8 @@ fn apply(
     for (slot, glow) in land.glows.iter_mut().zip(&glows.0) {
         *slot = *glow;
     }
+    let middle = glows.0.iter().map(|glow| glow.truncate()).sum::<Vec3>() / glows.0.len().max(1) as f32;
+    land.lit = middle.extend(glows.0.iter().map(|glow| glow.truncate().distance(middle) + glow.w).fold(0.0, f32::max));
     sun.look_to(-land.looks[0].sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
         material.land = land.clone();

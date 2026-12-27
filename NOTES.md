@@ -86,6 +86,8 @@ In order. Each step should be playable before the next one starts.
 - [x] Ember: fire pods explode on everyone 0.9 s after they are touched or shot, and set each other off. Enemies explode 0.8 s after they die
 - [x] Gale: a jump in a column of wind carries a hero about 8 m high. Blows of enemies throw much further
 - [ ] Playtest: are the brambles, pods and wind useful in a fight, and are the new prices fair? The Gale one near a cliff above all
+- [x] Twice as fast and a third of the memory: about 12 ms a frame instead of 22 at 1080p on the Iris Xe (13 in the elder's quake instead of 23), under 700 MB instead of 1.7 GB or more after a minute of play
+- [ ] Playtest: do trees or grass visibly change shape as one walks towards them (`SHARP` and `reaches` in `stream.rs`)?
 
 ### 7. Full loop
 - [ ] Sword and shield, then bow, then dual swords

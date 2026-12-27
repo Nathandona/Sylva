@@ -24,6 +24,43 @@ const FLOWER: u32 = 22u;
 const CANOPY: f32 = 4.5;
 
 // uv = (material, occlusion), uv_b = (tone of this voxel, wind)
+@if(PACKED)
+struct Corner {
+    @builtin(instance_index) instance_index: u32,
+    @location(0) position: vec3<f32>,
+    @location(1) face: vec2<u32>,
+}
+
+// The land is packed (see `packed` in `meshing.rs`): reading a corner costs more than moving it.
+@if(PACKED)
+@vertex
+fn vertex(raw: Corner) -> VertexOutput {
+    let face = unpack4x8unorm(raw.face.y);
+    // The last tone means that the ground picks its own.
+    let tone = select(face.z, -1.0, face.z == 1.0);
+    let world_from_local = mesh_functions::get_world_from_local(raw.instance_index);
+    var out: VertexOutput;
+    out.world_position = blown(world_from_local * vec4<f32>(raw.position, 1.0), face.w * 0.25);
+    out.world_normal = (world_from_local * vec4<f32>(unpack4x8snorm(raw.face.x).xyz, 0.0)).xyz;
+    out.position = position_world_to_clip(out.world_position.xyz);
+    out.uv = vec2<f32>(f32(raw.face.y & 255u), face.y);
+    out.uv_b = vec2<f32>(tone, face.w * 0.25);
+    return out;
+}
+
+// Where the wind has moved something.
+fn blown(still: vec4<f32>, sway: f32) -> vec4<f32> {
+    var world = still;
+    if (sway != 0.0) {
+        let gust = 0.6 + 0.4 * sin(globals.time * 0.5 + world.x * 0.06);
+        let phase = globals.time * 1.5 + world.x * 0.35 + world.z * 0.27;
+        world.x += sin(phase) * sway * gust;
+        world.z += cos(phase * 0.8) * sway * gust * 0.6;
+    }
+    return world;
+}
+
+@if(!PACKED)
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     var out: VertexOutput;
@@ -32,13 +69,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     let world_from_local = skinning::skin_model(v.joint_indices, v.joint_weights, raw.instance_index);
     @if(!SKINNED)
     let world_from_local = mesh_functions::get_world_from_local(raw.instance_index);
-    var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
-
-    let gust = 0.6 + 0.4 * sin(globals.time * 0.5 + world.x * 0.06);
-    let phase = globals.time * 1.5 + world.x * 0.35 + world.z * 0.27;
-    world.x += sin(phase) * v.uv_b.y * gust;
-    world.z += cos(phase * 0.8) * v.uv_b.y * gust * 0.6;
-
+    let world = blown(mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0)), v.uv_b.y);
     out.world_position = world;
     @if(SKINNED)
     out.world_normal = skinning::skin_normals(world_from_local, v.normal);
@@ -147,22 +178,42 @@ fn mist_now() -> vec3<f32> {
     return far_at(turned(land.now.mist, land.then.mist), land.hours.dusk.mist, land.hours.night.mist, land.hours.rain, told(fog.bi.z));
 }
 
+// From where valleys fill with mist, in metres.
+const VALLEY: f32 = 45.0;
+
 fn into_distance(color: vec3<f32>, position: vec3<f32>, away: f32) -> vec3<f32> {
     let sky = told(fog.bi.z);
     // Rain brings the mist closer.
     let d = turned(land.now.distances, land.then.distances) * mix(1.0, land.hours.wet.z, sky.y);
-    let far = far_at(turned(land.now.far_ink, land.then.far_ink), land.hours.dusk.far_ink, land.hours.night.far_ink, land.hours.rain, sky);
-    let tint = smoothstep(d.x, d.y, away);
-    let grey = dot(color, vec3<f32>(0.3, 0.55, 0.15));
-    var c = mix(color, far * (0.55 + grey * 1.1), tint * 0.86);
-
+    var c = color;
+    if (away > d.x) {
+        let far = far_at(turned(land.now.far_ink, land.then.far_ink), land.hours.dusk.far_ink, land.hours.night.far_ink, land.hours.rain, sky);
+        let grey = dot(color, vec3<f32>(0.3, 0.55, 0.15));
+        c = mix(color, far * (0.55 + grey * 1.1), smoothstep(d.x, d.y, away) * 0.86);
+    }
+    // Neither has begun yet.
+    if (away < min(d.z, VALLEY)) {
+        return c;
+    }
     let fade = pow(clamp((away - d.z) / (d.w - d.z), 0.0, 1.0), 0.75);
     // Feet of the mountains vanish while their tops stay drawn.
     let wave = noise2(position.xz * 0.012) * 12.0;
     let edges = turned(land.now.mist_height, land.then.mist_height);
     let low = 1.0 - smoothstep(edges.x, edges.y + wave, position.y);
-    let valley = low * smoothstep(45.0, 230.0, away);
+    let valley = low * smoothstep(VALLEY, 230.0, away);
     return mix(c, mist_now(), clamp(1.0 - (1.0 - fade) * (1.0 - valley * 0.96), 0.0, 1.0));
+}
+
+// What one lamp (position, reach) gives here.
+fn lamp(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let to_lamp = at.xyz - position;
+    let apart = dot(to_lamp, to_lamp);
+    if (apart >= at.w * at.w) {
+        return 0.0;
+    }
+    let near = 1.0 - sqrt(apart) / at.w;
+    let side = 0.45 + 0.55 * max(dot(normal, normalize(to_lamp)), 0.0);
+    return steps(near * near, 4.0, 0.35) * side * 0.9;
 }
 
 fn sky_seen_in(dir: vec3<f32>) -> vec3<f32> {
@@ -221,25 +272,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var ink = shade.rgb * shade.a * open * from_sky;
     ink += sun.rgb * sun.a * light * (0.75 + 0.25 * in.uv.y);
 
-    // Lamps of the biome, then the three lights of magic (see `flashes` in `look.rs`).
-    for (var i = 0u; i < 11u; i++) {
-        var lamp = vec4<f32>(fog.be, fog.directional_light_exponent);
-        var shine = land.now.glow.rgb;
-        if (i < 8u) {
-            shine = turned(land.now.glow, land.then.glow).rgb;
-            lamp = land.glows[i];
-        } else if (i == 8u) {
-            lamp = fog.base_color;
-        } else if (i == 9u) {
-            lamp = fog.directional_light_color;
-        }
-        if (lamp.w > 0.0) {
-            let to_lamp = lamp.xyz - position;
-            let near = clamp(1.0 - length(to_lamp) / lamp.w, 0.0, 1.0);
-            let side = 0.45 + 0.55 * max(dot(normal, normalize(to_lamp)), 0.0);
-            ink += shine * steps(near * near, 4.0, 0.35) * side * 0.9;
+    // Lamps of the biome, then the three lights of magic (see `flashes` in `look.rs`). Most pixels
+    // are far from all of them, and asking each lamp at each pixel took a third of the frame.
+    let from_lit = position - land.lit.xyz;
+    if (dot(from_lit, from_lit) < land.lit.w * land.lit.w) {
+        let shine = turned(land.now.glow, land.then.glow).rgb;
+        for (var i = 0u; i < 8u; i++) {
+            ink += shine * lamp(land.glows[i], position, normal);
         }
     }
+    let flash = lamp(fog.base_color, position, normal) + lamp(fog.directional_light_color, position, normal) + lamp(vec4<f32>(fog.be, fog.directional_light_exponent), position, normal);
+    ink += land.now.glow.rgb * flash;
     var color = albedo * ink;
 
     if (material == WATER) {

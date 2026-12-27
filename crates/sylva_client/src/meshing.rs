@@ -3,7 +3,7 @@
 use bevy::{
     asset::RenderAssetUsages,
     math::Affine3A,
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
 };
 use sylva_worldgen::{
@@ -20,7 +20,21 @@ const CLIFF: f32 = 1.1;
 /// Tone value that tells the shader to pick one per ground voxel.
 const TONE_FROM_POSITION: f32 = -1.0;
 
-#[derive(Default)]
+/// All that a corner of the land carries besides its place: normal, material, occlusion, tone, wind.
+pub const FACE: MeshVertexAttribute = MeshVertexAttribute::new("Face", 0x5117a, VertexFormat::Uint32x2);
+
+/// How faces of the same colour are joined.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Strokes {
+    /// Short strips, each of its own tone. For what is seen up close.
+    Short,
+    /// The same, longer: from far away nobody can tell strips apart.
+    Long,
+    /// As few faces as possible, of any colour. For what only casts shadows.
+    None,
+}
+
+#[derive(Clone, Default)]
 pub struct MeshBuilder {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
@@ -58,82 +72,164 @@ impl MeshBuilder {
         }
     }
 
+    /// The same without the faces that lie inside another part, where nobody can see them. Not for
+    /// shapes whose parts move apart later.
+    pub fn standing(&mut self, assembly: &Assembly, strokes: Strokes) {
+        let around: Vec<Around> = assembly.parts.iter().map(Around::of).collect();
+        for (i, part) in assembly.parts.iter().enumerate() {
+            let others: Vec<&Around> = around.iter().enumerate().filter(|(j, other)| *j != i && other.touches(&around[i])).map(|(_, other)| other).collect();
+            self.faces(part, strokes, &others);
+        }
+    }
+
+    /// Adds a copy of something that is already made of faces.
+    pub fn stamp(&mut self, shape: &MeshBuilder, by: Affine3A) {
+        let first = self.positions.len() as u32;
+        self.positions.extend(shape.positions.iter().map(|p| by.transform_point3((*p).into()).to_array()));
+        self.normals.extend(shape.normals.iter().map(|n| by.transform_vector3((*n).into()).normalize().to_array()));
+        self.surface.extend_from_slice(&shape.surface);
+        self.motion.extend_from_slice(&shape.motion);
+        self.indices.extend(shape.indices.iter().map(|i| first + i));
+    }
+
     pub fn part(&mut self, part: &Part) {
+        self.faces(part, Strokes::Short, &[]);
+    }
+
+    fn faces(&mut self, part: &Part, strokes: Strokes, others: &[&Around]) {
+        let model = &part.model;
+        for axis in 0..3 {
+            for side in [1, -1] {
+                // The foot of a blade of grass is in the ground.
+                if part.rooted && axis == 1 && side < 0 {
+                    continue;
+                }
+                let mut n = IVec3::ZERO;
+                n[axis] = side;
+                // Strips run along the longer side of the model: up a trunk, across a leaf cloud.
+                let (one, two) = ((axis + 1) % 3, (axis + 2) % 3);
+                let (along, across) = if model.size[one] > model.size[two] { (one, two) } else { (two, one) };
+                let normal = part.transform.transform_vector3(n.as_vec3()).normalize();
+                let start = (self.positions.len(), self.indices.len());
+                self.side(part, strokes, others, normal, n, along, across);
+                if strokes == Strokes::Long {
+                    // Whichever way takes fewer.
+                    let longways = self.split_off(start);
+                    self.side(part, strokes, others, normal, n, across, along);
+                    if longways.positions.len() < self.positions.len() - start.0 {
+                        self.split_off(start);
+                        self.stamp(&longways, Affine3A::IDENTITY);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes back what was added since there were so many corners and indices.
+    fn split_off(&mut self, (corners, indices): (usize, usize)) -> Self {
+        Self {
+            positions: self.positions.split_off(corners),
+            normals: self.normals.split_off(corners),
+            surface: self.surface.split_off(corners),
+            motion: self.motion.split_off(corners),
+            indices: self.indices.split_off(indices).into_iter().map(|i| i - corners as u32).collect(),
+        }
+    }
+
+    /// All faces of a part that look along `n`.
+    fn side(&mut self, part: &Part, strokes: Strokes, others: &[&Around], normal: Vec3, n: IVec3, along: usize, across: usize) {
         let model = &part.model;
         let height = model.size.y as f32;
         let salt = (part.transform.translation.x * 57.0) as i32;
         let thin = model.size.x == 1 && model.size.z == 1;
-        for axis in 0..3 {
-            // Strips run along the longer side of the model: up a trunk, across a leaf cloud.
-            let (one, two) = ((axis + 1) % 3, (axis + 2) % 3);
-            let (along, across) = if model.size[one] > model.size[two] { (one, two) } else { (two, one) };
-            for side in [1, -1] {
-                let mut n = IVec3::ZERO;
-                n[axis] = side;
-                let (mut u, mut v) = (IVec3::ZERO, IVec3::ZERO);
-                u[one] = 1;
-                v[two] = 1;
-                if side < 0 {
-                    std::mem::swap(&mut u, &mut v);
+        let axis = 3 - along - across;
+        let (mut u, mut v) = (IVec3::ZERO, IVec3::ZERO);
+        u[(axis + 1) % 3] = 1;
+        v[(axis + 2) % 3] = 1;
+        if n[axis] < 0 {
+            std::mem::swap(&mut u, &mut v);
+        }
+        let covered = |p: IVec3| {
+            let middle = p.as_vec3() + 0.5 + n.as_vec3() * 0.5;
+            others.iter().any(|other| {
+                // What the wind moves on its own must cover it all the time.
+                let loose = if other.part.sway == part.sway { 0.0 } else { other.part.sway + part.sway };
+                [(-1, -1), (1, -1), (1, 1), (-1, 1)].iter().all(|(a, b)| {
+                    let corner = part.transform.transform_point3(middle + (u * *a + v * *b).as_vec3() * 0.49);
+                    other.holds(corner + normal * 0.004) && (loose == 0.0 || other.holds(corner + normal * loose))
+                })
+            })
+        };
+        let face = |p: IVec3| {
+            let mat = model.get(p);
+            let seen = mat != 0 && model.get(p + n) == 0 && (others.is_empty() || !covered(p));
+            seen.then_some(if strokes == Strokes::None { Mat::Moss as u8 } else { mat })
+        };
+        let open = |p: IVec3| {
+            if strokes == Strokes::None {
+                return [1.0; 4];
+            }
+            [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| {
+                let (du, dv) = (u * (a * 2 - 1), v * (b * 2 - 1));
+                let full = |q: IVec3| (model.get(p + n + q) != 0) as i32;
+                let (s, t) = (full(du), full(dv));
+                let hidden = if s + t == 2 { 3 } else { s + t + full(du + dv) };
+                1.0 - hidden as f32 / 3.0
+            })
+        };
+        let (rows, cells) = (model.size[across], model.size[along]);
+        let mut found = vec![None; (rows * cells) as usize];
+        for layer in 0..model.size[axis] {
+            let at = |row: i32, i: i32| {
+                let mut p = IVec3::ZERO;
+                p[axis] = layer;
+                p[across] = row;
+                p[along] = i;
+                p
+            };
+            for row in 0..rows {
+                for i in 0..cells {
+                    found[(row * cells + i) as usize] = face(at(row, i)).map(|mat| (mat, open(at(row, i))));
                 }
-                let normal = part.transform.transform_vector3(n.as_vec3()).normalize();
-                let face = |p: IVec3| {
-                    let mat = model.get(p);
-                    (mat != 0 && model.get(p + n) == 0).then_some(mat)
-                };
-                let open = |p: IVec3| {
-                    [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| {
-                        let (du, dv) = (u * (a * 2 - 1), v * (b * 2 - 1));
-                        let full = |q: IVec3| (model.get(p + n + q) != 0) as i32;
-                        let (s, t) = (full(du), full(dv));
-                        let hidden = if s + t == 2 { 3 } else { s + t + full(du + dv) };
-                        1.0 - hidden as f32 / 3.0
-                    })
-                };
-                for layer in 0..model.size[axis] {
-                    for row in 0..model.size[across] {
-                        let at = |i: i32| {
-                            let mut p = IVec3::ZERO;
-                            p[axis] = layer;
-                            p[across] = row;
-                            p[along] = i;
-                            p
-                        };
-                        let mut i = 0;
-                        while i < model.size[along] {
-                            let p = at(i);
-                            let Some(mat) = face(p) else {
-                                i += 1;
-                                continue;
-                            };
-                            let light = open(p);
-                            let tone = hash(p.x + salt, p.y, p.z);
-                            let longest = if thin { 9 } else { 1 + (tone * STRIP as f32) as i32 };
-                            let mut end = i + 1;
-                            while light == [1.0; 4]
-                                && end < (i + longest).min(model.size[along])
-                                && face(at(end)) == Some(mat)
-                                && open(at(end)) == light
-                            {
-                                end += 1;
-                            }
-                            let mut size = IVec3::ONE;
-                            size[along] = end - i;
-                            let mut k = 0;
-                            let corners = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| {
-                                let local = (p + n.max(IVec3::ZERO) + (u * a + v * b) * size).as_vec3();
-                                let bend = if part.rooted { (local.y / height).powi(2) } else { 1.0 };
-                                k += 1;
-                                Corner {
-                                    at: part.transform.transform_point3(local),
-                                    open: light[k - 1],
-                                    sway: part.sway * bend,
-                                }
-                            });
-                            self.quad(corners, normal, mat, hash(p.z, p.x + salt, p.y));
-                            i = end;
-                        }
+            }
+            for row in 0..rows {
+                let mut i = 0;
+                while i < cells {
+                    let Some((mat, light)) = found[(row * cells + i) as usize] else {
+                        i += 1;
+                        continue;
+                    };
+                    let p = at(row, i);
+                    let tone = hash(p.x + salt, p.y, p.z);
+                    let longest = match strokes {
+                        _ if thin => 16,
+                        Strokes::Short => 1 + (tone * STRIP as f32) as i32,
+                        Strokes::Long => 2 + (tone * STRIP as f32 * 3.0) as i32,
+                        Strokes::None => cells,
+                    };
+                    let flat = light == [1.0; 4];
+                    let mut end = i + 1;
+                    while flat && end < (i + longest).min(cells) && found[(row * cells + end) as usize] == Some((mat, light)) {
+                        end += 1;
                     }
+                    // Shadows have no strokes, so whole rows join as well.
+                    let mut deep = 1;
+                    while strokes == Strokes::None && row + deep < rows && (i..end).all(|i| found[((row + deep) * cells + i) as usize].is_some()) {
+                        (i..end).for_each(|i| found[((row + deep) * cells + i) as usize] = None);
+                        deep += 1;
+                    }
+                    let mut size = IVec3::ONE;
+                    size[along] = end - i;
+                    size[across] = deep;
+                    let mut k = 0;
+                    let corners = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| {
+                        let local = (p + n.max(IVec3::ZERO) + (u * a + v * b) * size).as_vec3();
+                        let bend = if part.rooted { (local.y / height).powi(2) } else { 1.0 };
+                        k += 1;
+                        Corner { at: part.transform.transform_point3(local), open: light[k - 1], sway: part.sway * bend }
+                    });
+                    self.quad(corners, normal, mat, hash(p.z, p.x + salt, p.y));
+                    i = end;
                 }
             }
         }
@@ -308,6 +404,26 @@ impl MeshBuilder {
         self.quad(corners, Vec3::Y, mat as u8, 0.5);
     }
 
+    /// Half the size, and only the graphics card keeps it. For the land, of which there is a lot.
+    pub fn packed(self) -> Mesh {
+        let byte = |value: f32, most: f32| (value * most).round() as i32 as u32 & 255;
+        let faces: Vec<[u32; 2]> = (0..self.positions.len())
+            .map(|i| {
+                let [x, y, z] = self.normals[i].map(|n| byte(n, 127.0));
+                let ([mat, open], [tone, sway]) = (self.surface[i], self.motion[i]);
+                // The last tone tells the shader to pick one per ground voxel.
+                let tone = if tone < 0.0 { 255 } else { byte(tone, 254.0) };
+                [x | y << 8 | z << 16, mat as u32 | byte(open, 255.0) << 8 | tone << 16 | byte(sway * 4.0, 255.0) << 24]
+            })
+            .collect();
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(FACE, VertexAttributeValues::Uint32x2(faces))
+            .with_inserted_indices(Indices::U32(self.indices));
+        mesh.compress_indices();
+        mesh
+    }
+
     pub fn build(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
@@ -316,6 +432,38 @@ impl MeshBuilder {
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.motion)
             .with_inserted_indices(Indices::U32(self.indices))
     }
+}
+
+/// A part, ready to be asked what is inside it.
+struct Around<'a> {
+    part: &'a Part,
+    into: Affine3A,
+    min: Vec3,
+    max: Vec3,
+}
+
+impl<'a> Around<'a> {
+    fn of(part: &'a Part) -> Self {
+        let size = part.model.size.as_vec3();
+        let corners = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| part.transform.transform_point3(size * Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32)));
+        let (min, max) = corners.iter().fold((Vec3::MAX, Vec3::MIN), |(min, max), corner| (min.min(*corner), max.max(*corner)));
+        Self { part, into: part.transform.inverse(), min, max }
+    }
+
+    fn touches(&self, other: &Around) -> bool {
+        self.min.cmple(other.max).all() && other.min.cmple(self.max).all()
+    }
+
+    fn holds(&self, at: Vec3) -> bool {
+        at.cmpge(self.min).all() && at.cmple(self.max).all() && self.part.model.get(self.into.transform_point3(at).floor().as_ivec3()) != 0
+    }
+}
+
+/// A shape that stands still, with nothing drawn that nobody can see.
+pub fn standing(assembly: &Assembly, strokes: Strokes) -> MeshBuilder {
+    let mut builder = MeshBuilder::default();
+    builder.standing(assembly, strokes);
+    builder
 }
 
 pub fn mesh_of(assembly: &Assembly) -> Mesh {
@@ -349,6 +497,31 @@ mod tests {
         builder.part(&Part::new(model, Vec3::ZERO, Vec3::ZERO, Quat::IDENTITY, 1.0));
         assert_eq!(builder.indices.len(), 36);
         faces_match_normals(&builder);
+    }
+
+    #[test]
+    fn nothing_that_can_be_seen_is_left_out() {
+        let block = |size: i32, at: Vec3| {
+            let model = VoxelModel::from_fn(IVec3::splat(size), |_| Some(Mat::Rock));
+            Part::new(model, Vec3::ZERO, at, Quat::IDENTITY, 0.5)
+        };
+        // Alone, both ways of joining faces give the same area.
+        let one = Assembly { parts: vec![block(4, Vec3::ZERO)] };
+        let area = |builder: &MeshBuilder| -> f32 {
+            let at = |i: u32| Vec3::from(builder.positions[i as usize]);
+            builder.indices.chunks(3).map(|t| (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0])).length() / 2.0).sum()
+        };
+        for strokes in [Strokes::Short, Strokes::Long, Strokes::None] {
+            let builder = standing(&one, strokes);
+            faces_match_normals(&builder);
+            assert!((area(&builder) - 24.0).abs() < 1e-3);
+        }
+        assert_eq!(standing(&one, Strokes::None).indices.len(), 36);
+        // A small block inside of it is not drawn, one that comes out is, and what it covers is not.
+        let inside = Assembly { parts: vec![block(4, Vec3::ZERO), block(1, Vec3::splat(0.75))] };
+        assert!((area(&standing(&inside, Strokes::Short)) - 24.0).abs() < 1e-3);
+        let out = Assembly { parts: vec![block(4, Vec3::ZERO), block(2, Vec3::new(1.5, 0.75, 0.75))] };
+        assert!((area(&standing(&out, Strokes::Short)) - 26.75).abs() < 1e-3);
     }
 
     #[test]

@@ -396,8 +396,8 @@ pub fn stump(variant: u32) -> Assembly {
     out
 }
 
-/// A handful of flowers of one colour on thin stems.
-pub fn flowers(variant: u32) -> Assembly {
+/// A handful of flowers of one colour on thin stems. From `afar` each is one voxel of colour.
+pub fn flowers(variant: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(variant * 71 + 9);
     let (petal, heart) = [(Mat::Flower, Mat::Ochre), (Mat::ClothLight, Mat::Flower), (Mat::Ochre, Mat::Earth), (Mat::Flower, Mat::Ochre), (Mat::Cloth, Mat::ClothLight), (Mat::Petal, Mat::Flower)][variant as usize % 6];
     let mut out = Assembly::default();
@@ -405,6 +405,13 @@ pub fn flowers(variant: u32) -> Assembly {
         let at = Quat::from_rotation_y(rng.angle()) * Vec3::Z * rng.range(0.05, 0.5);
         let tall = rng.range(4.0, 8.0) as i32;
         let lean = Quat::from_euler(glam::EulerRot::XYZ, rng.range(-0.3, 0.3), rng.angle(), rng.range(-0.3, 0.3));
+        if afar {
+            let bloom = VoxelModel::from_fn(ivec3(1, 1, 1), |_| Some(petal));
+            let stem = VoxelModel::from_fn(ivec3(1, tall - 1, 1), |_| Some(Mat::LeafMid));
+            out.push(Part::new(stem, vec3(0.5, 0.0, 0.5), at, lean, 0.055));
+            out.push(Part::new(bloom, vec3(0.5, 0.0, 0.5), at + lean * Vec3::Y * (tall - 1) as f32 * 0.055, lean, 0.13));
+            continue;
+        }
         out.push(Part::new(VoxelModel::from_fn(ivec3(3, tall + 1, 3), |p| match p {
             _ if p.y < tall - 1 => (p.x == 1 && p.z == 1).then_some(Mat::LeafMid),
             // Four petals around a heart that stands out.
@@ -416,13 +423,25 @@ pub fn flowers(variant: u32) -> Assembly {
 }
 
 /// A ring of mushrooms. Those of the last kind shine a little where the forest is darkest.
-pub fn mushrooms(variant: u32) -> Assembly {
+/// From `afar` a cap is a single block.
+pub fn mushrooms(variant: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(variant * 53 + 4);
     let cap = [Mat::Ochre, Mat::Path, Mat::Sprout][variant as usize % 3];
     let mut out = Assembly::default();
     for i in 0..5 {
         let at = Quat::from_rotation_y(i as f32 * 1.26 + rng.range(-0.4, 0.4)) * Vec3::Z * rng.range(0.12, 0.42);
         let (tall, wide) = (rng.range(2.0, 5.0) as i32, rng.range(1.6, 3.1));
+        if afar {
+            let foot = VoxelModel::from_fn(ivec3(1, 1, 1), |_| Some(Mat::Flower));
+            let top = VoxelModel::from_fn(ivec3(1, 1, 1), |_| Some(cap));
+            let wide = Affine3A::from_scale(vec3(wide * 0.1, 0.09, wide * 0.1));
+            out.push(Part::new(foot, vec3(0.5, 0.0, 0.5), at, Quat::IDENTITY, tall as f32 * 0.06));
+            let mut top = Part::new(top, vec3(0.5, 0.0, 0.5), Vec3::ZERO, Quat::IDENTITY, 1.0);
+            top.transform = Affine3A::from_translation(at + Vec3::Y * tall as f32 * 0.06) * wide * top.transform;
+            out.push(top);
+            rng.range(0.0, 1.0);
+            continue;
+        }
         out.push(Part::new(VoxelModel::from_fn(ivec3(7, tall + 3, 7), |p| {
             let r = (p.x as f32 - 3.0).hypot(p.z as f32 - 3.0);
             let up = p.y - tall;
