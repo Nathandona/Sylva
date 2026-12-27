@@ -226,6 +226,7 @@ pub fn charm(charm: Charm) -> String {
         Charm::Wind => format!("You walk and run {} faster.", percent(wear::WIND)),
         Charm::Warmth => "Cold lets go of you twice as fast.".into(),
         Charm::Shell => format!("In full health, the first blow hurts {} less.", percent(wear::SHELL)),
+        Charm::Moon => format!("Fighting well draws {} more sap.", percent(wear::MOON)),
     }
 }
 
@@ -237,6 +238,7 @@ pub fn charm_name(charm: Charm) -> &'static str {
         Charm::Wind => "faster steps",
         Charm::Warmth => "less cold",
         Charm::Shell => "softer first blow",
+        Charm::Moon => "more sap",
     }
 }
 

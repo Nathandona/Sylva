@@ -34,6 +34,7 @@ impl Plugin for SavePlugin {
         app.add_systems(PostStartup, load.run_if(resource_exists::<Slot>));
         if self.keeps {
             app.add_systems(Update, keep.after(SimSystems).run_if(resource_exists::<Slot>.and_then(not(resource_exists::<journey::AtTitle>))));
+            keep_on_closing(app);
         }
     }
 }
@@ -163,6 +164,9 @@ fn is_zero(value: &u8) -> bool {
 #[serde(default)]
 struct Save {
     health_most: f32,
+    /// Health left, so that quitting heals nothing. None is full.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<f32>,
     found: Vec<Name>,
     /// The oldest first.
     planted: Vec<Name>,
@@ -213,7 +217,7 @@ struct Save {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None }
     }
 }
 
@@ -221,6 +225,8 @@ impl Save {
     fn of(arms: &Arms, vitals: &Vitals) -> Self {
         Self {
             health_most: vitals.health_most,
+            // At least 1: nobody comes back to a hero already down.
+            health: (vitals.health < vitals.health_most).then(|| vitals.health.max(1.0)),
             found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name_of).collect(),
             planted: arms.planted().filter_map(name_of).collect(),
             hand: Some(Tool::of(&arms.gear)),
@@ -343,8 +349,13 @@ impl Save {
             }
         }
         vitals.health_most = if self.health_most.is_finite() { self.health_most.clamp(100.0, HEALTH_LIMIT) } else { 100.0 };
-        vitals.health = vitals.health_most;
+        vitals.health = self.health.filter(|health| health.is_finite()).map_or(vitals.health_most, |health| health.clamp(1.0, vitals.health_most));
     }
+}
+
+/// Health alone is not worth a write at every blow, so whatever closes the game writes once more.
+fn keep_on_closing(app: &mut App) {
+    app.add_systems(Last, keep_now.run_if(on_message::<AppExit>.and_then(not(resource_exists::<journey::AtTitle>))));
 }
 
 #[derive(Resource)]
@@ -461,11 +472,13 @@ fn keep(mut slot: ResMut<Slot>, (beaten, remnants): (Res<Beaten>, Res<Remnants>)
     let Some((_, arms, vitals, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rests_in = place.0.terrain.region(vitals.returns_to().xz());
     let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants) };
-    // The time alone is written once a minute.
+    // The time alone is written once a minute, and health waits for it or for something gained.
+    let health = now.health;
+    now.health = slot.last.as_ref().map_or(health, |last| last.health);
     if slot.last.as_ref() == Some(&now) && (clock.played - now.played).abs() < 60.0 {
         return;
     }
-    now.played = clock.played;
+    (now.played, now.health) = (clock.played, health);
     if let Err(error) = write(&slot.file, &now) {
         warn!("could not save to {}: {error}", slot.file.display());
     }
@@ -514,7 +527,7 @@ mod tests {
         arms.found.toggle(Seed::Frost);
         arms.found.toggle(Seed::Bloom);
         arms.seeds.toggle(Seed::Bloom);
-        vitals.health_most = 140.0;
+        (vitals.health_most, vitals.health) = (140.0, 140.0);
         // One worn, one that waits, and one place left bare.
         [Wear::SilkHat, Wear::BarkHat, Wear::BarkHat, Wear::SilkBoots].into_iter().for_each(|wear| arms.receive(Piece { charm: Some(Charm::Dew), ..Piece::plain(wear) }));
         arms.put_on(1);
@@ -546,6 +559,7 @@ mod tests {
         let old: Save = read(&file);
         let (mut arms, mut vitals) = hero();
         old.give(&mut arms, &mut vitals);
+        assert_eq!(vitals.health, 120.0, "an older file says nothing of health");
         assert_eq!((vitals.health_most, arms.gear, arms.bag), (120.0, Gear::worn(Weapon::Daggers), vec![Gear::worn(Weapon::Staff)]));
         // Worn daggers only have room for the last one.
         assert!(arms.seeds.has(Seed::Bloom) && !arms.seeds.has(Seed::Frost));
@@ -579,6 +593,7 @@ mod tests {
             .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
             .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())
             .add_systems(Update, keep);
+        keep_on_closing(&mut app);
         app.update();
         app
     }
@@ -590,7 +605,8 @@ mod tests {
         assert!(!folder.join("save.ron").exists(), "nothing to save yet");
         let world = first.world_mut();
         world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Thorn);
-        world.query::<&mut Vitals>().single_mut(world).unwrap().health_most = 120.0;
+        let mut vitals = world.query::<&mut Vitals>().single_mut(world).unwrap();
+        (vitals.health_most, vitals.health) = (120.0, 120.0);
         first.update();
 
         let mut second = game(&folder);
@@ -616,6 +632,32 @@ mod tests {
         assert_eq!((regions.planted(east), regions.planted(HOME)), (Some(Seed::Frost), None));
         assert_eq!(world.resource::<Clock>().played, 700.0);
         assert!(regions.tamed.contains(&east) && regions.read.contains(&east) && regions.reached.contains(&east));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn closing_the_game_heals_nothing() {
+        let folder = folder("health");
+        let file = folder.join("save.ron");
+        let health = |app: &mut App| app.world_mut().query::<&Vitals>().single(app.world()).unwrap().health;
+        let hurt = |app: &mut App, left: f32| app.world_mut().query::<&mut Vitals>().single_mut(app.world_mut()).unwrap().health = left;
+
+        let mut first = game(&folder);
+        first.world_mut().query::<&mut Arms>().single_mut(first.world_mut()).unwrap().hearts = 1;
+        first.update();
+        let written = fs::read_to_string(&file).unwrap();
+        hurt(&mut first, 30.0);
+        first.update();
+        assert_eq!(fs::read_to_string(&file).unwrap(), written, "a blow alone writes nothing");
+        first.world_mut().write_message(AppExit::Success);
+        first.update();
+
+        let mut second = game(&folder);
+        assert_eq!(health(&mut second), 30.0);
+        // Left for the title while down.
+        hurt(&mut second, 0.0);
+        keep_now(second.world_mut());
+        assert_eq!(health(&mut game(&folder)), 1.0);
         fs::remove_dir_all(&folder).unwrap();
     }
 

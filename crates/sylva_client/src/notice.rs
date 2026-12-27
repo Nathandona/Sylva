@@ -47,6 +47,8 @@ pub enum Notice {
     Reached(Biome, u32),
     /// A waystone told where everything is.
     Told,
+    /// How an enemy takes a spell, told once.
+    Lesson(&'static str, &'static str),
     /// This guardian has changed, and its ground with it.
     Turned(Dweller),
 }
@@ -200,6 +202,10 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
         Notice::Bag(room) => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Bag, 4.0));
             ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), format!("{bag} opens it."))
+        }
+        Notice::Lesson(title, text) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Ochre));
+            (title.into(), text.into(), String::new())
         }
         Notice::Turned(kind) => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Mask, 4.0));

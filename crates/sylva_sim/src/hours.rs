@@ -1,5 +1,6 @@
 //! Day, night and rain. Everyone shares one clock, and the weather follows from it, the seed and
-//! the region, so co-op only has to agree on the time. Nothing here changes a fight.
+//! the region, so co-op only has to agree on the time. Only the strider
+//! of the night (`night.rs`) makes the hour part of the rules.
 
 use bevy_ecs::prelude::*;
 use bevy_time::Time;
@@ -29,6 +30,11 @@ impl Clock {
     /// Later today or tomorrow, at this share of the day.
     pub fn at(share: f64) -> Self {
         Self { played: (share - MORNING).rem_euclid(1.0) * DAY, held: None }
+    }
+
+    /// Which night this is, or the next one: it turns at noon.
+    pub fn night(&self) -> u32 {
+        (self.played / DAY + MORNING + 0.5) as u32
     }
 
     /// 0 in daylight, 1 when the sun is on the horizon, 2 at night.

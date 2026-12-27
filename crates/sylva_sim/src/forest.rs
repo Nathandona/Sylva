@@ -5,6 +5,7 @@
 use crate::{
     Body, Place, Player,
     arms::{Attack, Blow, Shape},
+    balance::FULL,
     fight::{Fighter, Vitals},
     foe::{Brain, Foe, Mood},
 };
@@ -203,7 +204,10 @@ pub fn wake(
             if vitals.health >= vitals.health_most || vitals.is_down() {
                 commands.entity(boss).remove::<Woken>();
             }
-        } else if brain.mood != Mood::Rest && !vitals.is_down() && vitals.health < vitals.health_most * 0.5 {
+        } else if brain.mood != Mood::Rest && !vitals.is_down() && vitals.health < vitals.health_most * 0.5
+            // Not from its knees, where the change would be cut short and lost.
+            && fighter.balance.down <= 0.0 && fighter.balance.fill < FULL
+        {
             commands.entity(boss).insert(Woken);
             fighter.begin(Attack::Wake);
             news.write(Turned { boss, kind: *kind, at: body.at });

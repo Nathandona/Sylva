@@ -2,6 +2,9 @@
 
 use crate::{
     Body, Gait, Intent, Place,
+    answers::Answer,
+    balance::Balance,
+    packs::Guard,
     arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
     forest,
     magic,
@@ -23,8 +26,8 @@ pub enum Side {
 
 pub const FLINCH: f32 = 0.36;
 /// A foe that was just made to flinch holds firm for a while, so it cannot be locked in place.
+/// Tough ones are only brought down by their balance (`balance.rs`).
 const FIRM: f32 = 1.3;
-const TOUGH_FIRM: f32 = 6.0;
 /// A boulder that hits a tree is stunned for this long.
 const STUNNED: f32 = 1.8;
 /// No second wound this soon after one, for heroes.
@@ -91,7 +94,7 @@ pub struct Fighter {
     pub since: f32,
     /// Seconds left of a flinch.
     pub flinch: f32,
-    /// Rarely flinches, is never thrown or held, and gets faster when badly hurt.
+    /// Never flinches from a blow, is never thrown or held, and gets faster when badly hurt.
     pub tough: bool,
     firm: f32,
     mercy: f32,
@@ -144,6 +147,12 @@ pub struct Fighter {
     /// Drinking or helping a friend up: they only walk.
     pub(crate) sipping: bool,
     pub(crate) slipped: Option<(Entity, bool)>,
+    /// The bar of the tough ones, what keeps blows out, and how spells are taken.
+    pub balance: Balance,
+    pub guard: Guard,
+    pub answers: Answer,
+    /// Times an answer took effect, for the client to tell.
+    pub answered: u32,
 }
 
 impl Fighter {
@@ -188,12 +197,27 @@ impl Fighter {
             dodged: false,
             sipping: false,
             slipped: None,
+            balance: Balance::default(),
+            guard: Guard::default(),
+            answers: Answer::None,
+            answered: 0,
         }
     }
 
     /// Opens a cut that goes on hurting for this long.
     pub(crate) fn cut(&mut self, by: Option<Entity>, seconds: f32) {
         (self.bleeds, self.cut_by) = (seconds, by);
+    }
+
+    pub fn answering(self, answers: Answer) -> Self {
+        Self { answers, ..self }
+    }
+
+    /// What fire does to them: damage, or health given back if below 0.
+    pub(crate) fn burns(&mut self, damage: f32) -> f32 {
+        let share = self.answers.fire();
+        self.answered += (share != 1.0) as u32;
+        damage * share
     }
 
     pub fn tough(self, tough: bool) -> Self {
@@ -291,6 +315,8 @@ pub struct Vitals {
     pub arriving: f32,
     /// How much any healing gives, compared to the usual.
     drinks: f32,
+    /// How much sap fighting well gives, compared to the usual.
+    draws: f32,
     /// What was lost a moment ago, and a bloom seed may give back.
     rally: Rally,
     returns_to: Vec3,
@@ -310,6 +336,7 @@ impl Vitals {
             down: 0.0,
             arriving: 0.0,
             drinks: 1.0,
+            draws: 1.0,
             rally: Rally::new(health),
             returns_to,
             returns_after,
@@ -380,7 +407,7 @@ impl Vitals {
     }
 
     pub(crate) fn draw(&mut self, sap: f32) {
-        self.sap = (self.sap + sap).min(spell::SAP_MOST);
+        self.sap = (self.sap + sap * self.draws).min(spell::SAP_MOST);
     }
 
     fn spend(&mut self, effort: f32) {
@@ -433,7 +460,8 @@ impl Wound {
             true => 0.0,
             false => 0.25,
         };
-        if self.seeds.has(Seed::Bloom) { self.damage * share * self.seeds.depth(Seed::Bloom) } else { 0.0 }
+        // A blow that was stopped carries no seed.
+        if news.seeds.has(Seed::Bloom) { self.damage * share * self.seeds.depth(Seed::Bloom) } else { 0.0 }
     }
 
     /// Health a harvester gets from a kill, which is not limited as that of a bloom seed is.
@@ -445,7 +473,7 @@ impl Wound {
     /// Daggers are quick: only their last cut and their kills do it.
     pub fn blasts(&self, news: &Struck) -> Option<f32> {
         let share = match self.attack {
-            _ if !self.seeds.has(Seed::Ember) => return None,
+            _ if !news.seeds.has(Seed::Ember) => return None,
             Attack::Blast => 0.0,
             attack if attack.is_dagger() && !attack.ends_chain() => 0.0,
             _ => BLASTS,
@@ -458,9 +486,24 @@ impl Wound {
     pub fn land(&self, victim: Entity, body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals) -> Struck {
         let (blow, towards) = (self.attack.blow(), self.towards);
         let behind = self.attack.is_dagger() && from_behind(body, towards);
+        let open = fighter.balance.down > 0.0 || fighter.marks.open > 0.0 || fighter.marks.frozen > 0.0 || fighter.flinch > FLINCH;
+        let winding = fighter.winding_up();
+        if self.swing.is_some() && fighter.side == Side::Foes && fighter.guard.stops(self.attack, towards, body.forward(), open, winding) {
+            vitals.calm = 0.0;
+            fighter.hurt_by = Some(self.by);
+            body.freeze = blow.freeze;
+            let at = body.at + Vec3::Y * 1.1 - Vec3::new(towards.x, 0.0, towards.y) * (self.girth + 0.3);
+            return Struck { by: self.by, victim, at, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
+        }
         let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
         let damage = self.damage * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 };
+        let fed = self.attack == Attack::Blast && self.seeds.has(Seed::Ember) && fighter.answers.fire() < 0.0;
+        let damage = if self.attack == Attack::Blast && self.seeds.has(Seed::Ember) { fighter.burns(damage) } else { damage } * fighter.balance.hurts();
+        if fed {
+            vitals.health = (vitals.health - damage).min(vitals.health_most);
+            return Struck { by: self.by, victim, at: body.at + Vec3::Y, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
+        }
         vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(0.0);
         if self.swing.is_some() {
             let heavy = matches!(self.attack, Attack::Roots | Attack::Dash);
@@ -476,11 +519,11 @@ impl Wound {
         // Warned blows are not stopped by light ones, only by heavy ones.
         let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble))
             || fighter.wears.wears(Wear::BarkHat) && fighter.swing.is_some();
-        let breaks = blow.breaks && !(fighter.tough && fighter.firm > 0.0);
+        let breaks = blow.breaks && !fighter.tough;
         if deadly || breaks || (blow.staggers && !stands_firm) {
             fighter.flinch = FLINCH;
             fighter.swing = None;
-            fighter.firm = if fighter.tough { TOUGH_FIRM } else { FLINCH + FIRM };
+            fighter.firm = FLINCH + FIRM;
             body.shove = towards * blow.shove * if fighter.tough { 0.2 } else { 1.0 };
         } else {
             body.shove = towards * blow.shove * if fighter.tough { 0.05 } else if stands_firm { 0.3 } else { 1.0 };
@@ -550,7 +593,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         // Cold slows everything, the attack included.
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
-        (fighter.wears, vitals.drinks) = (wears, wears.drinks());
+        (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
         (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         vitals.rested += dt;
@@ -986,7 +1029,7 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
         }
         let home = vitals.returns_to;
         *body = Body::new(home.with_y(place.0.floor(home.x, home.z, home.y)));
-        *fighter = Fighter { tough: fighter.tough, ..Fighter::new(fighter.side) };
+        *fighter = Fighter { tough: fighter.tough, answers: fighter.answers, answered: fighter.answered, ..Fighter::new(fighter.side) };
         *vitals = Vitals::new(vitals.health_most, home, vitals.returns_after);
         vitals.arriving = ARRIVAL;
     }

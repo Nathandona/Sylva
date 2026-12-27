@@ -2,6 +2,7 @@
 
 use crate::{
     Body, Gait, Intent, Player,
+    answers,
     arms::{Arms, Attack, Weapon},
     canyon, clouds,
     forest,
@@ -64,6 +65,7 @@ fn ways(kind: Dweller) -> Ways {
         Dweller::Lizard => Ways { notices: 9.5, strikes: (0.0, 2.4), keeps: 4.0, waits: (0.6, 0.9), strolls: true, answers: true, leaps: true, learns: 3 },
         Dweller::Whirl => Ways { notices: 11.0, strikes: (0.0, 10.0), keeps: 6.5, waits: (0.9, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
         Dweller::Mantis => Ways { notices: 9.5, strikes: (0.0, 3.6), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
+        Dweller::Strider => Ways { notices: 13.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: true, answers: false, leaps: false, learns: 6 },
     }
 }
 
@@ -136,7 +138,13 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Lizard => (Weapon::Jaws, 64.0, 25.0),
         Dweller::Whirl => (Weapon::Brazier, 50.0, 25.0),
         Dweller::Mantis => (Weapon::Scythes, 480.0, 180.0),
+        Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),
     }
+}
+
+/// The health of each kind, before anything makes it hardier.
+pub(crate) fn health(kind: Dweller) -> f32 {
+    nature(kind).1
 }
 
 pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
@@ -154,6 +162,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Lizard => Gait { walk: 2.8, run: 6.2, turn: 7.0, radius: 0.5 },
         Dweller::Whirl => Gait { walk: 2.2, run: 4.2, turn: 8.0, radius: 0.45 },
         Dweller::Mantis => Gait { walk: 2.5, run: 5.4, turn: 4.2, radius: 1.0 },
+        Dweller::Strider => Gait { walk: 2.4, run: 5.4, turn: 5.0, radius: 0.6 },
     };
     let (weapon, health, returns) = nature(kind);
     (
@@ -162,7 +171,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Body::new(home),
         gait,
         Arms::new(weapon),
-        Fighter::new(Side::Foes).tough(kind.guards() || kind.hunts_alone()),
+        Fighter::new(Side::Foes).tough(kind.guards() || kind.hunts_alone() || kind == Dweller::Strider).answering(answers::of(kind)),
         Vitals::foe(home, health, returns),
     )
 }
@@ -232,6 +241,11 @@ pub fn think(
         }
         if vitals.is_down() {
             brain.mood = Mood::Rest;
+            continue;
+        }
+        // On its knees, it thinks of nothing.
+        if fighter.balance.down > 0.0 {
+            (intent.walk, intent.attack, intent.heavy) = (Vec2::ZERO, false, false);
             continue;
         }
         let here = body.at.xz();
@@ -307,7 +321,7 @@ pub fn think(
                     match attack {
                         Attack::Quake => brain.great = QUAKE_REST * calm,
                         Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
-                        Attack::Claw if *kind == Dweller::Stalker => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
+                        Attack::Claw if matches!(*kind, Dweller::Stalker | Dweller::Strider) => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
                         Attack::Scythe => {
                             if brain.roll() < canyon::BACKSWINGS {
                                 (intent.attack, intent.art) = (true, Some(Attack::Backswing));
@@ -335,7 +349,7 @@ pub fn think(
                     turns.extend(hero.map(|hero| (hero, 0.0)));
                 } else if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
                     || *kind == Dweller::Lion && brain.great < 0.0 && far < POUNCE.1
-                    || *kind == Dweller::Stalker && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
+                    || matches!(*kind, Dweller::Stalker | Dweller::Strider) && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
                 {
                     (intent.heavy, intent.art, brain.met) = (true, None, true);
                     turns.extend(hero.map(|hero| (hero, 0.0)));

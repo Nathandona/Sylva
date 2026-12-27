@@ -130,6 +130,7 @@ fn light(charm: Charm) -> Mat {
         Charm::Wind => Mat::Glow,
         Charm::Warmth => Mat::Flame,
         Charm::Shell => Mat::Petal,
+        Charm::Moon => Mat::Flower,
     }
 }
 

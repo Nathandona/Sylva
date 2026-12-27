@@ -123,12 +123,12 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 
 ### 9. Enemies worth reading
 - [x] Two or three attacks for each ordinary enemy instead of one: a delayed one, a low sweep to jump over, two in a row. All are announced, with a sign of their own for each kind
-- [ ] **Balance**, a bar on guardians, stalkers and elites, filled by heavy attacks, reactions, perfect dodges and shots sent back, emptied by time. Once full they fall for 3 seconds. It replaces the flinch every 6 seconds
-- [ ] Groups with roles: one that shields, one that heals, one that calls. Which to beat first becomes a question
+- [x] **Balance**, a bar on guardians, stalkers and elites, filled by heavy attacks, reactions, perfect dodges and shots sent back, emptied by time. Once full they fall for 3 seconds. It replaces the flinch every 6 seconds
+- [x] Groups with roles: one that shields, one that heals, one that calls. Which to beat first becomes a question
 - [x] A real second phase for the elder and the lion: new attacks and a changed arena, not only more speed
-- [ ] Elites of every ordinary enemy, each with one rule of its own
-- [ ] Enemies answer to spells: some break ice, some are fed by fire
-- [ ] Something that only comes out at night, and leaves what the day does not
+- [x] Elites of every ordinary enemy, each with one rule of its own
+- [x] Enemies answer to spells: some break ice, some are fed by fire
+- [x] Something that only comes out at night, and leaves what the day does not
 
 **Go on when** each enemy is beaten in its own way, and the same light combo no longer beats all of them.
 

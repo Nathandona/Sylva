@@ -26,6 +26,7 @@ mod journey;
 mod letters;
 mod look;
 mod magic;
+mod lineup;
 mod menu;
 mod meshing;
 mod mist;
@@ -33,8 +34,10 @@ mod mixer;
 mod monkey;
 mod music;
 mod notice;
+mod poise;
 mod remnant;
 mod rest;
+mod roles;
 mod save;
 mod scene;
 mod seeds;
@@ -46,6 +49,7 @@ mod sound;
 mod spells;
 mod stage;
 mod stream;
+mod strider;
 mod synth;
 mod thistle;
 mod tips;
@@ -163,6 +167,7 @@ fn main() {
         settings::SettingsPlugin { remembered: folder.is_none() },
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin),
         (flask::FlaskPlugin, remnant::RemnantPlugin),
+        (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin),
         spells::SpellsPlugin,
     ));
     // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.

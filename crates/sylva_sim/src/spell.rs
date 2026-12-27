@@ -3,6 +3,7 @@
 
 use crate::{
     Gait, Place,
+    answers::{Answer, RINGS_AWAY},
     arms::{Arms, Attack, Seed, Seeds, Weapon},
     fight::{Everyone, FLINCH, Fighter, Side, Struck, Vitals},
     magic::{Burst, Shot},
@@ -367,6 +368,11 @@ impl Harm {
             return;
         }
         let damage = fighter.marks.suffer(self.by, self.damage);
+        let damage = if self.seed == Seed::Ember { fighter.burns(damage) } else { damage } * fighter.balance.hurts();
+        if damage < 0.0 {
+            vitals.health = (vitals.health - damage).min(vitals.health_most);
+            return;
+        }
         vitals.health = (vitals.health - damage).max(0.0);
         vitals.calm = 0.0;
         fighter.hurt_by = Some(self.by);
@@ -389,7 +395,8 @@ fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut
     if vitals.is_down() || vitals.arriving > 0.0 || fighter.waking() {
         return;
     }
-    vitals.health = (vitals.health - damage).max(0.0);
+    let damage = if seed == Seed::Ember { fighter.burns(damage) } else { damage };
+    vitals.health = (vitals.health - damage).clamp(0.0, vitals.health_most);
     vitals.calm = 0.0;
     fighter.hurt_by = Some(by);
     if vitals.is_down() {
@@ -402,11 +409,13 @@ fn freeze(victim: Entity, everyone: &mut Everyone) {
     if vitals.is_down() || fighter.waking() {
         return;
     }
-    fighter.chill = fighter.chill.max(FROZEN);
+    let long = fighter.answers.ice();
+    fighter.answered += (long != 1.0) as u32;
+    fighter.chill = fighter.chill.max(FROZEN * long);
     if fighter.tough {
-        fighter.marks.frozen = TOUGH_FROZEN;
+        fighter.marks.frozen = TOUGH_FROZEN * long;
     } else {
-        (fighter.marks.frozen, fighter.held) = (FROZEN, FROZEN);
+        (fighter.marks.frozen, fighter.held) = (FROZEN * long, FROZEN * long);
         fighter.swing = None;
         body.shove = Vec2::ZERO;
     }
@@ -731,6 +740,10 @@ pub fn resolve(
                         continue;
                     }
                     let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(*foe) else { continue };
+                    if fighter.answers == Answer::Briar {
+                        fighter.answered += 1;
+                        continue;
+                    }
                     let marks = &mut fighter.marks;
                     (marks.mired, marks.bleeding, marks.gash, marks.cut_by) = (0.2, GASHED, GASH * power, Some(by));
                 }
@@ -754,8 +767,27 @@ pub fn resolve(
                     reacted.write(Reacted { kind: Reaction::Firestorm, at, by, victim: None });
                     reward(by, &mut everyone);
                 }
+                // A bell close by rings the wind apart.
+                for (foe, _) in within(&standing, at, WHIRL + RINGS_AWAY) {
+                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
+                        && fighter.answers == Answer::Bell
+                        && fighter.marks.frozen == 0.0
+                    {
+                        fighter.answered += 1;
+                        field.lasts = field.age;
+                    }
+                }
                 for (foe, there) in within(&standing, at, PULLS) {
-                    if let Ok((_, mut body, _, fighter, vitals)) = everyone.get_mut(foe)
+                    if field.age >= field.lasts {
+                        break;
+                    }
+                    if let Ok((_, mut body, _, mut fighter, vitals)) = everyone.get_mut(foe)
+                        && fighter.answers == Answer::Heavy
+                        && !vitals.is_down()
+                    {
+                        fighter.answered += 1;
+                        body.shove = Vec2::ZERO;
+                    } else if let Ok((_, mut body, _, fighter, vitals)) = everyone.get_mut(foe)
                         && !fighter.tough
                         && !vitals.is_down()
                     {

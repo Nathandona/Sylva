@@ -13,6 +13,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use sylva_sim::{
     Body, Player, SimSystems,
     arms::{Arms, SLOTS_LIMIT, Seed, Seeds},
+    elites::{Elite, LARGE},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
     loot::HEALTH_LIMIT,
@@ -50,8 +51,8 @@ const SHAKE: f32 = 2.5;
 /// The view's corner shows things from the side, so what hangs there is nearly flat.
 const FLAT: f32 = 0.4;
 /// Voxels of a foe's bar are larger, as it is far.
-const FOE_VOXEL: f32 = 0.026;
-const FOE_WIDTH: i32 = 30;
+pub(crate) const FOE_VOXEL: f32 = 0.026;
+pub(crate) const FOE_WIDTH: i32 = 30;
 
 /// The ring of light round the socket of a spell that can be cast, by slot.
 #[derive(Component)]
@@ -550,6 +551,12 @@ fn dress_foes(mut commands: Commands, new: Query<(Entity, &Fighter), Added<Fight
     }
 }
 
+/// The same for an elite, which stands taller.
+pub(crate) fn over(kind: Dweller, elite: bool) -> (f32, f32) {
+    let (high, large) = above(kind);
+    if elite { (high * LARGE + 0.25, large * 1.25) } else { (high, large) }
+}
+
 /// Height of an enemy's bar above its feet, and how much larger it is.
 pub fn above(kind: Dweller) -> (f32, f32) {
     match kind {
@@ -566,6 +573,7 @@ pub fn above(kind: Dweller) -> (f32, f32) {
         Dweller::Lizard => (1.5, 1.0),
         Dweller::Whirl => (2.6, 1.0),
         Dweller::Mantis => (4.3, 2.2),
+        Dweller::Strider => (4.4, 1.5),
     }
 }
 
@@ -574,12 +582,12 @@ fn foe_bars(
     time: Res<Time>,
     lock: Res<Lock>,
     orbit: Res<Orbit>,
-    foes: Query<(&Transform, &Vitals, &Foe), With<Body>>,
+    foes: Query<(&Transform, &Vitals, &Foe, Has<Elite>), With<Body>>,
     mut bars: Query<(Entity, &mut FoeBar, &mut Transform, &mut Visibility), Without<Body>>,
 ) {
     let facing = Quat::from_rotation_y(orbit.yaw);
     for (entity, mut bar, mut drawn, mut shown) in &mut bars {
-        let Ok((foe, vitals, kind)) = foes.get(bar.foe) else {
+        let Ok((foe, vitals, kind, elite)) = foes.get(bar.foe) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -594,7 +602,7 @@ fn foe_bars(
         } else if vitals.calm > 0.35 {
             bar.value += (left - bar.value) * (1.0 - (-9.0 * time.delta_secs()).exp());
         }
-        let (high, large) = above(kind.0);
+        let (high, large) = over(kind.0, elite);
         let from_left = Vec3::X * FOE_WIDTH as f32 / -2.0;
         let (shift, scale) = match bar.layer {
             Layer::Frame => (Vec3::ZERO, Vec3::ONE),
@@ -610,16 +618,16 @@ fn foe_bars(
 fn mark(
     time: Res<Time>,
     lock: Res<Lock>,
-    foes: Query<(&Transform, &Foe), (With<Body>, Without<Mark>)>,
+    foes: Query<(&Transform, &Foe, Has<Elite>), (With<Body>, Without<Mark>)>,
     mut mark: Single<(&mut Transform, &mut Visibility), With<Mark>>,
 ) {
     let (drawn, shown) = &mut *mark;
-    let Some((foe, kind)) = lock.0.and_then(|foe| foes.get(foe).ok()) else {
+    let Some((foe, kind, elite)) = lock.0.and_then(|foe| foes.get(foe).ok()) else {
         **shown = Visibility::Hidden;
         return;
     };
     let t = time.elapsed_secs();
-    let (high, large) = above(kind.0);
+    let (high, large) = over(kind.0, elite);
     **shown = Visibility::Inherited;
     **drawn = Transform::from_translation(foe.translation + Vec3::Y * (high + 0.14 * large + (t * 3.5).sin() * 0.03))
         .with_rotation(Quat::from_rotation_y(t * 1.5))

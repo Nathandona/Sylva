@@ -200,6 +200,7 @@ pub fn reset(world: &mut World, open: Open) {
     world.insert_resource(Clock { held, ..default() });
     world.insert_resource(Slain::default());
     world.insert_resource(Beaten::default());
+    world.insert_resource(sylva_sim::night::Beaten::default());
     world.insert_resource(Remnants::default());
     world.insert_resource(Luck::new(now() as u32 ^ open.seed as u32));
     let distance = world.resource::<Orbit>().distance;

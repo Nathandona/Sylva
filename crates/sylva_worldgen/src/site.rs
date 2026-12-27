@@ -38,6 +38,8 @@ pub enum Dweller {
     Whirl,
     /// The great mantis of petrified wood. Guards the heart-trees of the canyon.
     Mantis,
+    /// Comes out only at night, on long legs, with a lantern under it.
+    Strider,
 }
 
 /// A heart-tree and what belongs to it.
@@ -58,6 +60,8 @@ pub struct Site {
     pub chests: Vec<(Vec3, f32)>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
+    /// Those of `lairs` that live together, camps aside (those are in `finds`).
+    pub bands: Vec<std::ops::Range<usize>>,
     /// Places worth a detour.
     pub finds: Vec<Find>,
     /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
@@ -206,6 +210,7 @@ impl Site {
             rest: Vec3::ZERO,
             chests: Vec::new(),
             lairs: Vec::new(),
+            bands: Vec::new(),
             finds: Vec::new(),
             crystals: Vec::new(),
             lotuses: Vec::new(),
@@ -300,6 +305,7 @@ impl Site {
                 continue;
             }
             taken.push(camp);
+            let first = self.lairs.len();
             for _ in 0..2 + rng.index(2) {
                 let who = self.biome.folk()[rng.index(self.biome.folk().len())];
                 let p = camp + Vec2::from_angle(rng.angle()) * rng.range(1.5, 4.5);
@@ -308,6 +314,7 @@ impl Site {
                     self.lairs.push((who, at));
                 }
             }
+            self.bands.push(first..self.lairs.len());
         }
     }
 

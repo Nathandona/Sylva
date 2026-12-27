@@ -69,15 +69,21 @@ pub enum Charm {
     Warmth,
     /// The first blow taken in full health hurts less.
     Shell,
+    /// Fighting well draws more sap. Only the strider of the night leaves it.
+    Moon,
 }
 
 impl Charm {
-    pub const ALL: [Charm; 5] = [Charm::Bramble, Charm::Dew, Charm::Wind, Charm::Warmth, Charm::Shell];
+    pub const ALL: [Charm; 6] = [Charm::Bramble, Charm::Dew, Charm::Wind, Charm::Warmth, Charm::Shell, Charm::Moon];
+    /// What can be found by day.
+    pub const DAY: [Charm; 5] = [Charm::Bramble, Charm::Dew, Charm::Wind, Charm::Warmth, Charm::Shell];
 }
 
 pub const DEW: f32 = 35.0;
 pub const WIND: f32 = 1.08;
 pub const SHELL: f32 = 0.5;
+/// How much more sap the moon's charm draws.
+pub const MOON: f32 = 1.3;
 
 /// One piece, as found. No two are quite the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +247,11 @@ impl Outfit {
 
     pub fn drinks(&self) -> f32 {
         1.0 + self.gain(Wear::LotusHat)
+    }
+
+    /// How much sap fighting well draws, compared to the usual.
+    pub fn draws(&self) -> f32 {
+        if self.charmed(Charm::Moon) { MOON } else { 1.0 }
     }
 
     /// How far attacks go, compared to the usual.

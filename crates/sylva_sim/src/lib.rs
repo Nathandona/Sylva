@@ -2,8 +2,11 @@
 //! players send an `Intent`, the simulation decides what happens. A co-op server will run
 //! this same crate, so nothing here may assume there is only one player.
 
+pub mod answers;
 pub mod arms;
+pub mod balance;
 pub mod canyon;
+pub mod elites;
 pub mod clouds;
 pub mod fight;
 pub mod finds;
@@ -14,9 +17,13 @@ pub mod hours;
 pub mod loot;
 pub mod magic;
 pub mod movement;
+pub mod night;
+pub mod packs;
 pub mod region;
 pub mod risk;
 pub mod spell;
+#[cfg(test)]
+mod testing;
 pub mod wear;
 pub mod wild;
 
@@ -57,11 +64,12 @@ impl Plugin for SimPlugin {
             .init_resource::<finds::Slain>()
             .add_message::<finds::Solved>()
             .init_resource::<loot::Luck>()
+            .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,
                 (
-                    (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
+                    (hours::tick, wild::follow, wild::populate, packs::mark, night::stir, elites::raise, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, (night::lob, elites::rules, packs::work, packs::leave_again).chain(), (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge, balance::weigh).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, night::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),

@@ -2,6 +2,7 @@
 
 use crate::{
     Body, Intent, Place, Player,
+    elites::Elite,
     arms::{Arms, Gear, Knack, Own, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::{Fighter, Struck, Vitals},
     finds::{BURNS, LANTERN_REACH, Lantern, Seal},
@@ -113,6 +114,8 @@ pub struct Luck {
     spared: u32,
     /// The next seed is left whatever the dice say.
     ripe: bool,
+    /// Elites beaten in a row that left nothing.
+    passed: u32,
 }
 
 /// So many that the next stalker has to leave something: how a hero sets out.
@@ -126,7 +129,7 @@ impl Default for Luck {
 
 impl Luck {
     pub fn new(dice: u32) -> Self {
-        Self { dice: dice | 1, dry: 0, spared: SPARED, ripe: false }
+        Self { dice: dice | 1, dry: 0, spared: SPARED, ripe: false, passed: 0 }
     }
 
     /// How long weapons have been awaited, to go on from there in the next game.
@@ -173,8 +176,22 @@ impl Luck {
     /// A piece of this kind. `rare` is the chance that it has a charm.
     pub fn sew(&mut self, wear: Wear, rare: f32) -> Piece {
         let is_rare = self.roll() < rare;
-        let charm = is_rare.then(|| Charm::ALL[self.below(Charm::ALL.len())]);
+        let charm = is_rare.then(|| Charm::DAY[self.below(Charm::DAY.len())]);
         Piece { wear, gain: self.within(wear.range(), is_rare), charm }
+    }
+
+    /// Whether an elite leaves something: often, and never three in a row without.
+    fn favours(&mut self) -> bool {
+        let found = self.roll() < 0.4 + 0.2 * self.passed as f32 || self.passed >= 2;
+        self.passed = if found { 0 } else { self.passed + 1 };
+        found
+    }
+
+    /// The piece the strider of the night leaves: a kind that grows anywhere, with the moon's charm.
+    pub fn moonlit(&mut self) -> Piece {
+        let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
+        let wear = common[self.below(common.len())];
+        Piece { wear, gain: self.within(wear.range(), true), charm: Some(Charm::Moon) }
     }
 
     /// Whether an ordinary enemy leaves a weapon: about one in forty does, and never eighty in a
@@ -364,6 +381,8 @@ fn carried(kind: Dweller) -> Gift {
         Dweller::Crane | Dweller::Bell => Gift::Seed(Seed::Gale),
         Dweller::Ram => Gift::Seed(Seed::Frost),
         Dweller::Elder | Dweller::Lion | Dweller::Mantis => Gift::HeartFruit,
+        // Never asked: what it leaves is in `night.rs`.
+        Dweller::Strider => Gift::HeartFruit,
     }
 }
 
@@ -372,12 +391,15 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
-    foes: Query<(&Foe, &Body)>,
+    foes: Query<(&Foe, &Body, Has<Elite>)>,
     heroes: Query<&Arms, With<Player>>,
     fallen: Query<&Fallen>,
 ) {
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body)) = foes.get(hit.victim) else { continue };
+        let Ok((Foe(kind), body, elite)) = foes.get(hit.victim) else { continue };
+        if *kind == Dweller::Strider {
+            continue;
+        }
         let gift = carried(*kind);
         // Whoever beats a stalker never leaves with nothing.
         if kind.hunts_alone() || !matches!(gift, Gift::Seed(seed) if !luck.sheds(heroes.iter().all(|arms| arms.found.has(seed)))) {
@@ -410,6 +432,7 @@ pub fn leave(
         let (left, rare) = match kind {
             _ if guards => (true, 1.0),
             _ if kind.hunts_alone() => (luck.yields(), 0.4),
+            _ if elite => (luck.favours(), 0.3),
             _ => (luck.leaves(), 0.0),
         };
         if left {
