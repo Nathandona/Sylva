@@ -1,12 +1,13 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
-use crate::{cloth, effects::Edge, flask, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, flask, glider, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Player, SimSystems,
     arms::{Arms, Attack, Gear, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
+    glide::{STRIDE, stride_pace},
     movement::ROLL_TIME,
     risk::Flasks,
     spell::{Flies, Flight},
@@ -24,6 +25,11 @@ impl Plugin for HeroPlugin {
 
 /// Drawn body of a player, and what its animation remembers between frames.
 impl Hero {
+    /// How far the body banks under the leaf, in radians.
+    pub fn bank_in_air(&self) -> f32 {
+        self.roll_in_air
+    }
+
     /// Where the legs are in their turn, and how fast it goes over the ground, for the steps.
     pub fn gait(&self) -> (f32, f32) {
         (self.stride, self.pace)
@@ -64,6 +70,16 @@ pub struct Hero {
     wears: Outfit,
     /// 1 with the gourd at the mouth.
     drink: f32,
+    /// How open the leaf is, how much the body hangs from it, and how it swings: back and sideways.
+    pub open: f32,
+    glides: f32,
+    pub pitch: f32,
+    roll_in_air: f32,
+    /// How much of a climb this is, and where hands and feet are in their turn.
+    climbs: f32,
+    hands: f32,
+    /// 0 to 1 as the stride grows.
+    pub strides: f32,
 }
 
 /// A moment of an attack. Positions in `UNIT`s from the feet, angles in radians.
@@ -242,7 +258,7 @@ pub fn spawn(
             crate::journey::Bound,
             Player(0),
             Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0 },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
@@ -317,17 +333,17 @@ fn reclothe(
 }
 
 /// Where each limb is, in `UNIT`s from the feet.
-struct Pose {
-    torso: Transform,
-    thighs: [Transform; 2],
-    shins: [Transform; 2],
-    arms: [Transform; 2],
-    cloak: Transform,
-    head: Transform,
-    staff: Transform,
+pub struct Pose {
+    pub torso: Transform,
+    pub thighs: [Transform; 2],
+    pub shins: [Transform; 2],
+    pub arms: [Transform; 2],
+    pub cloak: Transform,
+    pub head: Transform,
+    pub staff: Transform,
     /// Right, then left.
-    blades: [Transform; 2],
-    gourd: Transform,
+    pub blades: [Transform; 2],
+    pub gourd: Transform,
 }
 
 /// What the pose depends on, all worked out from the simulated body.
@@ -354,6 +370,8 @@ struct Motion {
     flinch: f32,
     /// 1 with the gourd at the mouth.
     drink: f32,
+    /// 0 to 1 as the stride grows.
+    strides: f32,
 }
 
 fn joint(at: Vec3, rotation: Quat) -> Transform {
@@ -411,6 +429,7 @@ fn pose(m: &Motion) -> Pose {
 
     // Everything above the hips leans and turns together.
     let lean = -mix(0.05, 0.24) * m.moving - m.crouch * 0.3 - m.tuck * 0.55 - top * 0.12 + down * 0.1;
+    let lean = lean - 0.22 * m.strides * m.moving * grounded;
     let lean = lean * (1.0 - m.armed) * (0.4 + 0.6 * m.way.y) + m.stance.lean * m.armed + m.flinch * 0.4;
     let twist = Quat::from_rotation_y(sin * mix(0.08, 0.16) * step + m.stance.twist * m.armed - m.flinch * 0.35);
     let tilt = Quat::from_rotation_z(m.bank + cos * 0.035 * step);
@@ -600,14 +619,30 @@ pub fn animate(
         }
         let turned = (body.yaw - hero.yaw + PI).rem_euclid(TAU) - PI;
         hero.yaw = body.yaw;
+        let opens = if body.gliding { 1.0 } else { -1.0 };
+        hero.open = (hero.open + opens * dt / glider::UNFOLDS).clamp(0.0, 1.0);
+        hero.glides += (body.gliding as i32 as f32 - hero.glides) * ease(14.0);
+        let pitch = if body.gliding { glider::trail(speed) } else { 0.0 };
+        hero.pitch += (pitch - hero.pitch) * ease(3.5);
+        let banked = if body.gliding { (turned / dt.max(0.001) * 0.36).clamp(-0.62, 0.62) } else { 0.0 };
+        hero.roll_in_air += (banked - hero.roll_in_air) * ease(6.0);
+        let climbing = body.climbing.is_some() && body.mantle == 0.0;
+        hero.climbs += (climbing as i32 as f32 - hero.climbs) * ease(14.0);
+        hero.hands += body.velocity.length() * dt * 3.6;
+        let strides = ((stride_pace(body) - 1.0) / (STRIDE - 1.0)).clamp(0.0, 1.0);
+        hero.strides += (strides - hero.strides) * ease(8.0);
         let bank = (turned / dt.max(0.001) * hero.pace * 0.006).clamp(-0.22, 0.22);
         hero.bank += (bank - hero.bank) * ease(8.0);
         hero.air += (if body.grounded { 0.0 } else { 1.0 } - hero.air) * ease(24.0);
+        if body.gliding || body.climbing.is_some() {
+            // No hard landing after a soft flight.
+            hero.fall = 0.0;
+        }
         hero.rising += ((body.velocity.y / 7.0).clamp(-1.0, 1.0) - hero.rising) * ease(20.0);
         if body.grounded {
             hero.crouch = hero.crouch.max((-hero.fall - 3.0).max(0.0) / 7.0).min(1.0);
             hero.fall = 0.0;
-        } else {
+        } else if !body.gliding && body.climbing.is_none() {
             hero.fall = hero.fall.min(body.velocity.y);
         }
         hero.crouch *= (-9.0 * dt).exp();
@@ -628,7 +663,7 @@ pub fn animate(
         // The last blow throws the hero back. `shatter.rs` does the rest.
         let beaten = if vitals.is_down() { ramp(0.0, 0.3, vitals.down) } else { 0.0 };
         hero.crouch = hero.crouch.max(beaten * 0.3);
-        let pose = pose(&Motion {
+        let mut pose = pose(&Motion {
             time: time.elapsed_secs(),
             stride: hero.stride,
             moving: ramp(0.0, 3.0, hero.pace),
@@ -644,7 +679,14 @@ pub fn animate(
             pair: hero.pair,
             flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
             drink: hero.drink,
+            strides: hero.strides,
         });
+        if hero.climbs > 0.001 {
+            glider::cling(&mut pose, hero.climbs, hero.hands);
+        }
+        if hero.glides > 0.001 {
+            glider::hang(&mut pose, hero.glides, ramp(6.0, 20.0, speed), time.elapsed_secs());
+        }
 
         hero.tuck = tuck;
         hero.shoulders = pose.cloak;
@@ -657,7 +699,13 @@ pub fn animate(
         root.rotation = Quat::from_rotation_y(body.yaw);
         // Longer when fast in the air, flatter on impact.
         let stretch = hero.air * (body.velocity.y / 8.0).abs().min(1.0) * 0.1 - hero.crouch * 0.14;
+        let stretch = stretch * (1.0 - hero.glides) * (1.0 - hero.climbs);
         root.scale = Vec3::new(1.0 - stretch * 0.5, 1.0 + stretch, 1.0 - stretch * 0.5);
+        if hero.pitch.abs() > 0.001 || hero.roll_in_air.abs() > 0.001 {
+            let (moved, turn) = glider::swing(body.yaw, hero.pitch * hero.glides, hero.roll_in_air * hero.glides);
+            root.translation += moved;
+            root.rotation = turn;
+        }
         if rolled > 0.0 {
             let turn = Quat::from_rotation_x(-TAU * turned_over(rolled));
             let middle = Vec3::Y * 10.0;

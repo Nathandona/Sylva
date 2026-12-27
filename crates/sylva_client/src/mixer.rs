@@ -290,6 +290,7 @@ fn loudness(bed: Bed) -> f32 {
         Bed::Light => 0.1,
         Bed::Roots => 0.25,
         Bed::Storm => 0.32,
+        Bed::Glide => 0.26,
     }
 }
 

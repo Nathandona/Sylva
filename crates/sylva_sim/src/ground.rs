@@ -197,7 +197,7 @@ mod tests {
             let go = |jump| Intent { jump, jump_held: true, run: true, walk: Vec2::Y, look: Some(Vec2::Y), ..Default::default() };
             *app.world_mut().get_mut::<Intent>(hero).unwrap() = go(true);
             let mut top = 0.0f32;
-            for _ in 0..60 * 5 {
+            for _ in 0..60 * 12 {
                 app.update();
                 let body = app.world().get::<Body>(hero).unwrap();
                 top = top.max(body.at.y - at.y);

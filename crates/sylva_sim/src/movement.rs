@@ -1,13 +1,17 @@
 use crate::{
     Body, Gait, Intent, Place,
     arms::Attack,
-    fight::{Fighter, Side, Vitals},
+    clouds::Tide,
+    fight::{Fighter, Side, Struck, Vitals},
+    forest::Spoke,
+    gardener::Gardener,
+    glide,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3Swizzles};
 use bevy_time::Time;
 use std::f32::consts::{PI, TAU};
-use sylva_worldgen::World;
+use sylva_worldgen::{World, first_tree::ARENA_AT};
 
 /// Speed when diving into a roll, and when getting back up.
 const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
@@ -36,10 +40,24 @@ const STEP_UP: f32 = 0.55;
 /// Nobody careful goes down more than this at once.
 const DROP: f32 = 2.2;
 const LOOKS: f32 = 0.9;
+/// This close to the walls of an arena, one is in it.
+const PEN: f32 = 20.0;
 
-pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &mut Intent, &Gait, Option<&Fighter>)>) {
+/// How fast feet lose the speed of a landing, on the ground and in the air.
+const RUNS_OUT: f32 = 2.2;
+const SAILS: f32 = 0.6;
+
+#[allow(clippy::too_many_arguments)]
+pub fn step(
+    time: Res<Time>,
+    place: Res<Place>,
+    mut bodies: Query<(Entity, &mut Body, &mut Intent, &Gait, Option<&Fighter>, Option<&mut Vitals>)>,
+    mut struck: MessageReader<Struck>,
+    (tides, spokes, keepers): (Query<&Tide>, Query<&Spoke>, Query<(), With<Gardener>>),
+) {
     let dt = time.delta_secs();
-    for (mut body, mut intent, gait, fighter) in &mut bodies {
+    let fought: Vec<Entity> = struck.read().flat_map(|hit| [hit.by, hit.victim]).collect();
+    for (who, mut body, mut intent, gait, fighter, mut vitals) in &mut bodies {
         if body.freeze > 0.0 {
             body.freeze -= dt;
             body.before = body.at;
@@ -48,7 +66,18 @@ pub fn step(time: Res<Time>, place: Res<Place>, mut bodies: Query<(&mut Body, &m
         // Enemies know where the ground ends, unless they charge or someone throws them.
         let careful = fighter.is_some_and(|fighter| fighter.side == Side::Foes && !(fighter.striking() && matches!(fighter.swing, Some(Attack::Butt | Attack::Tumble))));
         let careful = careful && body.grounded && body.shove.length_squared() < 4.0;
-        advance(&mut body, &intent, gait, &place.0, careful, dt);
+        let hero = fighter.is_none_or(|fighter| fighter.side == Side::Heroes);
+        if hero {
+            glide::stride(&mut body, &intent, fighter, fought.contains(&who), dt);
+        }
+        // A closed arena has no way over its walls.
+        let here = body.at.xz();
+        let penned = tides.iter().any(|tide| tide.home.xz().distance(here) < PEN)
+            || spokes.iter().any(|spoke| spoke.stands() && spoke.home.xz().distance(here) < PEN)
+            || !keepers.is_empty() && place.0.terrain.last().at(ARENA_AT, 0.0).distance(here) < PEN * 2.0;
+        if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
+            advance(&mut body, &intent, gait, &place.0, careful, dt);
+        }
         intent.jump = false;
         intent.roll = false;
     }
@@ -83,6 +112,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         if walk.length_squared() > 0.01 {
             body.yaw = heading(walk);
         }
+        body.coasting = false;
         body.roll = ROLL_TIME;
         body.roll_rest = ROLL_TIME + ROLL_REST;
     }
@@ -100,8 +130,10 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         if ahead.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
-        let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace * if body.borne { FLIES } else { 1.0 };
-        let grip = if on_ice { ICE_GRIP } else if body.grounded { 14.0 } else { 5.0 };
+        let stride = if intent.run { glide::stride_pace(body) } else { 1.0 };
+        let target = walk * if intent.run { gait.run * stride } else { gait.walk } * body.pace * if body.borne { FLIES } else { 1.0 };
+        body.coasting &= current.length() > gait.run * stride + 0.5;
+        let grip = if on_ice { ICE_GRIP } else if body.coasting { if body.grounded { RUNS_OUT } else { SAILS } } else if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
     body.velocity.x = speed.x;
@@ -159,7 +191,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
 }
 
-fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
+pub(crate) fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
     [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)]
         .into_iter()
         .map(|(x, z)| world.floor(p.x + x * 0.7, p.y + z * 0.7, feet))
