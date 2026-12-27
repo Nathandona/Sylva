@@ -156,6 +156,7 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
    - Clouds: windy islands, stone arches, drowned temple, fields of white flowers
    - Canyon: deep gorge, salt flats, forest of pillars, oasis
+   - No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
    - Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
 3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
