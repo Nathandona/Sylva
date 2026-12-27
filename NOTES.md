@@ -135,6 +135,15 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 ### 10. First sounds
 - [x] Hits, spells, perfect dodge, and warnings that can be heard from behind. Then steps, wind and water (all made in code; to playtest by ear: balance of the volumes, the warning, the ten spells)
 
+### 10b. What Nathan found missing (2026-12-27)
+Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
+- [ ] Flashes on the screen while the land loads
+- [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
+- [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
+- [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
+- [ ] Numbers of the fight against those of other games of the kind
+
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
 - [ ] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two in a small tree. Reset at a heart-tree
