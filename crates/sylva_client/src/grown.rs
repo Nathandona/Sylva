@@ -436,6 +436,17 @@ fn open(
     }
 }
 
+/// One curl of rising wind: a thread that climbs round `foot`, thicker and slower to go at its head.
+/// `steep` is how fast it climbs for each turn. The drafts of the clouds are made of them too.
+#[allow(clippy::too_many_arguments)]
+pub fn strand(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, foot: Vec3, angle: f32, out: f32, wide: f32, lasts: f32, steep: f32) {
+    let on = |turn: f32| foot + Vec3::new((angle + turn).cos() * out, turn * steep, (angle + turn).sin() * out);
+    for i in 0..6 {
+        let turn = i as f32 * 0.26;
+        streak(commands, chips, ink, mat, on(turn), on(turn + 0.27), wide * (1.0 + 0.31 * i as f32), (0.32 + i as f32 * 0.07) * lasts);
+    }
+}
+
 /// Wind that rises, and rings of fire on the ground where something is about to burst.
 #[allow(clippy::too_many_arguments)]
 fn stir(
@@ -471,14 +482,12 @@ fn stir(
             // Climbs in a spiral, wider with height.
             let (angle, high) = (dice(1) * TAU, dice(2).powf(1.5) * 6.5);
             let out = DRAFT * (0.55 + dice(3) * 0.3 + high * 0.05);
-            let on = |turn: f32, up: f32| draft.at + Vec3::new((angle + turn).cos() * out, 0.15 + high + up, (angle + turn).sin() * out);
+            let foot = draft.at + Vec3::Y * (0.15 + high);
             let mat = if dice(4) < 0.6 { Mat::Gale } else { Mat::Flower };
-            for i in 0..6 {
-                let turn = i as f32 * 0.26;
-                streak(&mut commands, &chips, &ink, mat, on(turn, turn * 0.7), on(turn + 0.27, turn * 0.7 + 0.19), 0.035 + 0.011 * i as f32, 0.32 + i as f32 * 0.07);
-            }
+            strand(&mut commands, &chips, &ink, mat, foot, angle, out, 0.035, 1.0, 0.7);
             if dice(5) < 0.16 {
-                spark(&mut commands, &chips, &ink, Mat::LeafLight, on(0.0, 0.0), Vec3::Y * (3.0 + dice(6) * 3.0), 0.0, 1.0, 0.07);
+                let at = foot + Vec3::new(angle.cos() * out, 0.0, angle.sin() * out);
+                spark(&mut commands, &chips, &ink, Mat::LeafLight, at, Vec3::Y * (3.0 + dice(6) * 3.0), 0.0, 1.0, 0.07);
             }
         }
     }

@@ -138,7 +138,8 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 ### 10b. What Nathan found missing (2026-12-27)
 Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
 - [x] Flashes on the screen while the land loads (`--monkey flash` looks for them)
-- [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [x] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
 - [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
 - [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
@@ -196,7 +197,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Bow, then dual swords, with their spells and feats
 - [ ] Frozen pines, and seeds up to 10 or 12
 - [ ] Village with people, a shop and crafting. People come back as regions are planted
-- [ ] Glider and climbing
+- [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
 ### 16. Share it

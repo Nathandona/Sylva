@@ -146,7 +146,7 @@ pub fn fall(place: Res<Place>, mut everyone: Query<(Entity, &mut Body, &mut Vita
             if around.iter().all(|p| (place.0.floor(p.x, p.y, body.at.y) - body.at.y).abs() < 1.3) {
                 body.firm = body.at;
             }
-        } else if body.at.y < CLOUD_LEVEL - LOST && place.0.terrain.shape(body.at.x, body.at.z).clouds > 0.55 && place.0.terrain.surface(body.at.x, body.at.z) < CLOUD_LEVEL - LOST {
+        } else if body.at.y < CLOUD_LEVEL - if body.gliding { 0.0 } else { LOST } && place.0.terrain.shape(body.at.x, body.at.z).clouds > 0.55 && place.0.terrain.surface(body.at.x, body.at.z) < CLOUD_LEVEL - LOST {
             news.write(Fell { who, at: body.at });
             let towards = (body.firm - body.at).xz().normalize_or(Vec2::Y);
             let firm = if place.0.terrain.surface(body.firm.x, body.firm.z) > CLOUD_LEVEL { body.firm } else { vitals.returns_to() };

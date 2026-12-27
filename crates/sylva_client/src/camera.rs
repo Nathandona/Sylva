@@ -1,7 +1,7 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
-use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
-use sylva_sim::{Body, fight::{Fighter, Side, Vitals}};
+use crate::{hero::{Hero, ramp}, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
+use sylva_sim::{Body, fight::{Fighter, Side, Vitals}, glide::{TOP, TREETOPS, stride_pace}};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -29,6 +29,12 @@ impl Plugin for CameraPlugin {
 /// full screen does not feel too close.
 pub const AWAY: f32 = 7.8;
 pub const AWAY_RANGE: (f32, f32) = (2.5, 13.0);
+/// Degrees seen from top to bottom, and how many more at full speed.
+const FOV: f32 = 58.0;
+const WIDER: f32 = 7.0;
+/// Share of the distance added at full speed, and the most the view leans in a bank, in radians.
+const FALLS_BACK: f32 = 0.16;
+const LEANS: f32 = 0.05;
 
 #[derive(Resource)]
 pub struct Orbit {
@@ -67,7 +73,7 @@ fn spawn(mut commands: Commands, settings: Res<Settings>, mut orbit: ResMut<Orbi
         ShadowFilteringMethod::Hardware2x2,
         DebandDither::Disabled,
         Projection::Perspective(PerspectiveProjection {
-            fov: 58f32.to_radians(),
+            fov: FOV.to_radians(),
             near: 0.1,
             far: 2500.0,
             ..default()
@@ -163,7 +169,7 @@ fn look_around(
             // Not too fast: a dash can end right behind them.
             turn.x += (((off + PI).rem_euclid(TAU) - PI) * (1.0 - (-6.0 * dt).exp())).clamp(-3.6 * dt, 3.6 * dt);
         }
-    } else if orbit.untouched > 0.8 {
+    } else if orbit.untouched > 0.8 && !hero.is_some_and(|(body, _)| body.gliding || body.climbing.is_some()) {
         turn.x += both(&settings, &keys, Do::Left, Do::Right) * 0.9 * dt;
     }
     orbit.yaw += turn.x;
@@ -223,13 +229,14 @@ pub fn follow(
     lock: Res<Lock>,
     mut orbit: ResMut<Orbit>,
     place: Res<Place>,
-    heroes: Query<(&Player, &Hero, &Fighter)>,
+    heroes: Query<(&Player, &Hero, &Fighter, &Body)>,
     settings: Res<Settings>,
     mut late: Local<(Vec3, Vec3)>,
-    mut camera: Single<&mut Transform, With<Camera3d>>,
+    mut fast: Local<(f32, f32)>,
+    mut camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
 ) {
-    let Some((_, hero, fighter)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, hero, fighter, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
     let wanted = lock.0.is_some() as i32 as f32;
     orbit.aside += (wanted - orbit.aside) * (1.0 - (-5.0 * time.delta_secs()).exp());
@@ -240,15 +247,24 @@ pub fn follow(
     }
     *behind *= (-7.0 * time.delta_secs()).exp();
     *last = hero.feet;
+    // At speed the camera falls back and sees wider, and leans a little into a bank. Not for
+    // whoever wants the view to hold still.
+    let (wide, leans) = &mut *fast;
+    let flies = body.gliding || stride_pace(body) > 1.05;
+    let speed = if flies && settings.shake { ramp(7.0, TOP * 0.9, body.velocity.xz().length()) } else { 0.0 };
+    *wide += (speed - *wide) * (1.0 - (-2.0 * time.delta_secs()).exp());
+    let bank = if settings.shake { hero.bank_in_air() * LEANS / 0.62 } else { 0.0 };
+    *leans += (bank - *leans) * (1.0 - (-4.0 * time.delta_secs()).exp());
+    let away = orbit.distance * (1.0 + *wide * FALLS_BACK);
     let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
     let back = rotation * Vec3::Z;
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.
     let mut distance = 0.6;
-    while distance < orbit.distance {
+    while distance < away {
         let p = shoulder + back * (distance + 0.25);
         let buried = place.0.floor(p.x, p.z, p.y) + 0.3 > p.y;
-        let in_trunk = place.0.blocked(p.xz(), -0.15);
+        let in_trunk = p.y - place.0.floor(p.x, p.z, p.y) < TREETOPS && place.0.blocked(p.xz(), -0.15);
         if buried || in_trunk {
             break;
         }
@@ -257,7 +273,14 @@ pub fn follow(
     orbit.shake *= (-9.0 * time.delta_secs()).exp();
     let (t, strength) = (time.elapsed_secs() * 47.0, if settings.shake { orbit.shake * 0.02 } else { 0.0 });
     let shaken = Quat::from_euler(EulerRot::YXZ, t.sin() * strength, (t * 1.31).cos() * strength, (t * 0.83).sin() * strength);
-    camera.translation = shoulder + back * distance.min(orbit.distance);
-    camera.rotation = rotation * shaken;
-    sky.translation = camera.translation;
+    let (view, lens) = &mut *camera;
+    view.translation = shoulder + back * distance.min(away);
+    view.rotation = rotation * shaken * Quat::from_rotation_z(*leans);
+    sky.translation = view.translation;
+    if let Projection::Perspective(lens) = &mut **lens {
+        let fov = (FOV + WIDER * *wide).to_radians();
+        if (lens.fov - fov).abs() > 0.0005 {
+            lens.fov = fov;
+        }
+    }
 }
