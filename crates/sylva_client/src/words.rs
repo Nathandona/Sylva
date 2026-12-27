@@ -1,6 +1,7 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    spell,
     arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Temper, Weapon},
     loot::Gift,
     wear::{self, Charm, Piece, Wear},
@@ -30,6 +31,27 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
         (Seed::Gale, Weapon::Daggers) => "Your third cut sends a blade of wind ahead, and your cuts throw enemies back.",
         (Seed::Gale, _) => "Bolts fly through enemies and throw them back, and roots run further.",
     }
+}
+
+/// What the spell of a seed does with the weapon in hand.
+pub fn spell(seed: Seed, weapon: Weapon) -> &'static str {
+    match (seed, weapon) {
+        (Seed::Frost, Weapon::Daggers) => "Leap back as ice closes around you. A heavy attack shatters the frozen.",
+        (Seed::Frost, _) => "Ice closes where you aim. A heavy attack shatters whoever it holds.",
+        (Seed::Thorn, Weapon::Daggers) => "Dash and leave brambles behind. They slow, and make enemies bleed.",
+        (Seed::Thorn, _) => "Raise a wall of brambles that slows enemies and makes them bleed.",
+        (Seed::Bloom, Weapon::Daggers) => "Mark an enemy with a lotus. Hitting them heals you.",
+        (Seed::Bloom, _) => "Open a great lotus that heals whoever stands in it.",
+        (Seed::Ember, Weapon::Daggers) => "Stick a fire seed on an enemy, then strike their back to burst it.",
+        (Seed::Ember, _) => "A fire seed falls where you aim and bursts wide.",
+        (Seed::Gale, Weapon::Daggers) => "Leap high, then dive on your target and blow back those around.",
+        (Seed::Gale, _) => "A whirlwind pulls enemies together. Fire sets it ablaze.",
+    }
+}
+
+/// The sap a spell takes, and the key that casts it, if the seed is in the weapon.
+pub fn costs(seed: Seed) -> String {
+    format!("{:.0} sap", spell::cost(seed))
 }
 
 pub fn biome(biome: Biome) -> &'static str {

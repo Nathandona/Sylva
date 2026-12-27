@@ -403,7 +403,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
                 ("Small round map in the corner", word(set.round), Act::Round),
-                ("Teach the keys while playing", word(set.taught < tips::COUNT), Act::Tips),
+                ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
                 let y = top - 28.0 - i as f32 * 18.5;
@@ -493,6 +493,13 @@ fn inventory(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool, left: f
             out.add(at.x, at.y, 8.2, What::Slab(Vec2::splat(28.0), Mat::Ink));
         }
         out.add(at.x, at.y, 11.0, if found { What::Kept(seed, 25.0) } else { What::Shade(seed, 25.0) });
+        if let Some(slot) = arms.planted().position(|other| other == seed) {
+            let key = seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]));
+            let wide = (letters::width(&key) as f32 + 5.0).max(11.0);
+            let tag = at + Vec2::new(-17.0 + wide / 2.0, 13.0);
+            out.add(tag.x, tag.y, 14.0, What::Slab(Vec2::new(wide, 12.0), Mat::Flower));
+            out.add((tag.x - letters::width(&key) as f32 / 2.0).round(), tag.y - 4.0, 15.5, What::Text(key, 1.0, Mat::Ink));
+        }
     }
     out.text(left + 184.0, top - 85.0, 1.0, Mat::Ink, format!("{} of {}", arms.planted().count(), arms.gear.slots));
     out.text(left + 184.0, top - 97.0, 1.0, Mat::BarkDark, "planted");
@@ -642,19 +649,27 @@ fn seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed, x: f32, y: f32, wide: f32
     }
     out.add(x + wide - 24.0, y - 14.0, 18.0, What::Seed(seed, 40.0));
     out.text(x, y, 1.0, Mat::Ink, format!("{} seed", words::seed(seed)));
-    out.text(x, y - 13.0, 1.0, Mat::BarkDark, if arms.seeds.has(seed) { "In your weapon" } else { "Not planted" });
-    let mut y = y - 48.0;
+    let slot = arms.planted().position(|other| other == seed);
+    let place = match slot {
+        Some(slot) => format!("In your weapon, on {}", seen.labels.short(seen.settings.key(Do::SPELLS[slot.min(2)]))),
+        None => "Not in your weapon".into(),
+    };
+    out.text(x, y - 13.0, 1.0, Mat::BarkDark, place);
+    let mut y = y - 40.0;
     // Only what is true now: with another weapon in hand, the board says something else.
-    out.text(x, y, 1.0, Mat::BarkDark, format!("With your {}", words::kind(arms.weapon())));
-    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 6.0;
+    out.text(x, y, 1.0, Mat::BarkDark, format!("Its spell, {}", words::costs(seed)));
+    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::spell(seed, arms.weapon())) - 5.0;
+    out.text(x, y, 1.0, Mat::BarkDark, format!("While in your {}", words::kind(arms.weapon())));
+    y = out.wrapped(x, y - 12.0, wide, Mat::Ink, words::effect(seed, arms.weapon())) - 5.0;
     if arms.seeds.trees(seed) > 0 {
         out.text(x, y, 1.0, Mat::BarkDark, format!("Grows in {}", words::trees(arms.seeds.trees(seed))));
-        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 6.0;
+        y = out.wrapped(x, y - 12.0, wide, Mat::Ink, &words::deeper(seed, arms.seeds.trees(seed))) - 5.0;
     }
-    let key = seen.labels.of(seen.settings.key(Do::plant(seed)));
-    let does = if arms.seeds.has(seed) { "take it out" } else { "plant it" };
-    y = out.wrapped(x, y, wide, Mat::BarkDark, &format!("Click to {does}, or press {key} at any time.")) - 6.0;
-    out.wrapped(x, y, wide, Mat::BarkDark, "It does something else in other weapons.");
+    match (seen.may_take, slot) {
+        (false, _) => out.wrapped(x, y, wide, Mat::CinnabarDark, "Not in the middle of a fight."),
+        (true, Some(_)) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to take it out."),
+        (true, None) => out.wrapped(x, y, wide, Mat::BarkDark, "Click to put it in."),
+    };
 }
 
 /// The closest button in a direction.
@@ -804,7 +819,7 @@ fn steer(
         }
     }
     moved.clear();
-    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Use(_))));
+    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Use(_) | Act::Plant(_))));
 
     match chosen {
         None | Some(Act::Look) => {}
@@ -826,7 +841,8 @@ fn steer(
             }
         }
         Some(Act::Use(_)) => {}
-        Some(Act::Plant(seed)) => wish(&mut heroes, |intent| intent.plant = Some(seed)),
+        Some(Act::Plant(seed)) if menu.at_root || menu.settled => wish(&mut heroes, |intent| intent.plant = Some(seed)),
+        Some(Act::Plant(_)) => {}
         Some(Act::Zoom(way)) => chart.zoom = chart.zoom.saturating_add_signed(way as isize).min(ZOOMS.len() - 1),
         Some(Act::Travel(to)) => {
             if menu.leads.contains(&to) {
@@ -848,7 +864,10 @@ fn steer(
         Some(Act::Fullscreen) => settings.fullscreen ^= true,
         Some(Act::Lively) => settings.lively ^= true,
         Some(Act::Round) => settings.round ^= true,
-        Some(Act::Tips) => settings.taught = if settings.taught < tips::COUNT { tips::COUNT } else { 0 },
+        Some(Act::Tips) => {
+            let teaching = settings.taught < tips::COUNT || settings.moments != tips::ALL_MOMENTS;
+            (settings.taught, settings.moments) = if teaching { (tips::COUNT, tips::ALL_MOMENTS) } else { (0, 0) };
+        }
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),
     }

@@ -95,7 +95,11 @@ impl<A> Sheet<A> {
     }
 
     pub fn text(&mut self, x: f32, y: f32, size: f32, mat: Mat, text: impl Into<String>) {
-        self.add(x, y, 8.2, What::Text(text.into(), size, mat));
+        let text = text.into();
+        // Nothing to cut: an empty shape is one the renderer complains about.
+        if !text.trim().is_empty() {
+            self.add(x, y, 8.2, What::Text(text, size, mat));
+        }
     }
 
     pub fn centred(&mut self, x: f32, y: f32, size: f32, mat: Mat, text: impl Into<String>) {

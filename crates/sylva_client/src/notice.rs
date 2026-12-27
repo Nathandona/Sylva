@@ -148,9 +148,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
     let (title, text, help) = match notice {
         Notice::Seed(seed) => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 16.0, What::Seed(seed, 42.0));
-            let key = labels.of(settings.key(Do::plant(seed)));
-            let help = if arms.seeds.has(seed) { format!("Planted. {key} takes it out.") } else { format!("Your weapon is full. {key} plants it instead.") };
-            (format!("{} seed", words::seed(seed)), words::effect(seed, arms.weapon()).to_string(), help)
+            let help = match arms.planted().position(|other| other == seed) {
+                Some(slot) => format!("{} casts it, for {}.", labels.short(settings.key(Do::SPELLS[slot.min(2)])), words::costs(seed)),
+                None => format!("Your weapon is full. {bag} opens your bag."),
+            };
+            (format!("{} seed", words::seed(seed)), words::spell(seed, arms.weapon()).to_string(), help)
         }
         Notice::Gear(gear) => {
             out.add(-WIDE / 2.0 + 38.0, if gear.kind == sylva_sim::arms::Weapon::Staff { -4.0 } else { 0.0 }, 20.0, What::Gear(gear, 42.0));

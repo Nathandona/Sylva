@@ -10,7 +10,6 @@ use bevy::{
     window::{MonitorSelection, PrimaryWindow, WindowMode},
 };
 use serde::{Deserialize, Serialize};
-use sylva_sim::arms::Seed;
 
 pub struct SettingsPlugin {
     /// Pictures are always taken with the settings of a new game.
@@ -22,7 +21,7 @@ impl Plugin for SettingsPlugin {
         let file = self.remembered.then(|| save::file("settings.ron")).flatten();
         let mut settings = file.as_deref().map(save::read::<Settings>).unwrap_or_default().checked();
         if !self.remembered {
-            settings.taught = tips::COUNT;
+            (settings.taught, settings.moments) = (tips::COUNT, tips::ALL_MOMENTS);
         }
         app.insert_resource(settings.clone())
             .insert_resource(Slot { file, last: settings })
@@ -48,31 +47,30 @@ pub enum Do {
     Lock,
     Reach,
     Bag,
-    Seed1,
-    Seed2,
-    Seed3,
-    Seed4,
-    Seed5,
+    Spell1,
+    Spell2,
+    Spell3,
     Map,
+    /// What older settings could bind, and nothing does any more. It is forgotten once read.
+    #[serde(alias = "Seed1", alias = "Seed2", alias = "Seed3", alias = "Seed4", alias = "Seed5")]
+    Gone,
 }
 
 impl Do {
     #[rustfmt::skip]
-    pub const ALL: [(Do, &str, KeyCode); 18] = [
+    pub const ALL: [(Do, &str, KeyCode); 16] = [
         (Do::Ahead, "Walk forwards", KeyCode::KeyW), (Do::Back, "Walk backwards", KeyCode::KeyS),
         (Do::Left, "Walk left", KeyCode::KeyA), (Do::Right, "Walk right", KeyCode::KeyD),
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
         (Do::Roll, "Roll", KeyCode::ControlLeft), (Do::Light, "Light attack", KeyCode::KeyJ),
         (Do::Heavy, "Heavy attack", KeyCode::KeyK), (Do::Lock, "Lock an enemy", KeyCode::Tab),
         (Do::Reach, "Open or take", KeyCode::KeyF), (Do::Bag, "Bag", KeyCode::KeyI),
-        (Do::Seed1, "Frost seed", KeyCode::Digit1), (Do::Seed2, "Thorn seed", KeyCode::Digit2),
-        (Do::Seed3, "Bloom seed", KeyCode::Digit3), (Do::Seed4, "Ember seed", KeyCode::Digit4),
-        (Do::Seed5, "Gale seed", KeyCode::Digit5), (Do::Map, "Map", KeyCode::KeyM),
+        (Do::Spell1, "First spell", KeyCode::KeyQ), (Do::Spell2, "Second spell", KeyCode::KeyE),
+        (Do::Spell3, "Third spell", KeyCode::KeyR), (Do::Map, "Map", KeyCode::KeyM),
     ];
 
-    pub fn plant(seed: Seed) -> Self {
-        [Do::Seed1, Do::Seed2, Do::Seed3, Do::Seed4, Do::Seed5][seed as usize]
-    }
+    /// The keys of the spells, in the order of the slots of the weapon.
+    pub const SPELLS: [Do; 3] = [Do::Spell1, Do::Spell2, Do::Spell3];
 
     /// A second key that works for as long as nothing else needs it.
     fn spare(self) -> Option<KeyCode> {
@@ -114,15 +112,17 @@ pub struct Settings {
     pub lively: bool,
     /// A small round map in a corner.
     pub round: bool,
-    /// How many tips were understood. See `tips.rs`.
+    /// How many tips were understood, and which of those that wait for their moment: a bit for
+    /// each. See `tips.rs`.
     pub taught: usize,
+    pub moments: u8,
     /// Only those that were changed, by the name of the key.
     keys: Vec<(Do, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, moments: 0, keys: Vec::new() }
     }
 }
 
@@ -130,8 +130,27 @@ impl Settings {
     fn checked(mut self) -> Self {
         self.mouse = if self.mouse.is_finite() { self.mouse.clamp(0.2, 3.0) } else { 1.0 };
         self.away = if self.away.is_finite() { self.away.clamp(AWAY_RANGE.0, AWAY_RANGE.1) } else { AWAY };
-        self.keys.retain(|(_, name)| named(name).is_some());
+        self.keys.retain(|(what, name)| *what != Do::Gone && named(name).is_some());
+        self.make_room_for_spells();
         self
+    }
+
+    /// Settings from before the spells may have something else on Q, E or R. That keeps its key,
+    /// and the spell takes another one.
+    fn make_room_for_spells(&mut self) {
+        for spell in Do::SPELLS {
+            let taken = |settings: &Self, key: KeyCode| Do::ALL.iter().any(|(other, ..)| *other != spell && settings.key(*other) == key);
+            if !taken(self, self.key(spell)) {
+                continue;
+            }
+            // First the keys that the others have left, then the digits, which plant nothing now.
+            let left = Do::ALL.iter().map(|(.., key)| *key);
+            let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+            if let Some(free) = left.chain(digits).find(|key| !taken(self, *key)) {
+                self.keys.retain(|(other, _)| *other != spell);
+                self.keys.push((spell, format!("{free:?}")));
+            }
+        }
     }
 
     pub fn key(&self, what: Do) -> KeyCode {
@@ -183,6 +202,15 @@ fn named(name: &str) -> Option<KeyCode> {
 pub struct Labels(HashMap<KeyCode, String>);
 
 impl Labels {
+    /// The same in three signs at most, for where there is little room.
+    pub fn short(&self, key: KeyCode) -> String {
+        let label = self.of(key);
+        match label.split_once(' ') {
+            Some((side, name)) => side.chars().take(1).chain(name.chars().take(2)).collect(),
+            None => label.chars().take(3).collect(),
+        }
+    }
+
     pub fn of(&self, key: KeyCode) -> String {
         if let Some(label) = self.0.get(&key) {
             return label.clone();
@@ -267,6 +295,17 @@ mod tests {
         assert_eq!(ron::from_str::<Settings>(&text).unwrap().checked(), settings);
         assert!(settings.bind(Do::Bag, KeyCode::KeyI));
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn old_settings_still_load() {
+        let old = r#"(mouse: 1.5, taught: 8, keys: [(Seed1, "KeyT"), (Reach, "KeyE"), (Seed4, "Digit9")])"#;
+        let settings = ron::from_str::<Settings>(old).unwrap().checked();
+        assert_eq!((settings.mouse, settings.taught), (1.5, 8));
+        assert_eq!((settings.key(Do::Reach), settings.key(Do::Spell1), settings.key(Do::Spell3)), (KeyCode::KeyE, KeyCode::KeyQ, KeyCode::KeyR));
+        // The second spell takes the key that reaching has left.
+        assert_eq!(settings.key(Do::Spell2), KeyCode::KeyF);
+        assert!(Do::ALL.iter().all(|(a, ..)| Do::ALL.iter().all(|(b, ..)| a == b || settings.key(*a) != settings.key(*b))));
     }
 
     #[test]

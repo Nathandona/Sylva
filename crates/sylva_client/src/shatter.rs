@@ -78,6 +78,11 @@ impl Crumbs {
         Self(Arc::new(out))
     }
 
+    /// Where its pieces are and how large, to draw an image of the body.
+    pub fn pieces(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        self.0.iter().map(|crumb| (crumb.at, crumb.size))
+    }
+
     /// Shares the pieces of a shape between points, each taking those closest to it.
     pub fn shared(shape: &Assembly, points: &[Vec3]) -> Vec<Self> {
         let mut out = vec![Vec::new(); points.len()];

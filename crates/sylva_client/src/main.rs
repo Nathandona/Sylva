@@ -31,6 +31,8 @@ mod seeds;
 mod settings;
 mod shatter;
 mod skyfolk;
+mod spells;
+mod stage;
 mod stream;
 mod thistle;
 mod tips;
@@ -84,7 +86,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -120,6 +122,7 @@ fn main() {
         (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
+        spells::SpellsPlugin,
     ));
     if folder.is_none() {
         // Every game finds something else.
@@ -141,7 +144,7 @@ fn main() {
             capture::install_motion(&mut app, folder);
         } else {
             let mut rest: Vec<String> = args.collect();
-            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
+            if let Some(place) = rest.iter().position(|word| ["wild", "spells", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
                 app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
             }
             capture::install(&mut app, folder, rest);

@@ -11,6 +11,7 @@ use crate::{
     stream::{Stream, Triangles},
     tips,
     fauna::Tame,
+    stage,
 };
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -40,20 +41,21 @@ use sylva_sim::{
     region::Regions,
     wear::{Charm, Outfit, Piece, Wear},
     wild,
+    spell::SAP_MOST,
 };
 
 const SIZE: UVec2 = UVec2::new(1920, 1080);
 const SETTLE: u32 = 45;
 const MEASURE: u32 = 150;
 
-struct View {
-    name: &'static str,
+pub struct View {
+    pub name: &'static str,
     /// Where the hero stands (x, z). From the root that keeps weapons or the first chest,
     /// for the views named after them.
-    at: Vec2,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
+    pub at: Vec2,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
     walk: Vec2,
 }
 
@@ -128,6 +130,27 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "54-road-night", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "60-sprout", at: Vec2::new(-1.6, 2.2), yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
     View { name: "61-sprouts", at: Vec2::new(-2.0, 4.5), yaw: -0.2, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
+    // Spells and reactions, played out by `stage.rs`.
+    View { name: "s70-frost-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s71-thorn-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s72-bloom-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s73-ember-fall", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s73-ember-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s73-ember-ground", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s74-gale-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s75-frost-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s76-thorn-daggers", at: Vec2::new(0.0, 2.0), yaw: 1.35, pitch: -0.36, distance: 7.5, walk: Vec2::ZERO },
+    View { name: "s77-bloom-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s78-ember-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s79-gale-dive", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s79-gale-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s80-shatter", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s81-ignite", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s82-firestorm", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s83-slam", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s84-dodge", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s85-returned", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s86-many", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -139,14 +162,35 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
 ];
 
 #[derive(Resource)]
-struct Capture {
-    folder: PathBuf,
-    target: Handle<Image>,
+pub struct Capture {
+    pub folder: PathBuf,
+    pub target: Handle<Image>,
     view: usize,
     /// Only those, when some are named. Then only the heaviest is measured.
     only: Vec<String>,
     frame: u32,
     started: f64,
+}
+
+impl Capture {
+    fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
+        AFAR.iter().map(|(_, view)| view).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+    }
+
+    /// The view that is up, and how many frames it has had.
+    pub fn current(&self) -> Option<(&'static View, u32)> {
+        Self::views(&self.only).nth(self.view).map(|view| (view, self.frame.saturating_sub(1)))
+    }
+
+    /// The first one also waits for shaders to compile.
+    pub fn first(&self) -> bool {
+        self.view == 0
+    }
+
+    pub fn next(&mut self) {
+        self.view += 1;
+        self.frame = 0;
+    }
 }
 
 /// Plugins for a run without a window.
@@ -170,7 +214,8 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         // Always the same light, unless a view asks for another.
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
-        .add_systems(Update, run);
+        // What a scene asks for is said after the keys, which ask for nothing here.
+        .add_systems(Update, (run, stage::play).chain().after(crate::camera::command_hero));
 }
 
 /// What each pass costs the graphics card, the heaviest first.
@@ -220,7 +265,13 @@ fn fall_from(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale"];
+
+/// The seed of an act that casts its spell.
+fn spell_of(act: &str) -> Option<Seed> {
+    let (_, seed) = act.split_once('-')?;
+    Seed::ALL.into_iter().find(|other| seed.eq_ignore_ascii_case(&format!("{other:?}")))
+}
 
 fn act(
     mut commands: Commands,
@@ -252,8 +303,8 @@ fn act(
         **vitals = Vitals::hero(start);
         let magic = matches!(*name, "combo" | "heavy" | "kill" | "frost" | "thorn" | "bloom" | "ember" | "gale");
         let big = matches!(*name, "greatclaw" | "quake" | "pounce" | "leaps" | "roar" | "paw");
-        let magic = magic || big || matches!(*name, "dash" | "emberdash");
-        let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades");
+        let magic = magic || big || matches!(*name, "dash" | "emberdash") || spell_of(name).is_some();
+        let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades") || name.starts_with("knife-");
         let rare = name.starts_with("rare");
         let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
         (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
@@ -262,7 +313,7 @@ fn act(
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" | "cast-frost" | "cast-thorn" | "cast-bloom" | "cast-ember" | "cast-gale" | "knife-frost" | "knife-thorn" | "knife-bloom" | "knife-ember" | "knife-gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
                 "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => {
                     let kind = match *name {
                         "claw" | "aside" => Dweller::Hollow,
@@ -326,6 +377,14 @@ fn act(
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "gale" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") {
         intent.walk = Vec2::ZERO;
     }
+    let spell = spell_of(name);
+    if spell.is_some() {
+        intent.walk = Vec2::ZERO;
+        if since == warm {
+            vitals.sap = SAP_MOST;
+            intent.cast = Some(0);
+        }
+    }
     if *name == "fall" {
         intent.walk = fall_from(&place).1;
     }
@@ -355,7 +414,7 @@ fn act(
     if *name == "seeds" {
         intent.plant = Seed::ALL.into_iter().find(|seed| !arms.seeds.has(*seed));
     } else if since < 8 {
-        intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted == Some(*seed)));
+        intent.plant = Seed::ALL.into_iter().find(|seed| arms.seeds.has(*seed) != (wanted.or(spell) == Some(*seed)));
     }
     if *name == "aside" && since == warm - 1 {
         for (foe, ..) in &foes {
@@ -422,11 +481,12 @@ fn act(
         "chest" | "drop" => 8,
         "heart" => 12,
         "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 15,
+        _ if spell.is_some() => 4,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -463,7 +523,7 @@ fn run(
         capture.frame = 3;
         return;
     }
-    let view = AFAR.iter().map(|(_, view)| view).chain(VIEWS).filter(|view| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name)).nth(capture.view);
+    let view = Capture::views(&capture.only).nth(capture.view);
     let Some(view) = view else {
         if !capture.only.is_empty() && !capture.only.iter().any(|name| name == HEAVIEST) {
             if frame == 20 {
@@ -496,6 +556,10 @@ fn run(
         }
         return;
     };
+    // Those of spells are played out in `stage.rs`.
+    if stage::is_scene(view.name) {
+        return;
+    }
     let (body, intent, vitals, arms) = &mut *hero;
     if frame == 0 {
         let usual = *usual.get_or_insert(*clock);
@@ -630,6 +694,7 @@ fn run(
     }
     if frame == 0 {
         settings.round = view.name == "17-round";
+        settings.moments = tips::ALL_MOMENTS;
         settings.taught = match view.name {
             "17-notice" => 0,
             "10-rest" => 2,
