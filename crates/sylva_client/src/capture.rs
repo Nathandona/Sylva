@@ -160,7 +160,16 @@ const VIEWS: &[View] = &[
     View { name: "7-thistle", at: Vec2::new(-4.0, -22.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "8-boulder", at: Vec2::new(-9.4, -4.8), yaw: -0.2, pitch: -0.12, distance: 2.4, walk: Vec2::ZERO },
     View { name: "8-stalker", at: Vec2::new(-14.2, -12.8), yaw: -0.3, pitch: -0.05, distance: 3.4, walk: Vec2::ZERO },
-    View { name: "9-elder", at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
+    View { name: "n-start", at: Vec2::ZERO, yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-hollow", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-chest", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-boulder", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-thistle", at: Vec2::ZERO, yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-spring", at: Vec2::ZERO, yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-pair", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-root", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "n-goal", at: Vec2::ZERO, yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "9-elder", at: Vec2::new(5.0, -35.0), yaw: -0.46, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
     View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
     View { name: "11-chest", at: Vec2::new(-0.3, 1.5), yaw: 0.5, pitch: -0.3, distance: 3.2, walk: Vec2::ZERO },
     View { name: "12-weapon", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -863,7 +872,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name));
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -1004,6 +1013,7 @@ fn run(
     if frame == 0 {
         settings.round = matches!(view.name, "17-round" | "17-crowd");
         settings.moments = tips::ALL_MOMENTS;
+        settings.goals = view.name == "n-goal";
         settings.taught = match view.name {
             "17-notice" | "17-crowd" => 0,
             "10-rest" => 2,

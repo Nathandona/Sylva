@@ -514,7 +514,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
                 ("Small round map in the corner", word(set.round), Act::Round),
-                ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS), Act::Tips),
+                ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS || set.goals), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
                 row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &value, act);
@@ -771,8 +771,9 @@ fn steer(
         Some(Act::Lively) => settings.lively ^= true,
         Some(Act::Round) => settings.round ^= true,
         Some(Act::Tips) => {
-            let teaching = settings.taught < tips::COUNT || settings.moments != tips::ALL_MOMENTS;
+            let teaching = settings.taught < tips::COUNT || settings.moments != tips::ALL_MOMENTS || settings.goals;
             (settings.taught, settings.moments) = if teaching { (tips::COUNT, tips::ALL_MOMENTS) } else { (0, 0) };
+            settings.goals = !teaching;
         }
         Some(Act::Bind(what)) => menu.listens = Some(what),
         Some(Act::ResetKeys) => settings.reset_keys(),

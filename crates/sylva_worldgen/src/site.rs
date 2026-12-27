@@ -2,7 +2,8 @@
 //! by hand, the others follow the seed.
 
 use crate::drafts::Draft;
-use crate::finds::Find;
+use crate::finds::{Find, FindKind};
+use crate::first_steps::{self, Lesson, Step};
 use crate::flora::GATE;
 use crate::isles::Isle;
 use crate::landmark::CLEAR;
@@ -55,8 +56,12 @@ pub struct Site {
     /// What was planted by hand. The rest grows in `woods.rs`.
     pub placements: Vec<Placement>,
     pub solids: Vec<Solid>,
-    /// Where heroes start, and where they arrive when they travel here.
+    /// Where heroes arrive when they travel here, and wake again once they have reached the tree.
     pub spawn: Vec3,
+    /// Where a new hero begins. Only the first region has a start of its own.
+    pub start: Vec3,
+    /// What is met on the way from there to the tree, in order. Only in the first region.
+    pub steps: Vec<Step>,
     pub bridge: Option<Vec3>,
     pub heart_tree: Vec3,
     /// A root of the heart-tree that keeps the weapon one does not carry.
@@ -135,7 +140,7 @@ impl Biome {
 }
 
 /// Where one gets to on foot from a heart-tree: nothing worth having waits on a rock in the clouds.
-struct Walked {
+pub(crate) struct Walked {
     corner: Vec2,
     cells: Vec<bool>,
 }
@@ -144,7 +149,7 @@ impl Walked {
     const CELL: f32 = 3.0;
     const SIDE: i32 = 142;
 
-    fn from(terrain: &Terrain, heart: Vec2) -> Self {
+    pub(crate) fn from(terrain: &Terrain, heart: Vec2) -> Self {
         let mut walked = Self { corner: heart - Self::SIDE as f32 / 2.0 * Self::CELL, cells: vec![false; (Self::SIDE * Self::SIDE) as usize] };
         // The gate of the heart-tree is always open ground.
         let start = IVec2::splat(Self::SIDE / 2);
@@ -178,7 +183,7 @@ impl Walked {
         (at.y * Self::SIDE + at.x) as usize
     }
 
-    fn reaches(&self, p: Vec2) -> bool {
+    pub(crate) fn reaches(&self, p: Vec2) -> bool {
         let at = ((p - self.corner) / Self::CELL).floor().as_ivec2();
         at.min_element() >= 0 && at.max_element() < Self::SIDE && self.cells[Self::index(at)]
     }
@@ -221,11 +226,12 @@ fn open_ground(terrain: &Terrain, peaks: &[Solid], p: Vec2) -> bool {
 
 impl Site {
     pub fn new(terrain: Terrain, id: RegionId) -> Self {
-        match () {
-            _ if id == HOME => Self::home(terrain),
-            _ if id == terrain.first_tree() => Self::first(Self::empty(terrain, id)),
-            _ => Self::wild(terrain, id),
+        if id == HOME {
+            return Self::home(terrain);
         }
+        let mut site = if id == terrain.first_tree() { Self::first(Self::empty(terrain, id)) } else { Self::wild(terrain, id) };
+        site.start = site.spawn;
+        site
     }
 
     fn empty(terrain: Terrain, id: RegionId) -> Self {
@@ -237,6 +243,8 @@ impl Site {
             placements: Vec::new(),
             solids: Vec::new(),
             spawn: Vec3::ZERO,
+            start: Vec3::ZERO,
+            steps: Vec::new(),
             bridge: None,
             heart_tree: vec3(heart.x, terrain.surface(heart.x, heart.y), heart.y),
             rest: Vec3::ZERO,
@@ -410,31 +418,47 @@ impl Site {
         clearing.bridge = Some(vec3(bridge_x, 0.45, bridge_z));
         let (tree_x, tree_z) = (clearing.heart_tree.x, clearing.heart_tree.z);
         clearing.plant(&mut Rng::new(terrain.seed as u32 + 5));
-        // Beside the spawn while the clearing is a test zone. It belongs in front of the heart-tree.
-        clearing.rest = clearing.free_spot(vec2(2.6, -1.8), 0.8);
+        let heart = vec2(tree_x, tree_z);
+        clearing.rest = clearing.free_spot(heart + vec2(-4.4, 7.0), 0.8);
         clearing.solids.push(Solid::round(vec2(clearing.rest.x, clearing.rest.z), 0.35));
-        // One beside the spawn, for tests, then one behind each half of the glade.
-        for (x, z, yaw) in [(-2.7, -1.6, -2.2f32), (-17.0, -18.0, -1.9), (17.5, -36.0, 2.4)] {
-            let at = clearing.free_spot(vec2(x, z), 1.0);
+        // The way of a new hero, before anything else takes its place.
+        let mut trees = trees_around(&terrain, heart, 250.0);
+        trees.extend(clearing.solids.iter().copied());
+        let peaks = peaks_around(&terrain, heart);
+        let walked = Walked::from(&terrain, heart);
+        let way = first_steps::find(&terrain, heart, &trees, &peaks, &walked);
+        let spot = |p: Vec2| vec3(p.x, terrain.surface(p.x, p.y), p.y);
+        clearing.start = spot(way.start);
+        clearing.steps = way.steps.iter().map(|(lesson, at)| Step { lesson: *lesson, at: spot(*at) }).collect();
+        let step = |lesson: Lesson| way.steps.iter().find(|step| step.0 == lesson).map(|step| step.1);
+        clearing.put(&mut Rng::new(terrain.seed as u32 + 906), Kind::Boulder, way.rock, 1.5);
+        clearing.solids.push(Solid::round(way.rock, 1.1));
+        // The first one is on the way, then one behind each half of the glade.
+        let first = step(Lesson::Chest).unwrap_or(way.start + Vec2::X * 3.0);
+        for (p, yaw) in [(first, way.chest_yaw), (vec2(-17.0, -18.0), -1.9), (vec2(17.5, -36.0), 2.4)] {
+            let at = clearing.free_spot(p, if p == first { 0.0 } else { 1.0 });
             clearing.solids.push(Solid::round(vec2(at.x, at.z), 0.5));
             clearing.chests.push((at, yaw));
         }
+        // Packs of one or two. The elder waits beside the tree, so that one can rest before it.
         clearing.lairs = [
-            (Dweller::Hollow, 9.5, -8.0),
             (Dweller::Boulder, -10.5, -7.0),
-            (Dweller::Thistle, -5.0, -25.0),
-            (Dweller::Hollow, -9.0, -29.0),
-            (Dweller::Boulder, 13.0, -26.0),
-            (Dweller::Thistle, 15.0, -30.0),
-            (Dweller::Elder, 2.0, -39.0),
-            // Beside the second chest, well off the path: nobody meets it without wanting to.
-            (Dweller::Stalker, -15.0, -16.5),
-            // One more in each half of the glade, to make a pack with the two who live there.
             (Dweller::Hollow, -10.5, -24.5),
+            (Dweller::Thistle, -13.0, -28.5),
+            (Dweller::Boulder, 13.0, -26.0),
             (Dweller::Hollow, 16.5, -24.5),
+            (Dweller::Elder, 9.5, -43.0),
         ]
         .map(|(who, x, z)| (who, clearing.free_spot(vec2(x, z), if who == Dweller::Elder { 1.3 } else { 0.8 })))
         .into();
+        let good = |p: Vec2| p.distance(CENTRE) > GROVE + 4.0 && walked.reaches(p) && open_ground(&terrain, &peaks, p) && trees.iter().all(|tree| tree.at.distance(p) > tree.reach(p) + 1.2);
+        let stalker = first_steps::lair_of_the_stalker(&terrain, heart, &way.line, &good);
+        clearing.lairs.push((Dweller::Stalker, spot(stalker)));
+        let two = step(Lesson::Pair).map(|_| way.pair);
+        let alone = [(Dweller::Hollow, step(Lesson::Hollow)), (Dweller::Boulder, step(Lesson::Boulder)), (Dweller::Thistle, step(Lesson::Thistle))];
+        for (who, p) in alone.into_iter().chain(two.into_iter().flatten().map(|p| (Dweller::Hollow, Some(p)))) {
+            clearing.lairs.extend(p.map(|p| (who, spot(p))));
+        }
         // Around the feet of the heart-tree, a few on the way to it, and one near the spawn.
         clearing.crystals = [
             (tree_x - 6.4, tree_z + 1.0, 1.5),
@@ -453,17 +477,19 @@ impl Site {
             // Two of them float.
             .map(|at| at.with_y(at.y.max(WATER_LEVEL)))
             .into();
-        // Out of the glade, the first region is like the others, only calmer.
-        let heart = vec2(tree_x, tree_z);
-        let mut trees = trees_around(&terrain, heart, 250.0);
+        // Out of the glade, the first region is like the others, only calmer, and nothing comes
+        // close to the way of a new hero.
         trees.extend(clearing.solids.iter().copied());
-        let peaks = peaks_around(&terrain, heart);
-        let walked = Walked::from(&terrain, heart);
-        let good = |p: Vec2| p.distance(CENTRE) > GROVE + 4.0 && walked.reaches(p) && open_ground(&terrain, &peaks, p);
+        let good = |p: Vec2| p.distance(CENTRE) > GROVE + 4.0 && walked.reaches(p) && open_ground(&terrain, &peaks, p) && way.line.off(p) > 26.0 && p.distance(way.start) > 45.0;
         let mut rng = Rng::new(terrain.seed as u32 + 601);
         let own = clearing.lay_finds(&mut rng, &trees, &good, 100.0, 205.0);
         clearing.solids.extend(own);
         clearing.packs(&mut rng, &good, 100.0, 205.0, 6);
+        // Last, so that the places of the region keep their numbers.
+        if let Some(at) = step(Lesson::Spring).map(spot) {
+            let lairs = clearing.lairs.len();
+            clearing.finds.push(Find { kind: FindKind::Spring, at, yaw: 0.0, marks: Vec::new(), chest: None, lairs: lairs..lairs });
+        }
         let glade = |p: Vec2| {
             let shape = terrain.shape(p.x, p.y);
             shape.river > 3.5 && shape.height > WATER_LEVEL + 0.3 && (p.y - terrain.stream_z(p.x)).abs() > 4.0

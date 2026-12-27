@@ -300,10 +300,11 @@ mod tests {
             let land = Land::new(seed);
             let home = land.home();
             let terrain = land.terrain;
-            let spawn = home.spawn;
-            assert!(!land.blocked(spawn.xz(), 0.3), "seed {seed}: the hero starts inside something");
-            assert!((spawn.y - terrain.surface(spawn.x, spawn.z)).abs() < 0.5, "seed {seed}");
-            assert!(home.chests.len() >= 3 && home.chests.iter().take(3).all(|(at, _)| at.distance(spawn) < 60.0), "seed {seed}: chests");
+            let start = home.start;
+            assert!(!land.blocked(start.xz(), 0.3), "seed {seed}: the hero starts inside something");
+            assert!((start.y - terrain.surface(start.x, start.z)).abs() < 0.5, "seed {seed}");
+            // The first chest is on the way from the start, two more wait by the glade.
+            assert!(home.chests.len() >= 3 && home.chests[0].0.distance(start) < 75.0 && home.chests[1..3].iter().all(|(at, _)| at.distance(home.spawn) < 60.0), "seed {seed}: chests");
             assert!(home.heart_tree.xz().distance(terrain.heart(sylva_worldgen::HOME)) < 1.0, "seed {seed}");
             // The road behind the first heart-tree leads to the clouds, and a canyon is one region away.
             assert_eq!(terrain.biome(IVec2::new(0, -1)), sylva_worldgen::Biome::CloudSea, "seed {seed}");

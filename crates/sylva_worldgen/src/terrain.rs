@@ -19,6 +19,9 @@ pub const CLOUD_LEVEL: f32 = 16.0;
 /// How much of the ground is bare earth where forest and canyon are half and half: four times the
 /// share of the noise that is taken.
 const DRY_BELT: f32 = 1.9;
+/// Around the first heart-tree, how far no character moulds the land, then how far it has come back
+/// to what it is.
+const FIRST_WALK: (f32, f32) = (130.0, 200.0);
 const DEEP: f32 = -14.0;
 /// Above the clouds, one side of each heart-tree's glade is open on the void: from this far from the
 /// tree, this wide on each side of the way, and this far out, in metres and radians.
@@ -383,6 +386,14 @@ impl Terrain {
         } else {
             Lie::default()
         };
+
+        // The first walk of a new hero keeps its ground, whatever grows around: no ponds, no brook.
+        let mut lie = lie;
+        if wild > 0.0 {
+            let settled = smoothstep(FIRST_WALK.0, FIRST_WALK.1, p.distance(self.heart(HOME)));
+            lie.lakes *= settled;
+            lie.bamboo *= settled;
+        }
 
         let heart = around.hearts[0];
         let from_heart = heart.at.distance(p);

@@ -154,7 +154,7 @@ const DIMMED: f32 = 2.5;
 #[derive(Clone, Copy, PartialEq)]
 enum Sight {
     Nothing,
-    /// Never seen: its shape, its biome and where its region ends, but no road and no peak.
+    /// Never seen: its shape and its biome, but no road and no peak.
     Told,
     Seen,
 }
@@ -165,6 +165,11 @@ fn dimmed(mut mesh: Mesh) -> Mesh {
         surface.iter_mut().for_each(|[_, open]| *open -= DIMMED);
     }
     mesh
+}
+
+/// How much a point lies between two lands: 0 well inside one of them, 1 half way.
+fn fades(share: f32) -> f32 {
+    1.0 - (share * 2.0 - 1.0).abs()
 }
 
 /// The land from above, as a low relief: north is up. `sight` is asked for each voxel. What was
@@ -181,23 +186,23 @@ fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, sight: impl Fn(Ve
             let high = ((height + 2.0) / 7.0) as i32;
             // Large strokes, as a painter would: the ground itself is too speckled for a map.
             let woods = value(p.x * 0.022, p.y * 0.022, terrain.seed + 90);
-            let here = terrain.region(p);
-            let ends = here != terrain.region(p + Vec2::X * step) || here != terrain.region(p + Vec2::Y * step);
+            // One land fades into the next in patches, then grains. No line says where a region ends.
+            let mixed = (value(p.x * 0.03, p.y * 0.03, terrain.seed + 91) - 0.5) * 0.9 + (hash(x, 6, y) - 0.5) * 0.5;
+            let (clouds, canyon) = (shape.clouds + mixed * fades(shape.clouds), shape.canyon + mixed * fades(shape.canyon));
             let (high, mat) = match () {
-                _ if ends => (high.min(LAYERS - 3) + 1, if sight == Sight::Seen { Mat::BarkDark } else { Mat::Flower }),
                 _ if shape.clouds > 0.5 && height < CLOUD_LEVEL => (0, if hash(x / 5, 4, y / 2) > 0.8 { Mat::Flower } else { Mat::Cloud }),
                 _ if height < WATER_LEVEL => (0, Mat::Water),
                 // A road is thinner than a voxel of the widest maps, and still has to be found.
                 _ if sight == Sight::Seen && shape.road < (step * 0.6).max(2.4) => (high, Mat::Earth),
                 // Gorges: brown lines for the cliffs, then sand and pale stone from one terrace to the next.
-                _ if shape.canyon > 0.5 => (high, if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre }),
+                _ if canyon > 0.5 => (high, if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre }),
                 _ if shape.bare > 0.6 => (high, Mat::Rock),
-                _ if shape.clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
+                _ if clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
                 _ if woods > 0.5 => (high, Mat::LeafMid),
                 _ => (high, Mat::MossDark),
             };
             // Flat where nobody has been, which is also much less to build.
-            (sight, if sight == Sight::Seen { high } else { ends as i32 }, mat)
+            (sight, if sight == Sight::Seen { high } else { 0 }, mat)
         })
     };
     let ground: Vec<Option<(Sight, i32, Mat)>> = std::thread::scope(|scope| {
