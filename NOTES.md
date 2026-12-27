@@ -155,11 +155,12 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - [x] The road from the start teaches one thing at a time (hollow, chest with a first seed, boulder, thistle and rock, spring, two together), and a line says what to do next
    - [ ] Playtest: is each lesson understood? How long to the first heart-seed? (by distances and fights, less than the 15 to 25 minutes hoped for)
 2. [ ] **Regions with a character** (Nathan, 2026-12-28: "it looks repetitive"). Two regions of one biome look the same today. Each biome gets 4 or 5 kinds of region, chosen by the seed, with their own trees, ground, light, mix of enemies and one landmark seen from afar
-   - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
-   - Clouds: windy islands, stone arches, drowned temple, fields of white flowers
-   - Canyon: deep gorge, salt flats, forest of pillars, oasis
-   - No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
-   - Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
+   - [x] Forest: old wood, bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
+   - [x] Clouds: windy islands, stone arches, drowned temple, fields of white flowers
+   - [x] Canyon: mesas, deep gorge, salt flats, forest of pillars, oasis
+   - [x] No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
+   - [ ] Playtest: is each known at a glance, is the landmark seen and walked to, does a border still show?
+   - [ ] Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
 3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
 5. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
