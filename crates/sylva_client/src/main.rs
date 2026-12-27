@@ -2,6 +2,7 @@ mod blades;
 mod board;
 mod boulder;
 mod camera;
+mod canyonfolk;
 mod capture;
 mod cast;
 mod chart;
@@ -110,7 +111,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, fauna::FaunaPlugin),
+        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),

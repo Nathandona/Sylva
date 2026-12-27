@@ -53,7 +53,7 @@ struct Land {
     inside: vec4<f32>,
     // A ball around everything the gourds light.
     lit: vec4<f32>,
-    looks: array<Look, 12>,
+    looks: array<Look, 18>,
     regions: array<vec4<f32>, 8>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,

@@ -4,6 +4,7 @@
 use crate::{
     hero::ramp,
     hollow::{joint, moved, one, piece},
+    canyonfolk::{lizard, lizard_pose, mantis, mantis_pose, scorpion, scorpion_pose, whirl, whirl_pose},
     look::Ink,
     meshing::mesh_of,
     shatter::Crumbs,
@@ -31,10 +32,13 @@ impl Plugin for SkyfolkPlugin {
 const HANGS: f32 = 0.55;
 /// Height of a lion's leap, and of a hop aside.
 const LEAP: f32 = 2.3;
+/// Of the mantis, and how deep a lizard goes, in metres.
+const STOOP: f32 = 3.2;
+const DEEP: f32 = 1.4;
 const HOP: f32 = 0.4;
 
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Limb {
+pub(crate) enum Limb {
     Trunk,
     Head,
     /// Burns before a blow.
@@ -44,6 +48,11 @@ enum Limb {
     Tail,
     /// Side, then front (-1) or back (1).
     Leg(f32, f32),
+    /// Those of the canyon have arms in two parts, a jaw, and tails in links.
+    Blade(f32),
+    Claw(f32),
+    Jaw,
+    Seg(u8),
 }
 
 #[derive(Component)]
@@ -56,6 +65,9 @@ struct Drawn {
     drive: f32,
     heat: f32,
     aloft: f32,
+    /// How far under the ground, from 0 to 1.
+    sunk: f32,
+    angry: f32,
 }
 
 #[derive(Resource)]
@@ -104,7 +116,7 @@ fn crane() -> Vec<(Limb, Assembly)> {
     vec![(Limb::Trunk, trunk), (Limb::Head, head), (Limb::Wing(-1.0), wing(-1.0)), (Limb::Wing(1.0), wing(1.0)), (Limb::Tail, tail), (Limb::Fire, ember(4))]
 }
 
-fn ember(size: i32) -> Assembly {
+pub(crate) fn ember(size: i32) -> Assembly {
     let side = size * 2 + 1;
     one(piece([side; 3], [side as f32 / 2.0; 3], Quat::from_euler(EulerRot::XYZ, 0.5, 0.4, 0.2), move |p| {
         ((p - size).as_vec3().length() < size as f32 + 0.4).then_some(Mat::Ember)
@@ -293,7 +305,7 @@ fn lion() -> Vec<(Limb, Assembly)> {
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let all = [(Dweller::Crane, crane()), (Dweller::Ram, ram()), (Dweller::Bell, bell()), (Dweller::Lion, lion())];
+    let all = [(Dweller::Crane, crane()), (Dweller::Ram, ram()), (Dweller::Bell, bell()), (Dweller::Lion, lion()), (Dweller::Scorpion, scorpion()), (Dweller::Lizard, lizard()), (Dweller::Whirl, whirl()), (Dweller::Mantis, mantis())];
     let ready = all.into_iter().flat_map(|(kind, limbs)| limbs.into_iter().map(move |(limb, shape)| (kind, limb, shape)));
     commands.insert_resource(Shapes(ready.map(|(kind, limb, shape)| (kind, limb, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).collect()));
 }
@@ -307,7 +319,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, 
         commands
             .entity(entity)
             .insert((
-                Drawn { kind: *kind, height: body.at.y, pace: 0.0, stride: 0.0, drive: 0.0, heat: 0.0, aloft: 0.0 },
+                Drawn { kind: *kind, height: body.at.y, pace: 0.0, stride: 0.0, drive: 0.0, heat: 0.0, aloft: 0.0, sunk: 0.0, angry: 0.0 },
                 Transform::from_translation(body.at),
                 Visibility::default(),
             ))
@@ -320,17 +332,19 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, 
 }
 
 /// What the whole body does, from which each kind draws its own way of moving.
-struct Pose {
-    t: f32,
-    moving: f32,
-    sin: f32,
-    cos: f32,
+pub(crate) struct Pose {
+    pub t: f32,
+    pub moving: f32,
+    pub sin: f32,
+    pub cos: f32,
     /// Drawn back for a blow, and through it.
-    back: f32,
-    through: f32,
-    heat: f32,
-    flinch: f32,
-    attack: Option<Attack>,
+    pub back: f32,
+    pub through: f32,
+    pub heat: f32,
+    pub flinch: f32,
+    pub attack: Option<Attack>,
+    /// How long ago anger came on, eased from 0 to 1.
+    pub angry: f32,
 }
 
 fn animate(
@@ -366,11 +380,16 @@ fn animate(
             heat = f32::max(heat, 0.45);
         }
         drawn.heat += (heat - drawn.heat) * ease(if heat > drawn.heat { 20.0 } else { 6.0 });
-        let flight = fighter.lands(body).map_or(0.0, |(_, share)| share.max(0.0));
+        // A lizard's leap goes under the ground, not over it.
+        let flight = fighter.lands(body).filter(|_| fighter.swing != Some(Attack::Burrow)).map_or(0.0, |(_, share)| share.max(0.0));
         let aside = if body.roll > 0.0 { 1.0 - body.roll / ROLL_TIME } else { 0.0 };
-        let high = flight * (1.0 - flight) * 4.0 * LEAP + aside * (1.0 - aside) * 4.0 * HOP;
+        let high = flight * (1.0 - flight) * 4.0 * if drawn.kind == Dweller::Mantis { STOOP } else { LEAP } + aside * (1.0 - aside) * 4.0 * HOP;
         drawn.aloft = if high > 0.0 { high } else { drawn.aloft - drawn.aloft * ease(22.0) };
 
+        let under = if fighter.under() { 1.0 } else { 0.0 };
+        drawn.sunk += (under - drawn.sunk) * ease(if under > 0.0 { 9.0 } else { 30.0 });
+        let angry = if fighter.is_angry(vitals) && !vitals.is_down() { 1.0 } else { 0.0 };
+        drawn.angry += (angry - drawn.angry) * ease(3.0);
         let (sin, cos) = drawn.stride.sin_cos();
         let pose = Pose {
             t: time.elapsed_secs() + root.translation.x.fract() * 7.0,
@@ -382,16 +401,26 @@ fn animate(
             heat: drawn.heat,
             flinch: ramp(0.0, FLINCH * 0.8, fighter.flinch),
             attack: fighter.swing,
+            angry: drawn.angry,
         };
-        root.translation = at.with_y(drawn.height + drawn.aloft);
+        root.translation = at.with_y(drawn.height + drawn.aloft - drawn.sunk * DEEP);
         root.rotation = Quat::from_rotation_y(body.yaw);
-        root.scale = Vec3::splat(if drawn.kind == Dweller::Lion { 1.3 } else { 1.0 }) * Vec3::new(1.0 + pose.flinch * 0.12, 1.0 - pose.flinch * 0.12, 1.0 + pose.flinch * 0.12);
+        root.scale = Vec3::splat(match drawn.kind {
+            Dweller::Lion => 1.3,
+            Dweller::Mantis => 1.25,
+            Dweller::Scorpion => 1.15,
+            _ => 1.0,
+        }) * Vec3::new(1.0 + pose.flinch * 0.12, 1.0 - pose.flinch * 0.12, 1.0 + pose.flinch * 0.12);
         for child in children.iter() {
             let Ok((limb, mut place)) = limbs.get_mut(child) else { continue };
             *place = match drawn.kind {
                 Dweller::Crane => crane_pose(*limb, &pose),
                 Dweller::Ram => ram_pose(*limb, &pose),
                 Dweller::Bell => bell_pose(*limb, &pose),
+                Dweller::Scorpion => scorpion_pose(*limb, &pose),
+                Dweller::Lizard => lizard_pose(*limb, &pose),
+                Dweller::Whirl => whirl_pose(*limb, &pose),
+                Dweller::Mantis => mantis_pose(*limb, &pose),
                 _ => lion_pose(*limb, &pose),
             };
         }
@@ -399,7 +428,7 @@ fn animate(
 }
 
 /// A fire that swells, and shivers just before the blow.
-fn burns(pose: &Pose, rest: f32) -> Vec3 {
+pub(crate) fn burns(pose: &Pose, rest: f32) -> Vec3 {
     Vec3::splat(rest + pose.heat * (1.0 - rest) + (pose.t * 40.0).sin() * 0.12 * pose.heat * pose.heat)
 }
 

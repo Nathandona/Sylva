@@ -28,6 +28,11 @@ pub enum Weapon {
     Horns,
     Chime,
     Mane,
+    /// Those of the canyon: the scorpion's, the lizard's, the whirl's and the mantis's.
+    Pincers,
+    Jaws,
+    Brazier,
+    Scythes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,6 +390,21 @@ pub enum Attack {
     Gust,
     /// Five gusts at once, with room between them.
     Roar,
+    /// The scorpion's claws, and the tail that waits before it falls.
+    Pincer,
+    Sting,
+    /// The lizard's bite, and its way under the ground to come up somewhere else.
+    Snap,
+    Burrow,
+    /// Three coals thrown by a whirl, and the ring of grit around it.
+    Coals,
+    Scour,
+    /// The mantis: a scythe and the other one, a leap, five shards, and the whole ground.
+    Scythe,
+    Backswing,
+    Stoop,
+    Shards,
+    Upheaval,
 }
 
 /// What an attack does once it is let go.
@@ -439,6 +459,14 @@ impl Weapon {
             (Weapon::Mane, false) => Attack::GreatClaw,
             (Weapon::Mane, true) if close => Attack::Roar,
             (Weapon::Mane, true) => Attack::Pounce,
+            (Weapon::Pincers, false) => Attack::Pincer,
+            (Weapon::Pincers, true) => Attack::Sting,
+            (Weapon::Jaws, false) => Attack::Snap,
+            (Weapon::Jaws, true) => Attack::Burrow,
+            (Weapon::Brazier, false) => Attack::Coals,
+            (Weapon::Brazier, true) => Attack::Scour,
+            (Weapon::Scythes, false) => Attack::Scythe,
+            (Weapon::Scythes, true) => Attack::Stoop,
             (Weapon::Daggers, true) => Attack::Dash,
             (Weapon::Daggers, false) => [Attack::Slash, Attack::BackSlash, Attack::CrossCut][step as usize % 3],
             (Weapon::Staff, true) => Attack::Roots,
@@ -509,6 +537,52 @@ impl Attack {
                 windup: 1.20, strike: 0.14, recover: 1.20, shape: Shape::Shot { range: 13.0, speed: 10.0 }, damage: 16.0,
                 shove: 17.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
             },
+            Attack::Pincer => &Blow {
+                windup: 0.65, strike: 0.14, recover: 0.85, shape: Shape::Arc { reach: 2.0, half: 1.1 }, damage: 15.0,
+                shove: 6.0, lunge: 4.5, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
+            },
+            // The tail stays up for a long time, then falls all at once.
+            Attack::Sting => &Blow {
+                windup: 1.15, strike: 0.14, recover: 1.15, shape: Shape::Arc { reach: 3.0, half: 0.45 }, damage: 24.0,
+                shove: 8.0, lunge: 2.0, glide: 0.0, stamina: 0.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Snap => &Blow {
+                windup: 0.55, strike: 0.18, recover: 0.80, shape: Shape::Arc { reach: 1.4, half: 0.8 }, damage: 13.0,
+                shove: 6.0, lunge: 9.0, glide: 0.0, stamina: 0.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
+            },
+            // A leap under the ground: it only hurts where it comes out.
+            Attack::Burrow => &Blow {
+                windup: 0.70, strike: 1.00, recover: 1.20, shape: Shape::Arc { reach: 1.9, half: PI }, damage: 22.0,
+                shove: 9.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Coals => &Blow {
+                windup: 0.80, strike: 0.10, recover: 0.80, shape: Shape::Shot { range: 13.0, speed: 9.0 }, damage: 10.0,
+                shove: 4.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.05, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Scour => &Blow {
+                windup: 0.90, strike: 0.20, recover: 1.00, shape: Shape::Arc { reach: 2.5, half: PI }, damage: 14.0,
+                shove: 14.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Scythe => &Blow {
+                windup: 0.85, strike: 0.16, recover: 0.80, shape: Shape::Arc { reach: 3.4, half: 1.2 }, damage: 24.0,
+                shove: 10.0, lunge: 5.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Backswing => &Blow {
+                windup: 0.55, strike: 0.16, recover: 1.00, shape: Shape::Arc { reach: 3.4, half: 1.2 }, damage: 24.0,
+                shove: 10.0, lunge: 5.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Stoop => &Blow {
+                windup: 1.00, strike: 0.60, recover: 1.20, shape: Shape::Arc { reach: 2.6, half: PI }, damage: 28.0,
+                shove: 11.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Shards => &Blow {
+                windup: 1.10, strike: 0.14, recover: 1.10, shape: Shape::Shot { range: 14.0, speed: 10.5 }, damage: 14.0,
+                shove: 9.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Upheaval => &Blow {
+                windup: 1.30, strike: 0.14, recover: 1.10, shape: Shape::Roots { short: 11.0, long: 11.0, speed: 9.0 }, damage: 20.0,
+                shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
             Attack::Claw => &Blow {
                 windup: 0.70, strike: 0.14, recover: 0.80, shape: Shape::Arc { reach: 2.0, half: 1.0 }, damage: 18.0,
                 shove: 7.0, lunge: 5.5, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
@@ -539,6 +613,11 @@ impl Attack {
                 shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
             },
         }
+    }
+
+    /// The strike is a leap, over or under the ground.
+    pub fn leaps(self) -> bool {
+        matches!(self, Attack::Pounce | Attack::Burrow | Attack::Stoop)
     }
 
     pub fn is_dagger(self) -> bool {

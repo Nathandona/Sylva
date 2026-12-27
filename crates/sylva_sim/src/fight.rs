@@ -176,17 +176,18 @@ impl Fighter {
     fn reaches(&self) -> bool {
         self.striking()
             && self.swing.is_some_and(|a| {
-                let from = if a == Attack::Pounce { a.blow().strike * ALOFT } else { (a.blow().strike * 0.4).min(0.06) };
+                let from = if a.leaps() { a.blow().strike * ALOFT } else { (a.blow().strike * 0.4).min(0.06) };
                 self.since >= a.blow().windup + from
             })
     }
 
     /// Where a leap comes down, and how much of the way there it is: below 0 before it leaves.
     pub fn lands(&self, body: &Body) -> Option<(Vec3, f32)> {
-        let blow = Attack::Pounce.blow();
+        let attack = self.swing.filter(|attack| attack.leaps())?;
+        let blow = attack.blow();
         let share = (self.since - blow.windup) / blow.strike;
         let from = if share < 0.0 { body.at } else { self.dash_from };
-        (self.swing == Some(Attack::Pounce) && share < 1.0).then(|| (from + Vec3::new(body.forward().x, 0.0, body.forward().y) * self.dash, share))
+        (share < 1.0).then(|| (from + Vec3::new(body.forward().x, 0.0, body.forward().y) * self.dash, share))
     }
 
     pub fn is_angry(&self, vitals: &Vitals) -> bool {
@@ -198,12 +199,18 @@ impl Fighter {
         self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing()
     }
 
+    /// Burrowing: out of reach until just before it comes out.
+    pub fn under(&self) -> bool {
+        let blow = Attack::Burrow.blow();
+        self.swing == Some(Attack::Burrow) && (blow.windup * COMMITS..blow.windup + blow.strike * ALOFT).contains(&self.since)
+    }
+
     /// Too fast to be touched, or to be stopped by anyone in the way.
     pub fn dashing(&self) -> bool {
         // From just before it leaves until just after it lands.
         let blow = Attack::Dash.blow();
         let landed = blow.windup + blow.strike;
-        self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
+        self.under() || self.swing == Some(Attack::Dash) && (blow.windup - 0.05..landed + 0.08).contains(&self.since)
     }
 
     pub fn striking(&self) -> bool {
@@ -538,12 +545,13 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             if fighter.chain == 0.0 {
                 fighter.step = 0;
             }
-            let attack = arms.weapon().attack(heavy, fighter.step, close);
+            let chosen = intent.art.filter(|_| fighter.side == Side::Foes);
+            let attack = chosen.unwrap_or_else(|| arms.weapon().attack(heavy, fighter.step, close));
             let blow = attack.blow();
             // Turns to the enemy closest to where the attack is aimed.
             let (reach, half) = match blow.shape {
                 _ if attack == Attack::Dash => (DASH.1, 0.6),
-                _ if attack == Attack::Pounce => (POUNCE.1 + 1.0, 0.6),
+                _ if attack.leaps() => (POUNCE.1 + 1.0, 0.6),
                 Shape::Arc { reach, half } => (reach * far + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
                 Shape::Shot { range, .. } => (range * far + 1.0, 0.4),
                 Shape::Roots { long, .. } => (long * far, 0.4),
@@ -589,9 +597,10 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             }
         }
 
-        if fighter.swing == Some(Attack::Pounce) && fighter.since < Attack::Pounce.blow().windup {
+        let leap = fighter.swing.filter(|attack| attack.leaps()).map(|attack| attack.blow().windup);
+        if let Some(windup) = leap.filter(|windup| fighter.since < *windup) {
             // Aims at where its prey is, until it commits.
-            if fighter.since < Attack::Pounce.blow().windup * COMMITS {
+            if fighter.since < windup * COMMITS {
                 let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target));
                 fighter.dash = prey.map_or(4.0, |(_, _, at)| (at.distance(body.at.xz()) - 0.6).clamp(POUNCE.0, POUNCE.1));
             }
@@ -623,7 +632,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 match () {
                     _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike * speed,
                     // As fast as its time goes, so that anger or cold do not change where it lands.
-                    _ if attack == Attack::Pounce => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
+                    _ if attack.leaps() => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
                     _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / ((blow.windup + blow.strike - fighter.since) / speed).max(dt)).clamp(0.0, LEAP),
                     _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge * speed,
                     _ => glide(&body, 10.0),

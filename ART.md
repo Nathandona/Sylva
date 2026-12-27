@@ -80,6 +80,8 @@ The colours of things never change, only the light, the distance and the sky. **
 |---|---|---|
 | Old forest | silk gold / azurite | in game |
 | Sea of clouds | warm gold / azurite | in game |
-| Red canyon | pale gold / violet | concept |
+| Red canyon | pale gold / violet | in game |
 | Frozen pines | pale rose / deep blue | concept |
 | Mushroom hollow | mint / aubergine | concept |
+
+**The red canyon** is the warm half of the same scroll: cliffs striped in rose, rust and ochre, pale sand, jade pools, twisted pines and dry yellow grass. The rock is never the red of the hero and of threats. Terraced mesas, winding gorges, towers left standing and arches over the roads. Its enemies are dark against the pale ground, with ember eyes: a scorpion of stone and root, a lizard that goes under the sand, a whirl of grit that carries a brazier, and a great mantis of petrified wood that guards the heart-trees.

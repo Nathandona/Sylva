@@ -18,7 +18,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions, wild::Lair};
-use sylva_worldgen::{Assembly, FindKind, Site, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
+use sylva_worldgen::{Assembly, FindKind, Kind, Site, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
 
 /// The chart is read in every game, and written only by those that are remembered.
 pub struct ChartPlugin {
@@ -139,6 +139,8 @@ fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, shown: impl Fn(Ve
                 _ if height < WATER_LEVEL => (0, Mat::Water),
                 // A road is thinner than a voxel of the widest maps, and still has to be found.
                 _ if shape.road < (step * 0.6).max(2.4) => (high, Mat::Earth),
+                // Gorges: brown lines for the cliffs, then sand and pale stone from one terrace to the next.
+                _ if shape.canyon > 0.5 => (high, if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre }),
                 _ if shape.bare > 0.6 => (high, Mat::Rock),
                 _ if shape.clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
                 _ if woods > 0.5 => (high, Mat::LeafMid),
@@ -170,7 +172,7 @@ fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, shown: impl Fn(Ve
             for x in (middle.x - wide) as i32..=(middle.x + wide) as i32 + 1 {
                 let away = Vec2::new(x as f32, y as f32).distance(middle);
                 if away < wide.max(0.7) && model.get(IVec3::new(x, y, 0)) != 0 {
-                    let mat = if away < wide * 0.55 { Mat::LeafMid } else if hash(x, 5, y) > 0.5 { Mat::Rock } else { Mat::RockDark };
+                    let mat = if peak.kind != Kind::Peak { if away < wide * 0.6 { Mat::Path } else { Mat::BarkDark } } else if away < wide * 0.55 { Mat::LeafMid } else if hash(x, 5, y) > 0.5 { Mat::Rock } else { Mat::RockDark };
                     (0..LAYERS).for_each(|z| model.set(IVec3::new(x, y, z), mat));
                 }
             }

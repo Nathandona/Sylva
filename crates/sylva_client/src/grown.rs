@@ -83,7 +83,7 @@ impl Air {
 
     /// Whether one stands among the peaks, where rain falls below.
     pub fn above(&self) -> bool {
-        self.to >= STATES
+        (STATES..2 * STATES).contains(&self.to)
     }
 
     /// What was planted here decides what falls: leaves, snow, petals.
@@ -454,7 +454,7 @@ fn stir(
     }
     let Shape::Arc { reach, .. } = Attack::Blast.blow().shape else { return };
     let pods = sprouts.iter().filter_map(|sprout| Some((sprout.at, sprout.fuse?)));
-    let last = blasts.iter().filter(|blast| blast.is_wild()).map(|blast| (blast.at, blast.fuse));
+    let last = blasts.iter().filter(|blast| blast.warns()).map(|blast| (blast.at, blast.fuse));
     for (at, _) in pods.chain(last).filter(|(at, fuse)| *fuse > 0.0 && near(*at, 60.0)) {
         for i in 0..20 {
             let on = |i: f32| {

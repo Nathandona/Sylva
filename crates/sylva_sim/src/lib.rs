@@ -3,6 +3,7 @@
 //! this same crate, so nothing here may assume there is only one player.
 
 pub mod arms;
+pub mod canyon;
 pub mod fight;
 pub mod finds;
 pub mod foe;
@@ -46,7 +47,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),
@@ -92,6 +93,8 @@ pub struct Intent {
     pub hold: Option<arms::Own>,
     /// Put something down, for whoever wants it.
     pub toss: Option<arms::Own>,
+    /// The attack a foe means to make, for those that have several. A hero's weapon decides.
+    pub art: Option<arms::Attack>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

@@ -479,10 +479,10 @@ fn land(
     mut count: Local<i32>,
 ) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    let Shape::Arc { reach, .. } = Attack::Pounce.blow().shape else { return };
     for (foe, body, fighter) in &foes {
-        let coming = fighter.lands(body);
-        if let Some((at, share)) = coming {
+        let coming = fighter.lands(body).zip(fighter.swing.map(Attack::blow));
+        if let Some(((at, share), blow)) = coming {
+            let Shape::Arc { reach, .. } = blow.shape else { continue };
             let at = at.with_y(place.0.floor(at.x, at.z, at.y + 0.5) + 0.08);
             aloft.retain(|(other, _)| *other != foe);
             if share > 0.0 {
@@ -490,7 +490,7 @@ fn land(
             }
             // Shown for as long as there is time to leave, and a second ring that closes says when.
             if (t * 14.0) as i32 != ((t - dt) * 14.0) as i32 {
-                let left = 1.0 - ((fighter.since / (Attack::Pounce.blow().windup + Attack::Pounce.blow().strike)).min(1.0));
+                let left = 1.0 - ((fighter.since / (blow.windup + blow.strike)).min(1.0));
                 for (far, wide, pieces) in [(reach, 0.09, 26), (reach * left, 0.06, 18)] {
                     for i in 0..pieces {
                         let point = |i: f32| at + Quat::from_rotation_y((i + t * 0.8) * TAU / pieces as f32) * Vec3::Z * far;
@@ -503,7 +503,7 @@ fn land(
         let Some(which) = aloft.iter().position(|(other, _)| *other == foe) else { continue };
         let (_, at) = aloft.swap_remove(which);
         // Struck down in the air, it does not land.
-        if fighter.swing != Some(Attack::Pounce) {
+        if !fighter.swing.is_some_and(Attack::leaps) {
             continue;
         }
         let near = heroes.iter().map(|hero| hero.at.distance(at)).fold(f32::MAX, f32::min);

@@ -16,7 +16,7 @@ use sylva_sim::{Place, arms::Seed, region::Regions};
 use sylva_worldgen::{Biome as Land, RegionId};
 
 /// Each biome as `Biome` lists them: wild, then as each seed makes it, as `Seed` lists them.
-const BIOMES: [&str; 2 * STATES] = [
+const BIOMES: [&str; 3 * STATES] = [
     "biomes/old_forest.ron",
     "biomes/old_forest_frost.ron",
     "biomes/old_forest_thorn.ron",
@@ -29,6 +29,12 @@ const BIOMES: [&str; 2 * STATES] = [
     "biomes/cloud_sea_bloom.ron",
     "biomes/cloud_sea_ember.ron",
     "biomes/cloud_sea_gale.ron",
+    "biomes/red_canyon.ron",
+    "biomes/red_canyon_frost.ron",
+    "biomes/red_canyon_thorn.ron",
+    "biomes/red_canyon_bloom.ron",
+    "biomes/red_canyon_ember.ron",
+    "biomes/red_canyon_gale.ron",
 ];
 /// What the time of day and the rain do to all of them.
 const HOURS: &str = "biomes/hours.ron";
@@ -270,6 +276,7 @@ pub fn look_of(biome: Land, planted: Option<Seed>) -> usize {
     let first = match biome {
         Land::OldForest => 0,
         Land::CloudSea => STATES,
+        Land::RedCanyon => 2 * STATES,
     };
     first + planted.map_or(0, |seed| 1 + seed as usize)
 }

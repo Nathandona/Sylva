@@ -160,6 +160,10 @@ fn burst(
             Some(Dweller::Ram) => [Mat::Cloud, Mat::Cloud, Mat::RockDark, Mat::Ember],
             Some(Dweller::Bell) => [Mat::Ochre, Mat::MossDark, Mat::BarkDark, Mat::Ember],
             Some(Dweller::Lion) => [Mat::Rock, Mat::RockDark, Mat::MossDark, Mat::Ember],
+            Some(Dweller::Scorpion) => [Mat::Ink, Mat::BarkDark, Mat::RockDark, Mat::Ember],
+            Some(Dweller::Lizard) => [Mat::LeafDark, Mat::Ink, Mat::Ochre, Mat::Ember],
+            Some(Dweller::Whirl) => [Mat::BarkDark, Mat::Ochre, Mat::Ember, Mat::Ember],
+            Some(Dweller::Mantis) => [Mat::BarkDark, Mat::Rock, Mat::Flower, Mat::Ember],
             Some(_) => [Mat::Bark, Mat::BarkDark, Mat::Moss, Mat::Ember],
             None => [Mat::Cinnabar, Mat::Cloth, Mat::Cinnabar, Mat::Flower],
         };

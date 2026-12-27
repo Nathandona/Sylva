@@ -30,6 +30,14 @@ pub enum Dweller {
     Bell,
     /// Stone, as old as the peaks. Guards the heart-trees above the clouds.
     Lion,
+    /// Of the red canyon: roots and stone, with pincers and a sting that comes late.
+    Scorpion,
+    /// A lizard of slate that goes under the ground and comes out under its prey.
+    Lizard,
+    /// A brazier carried by a whirl of dust: it throws coals, and scours who comes close.
+    Whirl,
+    /// The great mantis of petrified wood. Guards the heart-trees of the canyon.
+    Mantis,
 }
 
 /// A heart-tree and what belongs to it.
@@ -68,7 +76,7 @@ pub(crate) const GROVE: f32 = 105.0;
 
 impl Dweller {
     pub fn guards(self) -> bool {
-        matches!(self, Dweller::Elder | Dweller::Lion)
+        matches!(self, Dweller::Elder | Dweller::Lion | Dweller::Mantis)
     }
 
     /// Rare, dangerous, and worth it.
@@ -83,6 +91,7 @@ impl Biome {
         match self {
             Biome::OldForest => &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder],
             Biome::CloudSea => &[Dweller::Crane, Dweller::Crane, Dweller::Bell, Dweller::Ram],
+            Biome::RedCanyon => &[Dweller::Scorpion, Dweller::Scorpion, Dweller::Lizard, Dweller::Whirl],
         }
     }
 
@@ -94,6 +103,7 @@ impl Biome {
         match self {
             Biome::OldForest => Dweller::Elder,
             Biome::CloudSea => Dweller::Lion,
+            Biome::RedCanyon => Dweller::Mantis,
         }
     }
 }
@@ -161,7 +171,7 @@ fn trees_around(terrain: &Terrain, heart: Vec2, reach: f32) -> Vec<Solid> {
 
 fn peaks_around(terrain: &Terrain, heart: Vec2) -> Vec<Solid> {
     let around = (heart / RANGE).floor().as_ivec2();
-    (-2..=2).flat_map(|z| (-2..=2).map(move |x| around + glam::ivec2(x, z))).filter_map(|cell| terrain.peak(cell)?.solid()).collect()
+    (-2..=2).flat_map(|z| (-2..=2).map(move |x| around + glam::ivec2(x, z))).filter_map(|cell| terrain.peak(cell)).flat_map(|peak| [peak.solid(), peak.other_solid()]).flatten().collect()
 }
 
 /// Dry, neither in a cliff nor in a peak, and out of the river.
@@ -170,6 +180,10 @@ fn open_ground(terrain: &Terrain, peaks: &[Solid], p: Vec2) -> bool {
         return false;
     }
     let shape = terrain.shape(p.x, p.y);
+    // Nothing is set down with its feet in a pool of the canyon.
+    if shape.canyon > 0.5 && [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y].into_iter().any(|side| terrain.shape(p.x + side.x * 5.0, p.y + side.y * 5.0).pool) {
+        return false;
+    }
     shape.bare < 0.15 && shape.river > 7.0 && shape.height > if shape.clouds > 0.5 { CLOUD_LEVEL + 1.0 } else { WATER_LEVEL + 0.3 }
 }
 

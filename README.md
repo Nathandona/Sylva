@@ -2,7 +2,7 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is early, but the world already has no end: forests and a sea of clouds, day and night, rain, camps to storm, springs, and in each region a heart-tree with its guardian. There are two weapons (a mage's staff and an assassin's daggers), five seeds of magic that change how a weapon behaves, and weapons and clothes that are never twice the same. Beat a guardian, plant a seed in its heart-tree, and the whole region changes with it. [NOTES.md](NOTES.md) says what comes next.
+It is early, but the world already has no end: forests, a sea of clouds and a red canyon, day and night, rain, camps to storm, springs, and in each region a heart-tree with its guardian. There are two weapons (a mage's staff and an assassin's daggers), five seeds of magic that change how a weapon behaves, and weapons and clothes that are never twice the same. Beat a guardian, plant a seed in its heart-tree, and the whole region changes with it. [NOTES.md](NOTES.md) says what comes next.
 
 ![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
 
