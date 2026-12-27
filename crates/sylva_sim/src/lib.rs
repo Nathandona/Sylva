@@ -12,6 +12,7 @@ pub mod loot;
 pub mod magic;
 pub mod movement;
 pub mod region;
+pub mod spell;
 pub mod wear;
 pub mod wild;
 
@@ -31,6 +32,11 @@ impl Plugin for SimPlugin {
             .add_message::<fight::Struck>()
             .add_message::<magic::Fizzled>()
             .add_message::<magic::Burst>()
+            .add_message::<spell::Spelled>()
+            .add_message::<spell::Refused>()
+            .add_message::<spell::Reacted>()
+            .add_message::<spell::Dodged>()
+            .add_message::<spell::Returned>()
             .add_message::<loot::Picked>()
             .add_message::<region::Planted>()
             .add_message::<wild::Reached>()
@@ -46,7 +52,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, (fight::act, spell::cast, fight::strike, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, spell::dodge).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),
@@ -80,6 +86,8 @@ pub struct Intent {
     pub heavy: bool,
     /// Still pressed: holds a heavy attack back.
     pub heavy_held: bool,
+    /// Spell to cast, by the place of its seed: 0, 1 or 2, in the order they were planted.
+    pub cast: Option<u8>,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
     /// What the heart-seed becomes, once and for all.

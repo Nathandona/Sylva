@@ -43,6 +43,33 @@ pub struct Shot {
     target: Option<Entity>,
     left: f32,
     struck: Vec<Entity>,
+    /// The number of the attack, if it is the weapon itself.
+    swing: Option<u32>,
+    /// How much faster than its attack it flies.
+    haste: f32,
+}
+
+/// How much faster a shot flies once sent back, and how much harder it hits.
+const RETURNS: f32 = 1.8;
+const RETURN_HURTS: f32 = 1.5;
+
+impl Shot {
+    pub(crate) fn by(&self) -> Entity {
+        self.by
+    }
+
+    /// Changes side, and goes home to whoever let it go.
+    pub(crate) fn send_back(&mut self, by: Entity, side: Side, home: Vec3) {
+        self.target = Some(self.by);
+        (self.by, self.side) = (by, side);
+        self.way = (home - self.at).normalize_or(-self.way);
+        self.damage *= RETURN_HURTS;
+        self.haste = RETURNS;
+        // Far enough to get there, however far it came.
+        self.left = self.at.distance(home) + 8.0;
+        self.swing = None;
+        self.struck.clear();
+    }
 }
 
 /// A line of roots that opens in the ground, from its caster outwards.
@@ -56,6 +83,7 @@ pub struct Roots {
     damage: f32,
     speed: f32,
     charge: f32,
+    swing: Option<u32>,
     pub from: Vec3,
     pub way: Vec2,
     pub length: f32,
@@ -115,6 +143,9 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     target,
                     left: range * far,
                     struck: Vec::new(),
+                    // The blade of wind comes with a cut that drew its own.
+                    swing: (attack != Attack::WindCut).then_some(fighter.swings),
+                    haste: 1.0,
                 });
             }
             Shape::Roots { short, long, speed } => {
@@ -127,6 +158,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     knack,
                     damage: blow.damage * arms.might() * fighter.force * (1.0 + (CHARGED * fighter.charge)) * share,
                     charge: fighter.charge,
+                    swing: Some(fighter.swings),
                     from: body.at,
                     way,
                     length: far * (short + (long - short) * fighter.charge) * if seeds.has(Seed::Gale) { CARRIES } else { 1.0 },
@@ -150,6 +182,7 @@ pub fn freeze_path(commands: &mut Commands, by: Entity, side: Side, seeds: Seeds
         damage: 4.0,
         speed: 26.0,
         charge: 0.0,
+        swing: None,
         from,
         way,
         length,
@@ -221,7 +254,7 @@ pub fn burst(
                 continue;
             }
             let towards = gap.xz().normalize_or(-body.forward());
-            let wound = Wound { by: blast.by, attack: Attack::Blast, seeds: blast.seeds, knack: None, damage: blast.damage, towards, girth };
+            let wound = Wound { by: blast.by, attack: Attack::Blast, seeds: blast.seeds, knack: None, damage: blast.damage, towards, girth, swing: None };
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             if let Some(damage) = wound.blasts(&told) {
@@ -263,6 +296,7 @@ pub fn fly(
                 shot.at.y += (over - shot.at.y) * (4.0 * dt);
             }
         }
+        let speed = speed * shot.haste;
         let step = shot.way * speed * dt;
         shot.at += step;
         shot.left -= speed * dt;
@@ -274,14 +308,19 @@ pub fn fly(
         };
         let mut healed = 0.0;
         let mut hit = false;
+        let mut hit_one = false;
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
             let gap = body.at - shot.at;
             let touches = gap.xz().length() < girth + wide && (-2.1..0.2).contains(&gap.y);
-            if !touches || shot.struck.contains(&victim) || !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
+            if !touches || shot.struck.contains(&victim) {
                 continue;
             }
-            let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, knack: shot.knack, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth };
+            if !fighter.can_be_hurt_by(shot.side, &body, &vitals) {
+                fighter.slips(shot.by, shot.side, &body, &vitals, true);
+                continue;
+            }
+            let wound = Wound { by: shot.by, attack: shot.attack, seeds: shot.seeds, knack: shot.knack, damage: shot.damage, towards: shot.way.xz().normalize_or(Vec2::Y), girth, swing: shot.swing };
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed = wound.heals(&told);
@@ -289,13 +328,19 @@ pub fn fly(
                 commands.spawn(Blast::new(shot.by, shot.side, shot.seeds, body.at, damage));
             }
             shot.struck.push(victim);
+            hit_one = true;
             hit = !shot.seeds.has(Seed::Gale) || shot.struck.len() == THROUGH;
             shot.damage *= KEEPS;
             shot.target = None;
             break;
         }
-        if healed > 0.0 && let Ok((_, _, _, _, mut vitals)) = everyone.get_mut(shot.by) {
-            vitals.heal(healed);
+        if let Ok((_, _, _, mut fighter, mut vitals)) = everyone.get_mut(shot.by) {
+            if healed > 0.0 {
+                vitals.heal(healed);
+            }
+            if hit_one && let Some(swing) = shot.swing {
+                fighter.taps(&mut vitals, swing, shot.attack);
+            }
         }
         let at = shot.at;
         let blocked = place.0.floor(at.x, at.z, at.y + 0.3) > at.y - 0.05
@@ -326,6 +371,7 @@ pub fn spread(
             continue;
         }
         let mut healed = 0.0;
+        let mut touched = 0;
         for (someone, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let girth = gaits.get(someone).map_or(0.3, |gait| gait.radius);
             let gap = body.at - line.from;
@@ -338,14 +384,19 @@ pub fn spread(
             }
             // They hurt where they come out, not once they stand there: whoever lets the wave pass is safe.
             let growing = line.age * line.speed + 0.4 - along < line.speed * WAVE;
-            if !growing || line.struck.contains(&someone) || !fighter.can_be_hurt_by(line.side, &body, &vitals) {
+            if !growing || line.struck.contains(&someone) {
+                continue;
+            }
+            if !fighter.can_be_hurt_by(line.side, &body, &vitals) {
+                fighter.slips(line.by, line.side, &body, &vitals, false);
                 continue;
             }
             line.struck.push(someone);
-            let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, knack: line.knack, damage: line.damage, towards: line.way, girth };
+            let wound = Wound { by: line.by, attack: line.attack, seeds: line.seeds, knack: line.knack, damage: line.damage, towards: line.way, girth, swing: line.swing };
             let told = wound.land(someone, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             healed += wound.heals(&told);
+            touched += 1;
             if let Some(damage) = wound.blasts(&told) {
                 commands.spawn(Blast::new(line.by, line.side, line.seeds, body.at, damage));
             }
@@ -355,8 +406,15 @@ pub fn spread(
                 body.grounded = false;
             }
         }
-        if healed > 0.0 && let Ok((_, _, _, _, mut vitals)) = everyone.get_mut(line.by) {
-            vitals.heal(healed);
+        if let Ok((_, _, _, mut fighter, mut vitals)) = everyone.get_mut(line.by) {
+            if healed > 0.0 {
+                vitals.heal(healed);
+            }
+            if let Some(swing) = line.swing {
+                for _ in 0..touched {
+                    fighter.taps(&mut vitals, swing, line.attack);
+                }
+            }
         }
     }
 }

@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::Regions, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed, Weapon}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::Regions, spell::{Reacted, SAP_MOST}, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -46,7 +46,7 @@ fn press(
     (place, mut regions): (Res<Place>, ResMut<Regions>),
     mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
     (chests, mut lanterns): (Query<&Chest>, Query<&mut Lantern>),
-    mut exit: MessageWriter<AppExit>,
+    (mut exit, mut reacted): (MessageWriter<AppExit>, MessageReader<Reacted>),
 ) {
     monkey.tick += 1;
     let (seed, tick) = (monkey.seed, monkey.tick);
@@ -90,6 +90,28 @@ fn press(
         let heart = land.heart(RegionId::new(0, -1)) + Vec2::Y * 4.0;
         **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
         return;
+    }
+    // Casts whatever is in the weapon, now with one kind, now with the other, and other seeds.
+    if tick % 500 == 250 {
+        arms.gear.slots = 3;
+        arms.gear.kind = if arms.gear.kind == Weapon::Staff { Weapon::Daggers } else { Weapon::Staff };
+        arms.seeds = default();
+        for turn in 0..3 {
+            let seed = Seed::ALL[(seed as usize + tick as usize / 500 + turn) % 5];
+            if !arms.found.has(seed) {
+                arms.found.toggle(seed);
+            }
+            arms.plant(seed);
+        }
+    }
+    if dice(98) < 0.04 {
+        intent.cast = Some((dice(99) * 3.0) as u8);
+    }
+    if dice(94) < 0.02 {
+        vitals.sap = SAP_MOST;
+    }
+    for reacted in reacted.read() {
+        println!("monkey {seed}: {:?}", reacted.kind);
     }
     let root = place.0.around(body.at).heart_tree + Vec3::Z * 2.0;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.

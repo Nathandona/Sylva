@@ -979,7 +979,8 @@ mod tests {
         // The next cut finds their back, even with the camera still looking the way it went.
         wish(&mut app, hero, |i| (i.attack, i.face, i.look) = (true, None, Some(Vec2::NEG_Y)));
         (0..25).for_each(|_| app.update());
-        assert_eq!(lost(&app, foe), 28.0);
+        // The claw was dodged at the last moment, so this one also finds the enemy open.
+        assert_eq!(lost(&app, foe), 14.0 + 14.0 * crate::spell::OPEN_HURTS);
     }
 
     #[test]

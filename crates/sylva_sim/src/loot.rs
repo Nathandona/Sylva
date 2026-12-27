@@ -290,13 +290,13 @@ pub fn handle(
         if vitals.is_down() || vitals.arriving > 0.0 {
             continue;
         }
-        if let Some(seed) = plant.filter(|seed| arms.found.has(*seed)) {
-            arms.plant(seed);
-        }
         let site = place.0.around(body.at);
         let at_root = body.at.distance(site.rest) < REST_REACH;
-        // Nobody changes in the middle of a fight.
+        // Nobody changes in the middle of a fight: weapons, clothes or seeds.
         let free = fighter.swing.is_none() && (at_root || vitals.calm >= SETTLED);
+        if let Some(seed) = plant.filter(|seed| free && arms.found.has(*seed)) {
+            arms.plant(seed);
+        }
         match hold.filter(|_| free) {
             Some(Own::Gear(which)) if arms.bag.get(which).is_some_and(|gear| at_root || gear.kind == arms.weapon()) => arms.hold(which),
             Some(Own::Folded(which)) => arms.put_on(which),

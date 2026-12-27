@@ -132,7 +132,7 @@ impl Stance {
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
             ],
             // Raised upright, then its foot driven into the ground.
-            Attack::Roots | Attack::Quake => [
+            Attack::Roots | Attack::Quake | Attack::Spell => [
                 stance([7.0, 25.0, -7.0], 0.0, 1.5, -0.15, 0.1, 0.15),
                 stance([4.0, 12.0, -9.0], 0.0, 1.35, 0.15, -0.4, 0.85),
             ],

@@ -89,11 +89,12 @@ In order. Each step should be playable before the next one starts.
 
 ### 7. Depth of the fight: sap and spells
 Decided on 2026-12-27: depth before new classes. The numbers are first guesses, to be settled by playing.
+The rules of sap, of all ten spells, perfect dodges and reactions are built and tested (`spell.rs`). Still to do in the client: draw them, the sap bar and the messages, Q, E and R in place of 1 to 5, and seeds changed from the bag out of fights (the rules already refuse it in a fight).
 - [ ] **Sap**, a second bar of 100, empty at first. It never fills by itself: light hit 3, heavy hit 8, perfect dodge 20, shot sent back 25, reaction 10. A spell costs 40 to 60
 - [ ] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots. A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
 - [ ] **Perfect dodge**: a blow that would have landed in the first 0.15 s of a roll gives sap and leaves its owner open for a second. Time never slows, because of co-op
 - [ ] **Reactions.** Only spells prepare an enemy, and only a blow or another spell sets it off, so that none happens by accident. It works between two heroes. Shatter: heavy attack on a frozen enemy. Ignite: fire on a bleeding one deals the rest of the bleeding at once. Firestorm: wind carries fire to the others. Slam: thrown into a tree or another enemy, it is stunned
-- [ ] The push of the staff sends shots back
+- [x] The push of the staff sends shots back
 - [ ] Seeds are changed out of fights only, like weapons, and from the bag. Keys 1 to 5 are free again
 - [ ] First test: staff only, with Frost, Ember and Gale, and `--try spells` that gives a weapon with three slots
 - [ ] Then Thorn and Bloom, then all five for the daggers
