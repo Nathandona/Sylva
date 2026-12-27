@@ -143,7 +143,15 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [ ] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
-- [ ] Crafting, to decide: graft the trait of one weapon onto another at a heart-tree, or materials
+- [ ] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play
+
+### 10c. The order from here (2026-12-27)
+Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
+1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
+2. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
+3. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
+4. [ ] Step 11, then step 14
+No new weapon, biome or boss before the first hour is good.
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
