@@ -12,6 +12,11 @@ pub const WATER_LEVEL: f32 = -0.3;
 /// Top of the sea of clouds, and the bottom under it, which nobody ever reaches.
 pub const CLOUD_LEVEL: f32 = 16.0;
 const DEEP: f32 = -14.0;
+/// Above the clouds, one side of each heart-tree's glade is open on the void: from this far from the
+/// tree, this wide on each side of the way, and this far out, in metres and radians.
+const VOID_FROM: f32 = 13.0;
+const VOID_HALF: f32 = 0.66;
+const VOID_TO: f32 = 130.0;
 /// The terraces of the canyon, in metres: low enough to be walked up.
 const TERRACE: f32 = 0.5;
 /// Its cliffs rise in steps: how far from the middle of a gorge each begins, and how much it adds.
@@ -36,6 +41,16 @@ pub fn stratum(y: f32, p: Vec2) -> (f32, Mat) {
         bottom += thick;
     }
     (bottom + wave, Mat::Rock)
+}
+
+/// What the walls of the ground are made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wall {
+    Earth,
+    /// The layers of the red canyon.
+    Strata,
+    /// Pale stone, in the terraces above the clouds.
+    Stone,
 }
 
 /// Metres between two heart-trees, and how far each may stray from its place on that grid.
@@ -180,6 +195,13 @@ impl Terrain {
     /// The red canyon that is one region from the start.
     pub fn first_canyon(&self) -> RegionId {
         [ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1)][(hash(3, self.seed + 512, 7) * 3.0) as usize % 3]
+    }
+
+    /// Above the clouds: the way from a heart-tree to where the land has fallen away. It is the side
+    /// its trunk leans to (see `heart_tree`), between two roads.
+    pub fn void_way(&self, id: RegionId) -> Vec2 {
+        let side = if (id.x * 7 + id.y * 13).unsigned_abs() % 2 == 0 { 0.8 } else { -0.8 };
+        vec2(side, -0.6)
     }
 
     /// The region a point belongs to: the one whose heart-tree is closest.
@@ -344,6 +366,21 @@ impl Terrain {
             let brink = smoothstep(0.555, 0.53, n) * smoothstep(3.0, 4.0, road) * smoothstep(28.0, 31.0, from_heart);
             bare = bare.max(brink * smoothstep(0.6, 0.75, clouds)).max(gap);
         }
+        if clouds > 0.55 {
+            // Stone terraces, low enough to walk up.
+            height = lerp(height, (height / TERRACE).round() * TERRACE, smoothstep(0.55, 0.65, clouds) * smoothstep(DEEP, 0.0, height));
+            if heart.biome == Biome::CloudSea && from_heart < VOID_TO && clouds > 0.7 {
+                // How far inside the open side, in metres: less than nothing outside of it.
+                let off = (p - heart.at).angle_to(self.void_way(heart.id)).abs();
+                let ragged = (value(x * 0.11, z * 0.11, self.seed + 61) - 0.5) * 5.0;
+                let inside = (from_heart * (VOID_HALF - off)).min(from_heart - VOID_FROM).min(road - 5.5).min(VOID_TO - from_heart) + ragged;
+                if inside > 0.0 {
+                    (height, bare) = (DEEP, 1.0);
+                } else if inside > -2.0 {
+                    bare = bare.max(0.6);
+                }
+            }
+        }
         Shape { height, river, road, clouds, bare, canyon, pool }
     }
 
@@ -408,11 +445,15 @@ impl Terrain {
         (self.height(x, z) / step).round() * step
     }
 
-    /// Height, rounded to `rise`, material of the ground at a point, and whether its walls are
-    /// made of the layers of the canyon.
-    pub fn column(&self, x: f32, z: f32, rise: f32) -> (f32, Mat, bool) {
+    /// Height, rounded to `rise`, material of the ground at a point, and what its walls are made of.
+    pub fn column(&self, x: f32, z: f32, rise: f32) -> (f32, Mat, Wall) {
         let shape = self.shape(x, z);
-        ((shape.height / rise).round() * rise, self.material(x, z, &shape), shape.canyon > 0.5)
+        let wall = match () {
+            _ if shape.canyon > 0.5 => Wall::Strata,
+            _ if shape.clouds > 0.55 => Wall::Stone,
+            _ => Wall::Earth,
+        };
+        ((shape.height / rise).round() * rise, self.material(x, z, &shape), wall)
     }
 
     fn material(&self, x: f32, z: f32, shape: &Shape) -> Mat {
@@ -434,6 +475,9 @@ impl Terrain {
             }
         } else if shape.bare > 0.35 + ragged * 0.3 {
             if hash((x * 1.3) as i32, 3, (z * 1.3) as i32) > 0.6 { Mat::RockDark } else { Mat::Rock }
+        } else if shape.clouds > 0.5 + ragged * 0.3 && fbm(x * 0.075, z * 0.075, self.seed + 31) + ragged * 0.04 > 0.6 {
+            // Flat slabs of stone that come out of the moss.
+            if hash((x * 0.9).floor() as i32, 5, (z * 0.9).floor() as i32) > 0.75 { Mat::RockDark } else { Mat::Rock }
         } else if fbm(x * 0.12, z * 0.12, self.seed + 30) > 0.52 {
             Mat::MossDark
         } else {

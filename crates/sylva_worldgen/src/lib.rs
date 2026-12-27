@@ -6,6 +6,7 @@ pub mod flora;
 pub mod noise;
 pub mod props;
 pub mod site;
+pub mod skyland;
 pub mod terrain;
 pub mod voxel;
 pub mod woods;
@@ -13,7 +14,7 @@ pub mod world;
 
 pub use finds::{Find, FindKind};
 pub use site::{Dweller, Site};
-pub use terrain::{Biome, HOME, RegionId, Terrain, stratum};
+pub use terrain::{Biome, HOME, RegionId, Terrain, Wall, stratum};
 pub use voxel::{Assembly, Mat, Part, VoxelModel};
 pub use woods::{Kind, Placement, Solid};
 pub use world::World;

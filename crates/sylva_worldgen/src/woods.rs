@@ -40,6 +40,14 @@ pub enum Kind {
     Sage,
     Butte,
     Arch,
+    /// Above the clouds (see `skyland.rs`): a pine blown flat over the void, bare silver wood, a
+    /// stack of stones, ribbons on poles, a cushion of cloud flowers, and a stream that falls off.
+    Cliffpine,
+    Deadwood,
+    Cairn,
+    Ribbons,
+    Cloudbloom,
+    Fall,
 }
 
 impl Kind {
@@ -65,6 +73,12 @@ impl Kind {
             Kind::Sage => 3,
             Kind::Butte => 4,
             Kind::Arch => 3,
+            Kind::Cliffpine => 5,
+            Kind::Deadwood => 4,
+            Kind::Cairn => 8,
+            Kind::Ribbons => 4,
+            Kind::Cloudbloom => 6,
+            Kind::Fall => 2,
         }
     }
 }
@@ -90,6 +104,9 @@ impl Placement {
             Kind::Boulder if self.scale > 0.8 => 0.72,
             Kind::ScholarRock => 0.8,
             Kind::Stump => 0.7,
+            Kind::Cliffpine => 0.6,
+            Kind::Deadwood => 0.36,
+            Kind::Cairn => 0.42,
             Kind::Wayside => 0.28,
             Kind::Snag => 0.45,
             Kind::Hoodoo => 0.95,
@@ -153,6 +170,13 @@ impl Solid {
 /// Grids on which trees may stand. Few places are taken, and none is where it would be expected.
 const GIANTS: f32 = TILE / 3.0;
 const BUSHES: f32 = TILE / 4.0;
+/// And places along the edges of the land above the clouds: how far apart, how close to the void
+/// the edge must be, and the share of them with a pine, stones or a stream.
+const BRINKS: f32 = TILE / 6.0;
+const BRINK: f32 = 2.6;
+const BRINK_PINES: f32 = 0.34;
+const BRINK_STONES: f32 = 0.46;
+const BRINK_FALLS: f32 = 0.54;
 
 fn cells(square: IVec2, side: f32, cell: f32) -> impl Iterator<Item = IVec2> {
     let count = (side / cell).round() as i32;
@@ -192,6 +216,48 @@ impl Terrain {
         let fits = shape.road > off_road && (shape.river > 5.5 || shape.clouds > 0.5) && Self::dry(&shape) && self.heart(self.region(p)).distance(p) > glade;
         let flat = || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().all(|way| (self.height(p.x + way.x * 1.4, p.y + way.y * 1.4) - shape.height).abs() < 1.6);
         (fits && flat()).then_some(shape)
+    }
+
+    /// The way to the void, where this place is on the edge of the land above the clouds.
+    fn brink(&self, p: Vec2) -> Option<Vec2> {
+        let shape = self.shape(p.x, p.y);
+        if shape.clouds < 0.6 || !Self::dry(&shape) || shape.road < 3.5 {
+            return None;
+        }
+        (0..8).map(|i| Vec2::from_angle(i as f32 * 0.7854)).find(|way| {
+            let out = p + *way * BRINK;
+            self.height(out.x, out.y) < -5.0
+        })
+    }
+
+    /// Pines, stacks of stones and falls along the edges, turned towards the void.
+    fn brinks(&self, tile: IVec2, found: &mut Vec<Placement>) {
+        let middle = (tile.as_vec2() + 0.5) * TILE;
+        if self.shape(middle.x, middle.y).clouds < 0.3 {
+            return;
+        }
+        for cell in cells(tile, TILE, BRINKS) {
+            let mut dice = self.dice(cell, 18);
+            let spot = (0..3).map(|_| (cell.as_vec2() + vec2(dice.unit(), dice.unit())) * BRINKS).find_map(|p| Some((p, self.brink(p)?)));
+            let Some((p, way)) = spot else { continue };
+            if self.heart(self.region(p)).distance(p) < 11.0 {
+                continue;
+            }
+            let (luck, scale) = (dice.unit(), dice.range(0.85, 1.3));
+            let kind = match () {
+                _ if luck < BRINK_PINES => Kind::Cliffpine,
+                _ if luck < BRINK_STONES => Kind::Cairn,
+                _ if luck < BRINK_FALLS => Kind::Fall,
+                _ => continue,
+            };
+            // A stream starts right at the edge.
+            let at = if kind == Kind::Fall { (1..=10).map(|i| p + way * (i as f32 * 0.3)).take_while(|at| Self::dry(&self.shape(at.x, at.y))).last().unwrap_or(p) } else { p };
+            let mut plant = self.stand(&mut dice, kind, at, if kind == Kind::Fall { 1.0 } else { scale });
+            if kind != Kind::Cairn {
+                plant.yaw = (-way.y).atan2(way.x);
+            }
+            found.push(plant);
+        }
     }
 
     fn giant(&self, cell: IVec2) -> Option<Vec2> {
@@ -239,15 +305,17 @@ impl Terrain {
                 };
                 found.push(self.stand(&mut dice, kind, p, scale));
             } else if shape.clouds > 0.45 {
-                if chance < 0.42 {
-                    let scale = scale * dice.range(0.9, 1.4);
-                    found.push(self.stand(&mut dice, Kind::Pine, p, scale));
-                } else if chance < 0.58 {
-                    let scale = dice.range(0.7, 2.2);
-                    found.push(self.stand(&mut dice, Kind::Boulder, p, scale));
-                } else if chance < 0.6 {
-                    found.push(self.stand(&mut dice, Kind::ScholarRock, p, scale * 1.2));
-                }
+                // Few and apart, so that the void and the far peaks are seen between them.
+                let (kind, scale) = match () {
+                    _ if chance < 0.16 => (Kind::Pine, scale * dice.range(0.8, 1.2)),
+                    _ if chance < 0.27 => (Kind::Deadwood, scale * dice.range(0.8, 1.3)),
+                    _ if chance < 0.37 => (Kind::Boulder, dice.range(0.7, 2.0)),
+                    _ if chance < 0.39 => (Kind::ScholarRock, scale * 1.2),
+                    _ if chance < 0.47 => (Kind::Cairn, scale * dice.range(0.8, 1.5)),
+                    _ if chance < 0.53 && shape.road < 10.0 => (Kind::Ribbons, 1.0),
+                    _ => continue,
+                };
+                found.push(self.stand(&mut dice, kind, p, scale));
             } else if chance < limit && !crowded() {
                 let kind = if grove { Kind::Bamboo } else { Kind::Crooked };
                 found.push(self.stand(&mut dice, kind, p, scale));
@@ -259,6 +327,7 @@ impl Terrain {
                 found.push(self.stand(&mut dice, Kind::Stump, p, scale));
             }
         }
+        self.brinks(tile, &mut found);
         for cell in cells(tile, TILE, BUSHES) {
             let mut dice = self.dice(cell, 17);
             // Beside a road, never on it, and not where a heart-tree gives light already.
@@ -292,6 +361,7 @@ impl Terrain {
                     continue;
                 }
                 let kind = match () {
+                    _ if fern && shape.clouds > 0.5 => Kind::Cloudbloom,
                     _ if red && fern => Kind::Sage,
                     _ if fern => Kind::Fern,
                     _ => Kind::Tuft,
@@ -313,8 +383,13 @@ impl Terrain {
             if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > 0.4 {
                 continue;
             }
-            let mut plant = self.stand(&mut dice, if meadow { Kind::Flowers } else { Kind::Mushrooms }, p, scale);
-            if meadow {
+            let kind = match () {
+                _ if shape.clouds > 0.5 => Kind::Cloudbloom,
+                _ if meadow => Kind::Flowers,
+                _ => Kind::Mushrooms,
+            };
+            let mut plant = self.stand(&mut dice, kind, p, scale);
+            if kind == Kind::Flowers {
                 // Each meadow has its own colour, with some of another one in between.
                 let own = (fbm(p.x * 0.012, p.y * 0.012 + 9.0, self.seed + 83) * 17.0) as u32;
                 plant.variant = if luck < 0.8 { own % 6 } else { (own + 1) % 6 };
