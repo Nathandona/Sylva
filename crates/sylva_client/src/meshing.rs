@@ -417,7 +417,8 @@ impl MeshBuilder {
             for i in 0..cells {
                 let c = centre(i, k);
                 let shape = terrain.shape(c.x, c.y);
-                if shape.clouds < 0.5 || shape.height > CLOUD_LEVEL + 3.0 {
+                // Before the sea opens, low ground is land like the rest: no clouds lie on it.
+                if shape.clouds < 0.5 || shape.height > CLOUD_LEVEL + 3.0 || shape.clouds < 0.85 && shape.height > 0.0 {
                     continue;
                 }
                 let high = top(i, k);

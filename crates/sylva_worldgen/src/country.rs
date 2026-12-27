@@ -17,6 +17,9 @@ pub(crate) struct Lie {
     pub gorge: f32,
     pub oasis: f32,
     pub white: f32,
+    pub pillars: f32,
+    /// How far the clouds have raised the land here, in metres.
+    pub lift: f32,
 }
 
 /// The beds of shallow water and the land just out of it, in metres. Water stands at -0.3, and
@@ -66,7 +69,16 @@ impl Terrain {
             height = into(height, lie.bamboo, target);
         }
         if lie.salt > 0.0 {
-            height = into(height, lie.salt, 6.0 + (self.swell(p) - 11.0) * 0.07);
+            height = into(height, lie.salt, 6.0);
+        }
+        if lie.white > 0.0 {
+            // Open ground that rolls a little, level with its roads.
+            let rolls = smoothstep(5.0, 30.0, road) * (noise(34.0, 117) - 0.45) * 5.0;
+            height = into(height, lie.white, self.swell(p) + lie.lift + 1.2 + rolls);
+        }
+        if lie.pillars > 0.0 {
+            // A level floor for the pillars to stand on.
+            height = into(height, lie.pillars, self.swell(p) + 0.8 + (noise(9.0, 118) - 0.5) * 0.8);
         }
         if lie.oasis > 0.0 {
             let pool = noise(17.0, 108) * 0.75 + noise(6.0, 109) * 0.25;

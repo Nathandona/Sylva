@@ -16,6 +16,9 @@ pub const VOXEL: f32 = 0.25;
 pub const WATER_LEVEL: f32 = -0.3;
 /// Top of the sea of clouds, and the bottom under it, which nobody ever reaches.
 pub const CLOUD_LEVEL: f32 = 16.0;
+/// How much of the ground is bare earth where forest and canyon are half and half: four times the
+/// share of the noise that is taken.
+const DRY_BELT: f32 = 1.9;
 const DEEP: f32 = -14.0;
 /// Above the clouds, one side of each heart-tree's glade is open on the void: from this far from the
 /// tree, this wide on each side of the way, and this far out, in metres and radians.
@@ -374,6 +377,8 @@ impl Terrain {
                 gorge: of(Character::DeepGorge) * smoothstep(0.5, 0.1, clouds),
                 oasis: of(Character::Oasis) * smoothstep(0.5, 0.1, clouds),
                 white: of(Character::WhiteFields),
+                pillars: of(Character::Pillars) * smoothstep(0.5, 0.1, clouds),
+                lift: smoothstep(0.02, 0.8, clouds) * 24.0,
             }
         } else {
             Lie::default()
@@ -446,6 +451,8 @@ impl Terrain {
         if wild > 0.0 {
             // The rock of a massif stands out of whatever lies around it.
             height = self.mould(&lie, p, height - crag, road, from_heart) + crag;
+            // Level lands have no ledges.
+            bare *= 1.0 - smoothstep(0.1, 0.6, lie.white.max(lie.pillars));
             // Flats and wide waters have no river of their own.
             river = lerp(river, river.max(40.0), lie.salt.max(lie.oasis));
         }
@@ -601,6 +608,9 @@ impl Terrain {
         let avenue = around.last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
         if on_path || avenue || shape.road + ragged < 1.5 {
             Mat::Path
+        } else if value(x * 0.055, z * 0.055, self.seed + 33) * 0.75 + value(x * 0.45, z * 0.45, self.seed + 34) * 0.25 < shape.canyon * (1.0 - shape.canyon) * DRY_BELT {
+            // Between the forest and the canyon the ground dries out: ochre earth shows through.
+            Mat::Path
         } else if self.character_at(vec2(x, z)) == Character::SaltFlats && shape.canyon > 0.3 {
             self.salt_crust(vec2(x, z))
         } else if shape.canyon > self.grain(vec2(x, z)) {
@@ -611,6 +621,8 @@ impl Terrain {
                 _ if patch > 0.57 => Mat::MossDark,
                 _ => Mat::Moss,
             }
+        } else if self.character_at(vec2(x, z)) == Character::Ruins && shape.road < 9.0 + ragged * 6.0 && value(x * 0.09, z * 0.09, self.seed + 32) > 0.45 {
+            paving(x, z)
         } else if shape.bare > 0.35 + ragged * 0.3 {
             if hash((x * 1.3) as i32, 3, (z * 1.3) as i32) > 0.6 { Mat::RockDark } else { Mat::Rock }
         } else if shape.clouds > self.grain(vec2(x, z)) && fbm(x * 0.075, z * 0.075, self.seed + 31) + ragged * 0.04 > 0.6 {
@@ -622,6 +634,13 @@ impl Terrain {
             Mat::Moss
         }
     }
+}
+
+/// What is left of a paved street: square flags with moss in the joints.
+fn paving(x: f32, z: f32) -> Mat {
+    let (u, v) = (x / 1.5, z / 1.5);
+    let flag = hash(u.floor() as i32, 7, v.floor() as i32);
+    if u.rem_euclid(1.0) < 0.17 || v.rem_euclid(1.0) < 0.17 || flag > 0.88 { Mat::MossDark } else if flag > 0.6 { Mat::RockDark } else { Mat::Rock }
 }
 
 #[cfg(test)]

@@ -356,7 +356,7 @@ impl Terrain {
         // Bamboo, water and ruins leave less room for giants.
         let kept = match self.character_at(p) {
             Character::OldWood => 1.0,
-            Character::Ruins => 0.4,
+            Character::Ruins => 0.14,
             Character::BambooValley => 0.1,
             _ => 0.0,
         };

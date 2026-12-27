@@ -469,27 +469,32 @@ pub(crate) fn roof(seed: u32, detail: Detail) -> Assembly {
     let mut rng = Rng::new(seed + 3600);
     let mut out = Assembly::default();
     let voxel = (0.25 * coarse(detail)).min(1.2);
-    let (long, wide) = (rng.range(7.0, 11.0), rng.range(5.0, 6.5));
+    let (long, wide) = (rng.range(10.0, 15.0), rng.range(7.0, 9.0));
     for x in [-1.0, 1.0] {
         for z in [-1.0, 1.0] {
-            out.push(column(vec3(x * long * 0.36, -9.0, z * wide * 0.32), 11.0, voxel.max(0.35), seed as i32, 0.0, |_| 0.42));
+            out.push(column(vec3(x * long * 0.36, -18.0, z * wide * 0.32), 20.0, voxel.max(0.35), seed as i32, 0.0, |_| 0.7));
         }
     }
     let salt = seed as i32;
-    out.push(solid(Vec3::Y * 1.6, vec3(long + 1.0, 4.2, wide + 1.0), voxel, Quat::from_rotation_z(rng.range(-0.08, 0.08)), |p| {
-        let (u, v) = (p.x.abs() / (long * 0.5), p.z.abs() / (wide * 0.5));
-        if u > 1.0 || v > 1.0 {
-            return None;
-        }
-        // Two slopes that meet in a ridge, lifted at the four corners.
-        let slope = (1.0 - v).powf(1.4) * 2.4 + (u * v).powi(4) * 1.4;
-        let y = p.y - 0.3;
-        let ridge = v < 0.12 && y < slope + 0.35 && y > slope - 0.3;
-        if !ridge && (y > slope || y < slope - 0.5) || lump(p, 1.1, salt) > 0.9 {
-            return None;
-        }
-        Some(if ridge { Mat::RockDark } else if u * v > 0.6 { Mat::Ochre } else if ((p.x / 0.6).floor() as i32) % 2 == 0 { Mat::LeafDark } else { Mat::LeafMid })
-    }));
+    // One roof, or a second over it, as on a great hall.
+    let tiers: &[(f32, f32)] = if seed % 2 == 0 { &[(1.6, 1.0), (5.4, 0.6)] } else { &[(1.6, 1.0)] };
+    for &(rise, share) in tiers {
+        let (long, wide) = (long * share, wide * share);
+        out.push(solid(Vec3::Y * rise, vec3(long + 1.0, 4.2, wide + 1.0), voxel, Quat::from_rotation_z(rng.range(-0.08, 0.08)), |p| {
+            let (u, v) = (p.x.abs() / (long * 0.5), p.z.abs() / (wide * 0.5));
+            if u > 1.0 || v > 1.0 {
+                return None;
+            }
+            // Two slopes that meet in a ridge, lifted at the four corners.
+            let slope = (1.0 - v).powf(1.4) * 2.4 + (u * v).powi(4) * 1.4;
+            let y = p.y - 0.3;
+            let ridge = v < 0.12 && y < slope + 0.35 && y > slope - 0.3;
+            if !ridge && (y > slope || y < slope - 0.5) || lump(p, 1.1, salt) > 0.9 {
+                return None;
+            }
+            Some(if ridge { Mat::RockDark } else if u * v > 0.6 { Mat::Ochre } else if ((p.x / 0.6).floor() as i32) % 2 == 0 { Mat::LeafDark } else { Mat::LeafMid })
+        }));
+    }
     out
 }
 
@@ -611,7 +616,10 @@ pub fn shape(kind: Kind, variant: u32, detail: Detail) -> Assembly {
 
 /// Grids of the things that stand across or beside a road, in metres along it.
 const ROOTS_EVERY: f32 = 34.0;
-const GATES_EVERY: f32 = 70.0;
+const GATES_EVERY: f32 = 30.0;
+/// The columns that line the roads of the drowned temple, and how far from their middle.
+const COLONNADE_EVERY: f32 = 8.0;
+const COLONNADE_SIDE: f32 = 3.3;
 const ARCHES_EVERY: f32 = 62.0;
 const LANTERNS_EVERY: f32 = 13.0;
 /// Side of the grids of patches of bamboo and of colossi.
@@ -653,15 +661,15 @@ impl Terrain {
                 _ => return Some(None),
             },
             Ruins => match () {
-                _ if chance < 0.11 && patchy > 0.42 => {
-                    let mut wall = self.stands(dice, Kind::Wall, p, scale);
+                _ if chance < 0.2 && patchy > 0.34 => {
+                    let mut wall = self.stands(dice, Kind::Wall, p, scale * 1.35);
                     // Walls run one way or the other, as those of a town that was.
                     wall.yaw = (dice.index(4) as f32) * PI / 2.0 + value(p.x * 0.004, p.y * 0.004, self.seed + 91) * 2.0;
                     return Some(Some(wall));
                 }
-                _ if chance < 0.17 && patchy > 0.42 => (Kind::Column, scale),
-                _ if chance < 0.34 => (Kind::Crooked, scale),
-                _ if chance < 0.37 => (Kind::Boulder, scale),
+                _ if chance < 0.27 && patchy > 0.34 => (Kind::Column, scale * 1.3),
+                _ if chance < 0.32 => (Kind::Crooked, scale),
+                _ if chance < 0.34 => (Kind::Boulder, scale),
                 _ => return Some(None),
             },
             StoneArches => match () {
@@ -744,7 +752,7 @@ impl Terrain {
             }
         }
         // What stands over the roads, and beside them.
-        for (character, kind, every) in [(GiantRoots, Kind::RootArch, ROOTS_EVERY), (Ruins, Kind::Gate, GATES_EVERY), (StoneArches, Kind::SkyArch, ARCHES_EVERY), (BambooValley, Kind::Lantern, LANTERNS_EVERY), (Marsh, Kind::Planks, 1.6)] {
+        for (character, kind, every) in [(GiantRoots, Kind::RootArch, ROOTS_EVERY), (Ruins, Kind::Gate, GATES_EVERY), (StoneArches, Kind::SkyArch, ARCHES_EVERY), (BambooValley, Kind::Lantern, LANTERNS_EVERY), (Marsh, Kind::Planks, 1.6), (DrownedTemple, Kind::Column, COLONNADE_EVERY)] {
             if !near.contains(&character) {
                 continue;
             }
@@ -783,6 +791,21 @@ impl Terrain {
                             continue;
                         }
                     }
+                    Kind::Column => {
+                        for side in [-COLONNADE_SIDE, COLONNADE_SIDE] {
+                            let at = *p + across * side;
+                            let ground = self.surface(at.x, at.y);
+                            // Some have fallen since.
+                            if ground > CLOUD_LEVEL + 1.0 && dice.unit() < 0.8 {
+                                let scale = dice.range(1.4, 1.7);
+                                let mut column = self.stands(&mut dice, Kind::Column, at, scale);
+                                column.at.y = ground;
+                                column.variant -= (column.variant % 3 == 2) as u32;
+                                found.push(column);
+                            }
+                        }
+                        continue;
+                    }
                     _ => {
                         // Planks over the wet parts of the road, and here and there besides.
                         thing.yaw = (-next.y).atan2(next.x);
@@ -796,15 +819,16 @@ impl Terrain {
             for cell in cells(tile, TILE, BUSHES * 2.0) {
                 let mut dice = self.dice(cell, 34);
                 let p = (cell.as_vec2() + vec2(dice.range(0.2, 0.8), dice.range(0.2, 0.8))) * BUSHES * 2.0;
-                if dice.unit() > 0.3 || self.character_at(p) != DrownedTemple {
+                if dice.unit() > 0.22 || self.character_at(p) != DrownedTemple {
                     continue;
                 }
                 // Only where all of it has room over the void.
                 let void = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().all(|way| self.height(p.x + way.x * 8.0, p.y + way.y * 8.0) < 0.0);
                 if void {
-                    let scale = dice.range(0.9, 1.4);
+                    let scale = dice.range(1.0, 1.4);
                     let mut hall = self.stands(&mut dice, Kind::Roof, p, scale);
-                    hall.at.y = CLOUD_LEVEL - 1.0 + dice.range(-1.5, 2.0);
+                    // From barely out of the clouds to as high as the roads.
+                    hall.at.y = CLOUD_LEVEL + dice.range(1.0, 11.0);
                     found.push(hall);
                 }
             }
