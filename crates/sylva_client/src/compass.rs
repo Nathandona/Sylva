@@ -4,7 +4,7 @@
 use crate::{
     board::{Carved, Fade, hung, view_of},
     camera::Orbit,
-    chart::{Chart, Known, Sign, drawn, trees},
+    chart::{Chart, Known, Sign, Spot, drawn, places, trees},
     effects::Chips,
     letters,
     look::HudMaterial,
@@ -35,7 +35,9 @@ const TALL: i32 = 15;
 const SPAN: f32 = 1.35;
 /// Heart-trees already reached are shown up to here, in metres.
 const REACH: f32 = 950.0;
-const SIGNS: usize = 10;
+const SIGNS: usize = 11;
+/// Places are shown up to here.
+const CLOSE: f32 = 140.0;
 
 #[derive(Component, Default)]
 struct Compass {
@@ -179,7 +181,11 @@ fn turn(
             },
             name: words::biome(place.0.terrain.biome(id)),
         });
-        compass.marks.extend(known.take(SIGNS - 4));
+        compass.marks.extend(known.take(SIGNS - 6));
+        // A waystone that was read has nothing more to say.
+        let read = |spot: &Spot| spot.sign == Sign::Waystone && regions.read.contains(&place.0.terrain.region(spot.at.xz()));
+        let near = places(&place.0.terrain, &regions, &chart, at, CLOSE).into_iter().filter(|spot| !read(spot));
+        compass.marks.extend(near.take(4).map(|spot| Mark { at: spot.at.xz(), shape: Shape::Sign(spot.sign), name: spot.name() }));
     }
     let friends = heroes.iter().filter(|(player, _)| **player != Player(0)).map(|(_, friend)| Mark { at: friend.at.xz(), shape: Shape::Sign(Sign::Friend), name: "Friend" });
     let marks: Vec<Mark> = friends.chain(compass.marks.iter().copied()).collect();

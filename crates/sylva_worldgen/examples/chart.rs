@@ -64,6 +64,8 @@ fn main() {
         println!("{id} {:?}: {} enemies, {} chests, {:?}", site.biome, site.lairs.len(), site.chests.len(), started.elapsed());
         dot(vec2(site.heart_tree.x, site.heart_tree.z), 9.0, [200, 60, 30]);
         site.lairs.iter().for_each(|(_, at)| dot(vec2(at.x, at.z), 2.4, [240, 60, 30]));
+        println!("  {:?}", site.finds.iter().map(|find| (find.kind, find.at.round())).collect::<Vec<_>>());
+        site.finds.iter().for_each(|find| dot(vec2(find.at.x, find.at.z), 6.0, [90, 60, 220]));
         site.chests.iter().for_each(|(at, _)| dot(vec2(at.x, at.z), 4.0, [250, 200, 40]));
     }
     let mut file = std::fs::File::create(&args[0]).unwrap();

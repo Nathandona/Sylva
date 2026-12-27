@@ -261,3 +261,108 @@ pub fn isle(seed: u32) -> Assembly {
     }
     isle
 }
+
+/// What is left of a giant: a stump with its rings, or a piece of the trunk that lies beside it.
+pub fn stump(variant: u32) -> Assembly {
+    let salt = variant as i32 * 31 + 7;
+    let mut out = Assembly::default();
+    let bark = move |p: IVec3| match hash(p.x + p.z * 2, p.y / 5, salt) {
+        v if v > 0.7 => Mat::Moss,
+        v if v > 0.4 => Mat::BarkDark,
+        _ => Mat::Bark,
+    };
+    let rings = |r: f32| if (r * 0.8).sin() > 0.35 { Mat::Earth } else { Mat::Path };
+    if variant % 5 < 3 {
+        let tall = 7 + (hash(salt, 1, 2) * 6.0) as i32;
+        out.push(Part::new(VoxelModel::from_fn(ivec3(18, tall + 4, 18), |p| {
+            let (x, z) = (p.x as f32 - 8.5, p.z as f32 - 8.5);
+            let (r, turn) = (x.hypot(z), z.atan2(x));
+            // Roots spread at its foot, and one side was torn higher than the other.
+            let foot = (1.0 - p.y as f32 / 5.0).max(0.0) * (1.3 + (turn * 5.0 + salt as f32).sin() * 1.9);
+            let top = tall as f32 + (turn + salt as f32).sin() * 1.6 + hash(p.x / 2, salt, p.z / 2) * 1.4;
+            if r > 5.6 + foot || p.y as f32 > top {
+                return None;
+            }
+            Some(if r < 4.6 && p.y as f32 > top - 1.2 { rings(r) } else { bark(p) })
+        }), vec3(9.0, 1.0, 9.0), Vec3::ZERO, Quat::from_rotation_z(0.05), 0.1));
+    } else {
+        let long = 20 + (hash(salt, 1, 2) * 8.0) as i32;
+        out.push(Part::new(VoxelModel::from_fn(ivec3(11, 11, long), |p| {
+            let r = (p.x as f32 - 5.0).hypot(p.y as f32 - 5.0) + (hash(p.x / 2, p.y / 2, p.z / 6 + salt) - 0.5) * 0.8;
+            let end = p.z == 0 || p.z == long - 1;
+            // Hollow, as old wood is.
+            (r < 5.0 && r > if end { 1.9 } else { 2.6 }).then(|| if end && r < 4.2 { rings(r) } else if p.y > 8 && hash(p.x, salt, p.z / 3) > 0.35 { Mat::Moss } else { bark(p) })
+        }), vec3(5.5, 1.6, long as f32 / 2.0), Vec3::ZERO, Quat::from_rotation_x(0.04), 0.1));
+    }
+    // Mushrooms on its side, like steps.
+    for i in 0..4 {
+        let turn = Quat::from_rotation_y(i as f32 * 0.55 + salt as f32);
+        let reach = if variant % 5 < 3 { 0.6 } else { 0.45 };
+        out.push(Part::new(VoxelModel::from_fn(ivec3(6, 2, 4), |p| {
+            let r = (p.x as f32 - 2.5).hypot(p.z as f32 * 0.9);
+            (r < 3.0).then_some(if p.y == 1 { Mat::Ochre } else { Mat::Flower })
+        }), vec3(3.0, 0.0, 0.0), turn * Vec3::Z * reach + Vec3::Y * (0.2 + i as f32 * 0.12), turn, 0.06));
+    }
+    out
+}
+
+/// A handful of flowers of one colour on thin stems.
+pub fn flowers(variant: u32) -> Assembly {
+    let mut rng = Rng::new(variant * 71 + 9);
+    let (petal, heart) = [(Mat::Flower, Mat::Ochre), (Mat::ClothLight, Mat::Flower), (Mat::Ochre, Mat::Earth), (Mat::Flower, Mat::Ochre), (Mat::Cloth, Mat::ClothLight), (Mat::Petal, Mat::Flower)][variant as usize % 6];
+    let mut out = Assembly::default();
+    for _ in 0..7 {
+        let at = Quat::from_rotation_y(rng.angle()) * Vec3::Z * rng.range(0.05, 0.5);
+        let tall = rng.range(4.0, 8.0) as i32;
+        let lean = Quat::from_euler(glam::EulerRot::XYZ, rng.range(-0.3, 0.3), rng.angle(), rng.range(-0.3, 0.3));
+        out.push(Part::new(VoxelModel::from_fn(ivec3(3, tall + 1, 3), |p| match p {
+            _ if p.y < tall - 1 => (p.x == 1 && p.z == 1).then_some(Mat::LeafMid),
+            // Four petals around a heart that stands out.
+            _ if p.x == 1 && p.z == 1 => Some(if p.y == tall { heart } else { petal }),
+            _ => (p.y == tall - 1 && (p.x == 1 || p.z == 1)).then_some(petal),
+        }), vec3(1.5, 0.0, 1.5), at, lean, 0.055));
+    }
+    out
+}
+
+/// A ring of mushrooms. Those of the last kind shine a little where the forest is darkest.
+pub fn mushrooms(variant: u32) -> Assembly {
+    let mut rng = Rng::new(variant * 53 + 4);
+    let cap = [Mat::Ochre, Mat::Path, Mat::Sprout][variant as usize % 3];
+    let mut out = Assembly::default();
+    for i in 0..5 {
+        let at = Quat::from_rotation_y(i as f32 * 1.26 + rng.range(-0.4, 0.4)) * Vec3::Z * rng.range(0.12, 0.42);
+        let (tall, wide) = (rng.range(2.0, 5.0) as i32, rng.range(1.6, 3.1));
+        out.push(Part::new(VoxelModel::from_fn(ivec3(7, tall + 3, 7), |p| {
+            let r = (p.x as f32 - 3.0).hypot(p.z as f32 - 3.0);
+            let up = p.y - tall;
+            match up {
+                ..0 => (r < 0.8).then_some(Mat::Flower),
+                _ => (r < wide - up as f32 * 0.9).then(|| if cap == Mat::Ochre && hash(p.x, i, p.z) > 0.75 { Mat::Flower } else { cap }),
+            }
+        }), vec3(3.5, 0.0, 3.5), at, Quat::from_rotation_z(rng.range(-0.2, 0.2)), 0.06));
+    }
+    out
+}
+
+/// A gourd light on a post of stone, for whoever walks at night.
+pub fn wayside() -> Assembly {
+    let mut out = Assembly::default();
+    out.push(Part::new(VoxelModel::from_fn(ivec3(8, 17, 8), |p| {
+        let q = vec2(p.x as f32 - 3.5, p.z as f32 - 3.5).abs();
+        let wide = if p.y < 3 { 3.9 } else if p.y > 14 { 3.3 } else { 1.9 };
+        (q.max_element() < wide && q.element_sum() < wide * 1.7).then(|| if p.y == 2 && q.max_element() > 2.0 { Mat::Moss } else if hash(p.x / 2, p.y / 3, p.z / 2) > 0.6 { Mat::RockDark } else { Mat::Rock })
+    }), vec3(4.0, 2.0, 4.0), Vec3::ZERO, Quat::from_rotation_z(0.04), 0.06));
+    out.push(Part::new(VoxelModel::from_fn(ivec3(9, 12, 9), |p| {
+        let (r, y) = ((p.x as f32 - 4.0).hypot(p.z as f32 - 4.0), p.y as f32);
+        let round = |middle: f32, wide: f32| (wide * wide - (y - middle).powi(2)).max(0.0).sqrt();
+        let rib = ((p.z as f32 - 4.0).atan2(p.x as f32 - 4.0) * 3.0).cos() > 0.6;
+        (r < round(3.4, 3.9).max(round(8.4, 2.5)).max(if y > 9.0 { 0.8 } else { 0.0 })).then_some(match () {
+            _ if y > 10.0 => Mat::BarkDark,
+            _ if (6.0..7.0).contains(&y) => Mat::CinnabarDark,
+            _ if rib => Mat::Cinnabar,
+            _ => Mat::Glow,
+        })
+    }), vec3(4.5, 0.0, 4.5), Vec3::Y * 0.9, Quat::IDENTITY, 0.06));
+    out
+}

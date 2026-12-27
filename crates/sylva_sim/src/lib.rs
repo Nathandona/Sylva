@@ -4,6 +4,7 @@
 
 pub mod arms;
 pub mod fight;
+pub mod finds;
 pub mod foe;
 pub mod hours;
 pub mod loot;
@@ -36,13 +37,15 @@ impl Plugin for SimPlugin {
             .add_message::<wild::Travelled>()
             .init_resource::<region::Regions>()
             .init_resource::<hours::Clock>()
+            .init_resource::<finds::Slain>()
+            .add_message::<finds::Solved>()
             .init_resource::<wild::Beaten>()
             .init_resource::<loot::Luck>()
             .add_systems(
                 FixedUpdate,
                 (
-                    (hours::tick, wild::follow, wild::populate, wild::furnish, wild::reach).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, region::nectar, loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),

@@ -76,6 +76,10 @@ In order. Each step should be playable before the next one starts.
 - [x] A compass strip at the top of the screen, a map (M) that fills in as one explores, from which to travel, and a small round map to turn on in the settings
 - [x] Larger bags: 6 more places for each region freed from its guardian, up to 48 (`BAG_MORE` in `arms.rs`). Every hero of the game gets them
 - [x] Day, night, rain and snow (`hours.rs`, `weather.rs`, colours in `hours.ron`). A day lasts 24 minutes, less than a third of it dark. For the eyes only: no rule of a fight changes
+- [x] Places to find, about six in each region, most of them near a road (`finds.rs` in all three crates): camps under a column of smoke, whose chest opens once all who keep it are beaten and which stay empty for good; four gourds of stone to light before the first goes out; springs that heal, then fill again; and waystones, which put every place and every hidden chest of their region on the map
+- [x] Life (`fauna.rs`, for the eyes only): deer and hares that flee, magpies that take off, butterflies by day
+- [x] On the ground: meadows in flower, mushrooms, stumps and fallen trunks, gourd lights along the roads
+- [ ] Playtest: is a camp fair for one hero? Are the four gourds too easy or too hard to light in time (`BURNS`)? Are there enough places, or too many?
 - [ ] Playtest: is the walk between two heart-trees too long or too empty? Are the clouds fair? Is the night bright enough?
 - [ ] Let Thorn, Ember and Gale be planted too
 
@@ -84,7 +88,7 @@ In order. Each step should be playable before the next one starts.
 - [ ] Mastery and a small skill tree for each weapon
 - [ ] Red canyon, frozen pines, mushroom hollow, each with enemies, a guardian and seeds, up to 10 or 12 seeds
 - [ ] Village with people, a shop and crafting
-- [ ] Camps, dungeons and small discoveries between landmarks
+- [ ] Dungeons, and more kinds of small discoveries between landmarks
 - [ ] Glider and climbing
 - [ ] Sounds, then music for each biome
 - [ ] Gamepad
@@ -137,7 +141,7 @@ Decided on 2026-12-26 unless marked as open.
 | Planted region | Lotus (Bloom): healing gives 25 to 60% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | |
 
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
-- **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
+- **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. Every other chest holds one thing: rarer in a ring of gourds (seven in ten) than in a camp (one in two) or in a hidden one (four in ten). A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).
 - **F takes everything**: chests, weapons, seeds, heart-fruits, the closest first (`in_reach` in `loot.rs`, asked by the rules, the sign and the menu alike). Nothing is picked up by walking over it, so nobody takes a thing by accident.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons and clothes can be dropped, even those that are worn: they stay on the ground until the game is closed, and any hero can take them. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.

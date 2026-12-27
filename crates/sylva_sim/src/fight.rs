@@ -254,6 +254,11 @@ impl Vitals {
         self.returns_after - self.down
     }
 
+    /// Beaten for good.
+    pub(crate) fn never_returns(&mut self) {
+        self.returns_after = f32::MAX;
+    }
+
     pub fn returns_to(&self) -> Vec3 {
         self.returns_to
     }

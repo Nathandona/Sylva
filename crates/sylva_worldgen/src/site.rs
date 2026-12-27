@@ -1,6 +1,7 @@
 //! What stands around a heart-tree: chests, enemies, a root for weapons. The first site was laid
 //! by hand, the others follow the seed.
 
+use crate::finds::Find;
 use crate::flora::GATE;
 use crate::noise::{Rng, fbm, hash};
 use crate::props::{BRIDGE_HALF_LENGTH, BRIDGE_HALF_WIDTH, bridge_deck};
@@ -49,6 +50,8 @@ pub struct Site {
     pub chests: Vec<(Vec3, f32)>,
     /// Where enemies live.
     pub lairs: Vec<(Dweller, Vec3)>,
+    /// Places worth a detour.
+    pub finds: Vec<Find>,
     /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
     pub crystals: Vec<(Vec3, f32)>,
     /// Where great lotuses open if it is planted with bloom.
@@ -143,6 +146,31 @@ impl Walked {
     }
 }
 
+/// Whatever is solid in the woods around a point.
+fn trees_around(terrain: &Terrain, heart: Vec2, reach: f32) -> Vec<Solid> {
+    let tiles = ((reach + 20.0) / TILE) as i32;
+    let middle = (heart / TILE).floor().as_ivec2();
+    (-tiles..=tiles).flat_map(|z| (-tiles..=tiles).map(move |x| middle + glam::ivec2(x, z)))
+        .filter(|tile| ((tile.as_vec2() + 0.5) * TILE).distance(heart) < reach)
+        .flat_map(|tile| terrain.trees(tile))
+        .filter_map(|tree| tree.solid())
+        .collect()
+}
+
+fn peaks_around(terrain: &Terrain, heart: Vec2) -> Vec<Solid> {
+    let around = (heart / RANGE).floor().as_ivec2();
+    (-2..=2).flat_map(|z| (-2..=2).map(move |x| around + glam::ivec2(x, z))).filter_map(|cell| terrain.peak(cell)?.solid()).collect()
+}
+
+/// Dry, neither in a cliff nor in a peak, and out of the river.
+fn open_ground(terrain: &Terrain, peaks: &[Solid], p: Vec2) -> bool {
+    if peaks.iter().any(|peak| peak.touches(p, 4.0)) {
+        return false;
+    }
+    let shape = terrain.shape(p.x, p.y);
+    shape.bare < 0.15 && shape.river > 7.0 && shape.height > if shape.clouds > 0.5 { CLOUD_LEVEL + 1.0 } else { WATER_LEVEL + 0.3 }
+}
+
 impl Site {
     pub fn new(terrain: Terrain, id: RegionId) -> Self {
         if id == HOME { Self::home(terrain) } else { Self::wild(terrain, id) }
@@ -162,6 +190,7 @@ impl Site {
             rest: Vec3::ZERO,
             chests: Vec::new(),
             lairs: Vec::new(),
+            finds: Vec::new(),
             crystals: Vec::new(),
             lotuses: Vec::new(),
             frozen: false,
@@ -178,29 +207,11 @@ impl Site {
         let mut site = Self::empty(terrain, id);
         let heart = vec2(site.heart_tree.x, site.heart_tree.z);
         let mut rng = Rng::new((hash(id.x, terrain.seed + 600, id.y) * 16_000_000.0) as u32 + 1);
-        let trees: Vec<Solid> = {
-            let tiles = (320.0 / TILE) as i32;
-            let middle = (heart / TILE).floor().as_ivec2();
-            (-tiles..=tiles).flat_map(|z| (-tiles..=tiles).map(move |x| middle + glam::ivec2(x, z)))
-                .filter(|tile| ((tile.as_vec2() + 0.5) * TILE).distance(heart) < 300.0)
-                .flat_map(|tile| terrain.trees(tile))
-                .filter_map(|tree| tree.solid())
-                .collect()
-        };
-        site.solids.extend(trees);
-        let around = (heart / RANGE).floor().as_ivec2();
-        let peaks: Vec<Solid> = (-2..=2).flat_map(|z| (-2..=2).map(move |x| around + glam::ivec2(x, z))).filter_map(|cell| terrain.peak(cell)?.solid()).collect();
+        let trees = trees_around(&terrain, heart, 300.0);
+        site.solids.extend(trees.iter().copied());
+        let peaks = peaks_around(&terrain, heart);
         let walked = Walked::from(&terrain, heart);
-        let good = |p: Vec2| {
-            if !walked.reaches(p) {
-                return false;
-            }
-            if peaks.iter().any(|peak| peak.touches(p, 4.0)) {
-                return false;
-            }
-            let shape = terrain.shape(p.x, p.y);
-            shape.bare < 0.15 && shape.river > 7.0 && shape.height > if shape.clouds > 0.5 { CLOUD_LEVEL + 1.0 } else { WATER_LEVEL + 0.3 }
-        };
+        let good = |p: Vec2| walked.reaches(p) && open_ground(&terrain, &peaks, p);
         site.rest = site.free_spot(heart + vec2(-4.4, 7.0), 0.8);
         site.spawn = site.free_spot(heart + vec2(0.4, 11.0), 0.6);
         let guards = site.free_spot(heart + vec2(1.5, -8.0), 1.6);
@@ -222,33 +233,7 @@ impl Site {
                 break;
             }
         }
-        let mut camps: Vec<Vec2> = Vec::new();
-        for (p, walked) in terrain.along_roads(id, 34.0) {
-            if walked > 40.0 && rng.unit() < 0.45 {
-                camps.push(p + Vec2::from_angle(rng.angle()) * rng.range(7.0, 13.0));
-            }
-        }
-        for _ in 0..60 {
-            camps.push(heart + Vec2::from_angle(rng.angle()) * rng.range(50.0, 200.0));
-        }
-        let mut taken: Vec<Vec2> = Vec::new();
-        for camp in camps {
-            if taken.len() == 11 {
-                break;
-            }
-            if !good(camp) || terrain.region(camp) != id || taken.iter().any(|other| other.distance(camp) < 26.0) {
-                continue;
-            }
-            taken.push(camp);
-            for _ in 0..2 + rng.index(2) {
-                let who = site.biome.folk()[rng.index(site.biome.folk().len())];
-                let p = camp + Vec2::from_angle(rng.angle()) * rng.range(1.5, 4.5);
-                if good(p) {
-                    let at = site.free_spot(p, 0.8);
-                    site.lairs.push((who, at));
-                }
-            }
-        }
+        site.packs(&mut rng, &good, 50.0, 200.0, 11);
         for i in 0..11 {
             let p = heart + Vec2::from_angle(i as f32 * 2.4 + 0.5) * if i < 6 { rng.range(6.5, 9.5) } else { rng.range(14.0, 27.0) };
             let size = if i < 6 { rng.range(0.9, 1.6) } else { rng.range(0.8, 1.1) };
@@ -265,12 +250,47 @@ impl Site {
                 site.lotuses.push(at);
             }
         }
+        // After all the rest, so that what was there before places were added has not moved.
+        let own = site.lay_finds(&mut Rng::new((hash(id.x, terrain.seed + 601, id.y) * 16_000_000.0) as u32 + 1), &trees, &good, 52.0, 210.0);
         // Trees are in the woods already: only what was added here is this site's own.
         site.solids.truncate(2);
         site.solids.push(Solid::round(vec2(site.rest.x, site.rest.z), 0.35));
         let chests: Vec<_> = site.chests.iter().map(|(at, _)| Solid::round(vec2(at.x, at.z), 0.5)).collect();
         site.solids.extend(chests);
+        site.solids.extend(own);
         site
+    }
+
+    /// Enemies in small groups, most of them near the roads.
+    fn packs(&mut self, rng: &mut Rng, good: &dyn Fn(Vec2) -> bool, least: f32, most: f32, count: usize) {
+        let (terrain, id, heart) = (self.terrain, self.id, vec2(self.heart_tree.x, self.heart_tree.z));
+        let mut camps: Vec<Vec2> = Vec::new();
+        for (p, walked) in terrain.along_roads(id, 34.0) {
+            if walked > least - 10.0 && rng.unit() < 0.45 {
+                camps.push(p + Vec2::from_angle(rng.angle()) * rng.range(7.0, 13.0));
+            }
+        }
+        for _ in 0..60 {
+            camps.push(heart + Vec2::from_angle(rng.angle()) * rng.range(least, most));
+        }
+        let mut taken: Vec<Vec2> = Vec::new();
+        for camp in camps {
+            if taken.len() == count {
+                break;
+            }
+            if !good(camp) || camp.distance(heart) < least - 14.0 || terrain.region(camp) != id || taken.iter().any(|other| other.distance(camp) < 26.0) {
+                continue;
+            }
+            taken.push(camp);
+            for _ in 0..2 + rng.index(2) {
+                let who = self.biome.folk()[rng.index(self.biome.folk().len())];
+                let p = camp + Vec2::from_angle(rng.angle()) * rng.range(1.5, 4.5);
+                if good(p) {
+                    let at = self.free_spot(p, 0.8);
+                    self.lairs.push((who, at));
+                }
+            }
+        }
     }
 
     fn home(terrain: Terrain) -> Self {
@@ -325,6 +345,17 @@ impl Site {
             // Two of them float.
             .map(|at| at.with_y(at.y.max(WATER_LEVEL)))
             .into();
+        // Out of the glade, the first region is like the others, only calmer.
+        let heart = vec2(tree_x, tree_z);
+        let mut trees = trees_around(&terrain, heart, 250.0);
+        trees.extend(clearing.solids.iter().copied());
+        let peaks = peaks_around(&terrain, heart);
+        let walked = Walked::from(&terrain, heart);
+        let good = |p: Vec2| p.distance(CENTRE) > GROVE + 4.0 && walked.reaches(p) && open_ground(&terrain, &peaks, p);
+        let mut rng = Rng::new(terrain.seed as u32 + 601);
+        let own = clearing.lay_finds(&mut rng, &trees, &good, 100.0, 205.0);
+        clearing.solids.extend(own);
+        clearing.packs(&mut rng, &good, 100.0, 205.0, 6);
         clearing
     }
 

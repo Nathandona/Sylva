@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -45,7 +45,7 @@ fn press(
     mut hero: Single<(&mut Body, &mut Vitals, &mut Arms, &mut Intent), With<Player>>,
     (place, mut regions): (Res<Place>, ResMut<Regions>),
     mut foes: Query<(Entity, &Body, &mut Vitals), (With<Foe>, Without<Player>)>,
-    chests: Query<&Chest>,
+    (chests, mut lanterns): (Query<&Chest>, Query<&mut Lantern>),
     mut exit: MessageWriter<AppExit>,
 ) {
     monkey.tick += 1;
@@ -122,6 +122,10 @@ fn press(
         intent.travel = ends.into_iter().find(|end| *end != here);
         println!("monkey {seed}: leaves {here} for {:?}", intent.travel);
     }
+    // Nobody lights four of them by chance.
+    if tick == TICKS / 3 {
+        lanterns.iter_mut().for_each(|mut lantern| lantern.left = BURNS);
+    }
     let mut news = 0;
     for (foe, _, mut vitals) in &mut foes {
         let known = monkey.down.contains(&foe);
@@ -147,7 +151,7 @@ fn press(
     }
     // On to somebody else, or to a chest.
     if !vitals.is_down() && tick % 400 == 1 {
-        let places: Vec<Vec3> = foes.iter().map(|(_, foe, _)| foe.at).chain(chests.iter().map(|chest| chest.at)).collect();
+        let places: Vec<Vec3> = foes.iter().map(|(_, foe, _)| foe.at).chain(chests.iter().map(|chest| chest.at)).chain(place.0.sites().flat_map(|site| site.finds.iter().map(|find| find.at))).collect();
         if let Some(at) = places.get((dice(90) * places.len() as f32) as usize) {
             **body = Body::new(*at + Vec3::new(1.5, 0.3, 1.5));
         }

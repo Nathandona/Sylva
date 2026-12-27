@@ -4,6 +4,11 @@ import super::look::{Land, hash3, noise2, steps, told, far_at};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> land: Land;
 
+fn clouds(heading: f32, up: f32, drift: f32) -> f32 {
+    return noise2(vec2<f32>(heading * 3.2 + drift, up * 17.0)) * 0.65
+        + noise2(vec2<f32>(heading * 9.0 + drift * 2.0, up * 38.0)) * 0.35;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position.xyz - view.world_position.xyz);
@@ -49,8 +54,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Long flat clouds with rounded ends. More of them when it rains.
     let heading = atan2(dir.x, -dir.z);
     let drift = globals.time * 0.004;
-    let shape = noise2(vec2<f32>(heading * 3.2 + drift, up * 17.0)) * 0.65
-        + noise2(vec2<f32>(heading * 9.0 + drift * 2.0, up * 38.0)) * 0.35 + sky.y * 0.12;
+    var shape = clouds(heading, up, drift) + sky.y * 0.12;
+    // The circle closes in the south: the end of it becomes its beginning, or there would be a seam.
+    if (heading > 2.5) {
+        shape = mix(shape, clouds(heading - 6.2831853, up, drift) + sky.y * 0.12, smoothstep(2.5, 3.1415927, heading));
+    }
     let belt = smoothstep(0.02, 0.1, up) * smoothstep(0.62, 0.3, up);
     color = mix(color, mist, smoothstep(0.55, 0.57, shape) * belt * (0.55 - late * clear * 0.2));
     // Lit by the sun, then by nothing but the sky.

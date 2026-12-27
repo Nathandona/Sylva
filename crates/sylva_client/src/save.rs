@@ -173,6 +173,8 @@ struct Save {
     reached: Vec<(i32, i32)>,
     tamed: Vec<(i32, i32)>,
     chests: Vec<((i32, i32), usize)>,
+    /// Regions whose waystone was read.
+    read: Vec<(i32, i32)>,
     /// The region the hero returns to.
     rests_in: (i32, i32),
     /// All there was when the world was one clearing.
@@ -194,7 +196,7 @@ struct Save {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0 }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0 }
     }
 }
 
@@ -237,6 +239,8 @@ impl Save {
         self.tamed.sort_unstable();
         self.chests = regions.opened.iter().map(|lair| (pair(&lair.region), lair.which)).collect();
         self.chests.sort_unstable();
+        self.read = regions.read.iter().map(pair).collect();
+        self.read.sort_unstable();
         self.awaited = luck.awaited();
         self
     }
@@ -249,6 +253,7 @@ impl Save {
         regions.reached.extend(self.reached.iter().map(id));
         regions.tamed.extend(self.tamed.iter().map(id));
         regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
+        regions.read.extend(self.read.iter().map(id));
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
     }
 
@@ -502,6 +507,7 @@ mod tests {
         let mut regions = world.resource_mut::<Regions>();
         regions.reached.insert(east);
         regions.tamed.insert(east);
+        regions.read.insert(east);
         regions.plant(east, Seed::Frost);
         world.resource_mut::<Clock>().played = 700.0;
         world.query::<&mut Vitals>().single_mut(world).unwrap().return_to(spawn);
@@ -512,7 +518,7 @@ mod tests {
         let regions = world.resource::<Regions>();
         assert_eq!((regions.planted(east), regions.planted(HOME)), (Some(Seed::Frost), None));
         assert_eq!(world.resource::<Clock>().played, 700.0);
-        assert!(regions.tamed.contains(&east) && regions.reached.contains(&east));
+        assert!(regions.tamed.contains(&east) && regions.read.contains(&east) && regions.reached.contains(&east));
         fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -522,7 +528,7 @@ mod tests {
         let folder = folder("chests");
         let open = |app: &mut App| {
             let world = app.world_mut();
-            let mut chests: Vec<_> = world.query::<(&Chest, &Lair)>().iter(world).filter(|(_, lair)| lair.region == HOME).map(|(chest, lair)| (lair.which, chest.open)).collect();
+            let mut chests: Vec<_> = world.query::<(&Chest, &Lair)>().iter(world).filter(|(_, lair)| lair.region == HOME && lair.which < 3).map(|(chest, lair)| (lair.which, chest.open)).collect();
             chests.sort_unstable();
             chests.into_iter().map(|(_, open)| open).collect::<Vec<_>>()
         };

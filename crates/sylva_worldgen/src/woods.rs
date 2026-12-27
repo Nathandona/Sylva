@@ -26,6 +26,12 @@ pub enum Kind {
     Peak,
     /// Floats over the clouds, out of reach.
     Isle,
+    /// What is left of a giant, standing or lying.
+    Stump,
+    Flowers,
+    Mushrooms,
+    /// A gourd light beside a road.
+    Wayside,
 }
 
 impl Kind {
@@ -41,6 +47,10 @@ impl Kind {
             Kind::ScholarRock => 2,
             Kind::Peak => 6,
             Kind::Isle => 3,
+            Kind::Stump => 5,
+            Kind::Flowers => 6,
+            Kind::Mushrooms => 3,
+            Kind::Wayside => 1,
         }
     }
 }
@@ -65,6 +75,8 @@ impl Placement {
             Kind::Bamboo => 0.9,
             Kind::Boulder if self.scale > 0.8 => 0.72,
             Kind::ScholarRock => 0.8,
+            Kind::Stump => 0.7,
+            Kind::Wayside => 0.28,
             Kind::Peak => return Some(props::pillar(self.seed()).foot(at, self.yaw, self.scale)),
             _ => return None,
         };
@@ -176,7 +188,7 @@ impl Terrain {
             let chance = dice.unit();
             let grove = fbm(p.x * 0.021 + 5.0, p.y * 0.021, self.seed + 81) > 0.66;
             let limit = 0.1 + self.thick(p) * 0.26 + if grove { 0.4 } else { 0.0 };
-            if chance > limit.max(0.62) {
+            if chance > limit.max(0.67) {
                 continue;
             }
             let Some(shape) = self.roots(p, 3.2, 15.0) else { continue };
@@ -200,6 +212,16 @@ impl Terrain {
                 let scale = dice.range(0.6, 1.9);
                 let kind = if chance > 0.612 { Kind::ScholarRock } else { Kind::Boulder };
                 found.push(self.stand(&mut dice, kind, p, if kind == Kind::Boulder { scale } else { 1.0 }));
+            } else if (0.62..0.67).contains(&chance) && !crowded() {
+                found.push(self.stand(&mut dice, Kind::Stump, p, scale));
+            }
+        }
+        for cell in cells(tile, TILE, BUSHES) {
+            let mut dice = self.dice(cell, 17);
+            // Beside a road, never on it, and not where a heart-tree gives light already.
+            let spot = (0..2).map(|_| (cell.as_vec2() + vec2(dice.unit(), dice.unit())) * BUSHES).find(|p| p.distance(CENTRE) > GROVE && (2.5..3.7).contains(&self.shape(p.x, p.y).road) && self.roots(*p, 2.4, 24.0).is_some());
+            if let Some(p) = spot {
+                found.push(self.stand(&mut dice, Kind::Wayside, p, 1.0));
             }
         }
         found
@@ -223,6 +245,28 @@ impl Terrain {
                 let scale = dice.range(0.7, 1.35);
                 found.push(self.stand(&mut dice, if fern { Kind::Fern } else { Kind::Tuft }, p, scale));
             }
+        }
+        // Meadows of one or two colours, and mushrooms under the trees.
+        for _ in 0..34 {
+            let p = corner + vec2(dice.unit(), dice.unit()) * PATCH;
+            let (luck, scale) = (dice.unit(), dice.range(0.8, 1.3));
+            let by_hand = p.cmpgt(LAWN.0).all() && p.cmplt(LAWN.1).all();
+            let meadow = fbm(p.x * 0.055 + 40.0, p.y * 0.055, self.seed + 82) > 0.56;
+            let shade = self.thick(p) > 0.75;
+            if by_hand || !meadow && !(shade && luck < 0.12) {
+                continue;
+            }
+            let shape = self.shape(p.x, p.y);
+            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 {
+                continue;
+            }
+            let mut plant = self.stand(&mut dice, if meadow { Kind::Flowers } else { Kind::Mushrooms }, p, scale);
+            if meadow {
+                // Each meadow has its own colour, with some of another one in between.
+                let own = (fbm(p.x * 0.012, p.y * 0.012 + 9.0, self.seed + 83) * 17.0) as u32;
+                plant.variant = if luck < 0.8 { own % 6 } else { (own + 1) % 6 };
+            }
+            found.push(plant);
         }
         found
     }

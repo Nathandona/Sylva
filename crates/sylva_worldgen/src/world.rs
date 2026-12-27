@@ -208,6 +208,7 @@ mod tests {
                 let shape = world.terrain.shape(at.x, at.z);
                 assert!(at.y > WATER_LEVEL && (shape.clouds < 0.5 || at.y > crate::terrain::CLOUD_LEVEL), "{id}: something is under water or clouds at {at}");
             }
+            assert!(site.finds.len() >= 4, "{id}: only {:?}", site.finds.iter().map(|find| find.kind).collect::<Vec<_>>());
             assert!(!world.blocked(vec2(site.spawn.x, site.spawn.z), 0.3));
         }
     }

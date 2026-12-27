@@ -19,6 +19,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Rank, Seed},
+    finds::Lantern,
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::Regions,
     wear::Piece,
@@ -117,10 +118,10 @@ fn circle(
     regions: Res<Regions>,
     heroes: Query<(&Player, &Body, &Arms)>,
     chests: Query<(Entity, &Chest)>,
-    gifts: Query<(Entity, &Fallen)>,
+    (gifts, lanterns): (Query<(Entity, &Fallen)>, Query<(Entity, &Lantern)>),
     mut rings: Query<(Entity, &Ring, &mut Transform)>,
 ) {
-    let near = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), gifts.iter()));
+    let near = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), gifts.iter(), lanterns.iter()));
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, ring, mut drawn) in &mut rings {
         let Ok((gift, fallen)) = gifts.get(ring.0) else {

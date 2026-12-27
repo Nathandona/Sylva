@@ -10,6 +10,7 @@ use crate::{
     settings::Settings,
     stream::{Stream, Triangles},
     tips,
+    fauna::Tame,
 };
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -23,9 +24,9 @@ use bevy::{
     window::ExitCondition,
     winit::WinitPlugin,
 };
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 use std::{any::TypeId, path::PathBuf, time::Duration};
-use sylva_worldgen::{Dweller, RegionId, World};
+use sylva_worldgen::{Dweller, FindKind, RegionId, World};
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
@@ -107,6 +108,19 @@ const VIEWS: &[View] = &[
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-plant", at: Vec2::new(0.6, 3.4), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
+View { name: "40-camp", at: Vec2::new(1.0, 4.5), yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "41-lanterns", at: Vec2::new(-2.4, 4.5), yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "42-spring", at: Vec2::new(-3.2, 3.5), yaw: 0.0, pitch: -0.3, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "43-waystone", at: Vec2::new(-2.2, 1.5), yaw: 0.0, pitch: -0.08, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "44-smoke", at: Vec2::new(10.0, 80.0), yaw: 0.0, pitch: 0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "40-camp-night", at: Vec2::new(1.0, 4.5), yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "45-told", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "46-told-map", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "51-road", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "52-meadow", at: Vec2::new(60.0, 40.0), yaw: -1.2, pitch: -0.15, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "53-woods", at: Vec2::new(-70.0, 30.0), yaw: 1.2, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "54-road-night", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -410,7 +424,7 @@ fn run(
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
     (place, stream, mut chart, mut regions, mut clock, mut usual): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>, ResMut<Clock>, Local<Option<Clock>>),
-    time: Res<Time<Real>>,
+    (time, mut tame): (Res<Time<Real>>, ResMut<Tame>),
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
     foes: Query<(Entity, &Body, &Foe), Without<Player>>,
@@ -480,10 +494,27 @@ fn run(
             "17-plant" => place.0.home().heart_tree.xz(),
             _ => Vec2::ZERO,
         };
-        let at = from + view.at;
+        // Places are looked at from where one comes in.
+        let of = |name: &str| view.name.contains(name);
+        let kind = match () {
+            _ if of("camp") || of("smoke") => Some(FindKind::Camp),
+            _ if of("lanterns") => Some(FindKind::Lanterns),
+            _ if of("spring") => Some(FindKind::Spring),
+            _ if of("waystone") || of("told") => Some(FindKind::Waystone),
+            _ => None,
+        };
+        let find = place.0.home().finds.iter().rev().find(|find| Some(find.kind) == kind);
+        let (at, turned) = find.map_or((from + view.at, view.yaw), |find| {
+            let way = match find.kind {
+                FindKind::Camp => Vec2::from_angle(find.yaw + 10.9 * TAU / 11.0),
+                _ => Vec2::new(-find.yaw.sin(), -find.yaw.cos()),
+            };
+            (find.at.xz() + way * view.at.y + way.perp() * view.at.x, { let to = way * view.at.y + way.perp() * view.at.x * 0.4; to.x.atan2(to.y) })
+        });
         **body = Body::new(Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y));
-        *orbit = Orbit { yaw: view.yaw, pitch: view.pitch, distance: view.distance, ..default() };
+        *orbit = Orbit { yaw: turned, pitch: view.pitch, distance: view.distance, ..default() };
     }
+    tame.0 = view.name.starts_with('5');
     if frame == 0 {
         menu.page = match view.name {
             "12-weapon" | "12-large" | "13-seed" | "16-clothes" => Some(Page::Bag),
@@ -491,7 +522,7 @@ fn run(
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
-            "17-map" => Some(Page::Map),
+            "17-map" | "46-told-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
@@ -549,6 +580,12 @@ fn run(
                 chart.zoom = 1;
             }
             "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
+            "45-told" => notices.waiting = [Notice::Told].into(),
+            "46-told-map" => {
+                chart.learn(body.at.xz(), 150.0);
+                chart.zoom = 1;
+                regions.read.insert(IVec2::ZERO);
+            }
             "17-notice" => notices.waiting = [Notice::Seed(Seed::Ember)].into(),
             "12-large" => {
                 let mut luck = Luck::new(4);
@@ -584,7 +621,7 @@ fn run(
     }
     intent.walk = view.walk;
     // The first view also waits for shaders to compile.
-    let settle = if capture.view == 0 { SETTLE * 6 } else { SETTLE };
+    let settle = if capture.view == 0 || view.name == "50-herd" { SETTLE * 6 } else { SETTLE };
     if frame == settle {
         let triangles = |(mesh, known): (&Mesh3d, Option<&Triangles>)| known.map_or_else(|| shapes.get(&mesh.0).and_then(Mesh::indices).map_or(0, |i| i.len() / 3), |known| known.0);
         let drawn = seen.get(TypeId::of::<Mesh3d>());

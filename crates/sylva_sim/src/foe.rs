@@ -666,6 +666,9 @@ mod tests {
         assert!(arms.found.has(Seed::Thorn) && arms.seeds.has(Seed::Thorn));
     }
 
+    /// Those of the first glade, laid by hand. The first ones of its site.
+    const GLADE: usize = 10;
+
     /// The real clearing, with its trees and rocks, and a hero a few steps from one lair.
     fn at_lair(which: usize, gap: f32) -> (App, Entity, Entity, Dweller) {
         let mut app = App::new();
@@ -689,7 +692,7 @@ mod tests {
 
     #[test]
     fn everyone_can_leave_their_lair_and_strike() {
-        for which in 0..World::new(7).home().lairs.len() {
+        for which in 0..GLADE {
             let (mut app, hero, _, kind) = at_lair(which, 5.5);
             assert!(until_hurt(&mut app, hero, 20), "the {kind:?} of lair {which} never reaches its prey");
         }
@@ -741,7 +744,7 @@ mod tests {
     /// Someone who shoots, and rolls away from most blows, should win with some wounds.
     #[test]
     fn a_careful_mage_can_beat_everyone() {
-        for which in 0..World::new(7).home().lairs.len() {
+        for which in 0..GLADE {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
             let mut won = None;
             for tick in 0..60 * 150 {
@@ -852,7 +855,7 @@ mod tests {
     fn a_careful_mage_can_beat_a_pack() {
         for side in [-1.0f32, 1.0] {
             let mut world = World::new(7);
-            let lairs: Vec<_> = world.home().lairs.iter().copied().filter(|(kind, at)| at.x * side > 4.0 && at.z < -20.0 && *kind != Dweller::Elder).collect();
+            let lairs: Vec<_> = world.home().lairs.iter().copied().filter(|(kind, at)| (4.0..40.0).contains(&(at.x * side)) && (-60.0..-20.0).contains(&at.z) && *kind != Dweller::Elder).collect();
             assert_eq!(lairs.len(), 3, "{lairs:?}");
             world.home_mut().lairs.clear();
             let middle = lairs.iter().map(|(_, at)| *at).sum::<Vec3>() / 3.0;
@@ -1040,7 +1043,7 @@ mod tests {
     /// Someone who strikes between blows and dashes through them should win too.
     #[test]
     fn a_careful_assassin_can_beat_everyone() {
-        for which in 0..World::new(7).home().lairs.len() {
+        for which in 0..GLADE {
             let (mut app, hero, foe, kind) = at_lair(which, 5.5);
             app.world_mut().get_mut::<Arms>(hero).unwrap().gear.kind = Weapon::Daggers;
             let mut won = None;

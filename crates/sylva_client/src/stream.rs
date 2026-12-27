@@ -147,6 +147,10 @@ fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
         Kind::ScholarRock => props::scholar_rock(seed),
         Kind::Peak => props::peak(seed, 1),
         Kind::Isle => props::isle(variant),
+        Kind::Stump => props::stump(variant),
+        Kind::Flowers => props::flowers(variant),
+        Kind::Mushrooms => props::mushrooms(variant),
+        Kind::Wayside => props::wayside(),
     }
 }
 
@@ -163,7 +167,7 @@ fn distant(kind: Kind, variant: u32) -> Option<Assembly> {
 
 fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Assets<Mesh>>) {
     let mut wanted = Vec::new();
-    for kind in [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Bamboo, Kind::Boulder, Kind::ScholarRock, Kind::Peak, Kind::Isle] {
+    for kind in [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Bamboo, Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Isle] {
         let levels: &[usize] = if matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine) { &[FINE, ROUGH, SHADOW] } else { &[FINE] };
         wanted.extend((0..kind.variants()).flat_map(|variant| levels.iter().map(move |level| (kind, variant, *level))));
     }
@@ -174,7 +178,7 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
         }
     });
     let shared = wanted.into_iter().zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
-    let all = [Kind::Tuft, Kind::Fern, Kind::Giant, Kind::Crooked, Kind::Pine].into_iter().flat_map(|kind| (0..kind.variants()).map(move |variant| (kind, variant)));
+    let all = [Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Giant, Kind::Crooked, Kind::Pine].into_iter().flat_map(|kind| (0..kind.variants()).map(move |variant| (kind, variant)));
     let merged = all.map(|(kind, variant)| ((kind, variant), distant(kind, variant).unwrap_or_else(|| grow(kind, variant, FINE)))).collect();
     commands.insert_resource(Shapes { shared, merged: Arc::new(merged) });
     commands.insert_resource(Stream {
@@ -370,7 +374,7 @@ impl Stream {
                         let mut entity = commands.spawn((Mesh3d(shapes.shared[&(kind, variant, level)].clone()), ink(), at));
                         if for_sun {
                             entity.insert(RenderLayers::layer(SUN_ONLY));
-                        } else if !matches!(kind, Kind::Boulder | Kind::ScholarRock) {
+                        } else if !matches!(kind, Kind::Boulder | Kind::ScholarRock | Kind::Stump | Kind::Wayside) {
                             entity.insert(NotShadowCaster);
                         }
                         square.shown.push(entity.id());

@@ -17,7 +17,7 @@ pub struct ChestPlugin;
 
 impl Plugin for ChestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (dress, lure, open).chain().after(SimSystems));
+        app.add_systems(Update, (dress, unseal, lure, open).chain().after(SimSystems));
     }
 }
 
@@ -84,13 +84,52 @@ fn lid() -> Assembly {
     out
 }
 
+/// Rope around a chest that somebody keeps, and a strip of paper with a word on it.
+#[derive(Component)]
+struct Bound;
+
+fn bonds() -> Assembly {
+    let mut out = Assembly::default();
+    for (turn, wide, x) in [(0.32f32, 27, 0.0), (-0.32, 27, 0.02)] {
+        out.push(moved(piece([3, 21, wide], [1.5, 0.0, wide as f32 / 2.0], Quat::from_rotation_y(turn), |p| {
+            // Follows the chest: up its side, over the lid, and down again.
+            let (y, z) = (p.y as f32, p.z as f32 - (wide - 1) as f32 / 2.0);
+            let r = if y < 8.0 { z.abs() / 8.6 } else { (z / 8.6).hypot((y - 8.0) / 8.0) };
+            let thick = 1.3 - (p.x - 1).abs() as f32 * 0.35;
+            ((r - 1.05).abs() * 8.6 < thick).then_some(if (p.y + p.z + p.x) % 4 == 0 { Mat::Cinnabar } else { Mat::CinnabarDark })
+        }), x, 0.0, 0.0));
+    }
+    out.push(moved(piece([9, 15, 1], [4.5, 0.0, 0.5], Quat::from_rotation_z(0.06), |p| {
+        const WORD: [&str; 13] = ["....#....", ".#######.", ".#..#..#.", "....#....", "..#####..", "....#....", "....#....", ".#..#..#.", ".#..#..#.", ".#######.", "....#....", "...###...", "....#...."];
+        let ink = WORD.get((13 - p.y) as usize).is_some_and(|row| row.as_bytes()[p.x as usize] == b'#');
+        Some(if ink && p.y > 0 { Mat::Cinnabar } else { Mat::ClothLight })
+    }), 0.0, 0.06, -0.56));
+    out
+}
+
+/// The bonds burst once nothing keeps it shut any more.
+fn unseal(mut commands: Commands, chests: Query<(&Chest, &Children)>, bonds: Query<Entity, With<Bound>>, chips: Res<Chips>, ink: Res<Ink>) {
+    for (chest, children) in chests.iter().filter(|(chest, _)| chest.seal.is_none()) {
+        for bound in children.iter().filter_map(|child| bonds.get(child).ok()) {
+            commands.entity(bound).despawn();
+            for i in 0..26 {
+                let dice = |salt: i32| hash(i, salt, 31);
+                let speed = Vec3::new(dice(1) - 0.5, 0.5 + dice(2) * 0.6, dice(3) - 0.5) * 5.0;
+                let at = chest.at + Vec3::new(dice(4) - 0.5, 0.3 + dice(5) * 0.5, dice(6) - 0.5);
+                spark(&mut commands, &chips, &ink, [Mat::CinnabarDark, Mat::Cinnabar, Mat::ClothLight][i as usize % 3], at, speed, 9.0, 0.6 + dice(7) * 0.5, 0.05 + dice(8) * 0.04);
+            }
+        }
+    }
+}
+
 fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
     if new.is_empty() {
         return;
     }
-    let [body, lid] = [body(), lid()].map(|shape| meshes.add(mesh_of(&shape)));
+    let [body, lid, bonds] = [body(), lid(), bonds()].map(|shape| meshes.add(mesh_of(&shape)));
     for (entity, chest) in &new {
         // Opened in an earlier game: no light comes out of it again.
+        let sealed = chest.seal.is_some() && !chest.open;
         let ajar = if chest.open { 0.99 } else { 0.0 };
         commands
             .entity(entity)
@@ -101,6 +140,9 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink
                 Shines(0.0),
             ))
             .with_children(|chest| {
+                if sealed {
+                    chest.spawn((Bound, Mesh3d(bonds.clone()), MeshMaterial3d(ink.0.clone()), Transform::default()));
+                }
                 chest.spawn((Lid(ajar), Mesh3d(lid.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_xyz(0.0, 0.4, 0.35)));
             });
     }
@@ -128,7 +170,7 @@ fn lure(
     if dt == 0.0 {
         return;
     }
-    for (chest, mut shines, children) in chests.iter_mut().filter(|(chest, ..)| !chest.open) {
+    for (chest, mut shines, children) in chests.iter_mut().filter(|(chest, ..)| !chest.open && chest.seal.is_none()) {
         // Each at its own time.
         let t = t + chest.at.x * 0.7;
         let near = heroes.iter().map(|body| body.at.distance(chest.at)).fold(f32::MAX, f32::min);

@@ -65,6 +65,11 @@ One per region, seen from far away. Each has its own strange silhouette. The old
 
 In front of it one root opens like a hand around a bed of light, its tips still growing. The weapon left behind floats above it. The key to press is cut in a slice of wood with a plank that says what for, seen only from close by.
 
+## Places on the way
+Each is told by its silhouette before its details. A **camp** is a wall of sharpened logs around a fire, with red rags at the way in and smoke above the trees: dark, leaning, against the light. **Gourds of stone** stand on short pillars, grey until they are lit, then red and gold like those of the heart-trees, and they tremble before they go out. A **spring** is a round of mossy rocks with lily leaves. A **waystone** is a leaning slab with a tree cut in it, dark ink that turns to living green once it was read. A chest that somebody keeps is tied with red rope under a strip of paper. Along the roads small gourd lights stand now and then, more useful at night than by day.
+
+Animals are small and quick to leave: spotted deer, hares, magpies with blue tails. They never carry red, so nobody takes them for a threat.
+
 ## Hours and weather
 The colours of things never change, only the light, the distance and the sky. **Dusk** is persimmon light on plum shadows. **Night** is indigo, never black: one must see who comes. The moon has a halo of two flat washes, stars are small squares, and fireflies light up one after the other. Gourds, embers and seeds keep their full colour, so the heart-tree and every threat stand out more than by day. **Rain** takes the sun away and brings the mist closer, in thin threads and small crowns on the ground. Where Frost grows it snows. Above the clouds nothing falls: only the mist rises.
 

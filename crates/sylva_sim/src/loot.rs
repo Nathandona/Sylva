@@ -4,6 +4,7 @@ use crate::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Knack, Own, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::{Fighter, Struck, Vitals},
+    finds::{BURNS, LANTERN_REACH, Lantern, Seal},
     foe::Foe,
     region::{Regions, TREE_REACH},
     wear::{Charm, Piece, Wear},
@@ -12,7 +13,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{Biome, Dweller, HOME, Site};
+use sylva_worldgen::{Biome, Dweller, FindKind, HOME, Site};
 
 /// Seconds before something nobody wants is gone.
 const LASTS: f32 = 180.0;
@@ -73,6 +74,7 @@ impl Fallen {
 pub enum Near {
     Chest(Entity),
     Gift(Entity),
+    Lantern(Entity),
     Root,
     /// The heart-tree, for whoever carries a heart-seed.
     Tree,
@@ -80,12 +82,14 @@ pub enum Near {
 
 /// The closest thing in reach. `tree` is where a heart-seed can be planted, if there is one to plant
 /// (see `Regions::awaits`). The client asks the same question, to show what the key will do.
-pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>) -> Option<Near> {
+pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>, lanterns: impl Iterator<Item = (Entity, &'a Lantern)>) -> Option<Near> {
+    // One that burns can be lit again before it goes out.
+    let lanterns = lanterns.filter(|(_, lantern)| !lantern.done && lantern.left < BURNS * 0.8).map(|(entity, lantern)| (Near::Lantern(entity), lantern.at, LANTERN_REACH));
     let chests = chests.filter(|(_, chest)| !chest.open).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
     let gifts = gifts.filter(|(_, gift)| gift.age >= gift.waits && gift.called_by.is_none()).map(|(entity, gift)| (Near::Gift(entity), gift.at, CHEST_REACH));
     let root = std::iter::once((Near::Root, rest, REST_REACH));
     let tree = tree.map(|tree| (Near::Tree, tree, TREE_REACH));
-    chests.chain(gifts).chain(root).chain(tree).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
+    chests.chain(gifts).chain(lanterns).chain(root).chain(tree).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -221,11 +225,13 @@ pub struct Chest {
     pub yaw: f32,
     holds: Vec<Gift>,
     pub open: bool,
+    /// It cannot be opened yet.
+    pub seal: Option<Seal>,
 }
 
 impl Chest {
     pub fn new(at: Vec3, yaw: f32, holds: Vec<Gift>) -> Self {
-        Self { at, yaw, holds, open: false }
+        Self { at, yaw, holds, open: false, seal: None }
     }
 
     /// It was opened in an earlier game. What can only be found once, and was left, can still be taken.
@@ -237,26 +243,30 @@ impl Chest {
             _ => false,
         });
         self.open = self.holds.is_empty();
+        self.seal = None;
     }
 }
 
 /// What a chest holds when nobody has opened it yet.
 pub(crate) fn fill(site: &Site, which: usize, far: u32, luck: &mut Luck) -> Vec<Gift> {
-    let (seed, wear) = if site.id == HOME {
+    let by_hand = [(Seed::Ember, Wear::SilkHat), (Seed::Frost, Wear::LeatherBoots), (Seed::Thorn, Wear::BarkCloak)];
+    if let Some((seed, wear)) = by_hand.get(which).filter(|_| site.id == HOME) {
         // Bloom, the last of them, is left by the stalker.
-        ([Seed::Ember, Seed::Frost, Seed::Thorn].get(which), [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak].get(which).copied())
-    } else {
-        let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
-        let wear = common[luck.below(common.len())];
-        (match site.biome {
-            Biome::OldForest => None,
-            // One, in the chest that a hunter guards.
-            Biome::CloudSea => (which == 0).then_some(&Seed::Gale),
-        }, (which < 2).then_some(wear))
+        let gear = luck.find(if which == 0 { 1.0 } else { 0.5 }, far);
+        return vec![Gift::Seed(*seed), Gift::Wear(luck.sew(*wear, 0.0)), Gift::Gear(gear)];
+    }
+    // One in the chest that a hunter guards.
+    let seed = (site.biome == Biome::CloudSea && which == 0).then_some(Gift::Seed(Seed::Gale));
+    // There are several in each region, so each holds a single thing. What was earned is better.
+    let rare = match site.keeper(which).map(|find| find.kind) {
+        Some(FindKind::Lanterns) => 0.7,
+        Some(_) => 0.5,
+        None => 0.4,
     };
-    let wear = wear.map(|wear| Gift::Wear(luck.sew(wear, if far > 0 { 0.4 } else { 0.0 })));
-    let gear = Gift::Gear(luck.find(if site.id == HOME && which == 0 { 1.0 } else { 0.5 }, far));
-    seed.map(|seed| Gift::Seed(*seed)).into_iter().chain(wear).chain([gear]).collect()
+    let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
+    let wear = common[luck.below(common.len())];
+    let find = if luck.roll() < 0.5 { Gift::Wear(luck.sew(wear, rare)) } else { Gift::Gear(luck.find(rare, far)) };
+    seed.into_iter().chain([find]).collect()
 }
 
 /// What hands do outside of fights: chests, seeds, and weapons that change hands.
@@ -268,6 +278,7 @@ pub fn handle(
     mut chests: Query<(Entity, &mut Chest)>,
     lairs: Query<&Lair>,
     mut fallen: Query<(Entity, &mut Fallen)>,
+    mut lanterns: Query<(Entity, &mut Lantern)>,
 ) {
     for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
@@ -309,8 +320,11 @@ pub fn handle(
         if !reaches {
             continue;
         }
-        let near = in_reach(body.at, site.rest, regions.awaits(&arms, site), chests.iter(), fallen.iter());
+        let near = in_reach(body.at, site.rest, regions.awaits(&arms, site), chests.iter(), fallen.iter(), lanterns.iter());
         if let Some(Near::Chest(chest)) = near && let Ok((entity, mut chest)) = chests.get_mut(chest) {
+            if chest.seal.is_some() {
+                continue;
+            }
             chest.open = true;
             regions.opened.extend(lairs.get(entity));
             let ahead = Quat::from_rotation_y(chest.yaw);
@@ -325,6 +339,8 @@ pub fn handle(
         } else if let Some(Near::Gift(gift)) = near && let Ok((_, mut gift)) = fallen.get_mut(gift) {
             // Things wait until there is room for them.
             gift.called_by = gift.gift.fits(&arms).then_some(who);
+        } else if let Some(Near::Lantern(lantern)) = near && let Ok((_, mut lantern)) = lanterns.get_mut(lantern) {
+            lantern.light();
         }
     }
 }
@@ -501,7 +517,7 @@ mod tests {
     #[test]
     fn an_opened_chest_keeps_only_the_seed_that_is_missing() {
         let gear = Gift::Gear(Luck::default().find(1.0, 0));
-        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Piece::plain(Wear::SilkHat)), gear], open: false };
+        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Piece::plain(Wear::SilkHat)), gear], open: false, seal: None };
         let mut arms = Arms::hero();
         arms.receive(Piece::plain(Wear::SilkHat));
         chest.was_opened([&arms]);

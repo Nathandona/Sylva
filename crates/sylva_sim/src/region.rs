@@ -40,6 +40,8 @@ pub struct Regions {
     pub tamed: HashSet<RegionId>,
     pub reached: HashSet<RegionId>,
     pub opened: HashSet<Lair>,
+    /// Those whose waystone was read: every place there is known.
+    pub read: HashSet<RegionId>,
 }
 
 impl Regions {

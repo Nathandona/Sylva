@@ -2,7 +2,7 @@
 //! lets one tick through whenever something was asked of it.
 
 use crate::{
-    chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, trees},
+    chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
     board::{Carved, Fade, Sheet, What, hang, hung, pointed, seen_at, view_of},
     effects::Chips,
     letters,
@@ -20,6 +20,7 @@ use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Own, Rank, Seed, Weapon},
     fight::Vitals,
+    finds::Lantern,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
     region::{GROWS, Regions},
     wear::{Piece, Spot, Wear},
@@ -274,6 +275,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     let known: Vec<_> = trees(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
     let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|friend| (Sign::Friend, friend.xz())).collect();
     signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
+    signs.extend(places(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().map(|spot| (spot.sign, spot.at.xz())));
     signs.push((facing(body.yaw), at));
     Map {
         picture: chart.count,
@@ -677,14 +679,14 @@ fn at_root(
     settings: Res<Settings>,
     (place, regions): (Res<Place>, Res<Regions>),
     heroes: Query<(&Player, &Body, &Vitals, &Arms)>,
-    chests: Query<(Entity, &Chest)>,
+    (chests, lanterns): (Query<(Entity, &Chest)>, Query<(Entity, &Lantern)>),
     fallen: Query<(Entity, &Fallen)>,
     mut menu: ResMut<Menu>,
 ) {
     let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     menu.at_root = body.at.distance(place.0.around(body.at).rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
-    let near = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter());
+    let near = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter(), lanterns.iter());
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
     menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down();

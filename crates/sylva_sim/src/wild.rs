@@ -5,6 +5,7 @@ use crate::{
     Body, Intent, Place, Player,
     arms::{Arms, Attack, Seeds},
     fight::{ARRIVAL, Fighter, Side, Struck, Vitals},
+    finds::{Slain, seal},
     foe::{Brain, Mood, foe, strengthen},
     loot::{Chest, Luck, SETTLED, fill},
     movement::heading,
@@ -60,6 +61,7 @@ pub fn populate(
     heroes: Query<&Body, With<Player>>,
     foes: Query<(Entity, &Lair, &Body, Option<&Brain>, &Vitals)>,
     quiet: Option<Res<Quiet>>,
+    (slain, regions): (Res<Slain>, Res<Regions>),
     mut wait: Local<f32>,
 ) {
     *wait -= time.delta_secs();
@@ -87,7 +89,7 @@ pub fn populate(
         let far = place.0.terrain.far(site.id);
         for (which, (kind, home)) in site.lairs.iter().enumerate() {
             let lair = Lair { region: site.id, which };
-            if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.0.contains_key(&lair) {
+            if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.0.contains_key(&lair) || slain.has(&regions, site, lair) {
                 continue;
             }
             let dice = 7919 * (which as u32 + 1) + (site.id.x * 31 + site.id.y * 1009).unsigned_abs();
@@ -115,6 +117,7 @@ pub fn furnish(mut commands: Commands, place: Res<Place>, regions: Res<Regions>,
                 continue;
             }
             let mut chest = Chest::new(*at, *yaw, fill(site, which, place.0.terrain.far(site.id), &mut luck));
+            chest.seal = seal(site, which);
             if regions.opened.contains(&lair) {
                 chest.was_opened(&heroes);
             }

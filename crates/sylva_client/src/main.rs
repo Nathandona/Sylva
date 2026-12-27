@@ -10,6 +10,8 @@ mod cloth;
 mod clothes;
 mod compass;
 mod effects;
+mod fauna;
+mod finds;
 mod gifts;
 mod grown;
 mod hero;
@@ -90,12 +92,12 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin),
+        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, fauna::FaunaPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin),
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },

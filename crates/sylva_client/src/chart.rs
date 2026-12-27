@@ -16,9 +16,9 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::PathBuf};
-use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions};
-use sylva_worldgen::{Assembly, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
+use std::{collections::{HashMap, HashSet}, path::PathBuf};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::Seed, fight::Vitals, region::Regions, wild::Lair};
+use sylva_worldgen::{Assembly, FindKind, Site, Mat, Part, RegionId, Terrain, VoxelModel, noise::{hash, value}, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::RANGE};
 
 /// The chart is read in every game, and written only by those that are remembered.
 pub struct ChartPlugin {
@@ -32,7 +32,7 @@ impl Plugin for ChartPlugin {
         let seen = file.as_deref().map(|file| save::read::<Saved>(file).cells()).unwrap_or_default();
         app.insert_resource(Chart { file: file.filter(|_| self.keeps), saved: seen.len(), seen, ..default() })
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, (look_around, keep, round).chain().after(SimSystems));
+            .add_systems(Update, (look_around, survey, keep, round).chain().after(SimSystems));
     }
 }
 
@@ -51,6 +51,8 @@ const GRAIN: f32 = 2.0;
 #[derive(Resource)]
 pub struct Chart {
     seen: HashSet<IVec2>,
+    /// What stands in the regions met so far. Long to find out, and always the same.
+    places: HashMap<RegionId, Vec<Spot>>,
     /// Where the hero was last beaten, until they come back to it.
     pub fell: Option<Vec3>,
     pub zoom: usize,
@@ -65,7 +67,7 @@ pub struct Chart {
 
 impl Default for Chart {
     fn default() -> Self {
-        Self { seen: HashSet::new(), fell: None, zoom: 2, drawn: None, count: 0, last: None, file: None, saved: 0, wait: 0.0 }
+        Self { seen: HashSet::new(), places: HashMap::new(), fell: None, zoom: 2, drawn: None, count: 0, last: None, file: None, saved: 0, wait: 0.0 }
     }
 }
 
@@ -213,12 +215,23 @@ pub enum Sign {
     Fell,
     /// A larger bag.
     Bag,
+    /// What stands between two heart-trees.
+    Camp,
+    Lanterns,
+    Spring,
+    Waystone,
+    Chest,
     /// The hero, seen from above, and how many eighths of a turn they made to the left.
     Hero(u8),
 }
 
 const TREE: [&str; 9] = ["..###..", ".#####.", "#######", ".#####.", "...o...", "..o.o..", "..o.o..", ".oo.oo.", "......."];
 const BAG: [&str; 9] = ["..ooo..", ".o...o.", "#######", "##ooo##", "#######", "###o###", "#######", "#######", ".#####."];
+const CAMP: [&str; 9] = ["...o...", "...##..", "..###..", "..####.", ".#####.", ".##o##.", "..ooo..", "o..o..o", ".ooooo."];
+const GOURD: [&str; 9] = ["...o...", "..###..", "..###..", "...o...", ".#####.", "#######", "#######", ".#####.", "..ooo.."];
+const DROP: [&str; 9] = ["...#...", "...#...", "..###..", "..###..", ".#####.", ".#####.", ".#o###.", ".##o##.", "..###.."];
+const STONE: [&str; 9] = ["...##..", "..####.", ".#####.", ".#ooo#.", ".#o###.", ".#o#o#.", ".#ooo#.", "######.", "#######"];
+const BOX: [&str; 7] = [".#####.", "#######", "#######", "ooo#ooo", "#######", "#######", "#######"];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
 const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
 const HEROES: [[&str; 9]; 2] = [
@@ -232,6 +245,11 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Tree => (&TREE, [Mat::LeafLight, Mat::Bark], 0),
         Sign::Friend => (&FRIEND, [Mat::ClothLight, Mat::Cloth], 0),
         Sign::Fell => (&FELL, [Mat::CinnabarDark, Mat::CinnabarDark], 0),
+        Sign::Camp => (&CAMP, [Mat::Cinnabar, Mat::BarkDark], 0),
+        Sign::Lanterns => (&GOURD, [Mat::Glow, Mat::BarkDark], 0),
+        Sign::Spring => (&DROP, [Mat::Ice, Mat::Flower], 0),
+        Sign::Waystone => (&STONE, [Mat::Rock, Mat::Sprout], 0),
+        Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
     };
@@ -254,6 +272,84 @@ pub fn drawn(sign: Sign) -> Assembly {
 /// The arrow that looks the way of a heading in radians.
 pub fn facing(yaw: f32) -> Sign {
     Sign::Hero((yaw / std::f32::consts::FRAC_PI_4).round().rem_euclid(8.0) as u8)
+}
+
+/// A place, or a chest that nobody keeps.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub sign: Sign,
+    pub at: Vec3,
+    /// The chest that goes with it, by its number in the region.
+    chest: Option<usize>,
+}
+
+impl Spot {
+    pub fn name(&self) -> &'static str {
+        match self.sign {
+            Sign::Camp => "Camp",
+            Sign::Lanterns => "Gourd lights",
+            Sign::Spring => "Healing spring",
+            Sign::Waystone => "Waystone",
+            _ => "Chest",
+        }
+    }
+}
+
+fn spots(site: &Site) -> Vec<Spot> {
+    let finds = site.finds.iter().map(|find| Spot {
+        sign: match find.kind {
+            FindKind::Camp => Sign::Camp,
+            FindKind::Lanterns => Sign::Lanterns,
+            FindKind::Spring => Sign::Spring,
+            FindKind::Waystone => Sign::Waystone,
+        },
+        at: find.at,
+        chest: find.chest,
+    });
+    let hidden = site.chests.iter().enumerate().filter(|(which, _)| site.keeper(*which).is_none());
+    finds.chain(hidden.map(|(which, (at, _))| Spot { sign: Sign::Chest, at: *at, chest: Some(which) })).collect()
+}
+
+/// Learns what stands in the regions around, and one by one in those the hero knew before.
+#[allow(clippy::type_complexity)]
+fn survey(mut chart: ResMut<Chart>, place: Res<Place>, regions: Res<Regions>, mut task: Local<Option<Task<(RegionId, Vec<Spot>)>>>) {
+    if place.is_changed() {
+        for site in place.0.sites() {
+            if !chart.places.contains_key(&site.id) {
+                chart.places.insert(site.id, spots(site));
+            }
+        }
+    }
+    if let Some(running) = &mut *task {
+        if let Some((id, found)) = block_on(poll_once(running)) {
+            chart.places.insert(id, found);
+            *task = None;
+        }
+    } else if regions.is_changed() || place.is_changed() || regions.reached.len() > chart.places.len() {
+        let Some(id) = regions.reached.iter().chain(&regions.read).find(|id| !chart.places.contains_key(*id)).copied() else { return };
+        let terrain = place.0.terrain;
+        *task = Some(AsyncComputeTaskPool::get().spawn(async move { (id, spots(&Site::new(terrain, id))) }));
+    }
+}
+
+/// Places the player knows of that still have something to give, within `reach` metres, the
+/// closest first.
+pub fn places(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, reach: f32) -> Vec<Spot> {
+    let mut near: Vec<(f32, Spot)> = Vec::new();
+    for id in terrain.regions_near(at, reach + 400.0) {
+        let read = regions.read.contains(&id);
+        for spot in chart.places.get(&id).into_iter().flatten() {
+            let far = spot.at.xz().distance(at);
+            let empty = spot.chest.is_some_and(|which| regions.opened.contains(&Lair { region: id, which }));
+            // Chests that nobody keeps are hidden: only the stone tells where.
+            let known = read || spot.sign != Sign::Chest && chart.knows(spot.at.xz());
+            if far < reach && !empty && known {
+                near.push((far, *spot));
+            }
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().map(|(_, spot)| spot).collect()
 }
 
 fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body, &Vitals)>) {
@@ -338,6 +434,8 @@ struct Land;
 #[derive(Component)]
 struct Pin(Option<Sign>);
 
+const PINS: usize = 14;
+
 fn rim() -> Assembly {
     let wide = ACROSS + 6;
     let model = VoxelModel::from_fn(IVec3::new(wide, wide, 3), |p| {
@@ -365,7 +463,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, ink: Re
     commands.spawn((Round::default(), Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|map| {
         map.spawn((drawn(rim), Transform::default()));
         map.spawn((Land, drawn(chips.of(Mat::Path)), Transform::from_xyz(0.0, 0.0, 1.0).with_scale(Vec3::ZERO)));
-        for _ in 0..8 {
+        for _ in 0..PINS {
             map.spawn((Pin(None), drawn(chips.of(Mat::Path)), Transform::from_scale(Vec3::ZERO)));
         }
     });
@@ -427,6 +525,9 @@ fn round(
     signs.extend(friends);
     signs.extend(chart.fell.map(|fell| (Sign::Fell, to_map(fell.xz()))));
     signs.extend(trees(&place.0.terrain, &regions, &chart, at, STEP * ACROSS as f32).into_iter().map(|(_, heart, known)| (if known == Known::Afar { Sign::Afar } else { Sign::Tree }, to_map(heart))));
+    // Only those that are on it.
+    let shown = places(&place.0.terrain, &regions, &chart, at, STEP * (ACROSS as f32 / 2.0 - 2.0));
+    signs.extend(shown.iter().map(|spot| (spot.sign, to_map(spot.at.xz()))));
     let mut signs = signs.into_iter();
     for (mut pin, mut mesh, mut shown) in &mut pins {
         let Some((sign, at)) = signs.next() else {

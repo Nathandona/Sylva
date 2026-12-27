@@ -19,6 +19,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Weapon},
+    finds::{Lantern, Seal},
     loot::{Chest, Fallen, Near, REST_REACH, in_reach},
     region::Regions,
 };
@@ -242,7 +243,7 @@ fn hint(
     labels: Res<Labels>,
     heroes: Query<(&Player, &Body, &Arms)>,
     regions: Res<Regions>,
-    chests: Query<(Entity, &Chest)>,
+    (chests, lanterns): (Query<(Entity, &Chest)>, Query<(Entity, &Lantern)>),
     fallen: Query<(Entity, &Fallen)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
@@ -251,9 +252,17 @@ fn hint(
     let facing = Quat::from_rotation_y(orbit.yaw);
     // Not under the hero's hat, whatever lies at their feet.
     let left = facing * Vec3::X * 0.35;
-    let reached = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter()).and_then(|near| match near {
-        Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| (chest.at + Vec3::Y * 1.15 - left, "Open".to_string(), Mat::BarkDark)),
+    let reached = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter(), lanterns.iter()).and_then(|near| match near {
+        Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| {
+            let (says, color) = match chest.seal {
+                None => ("Open", Mat::BarkDark),
+                Some(Seal::Guards) => ("Sealed: beat all who keep it", Mat::CinnabarDark),
+                Some(Seal::Lanterns) => ("Sealed: light the four gourds together", Mat::CinnabarDark),
+            };
+            (chest.at + Vec3::Y * 1.15 - left, says.to_string(), color)
+        }),
         Near::Gift(gift) => fallen.get(gift).ok().map(|(_, fallen)| (fallen.at + Vec3::Y * 1.75 - left, words::sign(fallen.gift, arms), words::light(fallen.gift))),
+        Near::Lantern(lantern) => lanterns.get(lantern).ok().map(|(_, lantern)| (lantern.at + Vec3::Y * 1.75 - left, "Light".to_string(), Mat::Ochre)),
         // On the right of the weapon, as seen from the camera.
         Near::Root => arms.other().map(|_| (place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), "Weapons".into(), Mat::BarkDark)),
         Near::Tree => Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Plant the heart-seed".into(), Mat::Sprout)),
@@ -261,7 +270,8 @@ fn hint(
     let t = time.elapsed_secs();
     let (hint, mesh, drawn) = &mut *hint;
     if let Some((_, verb, color)) = &reached {
-        let label = labels.of(settings.key(Do::Reach));
+        // Nothing to press for what is sealed.
+        let label = if verb.starts_with("Sealed") { "!".into() } else { labels.of(settings.key(Do::Reach)) };
         let says = format!("{label} {verb}");
         if hint.0 != says {
             mesh.0 = meshes.add(key(&label, verb, *color));
