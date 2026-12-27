@@ -6,6 +6,7 @@ use crate::{
     fight::{Struck, Vitals},
     loot::Chest,
     region::Regions,
+    risk::Flasks,
     wild::Lair,
 };
 use bevy_ecs::prelude::*;
@@ -19,9 +20,11 @@ pub const BURNS: f32 = 10.0;
 pub const LANTERN_REACH: f32 = 2.0;
 /// How close to its middle a spring heals, how fast, how much it holds and how long it takes to fill.
 pub const SPRING_REACH: f32 = 2.3;
-const SPRING_HEALS: f32 = 16.0;
-const SPRING_HOLDS: f32 = 90.0;
-const SPRING_FILLS: f32 = 75.0;
+const SPRING_HEALS: f32 = 30.0;
+const SPRING_HOLDS: f32 = 240.0;
+const SPRING_FILLS: f32 = 300.0;
+/// What a spring gives to fill one flask.
+const SPRING_FLASK: f32 = 30.0;
 const WAYSTONE_REACH: f32 = 5.0;
 
 /// Those who kept a camp and were beaten. They do not come back.
@@ -171,18 +174,26 @@ pub(crate) fn burn(time: Res<Time>, mut lanterns: Query<&mut Lantern>, mut chest
     }
 }
 
-/// Heals heroes only: an enemy that drinks would be a fight without end.
-pub(crate) fn soak(time: Res<Time>, mut springs: Query<&mut Spring>, mut heroes: Query<(&Body, &mut Vitals), With<Player>>) {
+/// Heals heroes only: an enemy that drinks would be a fight without end. Once whole, they fill
+/// their flasks, one after the other.
+pub(crate) fn soak(time: Res<Time>, mut springs: Query<&mut Spring>, mut heroes: Query<(&Body, &mut Vitals, &mut Flasks), With<Player>>) {
     let dt = time.delta_secs();
     for mut spring in &mut springs {
         let mut drunk = false;
-        for (body, mut vitals) in &mut heroes {
+        for (body, mut vitals, mut flasks) in &mut heroes {
             let gap = body.at - spring.at;
-            let hurt = !vitals.is_down() && vitals.arriving == 0.0 && vitals.health < vitals.health_most;
-            if hurt && spring.left > 0.0 && gap.xz().length() < SPRING_REACH && gap.y.abs() < 1.5 {
+            let there = !vitals.is_down() && vitals.arriving == 0.0 && gap.xz().length() < SPRING_REACH && gap.y.abs() < 1.5;
+            if !there {
+                continue;
+            }
+            if vitals.health < vitals.health_most && spring.left > 0.0 {
                 let sip = (SPRING_HEALS * dt).min(spring.left);
                 vitals.heal(sip);
                 spring.left -= sip;
+                drunk = true;
+            } else if flasks.used > 0 && spring.left >= SPRING_FLASK {
+                flasks.refill();
+                spring.left -= SPRING_FLASK;
                 drunk = true;
             }
         }
@@ -309,17 +320,19 @@ mod tests {
     }
 
     #[test]
-    fn a_spring_heals_until_it_is_empty() {
+    fn a_spring_heals_then_fills_flasks_until_it_is_empty() {
         let (mut app, hero, spring) = at(FindKind::Spring);
         let mut vitals = app.world_mut().get_mut::<Vitals>(hero).unwrap();
-        (vitals.health_most, vitals.health) = (240.0, 10.0);
-        for _ in 0..60 * 9 {
-            // Wounds that close by themselves are not what is measured.
-            app.world_mut().get_mut::<Vitals>(hero).unwrap().calm = 0.0;
-            app.update();
-        }
-        let healed = app.world().get::<Vitals>(hero).unwrap().health - 10.0;
-        assert!((SPRING_HOLDS * 0.9..SPRING_HOLDS * 1.3).contains(&healed), "{healed} at {}", spring.at);
+        (vitals.health_most, vitals.health) = (170.0, 10.0);
+        app.world_mut().get_mut::<Flasks>(hero).unwrap().used = 3;
+        (0..60 * 9).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Vitals>(hero).unwrap().health, 170.0, "at {}", spring.at);
+        // 160 of health went, which leaves enough for two flasks and no more.
+        assert_eq!(app.world().get::<Flasks>(hero).unwrap().left(), 2);
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 10.0;
+        (0..60 * 9).for_each(|_| app.update());
+        let health = app.world().get::<Vitals>(hero).unwrap().health;
+        assert!(health < 40.0, "it takes long to fill again: {health}");
     }
 
     #[test]

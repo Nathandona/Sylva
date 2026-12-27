@@ -13,6 +13,7 @@ mod compass;
 mod effects;
 mod fauna;
 mod finds;
+mod flask;
 mod gifts;
 mod grown;
 mod hero;
@@ -25,6 +26,7 @@ mod menu;
 mod meshing;
 mod monkey;
 mod notice;
+mod remnant;
 mod rest;
 mod save;
 mod scene;
@@ -120,7 +122,7 @@ fn main() {
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
-        shatter::ShatterPlugin,
+        (shatter::ShatterPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
     ));
     if folder.is_none() {
         // Every game finds something else.

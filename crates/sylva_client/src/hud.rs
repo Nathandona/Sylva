@@ -14,6 +14,7 @@ use sylva_sim::{
     fight::{Fighter, Side, Vitals},
     foe::Foe,
     loot::HEALTH_LIMIT,
+    risk::Flasks,
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -30,12 +31,12 @@ impl Plugin for HudPlugin {
 
 const PIPS: i32 = 10;
 /// What one berry of the health bar holds. More health makes the staff longer.
-const BERRY: f32 = 10.0;
+pub(crate) const BERRY: f32 = 10.0;
 /// Distance from the camera, and width of one voxel there.
 const AWAY: f32 = 0.5;
-const VOXEL: f32 = 0.0021;
+pub(crate) const VOXEL: f32 = 0.0021;
 /// Pips and their bars, in voxels: width of a pip with its gap, height, left end, bottom.
-const HEALTH: [i32; 4] = [8, 7, 19, 9];
+pub(crate) const HEALTH: [i32; 4] = [8, 7, 19, 9];
 const STAMINA: [i32; 4] = [6, 3, 19, 3];
 /// The view's corner shows things from the side, so what hangs there is nearly flat.
 const FLAT: f32 = 0.4;
@@ -51,7 +52,7 @@ struct Shapes {
 }
 
 #[derive(Component, Default)]
-struct Bars {
+pub(crate) struct Bars {
     /// 0 out of the view, 1 in place.
     shown: f32,
     /// What the bars show, which follows the real values.
@@ -274,7 +275,7 @@ fn own_bars(
     mut commands: Commands,
     time: Res<Time>,
     lock: Res<Lock>,
-    heroes: Query<(&Player, &Vitals, &Arms)>,
+    heroes: Query<(&Player, &Vitals, &Arms, &Flasks)>,
     projection: Single<&Projection, With<Camera3d>>,
     mut bars: Single<(Entity, &mut Bars, &mut Transform)>,
     mut pips: Query<(&Pip, &mut Transform, &Mesh3d, &MeshMaterial3d<crate::look::HudMaterial>), Without<Bars>>,
@@ -283,7 +284,7 @@ fn own_bars(
     mut sockets: Query<(&Socket, &mut Transform), (Without<Planted>, Without<Heart>, Without<Bars>, Without<Pip>)>,
     mut beat: Local<f32>,
 ) {
-    let Some((_, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, vitals, arms, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let (group, bars, place) = &mut *bars;
@@ -311,7 +312,7 @@ fn own_bars(
         drawn.scale = Vec3::splat((drawn.scale.x + (wanted - drawn.scale.x) * ease(14.0)).max(0.001));
     }
     // Out of the way when there is nothing to tell.
-    let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most;
+    let full = vitals.health >= vitals.health_most && vitals.stamina >= vitals.stamina_most && flasks.used == 0;
     let needed = lock.0.is_some() || vitals.calm < 4.0 || !full || vitals.arriving > 0.0 || bars.changed > 0.0;
     bars.shown += (needed as i32 as f32 - bars.shown) * ease(if needed { 9.0 } else { 3.0 });
 

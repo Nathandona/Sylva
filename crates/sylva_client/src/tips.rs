@@ -10,7 +10,7 @@ use crate::{
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{Body, Player, SimSystems, fight::Vitals, foe::Foe};
+use sylva_sim::{Body, Place, Player, SimSystems, fight::Vitals, foe::Foe, risk::Flasks};
 use sylva_worldgen::Mat;
 
 pub struct TipsPlugin;
@@ -47,6 +47,13 @@ const TIPS: [Tip; COUNT] = [
     Tip { pieces: &[Key(Do::Map), Word("for the map: great trees lead to each other")], foe: false },
 ];
 pub const COUNT: usize = 8;
+/// Two more that do not wait their turn: they come when what they teach is needed.
+const FLASK: Tip = Tip { pieces: &[Key(Do::Drink), Word("to drink: health never comes back alone")], foe: false };
+const REST: Tip = Tip { pieces: &[Key(Do::Reach), Word("by a great tree or its root to rest")], foe: false };
+const OF_FLASK: usize = COUNT;
+const OF_REST: usize = COUNT + 1;
+/// How close to the root or the heart-tree the tip about rest comes, in metres.
+const BY_TREE: f32 = 8.0;
 /// The one about the bag, which is learnt with the game stopped.
 const OF_BAG: usize = 5;
 const OF_MAP: usize = 7;
@@ -117,7 +124,8 @@ fn show(
     menu: Res<Menu>,
     mut settings: ResMut<Settings>,
     labels: Res<Labels>,
-    heroes: Query<(&Player, &Body, &Vitals)>,
+    heroes: Query<(&Player, &Body, &Vitals, &Flasks)>,
+    place: Res<Place>,
     foes: Query<&Body, With<Foe>>,
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
@@ -127,14 +135,24 @@ fn show(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (root, board, drawn) = &mut *board;
-    let step = settings.taught;
-    if step >= COUNT && board.sheet.is_none() {
+    if settings.taught >= COUNT && settings.drank && settings.rested && board.sheet.is_none() {
         return;
     }
-    let Some((_, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, body, vitals, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let site = place.0.around(body.at);
+    let by_tree = body.at.distance(site.rest) < BY_TREE || body.at.distance(site.heart_tree) < BY_TREE;
+    let step = match () {
+        _ if !settings.drank && vitals.health < vitals.health_most * 0.5 && flasks.left() > 0 => OF_FLASK,
+        _ if !settings.rested && by_tree && (flasks.used > 0 || vitals.health < vitals.health_most) => OF_REST,
+        _ => settings.taught,
+    };
     let dt = time.delta_secs().min(0.05);
     let playing = !menu.is_open() && !vitals.is_down();
-    let tip = TIPS.get(step);
+    let tip = match step {
+        OF_FLASK => Some(&FLASK),
+        OF_REST => Some(&REST),
+        _ => TIPS.get(step),
+    };
     let of_use = tip.is_some_and(|tip| !tip.foe || foes.iter().any(|foe| foe.at.distance(body.at) < CLOSE));
     // The last one leaves before the next one comes.
     let up = of_use && playing && (board.sheet.is_none() || board.step == step);
@@ -144,6 +162,9 @@ fn show(
         // Also when a key turns out to have another name on this keyboard.
         if board.sheet.as_ref() != Some(&new) {
             hang(&mut commands, *root, &new, None, &mut carved, &mut meshes, &chips, &board.ink);
+            if board.step != step {
+                (board.age, board.did) = (0.0, [0.0; 2]);
+            }
             (board.sheet, board.step, board.wide) = (Some(new), step, wide);
         }
         board.age += dt;
@@ -159,21 +180,29 @@ fn show(
         4 => [(held(Do::Lock) || mouse.pressed(MouseButton::Middle), 0.01), (true, 0.0)],
         OF_BAG => [(menu.page == Some(Page::Bag), 0.01), (true, 0.0)],
         OF_MAP => [(menu.page == Some(Page::Map), 0.01), (true, 0.0)],
+        OF_FLASK => [(held(Do::Drink), 0.01), (true, 0.0)],
+        OF_REST => [(held(Do::Reach), 0.01), (true, 0.0)],
         // Nothing to try: it stays for as long as it takes to read.
         _ => [(up, 6.0), (true, 0.0)],
     };
-    if step < COUNT && (playing || step == OF_BAG || step == OF_MAP) {
+    let mut over = false;
+    if tip.is_some() && (playing || step == OF_BAG || step == OF_MAP) {
         for (did, (now, _)) in board.did.iter_mut().zip(done) {
             *did += if now { dt } else { 0.0 };
         }
         let learnt = board.did.iter().zip(done).all(|(did, (_, enough))| *did >= enough);
         if learnt && (board.age > 1.2 || !of_use) || board.age > PATIENCE {
-            settings.taught += 1;
+            match step {
+                OF_FLASK => settings.drank = true,
+                OF_REST => settings.rested = true,
+                _ => settings.taught += 1,
+            }
             (board.age, board.did) = (0.0, [0.0; 2]);
+            over = true;
         }
     }
 
-    board.fade.go(up && settings.taught == step, settings.lively, dt);
+    board.fade.go(up && !over, settings.lively, dt);
     board.fade.paint(&board.ink, &mut huds);
     if !up && board.fade.shown == 0.0 && board.sheet.take().is_some() {
         commands.entity(*root).despawn_related::<Children>();
@@ -188,7 +217,7 @@ mod tests {
 
     #[test]
     fn tips_leave_room_for_the_bars() {
-        for tip in &TIPS {
+        for tip in TIPS.iter().chain([&FLASK, &REST]) {
             let (sheet, wide) = sheet(tip, &Settings::default(), &Labels::default());
             assert!(wide < 350.0, "{wide}");
             assert!(sheet.things.iter().all(|(at, _)| at.x.abs() < wide / 2.0));

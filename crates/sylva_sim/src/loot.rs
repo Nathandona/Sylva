@@ -7,6 +7,7 @@ use crate::{
     finds::{BURNS, LANTERN_REACH, Lantern, Seal},
     foe::Foe,
     region::{Regions, TREE_REACH},
+    risk::{Remnants, Resting},
     wear::{Charm, Piece, Wear},
     wild::Lair,
 };
@@ -20,7 +21,7 @@ const LASTS: f32 = 180.0;
 /// How fast it comes, in metres per second.
 const FLIES: f32 = 9.0;
 /// Health given by a seed that was already found, and life added by the heart-fruit.
-const SAVOUR: f32 = 20.0;
+const SAVOUR: f32 = 10.0;
 const FRUIT: f32 = 20.0;
 /// The most health anyone can reach.
 pub const HEALTH_LIMIT: f32 = 240.0;
@@ -88,8 +89,9 @@ pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Itera
     let chests = chests.filter(|(_, chest)| !chest.open).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
     let gifts = gifts.filter(|(_, gift)| gift.age >= gift.waits && gift.called_by.is_none()).map(|(entity, gift)| (Near::Gift(entity), gift.at, CHEST_REACH));
     let root = std::iter::once((Near::Root, rest, REST_REACH));
-    let tree = tree.map(|tree| (Near::Tree, tree, TREE_REACH));
-    chests.chain(gifts).chain(lanterns).chain(root).chain(tree).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near)
+    let closest = chests.chain(gifts).chain(lanterns).chain(root).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near);
+    // The heart-tree is large and reaches far: it gives way to anything else that is close.
+    closest.or_else(|| tree.filter(|tree| tree.distance(at) < TREE_REACH).map(|_| Near::Tree))
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -279,6 +281,7 @@ pub fn handle(
     lairs: Query<&Lair>,
     mut fallen: Query<(Entity, &mut Fallen)>,
     mut lanterns: Query<(Entity, &mut Lantern)>,
+    mut resting: MessageWriter<Resting>,
 ) {
     for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
@@ -320,7 +323,11 @@ pub fn handle(
         if !reaches {
             continue;
         }
-        let near = in_reach(body.at, site.rest, regions.awaits(&arms, site), chests.iter(), fallen.iter(), lanterns.iter());
+        let near = in_reach(body.at, site.rest, Some(site.heart_tree), chests.iter(), fallen.iter(), lanterns.iter());
+        // Reaching for the root or the heart-tree is also how one rests there.
+        if matches!(near, Some(Near::Root | Near::Tree)) {
+            resting.write(Resting { who });
+        }
         if let Some(Near::Chest(chest)) = near && let Ok((entity, mut chest)) = chests.get_mut(chest) {
             if chest.seal.is_some() {
                 continue;
@@ -364,7 +371,7 @@ pub fn leave(
     mut commands: Commands,
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
-    (place, mut regions): (Res<Place>, ResMut<Regions>),
+    (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
     foes: Query<(&Foe, &Body)>,
     heroes: Query<&Arms, With<Player>>,
     fallen: Query<&Fallen>,
@@ -385,7 +392,7 @@ pub fn leave(
             regions.tamed.insert(region);
         }
         let owed = regions.tamed.iter().filter(|region| regions.planted(**region).is_none()).count();
-        let there = heroes.iter().map(|arms| arms.hearts as usize).max().unwrap_or(0) + fallen.iter().filter(|fallen| fallen.gift == Gift::HeartSeed).count();
+        let there = heroes.iter().map(|arms| arms.hearts as usize).max().unwrap_or(0) + fallen.iter().filter(|fallen| fallen.gift == Gift::HeartSeed).count() + remnants.hearts() as usize;
         if guards && grown.is_none() && there < owed {
             let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 1.4;
             commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));

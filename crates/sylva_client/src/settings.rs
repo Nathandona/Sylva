@@ -23,6 +23,7 @@ impl Plugin for SettingsPlugin {
         let mut settings = file.as_deref().map(save::read::<Settings>).unwrap_or_default().checked();
         if !self.remembered {
             settings.taught = tips::COUNT;
+            (settings.drank, settings.rested) = (true, true);
         }
         app.insert_resource(settings.clone())
             .insert_resource(Slot { file, last: settings })
@@ -54,11 +55,12 @@ pub enum Do {
     Seed4,
     Seed5,
     Map,
+    Drink,
 }
 
 impl Do {
     #[rustfmt::skip]
-    pub const ALL: [(Do, &str, KeyCode); 18] = [
+    pub const ALL: [(Do, &str, KeyCode); 19] = [
         (Do::Ahead, "Walk forwards", KeyCode::KeyW), (Do::Back, "Walk backwards", KeyCode::KeyS),
         (Do::Left, "Walk left", KeyCode::KeyA), (Do::Right, "Walk right", KeyCode::KeyD),
         (Do::Run, "Run", KeyCode::ShiftLeft), (Do::Jump, "Jump", KeyCode::Space),
@@ -68,6 +70,7 @@ impl Do {
         (Do::Seed1, "Frost seed", KeyCode::Digit1), (Do::Seed2, "Thorn seed", KeyCode::Digit2),
         (Do::Seed3, "Bloom seed", KeyCode::Digit3), (Do::Seed4, "Ember seed", KeyCode::Digit4),
         (Do::Seed5, "Gale seed", KeyCode::Digit5), (Do::Map, "Map", KeyCode::KeyM),
+        (Do::Drink, "Drink from a flask", KeyCode::KeyX),
     ];
 
     pub fn plant(seed: Seed) -> Self {
@@ -116,13 +119,16 @@ pub struct Settings {
     pub round: bool,
     /// How many tips were understood. See `tips.rs`.
     pub taught: usize,
+    /// The tips about flasks and rest, which come when they are of use and not in turn.
+    pub drank: bool,
+    pub rested: bool,
     /// Only those that were changed, by the name of the key.
     keys: Vec<(Do, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, taught: 0, drank: false, rested: false, keys: Vec::new() }
     }
 }
 

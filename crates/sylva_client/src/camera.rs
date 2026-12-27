@@ -211,6 +211,7 @@ fn command_hero(
             }
         }
         intent.reach_out |= now(Do::Reach);
+        intent.drink |= now(Do::Drink);
         intent.heavy |= now(Do::Heavy) || clicked(MouseButton::Right);
         intent.face = foe.map(|foe| (foe.at - body.at).xz().normalize_or(body.forward()));
         intent.roll |= now(Do::Roll);

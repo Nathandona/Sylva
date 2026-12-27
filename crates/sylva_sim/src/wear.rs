@@ -44,9 +44,9 @@ pub const STIFLED: f32 = 0.7;
 /// Leather hat: the first attack this soon after a roll hurts more, the others hurt less.
 pub const OPENING: f32 = 1.2;
 pub const BLUNT: f32 = 0.85;
-/// Seconds until wounds close, and with a leather cloak.
-pub const CLOSES: f32 = 6.0;
-pub const CLOSES_LATE: f32 = 12.0;
+/// How much longer a drink takes under a leather cloak, and the flasks a lotus hat leaves no room for.
+pub const SLOW_SIP: f32 = 1.5;
+pub const FEWER: u8 = 1;
 /// Bark boots shorten a roll. Leather ones are thrown further.
 pub const SHORT: f32 = 0.75;
 pub const THROWN: f32 = 2.0;
@@ -230,9 +230,13 @@ impl Outfit {
         if opening { 1.0 + self.gain(Wear::LeatherHat) } else { self.cost(Wear::LeatherHat, BLUNT) }
     }
 
-    /// Seconds of peace before wounds close by themselves, if they do.
-    pub fn closes(&self) -> Option<f32> {
-        (!self.wears(Wear::LotusHat)).then_some(if self.wears(Wear::LeatherCloak) { CLOSES_LATE } else { CLOSES })
+    /// How long a drink takes, compared to the usual.
+    pub fn sips(&self) -> f32 {
+        self.cost(Wear::LeatherCloak, SLOW_SIP)
+    }
+
+    pub fn fewer_flasks(&self) -> u8 {
+        if self.wears(Wear::LotusHat) { FEWER } else { 0 }
     }
 
     pub fn drinks(&self) -> f32 {
@@ -372,17 +376,20 @@ mod tests {
     }
 
     #[test]
-    fn wounds_never_close_under_a_lotus_hat() {
-        let after = |clothes: &[Wear], seconds: usize| {
-            let (mut app, hero, _) = scene(clothes);
-            let mut vitals = app.world_mut().get_mut::<Vitals>(hero).unwrap();
-            (vitals.health, vitals.calm) = (40.0, 0.0);
-            (0..60 * seconds).for_each(|_| app.update());
-            app.world().get::<Vitals>(hero).unwrap().health
+    fn a_leather_cloak_and_a_lotus_hat_cost_flasks() {
+        let drunk = |clothes: &[Wear], seconds: f32| {
+            let (mut app, hero, foe) = scene(clothes);
+            app.world_mut().entity_mut(foe).despawn();
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 20.0;
+            app.world_mut().get_mut::<Intent>(hero).unwrap().drink = true;
+            (0..(seconds * 60.0) as usize).for_each(|_| app.update());
+            (app.world().get::<Vitals>(hero).unwrap().health - 20.0, app.world().get::<crate::risk::Flasks>(hero).unwrap().most)
         };
-        assert!(after(&[], 8) > 50.0);
-        assert_eq!((after(&[Wear::LotusHat], 14), after(&[Wear::LeatherCloak], 8)), (40.0, 40.0));
-        assert!(after(&[Wear::LeatherCloak], 14) > 50.0);
+        assert_eq!(drunk(&[], 1.1), (40.0, 3));
+        assert_eq!(drunk(&[Wear::LeatherCloak], 1.1).0, 0.0, "still drinking");
+        assert_eq!(drunk(&[Wear::LeatherCloak], 1.6), (40.0, 3));
+        let (healed, most) = drunk(&[Wear::LotusHat], 1.1);
+        assert!(most == 2 && healed > 49.0, "{healed} with {most}");
     }
 
     #[test]
