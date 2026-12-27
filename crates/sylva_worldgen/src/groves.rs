@@ -616,6 +616,8 @@ pub fn shape(kind: Kind, variant: u32, detail: Detail) -> Assembly {
 
 /// Grids of the things that stand across or beside a road, in metres along it.
 const ROOTS_EVERY: f32 = 34.0;
+/// Metres of road that what is wide and tall leaves free on each side.
+const WIDE_ROOM: f32 = 6.5;
 const GATES_EVERY: f32 = 30.0;
 /// The columns that line the roads of the drowned temple, and how far from their middle.
 const COLONNADE_EVERY: f32 = 8.0;
@@ -713,6 +715,10 @@ impl Terrain {
                 }
             }
         };
+        // Or it would sweep before the eyes of whoever walks the road.
+        if matches!(kind, Kind::Willow | Kind::Ventifact | Kind::Spire | Kind::Needle) && shape.road < WIDE_ROOM {
+            return Some(None);
+        }
         Some(Some(self.stands(dice, kind, p, scale)))
     }
 
