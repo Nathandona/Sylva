@@ -202,7 +202,7 @@ pub enum Limb {
     LeftBlade,
 }
 
-fn spawn(
+pub fn spawn(
     mut commands: Commands,
     place: Res<sylva_sim::Place>,
     ink: Res<Ink>,
@@ -225,6 +225,7 @@ fn spawn(
     ];
     commands
         .spawn((
+            crate::journey::Bound,
             Player(0),
             Body::new(at),
             Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default() },

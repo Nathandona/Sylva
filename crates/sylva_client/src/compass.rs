@@ -22,10 +22,13 @@ use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct CompassPlugin;
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CompassSystems;
+
 impl Plugin for CompassPlugin {
     fn build(&self, app: &mut App) {
         // After the camera has turned.
-        app.add_systems(PostStartup, spawn).add_systems(PostUpdate, turn.before(TransformSystems::Propagate));
+        app.add_systems(PostStartup, spawn).add_systems(PostUpdate, turn.in_set(CompassSystems).before(TransformSystems::Propagate));
     }
 }
 

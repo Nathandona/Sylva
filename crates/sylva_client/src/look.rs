@@ -514,6 +514,7 @@ fn apply(
     mut between: Local<(usize, usize)>,
     camera: Single<&Transform, (With<Camera3d>, Without<Sun>)>,
     mut around: Local<Vec<RegionId>>,
+    mut seen: Local<i32>,
     mut inks: ResMut<Assets<InkMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut huds: ResMut<Assets<HudMaterial>>,
@@ -522,7 +523,7 @@ fn apply(
     let terrain = place.0.terrain;
     // Sent again only when the camera enters another region: it costs a few milliseconds.
     let here = terrain.region(camera.translation.xz());
-    let moved = around.first() != Some(&here);
+    let moved = around.first() != Some(&here) || std::mem::replace(&mut *seen, terrain.seed) != terrain.seed;
     if !file.is_changed() && !glows.is_changed() && !regions.is_changed() && !moved && *between == air.between() {
         return;
     }

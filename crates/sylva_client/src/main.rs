@@ -18,6 +18,7 @@ mod grown;
 mod hero;
 mod hollow;
 mod hud;
+mod journey;
 mod letters;
 mod look;
 mod magic;
@@ -37,6 +38,7 @@ mod stage;
 mod stream;
 mod thistle;
 mod tips;
+mod title;
 mod wanderer;
 mod weather;
 mod words;
@@ -93,6 +95,23 @@ fn main() {
         None => None,
     };
 
+    // A journey is only kept in a game that is played: --try reads the last one and writes nothing,
+    // pictures and tests read none.
+    let plays = folder.is_none() && tried.is_none();
+    let root = folder.is_none().then(journey::root).flatten();
+    if plays
+        && let Some(root) = &root
+        && let Err(error) = journey::migrate(root)
+    {
+        eprintln!("the old save could not be copied into a journey: {error}");
+    }
+    let slot = root.as_deref().filter(|_| tried.as_deref() != Some("new")).and_then(journey::last);
+    let journey_file = |file: fn(&std::path::Path, usize) -> PathBuf| root.as_deref().zip(slot).map(|(root, slot)| file(root, slot));
+    // Before the first save of all, the one of old is read where it lies.
+    let saved = journey_file(journey::save_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("save.ron")).flatten());
+    let map = journey_file(journey::map_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("map.ron")).flatten());
+    let open = journey::Open { slot, seed: root.as_deref().zip(slot).map_or(journey::FIRST_SEED, |(root, slot)| journey::seed(root, slot)) };
+
     let plugins = DefaultPlugins.set(AssetPlugin {
         file_path: assets_dir().to_string_lossy().into_owned(),
         ..default()
@@ -113,14 +132,14 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
-        (chart::ChartPlugin { reads: folder.is_none() && tried.as_deref() != Some("new"), keeps: folder.is_none() && tried.is_none() }, compass::CompassPlugin),
+        (chart::ChartPlugin { file: map.filter(|_| folder.is_none()), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         shatter::ShatterPlugin,
         spells::SpellsPlugin,
@@ -131,7 +150,10 @@ fn main() {
         app.insert_resource(sylva_sim::loot::Luck::new(now));
         // Without the save, everything starts over, and the save stays as it is.
         if tried.as_deref() != Some("new") {
-            app.add_plugins(save::SavePlugin { keeps: tried.is_none() });
+            app.add_plugins(save::SavePlugin { keeps: plays, file: saved });
+        }
+        if plays {
+            app.add_plugins(title::TitlePlugin { root: root.clone(), opens: true });
         }
         if let Some(tried) = tried {
             app.add_systems(PostStartup, grown::try_out(&tried).after(save::load));
@@ -147,6 +169,9 @@ fn main() {
             let mut rest: Vec<String> = args.collect();
             if let Some(place) = rest.iter().position(|word| ["wild", "spells", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
                 app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
+            }
+            if rest.iter().any(|word| word.starts_with("title")) {
+                app.add_plugins(title::TitlePlugin { root: None, opens: false });
             }
             capture::install(&mut app, folder, rest);
         }

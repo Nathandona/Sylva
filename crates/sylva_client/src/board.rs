@@ -66,6 +66,8 @@ pub enum What {
     Unworn(Wear, f32),
     /// The wood itself, around its middle.
     Wood(Vec2),
+    /// One small board of finer wood, for the title screen.
+    Plank(Vec2),
     /// The map, which was put among what is carved. The number says that it was drawn again.
     Map(u32),
     /// How many times larger than one point to a voxel.
@@ -213,6 +215,28 @@ fn wood(size: Vec2) -> Assembly {
     out
 }
 
+/// A single board, with a thin edge of bark, long streaks of grain and a peg at each end.
+fn plank(size: Vec2) -> Assembly {
+    const GRAIN: f32 = 1.5;
+    let (wide, high) = ((size.x / GRAIN) as i32, (size.y / GRAIN) as i32);
+    let model = VoxelModel::from_fn(IVec3::new(wide, high, 4), |p| {
+        let (x, y) = (p.x.min(wide - 1 - p.x), p.y.min(high - 1 - p.y));
+        if x + y < 3 {
+            return None;
+        }
+        if x < 2 || y < 2 || x + y < 5 {
+            return (p.z < 3).then_some(if p.y < 2 { Mat::Ink } else { Mat::BarkDark });
+        }
+        if (x - 4).abs() <= 1 && (p.y - high / 2).abs() <= 1 {
+            return Some(Mat::BarkDark);
+        }
+        (p.z < 3).then_some(if hash(p.x / 9, p.y, 21) > 0.93 { Mat::Earth } else { Mat::Path })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, Vec3::new(wide as f32 / 2.0, high as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, GRAIN));
+    out
+}
+
 /// Only where something is, seen from the front.
 fn outline(mut shape: Assembly) -> Assembly {
     for part in &mut shape.parts {
@@ -254,6 +278,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 cut(format!("sign {sign:?}"), &|| drawn(*sign))
             }
             What::Wood(size) => cut(format!("wood {size}"), &|| wood(*size)),
+            What::Plank(size) => cut(format!("plank {size}"), &|| plank(*size)),
             What::Seed(seed, high) => {
                 place.scale = Vec3::splat(high / 21.0);
                 turns = Some(Turns(Quat::IDENTITY));

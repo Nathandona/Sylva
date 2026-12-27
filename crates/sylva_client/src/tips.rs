@@ -17,7 +17,7 @@ pub struct TipsPlugin;
 
 impl Plugin for TipsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn).add_systems(Update, show.after(SimSystems));
+        app.add_systems(PostStartup, spawn).add_systems(Update, show.after(SimSystems).run_if(not(resource_exists::<crate::journey::AtTitle>)));
     }
 }
 

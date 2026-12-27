@@ -1,7 +1,8 @@
 //! Remembers what the hero has earned between two games. One small text file, written again
 //! whenever something is gained. Only the game that hosts the hero saves.
 
-use bevy::prelude::*;
+use crate::journey;
+use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
@@ -19,17 +20,18 @@ use sylva_worldgen::{HOME, RegionId, Site};
 /// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
 pub struct SavePlugin {
     pub keeps: bool,
+    /// The save of the journey that is loaded, if there is one.
+    pub file: Option<PathBuf>,
 }
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        let Some(file) = file("save.ron") else {
-            warn!("no folder to save in: this game will not be remembered");
-            return;
-        };
-        app.insert_resource(Slot { file, last: None }).add_systems(PostStartup, load);
+        if let Some(file) = self.file.clone() {
+            app.insert_resource(Slot { file, last: None });
+        }
+        app.add_systems(PostStartup, load.run_if(resource_exists::<Slot>));
         if self.keeps {
-            app.add_systems(Update, keep.after(SimSystems));
+            app.add_systems(Update, keep.after(SimSystems).run_if(resource_exists::<Slot>.and_then(not(resource_exists::<journey::AtTitle>))));
         }
     }
 }
@@ -315,6 +317,43 @@ impl Save {
 pub struct Slot {
     file: PathBuf,
     last: Option<Save>,
+}
+
+/// Loads another journey into the hero that was just made, or none.
+pub fn open(world: &mut World, file: Option<PathBuf>) {
+    world.remove_resource::<Slot>();
+    if let Some(file) = file {
+        world.insert_resource(Slot { file, last: None });
+        if world.run_system_once(load).is_err() {
+            error!("the journey could not be loaded");
+        }
+    }
+}
+
+/// Writes all there is to write, the time included, before the journey is left.
+pub fn keep_now(world: &mut World) {
+    if let Some(mut slot) = world.get_resource_mut::<Slot>() {
+        slot.last = None;
+        let _ = world.run_system_once(keep);
+    }
+}
+
+/// What the title screen says of a journey.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facts {
+    pub rests_in: (i32, i32),
+    pub planted: usize,
+    pub seeds: usize,
+    pub played: f64,
+    pub weapon: Weapon,
+    pub power: u32,
+}
+
+/// A journey with nothing saved yet reads as one that has just begun.
+pub fn facts(file: &Path) -> Facts {
+    let save = read::<Save>(file).moved();
+    let hand = save.hand.map_or(Gear::worn(weapon(save.held)), Tool::gear);
+    Facts { rests_in: save.rests_in, planted: save.regions.len(), seeds: save.found.len(), played: save.played.max(0.0), weapon: hand.kind, power: hand.power }
 }
 
 /// Where one of the game's files goes.
