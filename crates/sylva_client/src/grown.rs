@@ -15,6 +15,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Seed},
+    hours::Clock,
     loot::Luck,
     wear::Wear,
     region::{GROWS, LOTUS_REACH, Lotus, Planted, Regions},
@@ -56,20 +57,31 @@ pub struct Air {
     share: f32,
     reach: f32,
     begun: bool,
+    /// 0 by day, 1 when the sun is on the horizon, 2 at night, and how hard it rains.
+    pub dark: f32,
+    pub rain: f32,
 }
 
 /// Seconds it takes the sky to change from one region to the next.
 const TURNS: f32 = 4.5;
+/// Seconds a shower takes to come or go when one walks into another region.
+const CLOUDS_OVER: f32 = 6.0;
 
 impl Air {
     /// For the camera (see `flashes` in `look.rs`).
-    pub fn told(&self) -> Vec2 {
-        Vec2::new(self.reach, ramp(0.0, 1.0, self.share))
+    pub fn told(&self) -> Vec3 {
+        // Thousandths of the hour, then the rain after the point.
+        Vec3::new(self.reach, ramp(0.0, 1.0, self.share), (self.dark * 1000.0).round() + self.rain.clamp(0.0, 0.99))
     }
 
     /// The looks it is between.
     pub fn between(&self) -> (usize, usize) {
         (self.from, self.to)
+    }
+
+    /// Whether one stands among the peaks, where rain falls below.
+    pub fn above(&self) -> bool {
+        self.to >= 3
     }
 
     /// Leaves, snow or petals: what was planted here.
@@ -78,13 +90,21 @@ impl Air {
     }
 }
 
-pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>) {
+pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, clock: Res<Clock>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>, mut held: Local<Option<f32>>) {
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
     let region = place.0.terrain.region(body.at.xz());
     let wanted = look_of(place.0.terrain.biome(region), regions.planted(region));
     // Whoever travels far at once arrives under the sky of that place.
+    let rain = clock.rain(place.0.terrain.seed, region);
+    let step = time.delta_secs() / CLOUDS_OVER;
+    air.rain += (rain - air.rain).clamp(-step, step);
+    air.dark = clock.dark();
+    if std::mem::replace(&mut *held, clock.held) != clock.held {
+        air.rain = rain;
+    }
     if std::mem::replace(&mut *last, body.at).distance(body.at) > 40.0 || !std::mem::replace(&mut air.begun, true) {
         (air.from, air.to, air.share) = (wanted, wanted, 1.0);
+        air.rain = rain;
     }
     air.share = (air.share + time.delta_secs() / TURNS).min(1.0);
     if air.share == 1.0 && air.to != wanted {
@@ -94,21 +114,31 @@ pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: 
 }
 
 /// The region as it would be once planted, or a hero who carries a heart-seed to a wild one.
-pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, Query<&mut Arms, With<Player>>) + use<> {
+pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut Arms, With<Player>>) + use<> {
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "bloom" => Some(Seed::Bloom),
-        "wild" | "armor" | "new" => None,
+        "wild" | "armor" | "new" | "dusk" | "night" | "rain" => None,
         other => {
-            eprintln!("unknown region {other}. Choose wild, frost, bloom, armor or new");
+            eprintln!("unknown region {other}. Choose wild, frost, bloom, armor, dusk, night, rain or new");
             std::process::exit(2);
         }
     };
+    let sky = match name {
+        // Just before, to see it come.
+        "dusk" => Some(Clock::at(0.76)),
+        "night" => Some(Clock::at(0.88)),
+        "rain" => Some(Clock { held: Some(1.0), ..Clock::at(0.5) }),
+        _ => None,
+    };
     let (clothes, new) = (name == "armor", name == "new");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
-    move |mut regions, mut heroes| {
+    move |mut regions, mut clock, mut heroes| {
         // Somebody who has nothing yet, in a wild region: see `main.rs`.
-        if new {
+        if let Some(sky) = sky {
+            *clock = sky;
+        }
+        if new || sky.is_some() {
             return;
         }
         regions.forget(HOME);

@@ -31,6 +31,7 @@ use sylva_sim::{
     arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
+    hours::Clock,
     loot::{Fallen, Gift, Luck},
     region::Regions,
     wear::{Charm, Outfit, Piece, Wear},
@@ -59,6 +60,9 @@ const AFAR: &[(IVec2, View)] = &[
     (IVec2::new(0, -1), View { name: "22-clouds", at: Vec2::new(2.0, 12.0), yaw: 0.1, pitch: 0.04, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(-1, -1), View { name: "23-cloud-edge", at: Vec2::new(100.0, 8.0), yaw: -0.9, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "24-cloud-border", at: Vec2::ZERO, yaw: 1.1, pitch: -0.06, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "26-border-dusk", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "27-border-night", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
+    (IVec2::new(0, -1), View { name: "28-border-rain", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
 ];
 
@@ -103,6 +107,12 @@ const VIEWS: &[View] = &[
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-plant", at: Vec2::new(0.6, 3.4), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "33-tree-night", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: 0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "34-stream-rain", at: Vec2::new(4.5, -12.6), yaw: -1.0, pitch: -0.3, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "35-late-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     // The same as the ninth: the frames that are counted have the elder in them.
     View { name: HEAVIEST, at: Vec2::new(3.4, -34.0), yaw: 0.2, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
 ];
@@ -136,6 +146,8 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
     app.insert_resource(Capture { folder, target, view: 0, only, frame: 0, started: 0.0 })
+        // Always the same light, unless a view asks for another.
+        .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         .add_systems(Update, run);
 }
@@ -151,6 +163,7 @@ pub fn install_motion(app: &mut App, folder: PathBuf) {
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
     app.insert_resource(Capture { folder, target, view: 0, only: Vec::new(), frame: 0, started: 0.0 })
+        .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .insert_resource(wild::Quiet)
         .add_systems(PostStartup, aim_at_image)
         // After the keyboard, which would otherwise ask the hero to stand still.
@@ -396,7 +409,7 @@ fn run(
     mut orbit: ResMut<Orbit>,
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
-    (place, stream, mut chart, mut regions): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>),
+    (place, stream, mut chart, mut regions, mut clock, mut usual): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>, ResMut<Clock>, Local<Option<Clock>>),
     time: Res<Time<Real>>,
     seen: Single<&VisibleEntities>,
     brains: Query<Entity, With<Brain>>,
@@ -447,9 +460,20 @@ fn run(
     };
     let (body, intent, vitals, arms) = &mut *hero;
     if frame == 0 {
+        let usual = *usual.get_or_insert(*clock);
+        let named = |hour: &str| view.name.ends_with(hour);
+        *clock = match () {
+            _ if named("late-rain") => Clock { held: Some(1.0), ..Clock::at(0.0) },
+            _ if named("rain") => Clock { held: Some(1.0), ..usual },
+            _ if named("dusk") => Clock { played: Clock::at(0.82).played, ..usual },
+            _ if named("night") => Clock { played: Clock::at(0.0).played, ..usual },
+            _ => usual,
+        };
+    }
+    if frame == 0 {
         let afar = AFAR.iter().find(|(_, other)| other.name == view.name).map(|(region, _)| place.0.terrain.heart(*region));
         let from = match view.name {
-            "24-cloud-border" => fall_from(&place).0.xz(),
+            "24-cloud-border" | "26-border-dusk" | "27-border-night" | "28-border-rain" => fall_from(&place).0.xz(),
             _ if afar.is_some() => afar.unwrap_or_default(),
             "10-rest" => place.0.home().rest.xz(),
             "11-chest" => place.0.home().chests[0].0.xz(),

@@ -8,6 +8,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, BAGS, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
+    hours::Clock,
     loot::{HEALTH_LIMIT, Luck, SPARED},
     region::Regions,
     wear::{Charm, Piece, Wear},
@@ -187,11 +188,13 @@ struct Save {
     wardrobe: Vec<Cloth>,
     /// Enemies and stalkers beaten since the last weapon.
     awaited: (u32, u32),
+    /// Seconds played in this world, from which the hour and the weather follow.
+    played: f64,
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED) }
+        Self { health_most: 100.0, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0 }
     }
 }
 
@@ -254,12 +257,12 @@ impl Save {
         let hand = self.hand.map_or(Gear::worn(weapon(self.held)), Tool::gear);
         *arms = Arms::new(hand.kind);
         arms.gear = hand;
-        for gear in self.bag.iter().map(|tool| tool.gear()) {
-            if arms.has_room(gear.kind) {
-                arms.bag.push(gear);
         // Before anything goes into it.
         let freed: std::collections::HashSet<_> = self.tamed.iter().chain(self.regions.iter().map(|(id, _)| id)).collect();
         arms.bags = freed.len().min(BAGS);
+        for gear in self.bag.iter().map(|tool| tool.gear()) {
+            if arms.has_room(gear.kind) {
+                arms.bag.push(gear);
             }
         }
         arms.rested = self.rested.map(Tool::gear);
@@ -358,26 +361,30 @@ pub fn load(
     place: Res<Place>,
     mut luck: ResMut<Luck>,
     mut regions: ResMut<Regions>,
+    mut clock: ResMut<Clock>,
 ) {
     let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file).moved();
     save.give(&mut arms, &mut vitals);
     save.lay(&mut regions, &mut luck);
+    clock.played = if save.played.is_finite() { save.played.max(0.0) } else { 0.0 };
     let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
     if rests_in != HOME && regions.reached.contains(&rests_in) {
         body.at = Site::new(place.0.terrain, rests_in).spawn;
         vitals.return_to(body.at);
     }
-    slot.last = Some(Save { rests_in: save.rests_in, ..Save::of(&arms, &vitals).with(&regions, &luck) });
+    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck) });
 }
 
-fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>) {
+fn keep(mut slot: ResMut<Slot>, heroes: Query<(&Player, &Arms, &Vitals)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
     let Some((_, arms, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rests_in = place.0.terrain.region(vitals.returns_to().xz());
-    let now = Save { rests_in: (rests_in.x, rests_in.y), ..Save::of(arms, vitals).with(&regions, &luck) };
-    if slot.last.as_ref() == Some(&now) {
+    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck) };
+    // The time alone is written once a minute.
+    if slot.last.as_ref() == Some(&now) && (clock.played - now.played).abs() < 60.0 {
         return;
     }
+    now.played = clock.played;
     if let Err(error) = write(&slot.file, &now) {
         warn!("could not save to {}: {error}", slot.file.display());
     }
@@ -466,6 +473,7 @@ mod tests {
             .insert_resource(Place(sylva_worldgen::World::new(7)))
             .init_resource::<Luck>()
             .init_resource::<Regions>()
+            .init_resource::<Clock>()
             .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
             .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())
             .add_systems(Update, keep);
@@ -495,6 +503,7 @@ mod tests {
         regions.reached.insert(east);
         regions.tamed.insert(east);
         regions.plant(east, Seed::Frost);
+        world.resource_mut::<Clock>().played = 700.0;
         world.query::<&mut Vitals>().single_mut(world).unwrap().return_to(spawn);
         second.update();
         let mut third = game(&folder);
@@ -502,6 +511,7 @@ mod tests {
         assert_eq!(world.query_filtered::<&Body, With<Player>>().single(world).unwrap().at, spawn);
         let regions = world.resource::<Regions>();
         assert_eq!((regions.planted(east), regions.planted(HOME)), (Some(Seed::Frost), None));
+        assert_eq!(world.resource::<Clock>().played, 700.0);
         assert!(regions.tamed.contains(&east) && regions.reached.contains(&east));
         fs::remove_dir_all(&folder).unwrap();
     }

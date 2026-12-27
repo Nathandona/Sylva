@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -24,6 +24,8 @@ pub fn install(app: &mut App, seed: i32) {
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
     app.insert_resource(Monkey { seed, tick: 0, fallen: 0, beaten: 0, down: Vec::new() })
         .insert_resource(Luck::new(seed as u32 * 7919))
+        // Each at another hour, every other one in the rain.
+        .insert_resource(Clock { held: (seed % 2 == 1).then_some(1.0), ..Clock::at(seed as f64 * 0.17) })
         .add_systems(PostStartup, move |mut commands: Commands, cameras: Query<Entity, With<Camera3d>>| {
             for camera in &cameras {
                 commands.entity(camera).insert(bevy::camera::RenderTarget::from(target.clone()));

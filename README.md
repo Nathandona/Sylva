@@ -2,7 +2,7 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is very early: one forest clearing to explore, two weapons (a mage's staff and an assassin's daggers), three kinds of enemies, four seeds of magic that change how a weapon behaves, better weapons to find, and an elder that guards the heart-tree. [NOTES.md](NOTES.md) says what comes next.
+It is early, but the world already has no end: forests and a sea of clouds, day and night, rain, and in each region a heart-tree with its guardian. There are two weapons (a mage's staff and an assassin's daggers), five seeds of magic that change how a weapon behaves, and weapons and clothes that are never twice the same. Beat a guardian, plant a seed in its heart-tree, and the whole region changes with it. [NOTES.md](NOTES.md) says what comes next.
 
 ![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
 
@@ -32,9 +32,10 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 | Staff: send roots through the ground (hold to charge) | Right click or K |
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
-| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom, ember | 1, 2, 3, 4 |
+| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom, ember, gale | 1, 2, 3, 4, 5 |
 | Open a chest, pick up what lies on the ground, or take a weapon of another kind at the open root next to where you start | F |
 | Bag: your weapons and seeds, what they do, and how they compare | I |
+| Map, from which you can travel between heart-trees when you stand at one | M |
 | Pause and settings | Esc |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |

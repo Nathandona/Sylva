@@ -33,6 +33,7 @@ mod stream;
 mod thistle;
 mod tips;
 mod wanderer;
+mod weather;
 mod words;
 
 use bevy::{prelude::*, window::PresentMode};
@@ -63,7 +64,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|bloom|armor | --capture <folder> [frost|bloom] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|bloom|armor|dusk|night|rain | --capture <folder> [frost|bloom|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -89,7 +90,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin),
+        (scene::ScenePlugin, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
@@ -120,7 +121,7 @@ fn main() {
             capture::install_motion(&mut app, folder);
         } else {
             let mut rest: Vec<String> = args.collect();
-            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "bloom"].contains(&word.as_str())) {
+            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "bloom", "dusk", "night", "rain"].contains(&word.as_str())) {
                 app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
             }
             capture::install(&mut app, folder, rest);

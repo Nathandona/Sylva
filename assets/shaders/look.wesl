@@ -24,6 +24,25 @@ struct Look {
     growth: vec4<f32>,
 }
 
+// Light and sky at one time of the day: strength of the inks, or how much replaces the biome's.
+struct Hour {
+    light_ink: vec4<f32>,
+    shadow_ink: vec4<f32>,
+    far_ink: vec4<f32>,
+    mist: vec4<f32>,
+    sky_top: vec4<f32>,
+    sky_low: vec4<f32>,
+    sun: vec4<f32>,
+}
+
+struct Hours {
+    dusk: Hour,
+    night: Hour,
+    rain: vec4<f32>,
+    // What rain leaves of the light, of the shade, and of the distance one sees.
+    wet: vec4<f32>,
+}
+
 // Every look, and which region wears which (see `LandUniform` in `look.rs`).
 struct Land {
     // The two looks that sky, light and mist are between. Read at every pixel, so they have a fixed
@@ -36,6 +55,25 @@ struct Land {
     regions: array<vec4<f32>, 8>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,
+    hours: Hours,
+}
+
+// The hour (0 day, 1 dusk, 2 night) and the rain, sent as one number (see `Air` in `grown.rs`).
+fn told(packed: f32) -> vec2<f32> {
+    return vec2<f32>(floor(packed) / 1000.0, fract(packed));
+}
+
+// An ink of the biome at this hour.
+fn ink_at(day: vec4<f32>, dusk: vec4<f32>, night: vec4<f32>, dark: f32) -> vec4<f32> {
+    return mix(mix(day, dusk, min(dark, 1.0)), night, max(dark - 1.0, 0.0));
+}
+
+// The same for what lies far away and above, which rain also washes out.
+fn far_at(day: vec4<f32>, dusk: vec4<f32>, night: vec4<f32>, rain: vec4<f32>, sky: vec2<f32>) -> vec3<f32> {
+    let low = mix(day.rgb, dusk.rgb, dusk.w);
+    let late = mix(day.rgb, night.rgb, night.w);
+    let c = mix(mix(day.rgb, low, min(sky.x, 1.0)), late, max(sky.x - 1.0, 0.0));
+    return mix(c, dot(c, vec3<f32>(0.3, 0.55, 0.15)) * rain.rgb, rain.w * sky.y);
 }
 
 fn hash3(p: vec3<f32>) -> f32 {

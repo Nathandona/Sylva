@@ -23,6 +23,8 @@ const BIOMES: [&str; 6] = [
     "biomes/cloud_sea_frost.ron",
     "biomes/cloud_sea_bloom.ron",
 ];
+/// What the time of day and the rain do to all of them.
+const HOURS: &str = "biomes/hours.ron";
 const STATES: usize = 3;
 /// Regions the shaders know about, the closest ones, and how far they look for them.
 const REGIONS: usize = 8;
@@ -165,6 +167,79 @@ impl Biome {
     }
 }
 
+/// Light and sky at one time of the day.
+#[derive(Deserialize)]
+struct Hour {
+    light_ink: String,
+    shadow_ink: String,
+    light_strength: f32,
+    shadow_strength: f32,
+    far_ink: String,
+    mist: String,
+    sky_top: String,
+    sky_low: String,
+    sun: String,
+    share: f32,
+}
+
+#[derive(Deserialize)]
+struct Rain {
+    tint: String,
+    share: f32,
+    light: f32,
+    shadow: f32,
+    closer: f32,
+}
+
+#[derive(Deserialize)]
+struct Hours {
+    dusk: Hour,
+    night: Hour,
+    rain: Rain,
+}
+
+#[derive(Clone, Copy, Default, ShaderType, Debug)]
+struct HourUniform {
+    light_ink: Vec4,
+    shadow_ink: Vec4,
+    far_ink: Vec4,
+    mist: Vec4,
+    sky_top: Vec4,
+    sky_low: Vec4,
+    sun: Vec4,
+}
+
+#[derive(Clone, Copy, Default, ShaderType, Debug)]
+struct HoursUniform {
+    dusk: HourUniform,
+    night: HourUniform,
+    /// Its colour and how much of it, then what is left of the light, the shade and the distance.
+    rain: Vec4,
+    wet: Vec4,
+}
+
+impl Hour {
+    fn uniform(&self) -> Result<HourUniform, String> {
+        let shared = |name, hex: &String| Ok::<_, String>(color(name, hex)?.with_w(self.share));
+        Ok(HourUniform {
+            light_ink: color("light_ink", &self.light_ink)?.with_w(self.light_strength),
+            shadow_ink: color("shadow_ink", &self.shadow_ink)?.with_w(self.shadow_strength),
+            far_ink: shared("far_ink", &self.far_ink)?,
+            mist: shared("mist", &self.mist)?,
+            sky_top: shared("sky_top", &self.sky_top)?,
+            sky_low: shared("sky_low", &self.sky_low)?,
+            sun: color("sun", &self.sun)?,
+        })
+    }
+}
+
+impl Hours {
+    fn uniform(&self) -> Result<HoursUniform, String> {
+        let rain = &self.rain;
+        Ok(HoursUniform { dusk: self.dusk.uniform()?, night: self.night.uniform()?, rain: color("tint", &rain.tint)?.with_w(rain.share), wet: Vec4::new(rain.light, rain.shadow, rain.closer, 0.0) })
+    }
+}
+
 /// All looks, and which region wears which.
 #[derive(Clone, Default, ShaderType, Debug)]
 pub struct LandUniform {
@@ -178,6 +253,7 @@ pub struct LandUniform {
     /// for nothing, 100 more while the wave of a planting goes through it. The closest first.
     regions: [Vec4; REGIONS],
     glows: [Vec4; MAX_GLOWS],
+    hours: HoursUniform,
 }
 
 /// Which look a region has, wild or not.
@@ -196,6 +272,7 @@ pub fn look_of(biome: Land, planted: Option<Seed>) -> usize {
 #[derive(Resource)]
 pub struct BiomeFile {
     looks: [LookUniform; BIOMES.len()],
+    hours: HoursUniform,
     saved: SystemTime,
 }
 
@@ -209,7 +286,7 @@ impl BiomeFile {
     }
 
     fn saved() -> SystemTime {
-        BIOMES.iter().filter_map(|biome| fs::metadata(Self::path(biome)).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
+        BIOMES.iter().chain([&HOURS]).filter_map(|biome| fs::metadata(Self::path(biome)).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
     }
 
     fn load() -> Result<Self, String> {
@@ -220,7 +297,10 @@ impl BiomeFile {
             biome.uniform().map_err(|e| format!("{name}: {e}"))
         };
         let looks: Vec<LookUniform> = BIOMES.iter().map(|name| read(name)).collect::<Result<_, _>>()?;
-        Ok(Self { looks: looks.try_into().expect("one look for each file"), saved })
+        let text = fs::read_to_string(Self::path(HOURS)).map_err(|e| format!("{HOURS}: {e}"))?;
+        let hours: Hours = ron::from_str(&text).map_err(|e| format!("{HOURS}: {e}"))?;
+        let hours = hours.uniform().map_err(|e| format!("{HOURS}: {e}"))?;
+        Ok(Self { hours, looks: looks.try_into().expect("one look for each file"), saved })
     }
 }
 
@@ -233,15 +313,15 @@ pub struct Glows(pub Vec<Vec4>);
 /// camera's fog settings, which Sylva has no other use for. `ink.wesl` unpacks them.
 ///
 /// `air` travels with them: how far the wave of a planting has come, in metres, how much the sky and
-/// the light have followed, 0 to 1 (see `Air` in `grown.rs`).
-pub fn flashes(lights: [Vec4; MAX_FLASHES], air: Vec2) -> DistanceFog {
+/// the light have followed, 0 to 1, then the hour and the rain in one number (see `Air` in `grown.rs`).
+pub fn flashes(lights: [Vec4; MAX_FLASHES], air: Vec3) -> DistanceFog {
     let [a, b, c] = lights;
     let raw = |v: Vec4| Color::LinearRgba(LinearRgba::from_vec4(v));
     DistanceFog {
         color: raw(a),
         directional_light_color: raw(b),
         directional_light_exponent: c.w,
-        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: air.extend(0.0) },
+        falloff: FogFalloff::Atmospheric { extinction: c.truncate(), inscattering: air },
     }
 }
 
@@ -419,6 +499,7 @@ fn apply(
         now: file.looks[between.0].clone(),
         then: file.looks[between.1].clone(),
         looks: file.looks.clone(),
+        hours: file.hours,
         regions: [Vec4::NEG_ONE; REGIONS],
         ..default()
     };

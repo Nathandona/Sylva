@@ -23,12 +23,12 @@ In order. Each step should be playable before the next one starts.
 - [ ] Playtest and tune the fight (numbers are in `Attack::blow` in `arms.rs` and at the top of `foe.rs`)
 - [x] The mage: bolts, roots, a push, and three seeds to try (Frost, Thorn, Bloom)
 
-### 3. Seeds and weapons worth finding (now)
+### 3. Seeds and weapons worth finding
 - [x] Three enemies that fight differently (hollow, thistle, boulder) and one boss, the elder. It leaves a heart-fruit: 20 more health, up to 160
 - [x] Seeds in chests and on the stalker. One found again gives health: hollows carry Bloom, thistles Thorn, boulders Frost
 - [x] Seeds, health and the weapon in hand are saved between games (`save.rs`, in `~/.local/share/sylva/save.ron`)
 - [x] Daggers: cuts, back strikes, a dash, and what each seed does to them
-- [x] A root of the heart-tree keeps weapons of the other kinds, and shows them (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `clearing.rs`)
+- [x] A root of the heart-tree keeps weapons of the other kinds, and shows them (F). It stands next to the spawn while the clearing is a test zone: move it back in front of the heart-tree later (`rest` in `site.rs`)
 - [ ] Playtest the enemies and the daggers (character of each enemy at the top of `foe.rs`, attacks in `arms.rs`, dash and back strikes at the top of `fight.rs`)
 - [x] Panel that says what a seed or a weapon does when it is picked up (`notice.rs`)
 - [x] Bag (`menu.rs`): the weapon in hand, all seeds with an outline and a clue for those not found, and a cell for each weapon. Texts are in `words.rs`
@@ -51,7 +51,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Armor that only a planted region gives: the rime cloak and the lotus hat, left by the elder once something grows
 - [ ] Weapons that only a planted region gives
 - [x] Playtest: Nathan likes it, it stays as the heart of the game
-- [ ] With a second region: the same seed planted again adds less each time (for example 25%, then 15%, then 10%)
+- [x] The same seed planted in several regions adds less each time: 25%, then 15%, 10% and 5% (`DEEPER` in `arms.rs`)
 
 ### 5. Armor
 - [x] First numbers for the three styles, at the top of `wear.rs`
@@ -65,17 +65,19 @@ In order. Each step should be playable before the next one starts.
 - [ ] Playtest the balance from nothing (`cargo run -- --try new`: the save is not touched)
 - [ ] Playtest
 
-### 6. Endless world
-- [ ] Terrain that loads around the player and unloads behind
-- [ ] Tree and rock detail that follows the player
-- [ ] Regions: each knows its biome, its distance from the start and its state (wild, or planted with a seed), all saved
-- [ ] Biome map from noise (temperature, humidity, height) with soft borders
-- [ ] Second biome: sea of clouds, with its own enemies, guardian and seeds
-- [ ] Enemies stronger with distance, and finds with higher numbers
-- [ ] Heart-trees as distant landmarks and fast travel
-- [ ] A compass strip at the top of the screen (heart-trees, friends, the last place of death), and a map on its own key that fills as one explores: regions with what is planted in them, friends, heart-trees to travel to. A small round minimap can be turned on in the settings, off at first, so that eyes stay on the landscape
-- [ ] Larger bags: the guardian of each new region gives one
-- [ ] Day, night and weather
+### 6. Endless world (built, to playtest)
+- [x] Terrain that loads around the player and unloads behind (`stream.rs`, `world.rs`)
+- [x] Tree and rock detail that follows the player
+- [x] Regions, about 440 m apart: each has its heart-tree, its guardian, its chests, its distance from the start and its state, all saved. Roads join the heart-trees
+- [x] Biomes that change from region to region with a soft border. One noise (height) chooses between the two there are. Temperature and humidity come with the next biomes
+- [x] Second biome: sea of clouds, with the crane, the ram, the bell, the lion that guards it, and the Gale seed. The road behind the first heart-tree leads there. A fall ends on the last firm ground, with a wound
+- [x] Enemies stronger with distance, and finds with higher numbers
+- [x] Heart-trees as distant landmarks and fast travel
+- [x] A compass strip at the top of the screen, a map (M) that fills in as one explores, from which to travel, and a small round map to turn on in the settings
+- [x] Larger bags: 6 more places for each region freed from its guardian, up to 48 (`BAG_MORE` in `arms.rs`). Every hero of the game gets them
+- [x] Day, night, rain and snow (`hours.rs`, `weather.rs`, colours in `hours.ron`). A day lasts 24 minutes, less than a third of it dark. For the eyes only: no rule of a fight changes
+- [ ] Playtest: is the walk between two heart-trees too long or too empty? Are the clouds fair? Is the night bright enough?
+- [ ] Let Thorn, Ember and Gale be planted too
 
 ### 7. Full loop
 - [ ] Sword and shield, then bow, then dual swords
@@ -140,7 +142,7 @@ Decided on 2026-12-26 unless marked as open.
 - **A hero carries one kind of weapon, and the heart-tree keeps the others.** A better one of the same kind can be taken from the bag anywhere, 4 seconds after the last blow, so that finding one is a joy at once. Weapons and clothes can be dropped, even those that are worn: they stay on the ground until the game is closed, and any hero can take them. Weapons of another kind go to the tree by themselves, and taking one there is how a hero changes class.
 - The five traits: winter (the third hit in a row freezes), reaper (more damage to weak enemies), spring (charges faster), harvest (kills heal), breath (attacks cost half the stamina). See `Knack` in `arms.rs`.
 
-- **One bag** (`BAG` in `arms.rs`, 24 cells) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
+- **One bag** (`BAG` in `arms.rs`, 24 cells, more as regions are freed) for the weapons of the kind in hand and the clothes that are not worn. What is on stands above it, and seeds only say what they do in the weapon in hand.
 - **Hard, but fair, and playable alone.** Enemies are hard through what they do, not through long health bars. Whoever sees a hero calls those within 9 m, except for the elder and the stalker, who stay out of it. Two at most strike the same hero, never less than 0.45 s apart, so each blow can be dodged. An enemy hurt 3 or 4 times in a row by the same kind of attack (light or heavy) leaps aside from the next one; the elder and the boulder strike back sooner instead. Changing attacks makes them forget. All in `foe.rs`. Fights are tuned for one hero, then scaled up in co-op: more enemies first, tougher guardians second. Later: a price for dying, friends who can revive each other, and drops of one's own for each player.
 
 Hook, agreed on 2026-12-26 but still to be tested in step 4: **seeds change the world as they change a weapon.** Seeds that were found stay for good, and planting never takes one out of the weapon. A guardian leaves one heart-seed the first time it is beaten. It is planted in the heart-tree of that region, and the player chooses which of the seeds already found it becomes: one per region, and it stays. Changing it takes a stronger version of the guardian (not built yet). Each region planted makes its seed stronger for every hero, so the choice is part of a build: the same seed everywhere, or a mix. In co-op the group plants it together. Regions not yet planted are wild: stranger and more dangerous, never grey.
@@ -150,10 +152,9 @@ Open: on death, drop the seeds that are not planted?
 The order is the one of the list above.
 
 ## Ideas
-- **Sea of clouds** biome (second biome): very high peaks standing out of a flat layer of cloud, with floating islands as rare landmarks. Peaks fit the terrain as it is; floating islands need ground above ground, so they should be separate objects with their own floor, like the bridge.
+- Nights that matter: something that only comes out in the dark, or a seed that only opens under the moon.
 
 ## Known limits
-- The world stops 58 m from the middle of the clearing.
-- Objects outside the camera's view are skipped (about two thirds of them, 7 ms saved). Objects hidden behind others are still drawn.
-- Tree detail is chosen once, by distance from the clearing, not from the player.
+- Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
+- What is dropped on the ground is lost when the game is closed.
 - No sound or gamepad yet: they need `alsa-lib-devel` and `systemd-devel` installed.

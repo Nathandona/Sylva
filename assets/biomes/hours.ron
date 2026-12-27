@@ -1,0 +1,41 @@
+// What the hour and the rain do to every biome. Save this file while the game runs to see the
+// change. The colours of things stay those of their biome: only light, distance and sky turn.
+(
+    // The sun on the horizon, evening and morning alike: persimmon light, plum shadows.
+    dusk: (
+        light_ink: "#ffc596",
+        shadow_ink: "#9a93c4",
+        light_strength: 0.74,
+        shadow_strength: 0.7,
+        far_ink: "#a487a8",
+        mist: "#f3bd98",
+        sky_top: "#6b6ea6",
+        sky_low: "#ffc48c",
+        sun: "#ff7d4d",
+        // How much of the above replaces what the biome has.
+        share: 0.86,
+    ),
+    // Indigo, never black: one must see who comes.
+    night: (
+        light_ink: "#9cbcf8",
+        shadow_ink: "#5f7cc4",
+        light_strength: 0.4,
+        shadow_strength: 0.5,
+        far_ink: "#2c4a78",
+        mist: "#38558a",
+        sky_top: "#101d40",
+        sky_low: "#3a5a92",
+        // The moon and the stars.
+        sun: "#f4efdc",
+        share: 0.95,
+    ),
+    // Distance and sky lose their colour and take this one, under a light that comes from everywhere.
+    rain: (
+        tint: "#c3d3dc",
+        share: 0.72,
+        light: 0.3,
+        shadow: 1.12,
+        // The mist comes this much closer.
+        closer: 0.5,
+    ),
+)

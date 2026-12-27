@@ -4,7 +4,7 @@ import bevy_pbr::render::skinning;
 import bevy_pbr::render::mesh_view_bindings::{view, globals, fog};
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
-import super::look::{Land, hash3, noise2, steps};
+import super::look::{Land, hash3, noise2, steps, told, ink_at, far_at};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> land: Land;
 
@@ -143,11 +143,18 @@ fn grown(next: u32, away: f32, material: u32, position: vec3<f32>, normal: vec3<
     return color;
 }
 
+fn mist_now() -> vec3<f32> {
+    return far_at(turned(land.now.mist, land.then.mist), land.hours.dusk.mist, land.hours.night.mist, land.hours.rain, told(fog.bi.z));
+}
+
 fn into_distance(color: vec3<f32>, position: vec3<f32>, away: f32) -> vec3<f32> {
-    let d = turned(land.now.distances, land.then.distances);
+    let sky = told(fog.bi.z);
+    // Rain brings the mist closer.
+    let d = turned(land.now.distances, land.then.distances) * mix(1.0, land.hours.wet.z, sky.y);
+    let far = far_at(turned(land.now.far_ink, land.then.far_ink), land.hours.dusk.far_ink, land.hours.night.far_ink, land.hours.rain, sky);
     let tint = smoothstep(d.x, d.y, away);
     let grey = dot(color, vec3<f32>(0.3, 0.55, 0.15));
-    var c = mix(color, turned(land.now.far_ink, land.then.far_ink).rgb * (0.55 + grey * 1.1), tint * 0.86);
+    var c = mix(color, far * (0.55 + grey * 1.1), tint * 0.86);
 
     let fade = pow(clamp((away - d.z) / (d.w - d.z), 0.0, 1.0), 0.75);
     // Feet of the mountains vanish while their tops stay drawn.
@@ -155,11 +162,14 @@ fn into_distance(color: vec3<f32>, position: vec3<f32>, away: f32) -> vec3<f32> 
     let edges = turned(land.now.mist_height, land.then.mist_height);
     let low = 1.0 - smoothstep(edges.x, edges.y + wave, position.y);
     let valley = low * smoothstep(45.0, 230.0, away);
-    return mix(c, turned(land.now.mist, land.then.mist).rgb, clamp(1.0 - (1.0 - fade) * (1.0 - valley * 0.96), 0.0, 1.0));
+    return mix(c, mist_now(), clamp(1.0 - (1.0 - fade) * (1.0 - valley * 0.96), 0.0, 1.0));
 }
 
 fn sky_seen_in(dir: vec3<f32>) -> vec3<f32> {
-    return mix(turned(land.now.sky_low, land.then.sky_low), turned(land.now.sky_top, land.then.sky_top), steps(clamp(dir.y * 1.4, 0.0, 1.0), 5.0, 0.3)).rgb;
+    let sky = told(fog.bi.z);
+    let low = far_at(turned(land.now.sky_low, land.then.sky_low), land.hours.dusk.sky_low, land.hours.night.sky_low, land.hours.rain, sky);
+    let top = far_at(turned(land.now.sky_top, land.then.sky_top), land.hours.dusk.sky_top, land.hours.night.sky_top, land.hours.rain, sky);
+    return mix(low, top, steps(clamp(dir.y * 1.4, 0.0, 1.0), 5.0, 0.3));
 }
 
 @fragment
@@ -203,8 +213,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let open = 0.48 + 0.52 * in.uv.y;
     let from_sky = 0.8 + 0.3 * max(normal.y, 0.0) - 0.16 * max(-normal.y, 0.0);
-    let shade = turned(land.now.shadow_ink, land.then.shadow_ink);
-    let sun = turned(land.now.light_ink, land.then.light_ink);
+    let sky = told(fog.bi.z);
+    var shade = ink_at(turned(land.now.shadow_ink, land.then.shadow_ink), land.hours.dusk.shadow_ink, land.hours.night.shadow_ink, sky.x);
+    var sun = ink_at(turned(land.now.light_ink, land.then.light_ink), land.hours.dusk.light_ink, land.hours.night.light_ink, sky.x);
+    shade.a *= mix(1.0, land.hours.wet.y, sky.y);
+    sun.a *= mix(1.0, land.hours.wet.x, sky.y);
     var ink = shade.rgb * shade.a * open * from_sky;
     ink += sun.rgb * sun.a * light * (0.75 + 0.25 * in.uv.y);
 
@@ -235,7 +248,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let mirrored = sky_seen_in(vec3<f32>(toward.x, -toward.y, toward.z));
         let ice = change * land.looks[next].growth.w;
         color = mix(color, mirrored, (0.25 + 0.4 * pow(1.0 - clamp(-toward.y, 0.0, 1.0), 2.0)) * (1.0 - ice * 0.55) * (1.0 - change * 0.45));
-        color = mix(color, turned(land.now.mist, land.then.mist).rgb, smoothstep(0.74, 0.77, ripple) * 0.6 * (1.0 - ice));
+        color = mix(color, mist_now(), smoothstep(0.74, 0.77, ripple) * 0.6 * (1.0 - ice));
         if (ice > 0.0) {
             // Cracks that wander, cut in small squares, and snow blown over it.
             let p = floor(position.xz / 0.0625) * 0.0625;

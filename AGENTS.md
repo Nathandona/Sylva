@@ -8,15 +8,15 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Play: `cargo run`
 - Check the look without a window: `cargo run -- --capture captures` (writes PNGs, prints objects and triangles in view, and ms per frame, calm and in the elder's quake)
 - Check the hero's animations without a window: `cargo run -- --motion captures/motion` (walk, run, roll, jump, attacks, wounds as numbered PNGs from three sides; add names such as `combo frost claw` to play only those)
-- Try a planted region: `cargo run -- --try frost` (or `bloom`, `new` to start from nothing, `wild` to start with a heart-seed to plant, `armor` to have one of every piece of clothing and some weapons, different each time). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named
-- Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game)
+- Try a planted region: `cargo run -- --try frost` (or `bloom`, `new` to start from nothing, `wild` to start with a heart-seed to plant, `armor` to have one of every piece of clothing and some weapons, different each time, `dusk`, `night` or `rain`). It uses the saved hero and saves nothing. `--capture captures frost 1-spawn` draws only the views named, and `night`, `rain` or `dusk` in place of `frost` changes the sky
+- Look for crashes without a window: `cargo run -- --monkey 1` (random keys for a minute of play; it must end with "still standing". Another number plays another game at another hour, odd ones in the rain, and from 100 on in the sea of clouds)
 - Tests: `cargo test --workspace`
 
 ## Structure
-- `crates/sylva_worldgen`: seed in, world out. Terrain, plants, props, layout. No Bevy.
-- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave, `region.rs` what a seed planted in the heart-tree changes, `wear.rs` what clothes give and cost (shapes in `clothes.rs`, texts in `words.rs`, client). A new seed also needs a name in `save.rs`, texts in `words.rs`, a shape in `seeds.rs` and a key in `settings.rs` (client).
-- `crates/sylva_client`: rendering, camera, animation, input. `menu.rs`, `notice.rs` and `tips.rs` lay out boards drawn by `board.rs` with the alphabet of `letters.rs`. Keys go through `Do` in `settings.rs`, never through a `KeyCode` in a system, and are shown with `Labels`. What cannot be undone asks twice.
-- `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `_frost` and `_bloom` are what a planted seed turns it into. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
+- `crates/sylva_worldgen`: seed in, world out. `terrain.rs` says where regions, roads and rivers are, `site.rs` what stands around a heart-tree, `woods.rs` what grows in between, `world.rs` keeps the part that is needed. No Bevy.
+- `crates/sylva_sim`: the rules, on a fixed 60 Hz tick. Bevy ECS only, no rendering, no input devices. `arms.rs` lists weapons, attacks and seeds with their numbers, `fight.rs` plays them, `magic.rs` holds what flies or grows, `foe.rs` how enemies think, `loot.rs` what they leave, `region.rs` what a seed planted in the heart-tree changes, `wild.rs` who lives near the heroes, travel and falls, `hours.rs` the clock and the weather, `wear.rs` what clothes give and cost (shapes in `clothes.rs`, texts in `words.rs`, client). A new seed also needs a name in `save.rs`, texts in `words.rs`, a shape in `seeds.rs` and a key in `settings.rs` (client).
+- `crates/sylva_client`: rendering, camera, animation, input. `stream.rs` builds the land around the camera on other threads. `chart.rs` (map), `compass.rs`, `menu.rs`, `notice.rs` and `tips.rs` lay out boards drawn by `board.rs` with the alphabet of `letters.rs`. Keys go through `Do` in `settings.rs`, never through a `KeyCode` in a system, and are shown with `Labels`. What cannot be undone asks twice.
+- `assets/biomes/*.ron`: the look of a biome, reloaded when saved. `_frost` and `_bloom` are what a planted seed turns it into, `hours.ron` what dusk, night and rain do to all of them. `assets/shaders/*.wesl`: Bevy 0.20 uses WESL (`import a::b;`, `@if(...)`).
 
 ## Rules
 - Nathan works alone: commit straight to `main`, no branches or pull requests unless asked. Run the tests first.
@@ -27,7 +27,7 @@ Read `ART.md` before touching anything visible, and `NOTES.md` for status.
 - Everything visible is voxels, leaning freely off the grid. No textures, no smooth meshes.
 - Target machine: Intel Iris Xe at 1080p. Measure with `cargo run -- --capture captures` before adding anything heavy.
 - Detailed trees never cast shadows themselves (it cost 34 ms a frame). Rough stand-ins on the `SUN_ONLY` layer do.
-- Never change the shared `InkMaterial` every frame: it is sent again for every object (7 ms a frame). Lights that move go through `flashes` in `look.rs`.
+- Never change the shared `InkMaterial` every frame: it is sent again for every object (7 ms a frame). Lights that move, the hour and the rain go through `flashes` in `look.rs`.
 - Never swap an entity from one type of material to another: spawn a new one instead. It crashed the renderer when the hero died.
 - Bevy is pinned. Upgrade only between milestones.
 - Sylva is GPL-3.0-or-later. Learn from Veloren, but do not copy its code or assets: Sylva stays its own game.

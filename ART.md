@@ -65,11 +65,14 @@ One per region, seen from far away. Each has its own strange silhouette. The old
 
 In front of it one root opens like a hand around a bed of light, its tips still growing. The weapon left behind floats above it. The key to press is cut in a slice of wood with a plank that says what for, seen only from close by.
 
+## Hours and weather
+The colours of things never change, only the light, the distance and the sky. **Dusk** is persimmon light on plum shadows. **Night** is indigo, never black: one must see who comes. The moon has a halo of two flat washes, stars are small squares, and fireflies light up one after the other. Gourds, embers and seeds keep their full colour, so the heart-tree and every threat stand out more than by day. **Rain** takes the sun away and brings the mist closer, in thin threads and small crowns on the ground. Where Frost grows it snows. Above the clouds nothing falls: only the mist rises.
+
 ## Biomes
 | Biome | Light / shadow | Status |
 |---|---|---|
-| Old forest | silk gold / azurite | first version in game |
-| Sea of clouds | warm gold / azurite | concept |
+| Old forest | silk gold / azurite | in game |
+| Sea of clouds | warm gold / azurite | in game |
 | Red canyon | pale gold / violet | concept |
 | Frozen pines | pale rose / deep blue | concept |
 | Mushroom hollow | mint / aubergine | concept |
