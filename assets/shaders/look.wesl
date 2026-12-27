@@ -51,7 +51,7 @@ struct Land {
     then: Look,
     // How far from the first heart-tree everything belongs to its region.
     inside: vec4<f32>,
-    looks: array<Look, 6>,
+    looks: array<Look, 12>,
     regions: array<vec4<f32>, 8>,
     // Position and reach of the gourd lights.
     glows: array<vec4<f32>, 8>,

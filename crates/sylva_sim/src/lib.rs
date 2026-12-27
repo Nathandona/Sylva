@@ -6,6 +6,7 @@ pub mod arms;
 pub mod fight;
 pub mod finds;
 pub mod foe;
+pub mod ground;
 pub mod hours;
 pub mod loot;
 pub mod magic;
@@ -45,7 +46,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, fight::answer, region::mend, (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, loot::handle, fight::act, fight::strike, fight::bleed, wild::fall, magic::fly, magic::spread, magic::burst, (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, loot::pick, fight::fall_and_return, movement::keep_apart, movement::step).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),
@@ -138,6 +139,9 @@ pub struct Body {
     pub freeze: f32,
     /// Share of the usual speed, less when cold.
     pub pace: f32,
+    /// In a column of wind, where a jump goes far, and carried by it until the ground.
+    pub lifts: bool,
+    pub borne: bool,
     /// How far a roll goes, compared to a usual one, and whether feet hold on ice: see `wear.rs`.
     pub rolls: f32,
     pub rooted: bool,
@@ -161,6 +165,8 @@ impl Body {
             shove: Vec2::ZERO,
             freeze: 0.0,
             pace: 1.0,
+            lifts: false,
+            borne: false,
             rolls: 1.0,
             rooted: false,
             firm: at,

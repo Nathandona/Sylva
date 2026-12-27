@@ -86,6 +86,96 @@ pub fn lotus() -> Assembly {
     out
 }
 
+/// Canes that arch over each other, all thorns. Thorns shine a little: they are a warning.
+pub fn brambles(seed: u32) -> Assembly {
+    let mut rng = Rng::new(seed);
+    let size = ivec3(44, 24, 44);
+    let mut cells = std::collections::HashMap::new();
+    for cane in 0..17 {
+        // From the ground to the ground, over the middle or beside it.
+        let turn = rng.angle();
+        let from = Vec2::from_angle(turn) * rng.range(3.0, 17.0);
+        let to = Vec2::from_angle(turn + rng.range(1.6, 4.2)) * rng.range(7.0, 19.0);
+        let high = rng.range(7.0, 19.0) * (1.0 - from.length() * 0.018);
+        for i in 0..=70 {
+            let t = i as f32 / 70.0;
+            let at = from.lerp(to, t);
+            let y = (t * std::f32::consts::PI).sin().powf(0.75) * high;
+            let p = ivec3((at.x + 22.0) as i32, y as i32, (at.y + 22.0) as i32);
+            let mat = if hash(i / 9, cane, seed as i32) > 0.5 { Mat::BarkDark } else { Mat::Bark };
+            cells.insert(p, mat);
+            // Thicker near its root.
+            if t < 0.55 {
+                cells.insert(p + IVec3::X, mat);
+                cells.insert(p + IVec3::Y, mat);
+            }
+            let side = [IVec3::X, IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z, IVec3::Y][(i / 5) as usize % 5];
+            if i % 5 == 0 {
+                cells.entry(p + side * if t < 0.55 { 2 } else { 1 }).or_insert(Mat::Sprout);
+            } else if i % 11 == 3 {
+                for leaf in [IVec3::ZERO, IVec3::X, IVec3::Z, IVec3::ONE] {
+                    cells.entry(p + side + leaf).or_insert(if cane % 2 == 0 { Mat::LeafDark } else { Mat::LeafMid });
+                }
+            } else if i % 31 == 17 && cane % 2 == 0 {
+                // A wild rose.
+                for petal in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+                    cells.insert(p + IVec3::Y * 2 + petal, if petal == IVec3::ZERO { Mat::Ochre } else { Mat::Flower });
+                }
+            }
+        }
+    }
+    let model = VoxelModel::from_fn(size, |p| cells.get(&p).copied());
+    let mut out = Assembly::default();
+    out.push(Part::new(model, vec3(22.0, 1.0, 22.0), Vec3::ZERO, Quat::IDENTITY, 0.082));
+    out
+}
+
+/// A husk as large as a lantern, split by the fire inside, on a crown of dry leaves.
+pub fn fire_pod() -> Assembly {
+    let mut out = Assembly::default();
+    let husk = VoxelModel::from_fn(ivec3(19, 19, 19), |p| {
+        let q = p.as_vec3() - 9.0;
+        let turn = q.z.atan2(q.x) + q.y * 0.06;
+        let rib = (turn * 3.5).cos().abs();
+        let r = vec3(q.x, q.y * 0.94, q.z).length() + if q.y > 5.0 { (q.y - 5.0) * 0.5 } else { 0.0 };
+        let edge = 8.0 + rib * 0.9;
+        (r < edge).then(|| match () {
+            _ if r < edge - 1.5 => Mat::Flame,
+            // Open along its ribs, more so at the top.
+            _ if rib < 0.12 + (q.y + 9.0) * 0.022 => if hash(p.x, p.y, p.z) > 0.6 { Mat::Glow } else { Mat::Flame },
+            _ if hash(p.x / 2, p.y / 3, p.z / 2) > 0.6 => Mat::Bark,
+            _ => Mat::BarkDark,
+        })
+    });
+    out.push(Part::new(husk, vec3(9.5, 1.5, 9.5), Vec3::Y * 0.02, Quat::from_rotation_z(0.1), 0.062));
+    let tip = VoxelModel::from_fn(ivec3(3, 7, 3), |p| (p.y < 5 || p.x == 1).then_some(if p.y > 4 { Mat::Glow } else { Mat::BarkDark }));
+    out.push(Part::new(tip, vec3(1.5, 0.0, 1.5), Vec3::new(-0.09, 0.95, 0.0), Quat::from_rotation_z(0.35), 0.062));
+    for i in 0..8 {
+        let leaf = VoxelModel::from_fn(ivec3(7, 13, 2), |p| {
+            let t = p.y as f32 / 12.0;
+            let half = (t.powf(0.7) * std::f32::consts::PI).sin().max(0.0) * 3.4 + 0.3;
+            ((p.x as f32 - 3.0).abs() < half && p.z == (t > 0.7) as i32).then_some(if p.x == 3 { Mat::BarkDark } else if i % 2 == 0 { Mat::Ochre } else { Mat::Earth })
+        });
+        let turn = Quat::from_rotation_y(i as f32 * 0.785 + hash(i, 2, 6) * 0.4);
+        out.push(Part::new(leaf, vec3(3.5, 0.0, 1.0), turn * vec3(0.0, 0.05, 0.22), turn * Quat::from_rotation_x(1.25), 0.065));
+    }
+    out
+}
+
+/// The foot of a column of wind: three arms that turn around each other.
+pub fn whorl() -> Assembly {
+    let model = VoxelModel::from_fn(ivec3(49, 2, 49), |p| {
+        let at = vec2(p.x as f32 - 24.0, p.z as f32 - 24.0);
+        let r = at.length();
+        let arm = (at.to_angle() * 3.0 / std::f32::consts::TAU + r * 0.045).rem_euclid(1.0);
+        let wide = 0.36 * smoothstep(24.0, 5.0, r) + 0.05;
+        (p.y == 1 && (4.0..24.0).contains(&r) && arm < wide).then_some(if arm < wide * 0.4 { Mat::Flower } else { Mat::Gale })
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, vec3(24.5, 0.0, 24.5), Vec3::ZERO, Quat::IDENTITY, 0.06));
+    out
+}
+
 /// Scholar's rock: tall, twisted, eaten through by water, as kept in Chinese gardens.
 pub fn scholar_rock(seed: u32) -> Assembly {
     let s = seed as i32 * 17;

@@ -4,7 +4,7 @@
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::{GROWS, Regions}, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::Regions, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -96,15 +96,15 @@ fn press(
     if tick == TICKS / 4 {
         arms.hearts = 1;
         Wear::ALL.into_iter().for_each(|wear| { arms.receive(Piece::plain(wear)); });
-        GROWS.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
+        Seed::ALL.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
     }
     if arms.hearts > 0 && tick % 400 == 60 {
         **body = Body::new(root);
     }
     if arms.hearts > 0 && tick > TICKS / 2 && !vitals.is_down() && vitals.arriving == 0.0 {
         **body = Body::new(root);
-        intent.grow = Some(GROWS[seed as usize % 2]);
-        println!("monkey {seed}: plants {:?}", GROWS[seed as usize % 2]);
+        intent.grow = Some(Seed::ALL[seed as usize % 5]);
+        println!("monkey {seed}: plants {:?}", Seed::ALL[seed as usize % 5]);
     }
     // Changes clothes all the time, and sometimes leaves something behind.
     if dice(95) < 0.01 {

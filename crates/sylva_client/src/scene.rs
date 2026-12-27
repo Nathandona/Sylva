@@ -2,7 +2,7 @@
 
 use crate::{grown::Air, look::Ink, meshing::mesh_of};
 use bevy::{light::NotShadowCaster, prelude::*};
-use sylva_sim::Place;
+use sylva_sim::{Place, arms::Seed};
 use sylva_worldgen::{Assembly, Mat, World, props};
 
 const SEED: i32 = 7;
@@ -42,8 +42,8 @@ fn drifting_leaves(mut commands: Commands, ink: Res<Ink>, mut meshes: ResMut<Ass
     }
 }
 
-/// Snow or petals fall in their place where something is planted.
-fn turn_leaves(air: Res<Air>, mut last: Local<Option<usize>>, mut leaves: Query<(&Leaf, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
+/// Snow, petals or sparks fall in their place where something is planted.
+fn turn_leaves(air: Res<Air>, mut last: Local<Option<Option<Seed>>>, mut leaves: Query<(&Leaf, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
     if last.replace(air.falls()) == Some(air.falls()) {
         return;
     }
@@ -58,8 +58,12 @@ fn turn_leaves(air: Res<Air>, mut last: Local<Option<usize>>, mut leaves: Query<
     // A petal: round at one end, pointed at the other, and bent.
     let petal = |mat: Mat| one(sylva_worldgen::VoxelModel::from_fn(IVec3::new(4, 2, 3), |p| ((p.x < 3 || p.z == 1) && (p.x > 0 || p.z != 2) && p.y == (p.x == 3 || p.x == 0) as i32).then_some(mat)), 0.04);
     let shapes = match air.falls() {
-        1 => [flake(Mat::Flower), flake(Mat::Ice)],
-        2 => [petal(Mat::Petal), petal(Mat::Flower)],
+        Some(Seed::Frost) => [flake(Mat::Flower), flake(Mat::Ice)],
+        Some(Seed::Bloom) => [petal(Mat::Petal), petal(Mat::Flower)],
+        Some(Seed::Thorn) => [flake(Mat::Sprout), leaf(Mat::LeafLight)],
+        // Sparks among the leaves.
+        Some(Seed::Ember) => [leaf(Mat::Ochre), flake(Mat::Flame)],
+        Some(Seed::Gale) => [petal(Mat::Gale), petal(Mat::Flower)],
         _ => [leaf(Mat::LeafLight), leaf(Mat::Ochre)],
     }
     .map(|shape| meshes.add(shape));

@@ -25,16 +25,19 @@ pub enum Wear {
     LeatherHat,
     BarkHat,
     LotusHat,
+    CraneHat,
     SilkCloak,
     LeatherCloak,
     BarkCloak,
     RimeCloak,
+    CinderCloak,
     SilkBoots,
     LeatherBoots,
     BarkBoots,
+    BriarBoots,
 }
 
-/// Each piece of silk, and the rime cloak, make blows hurt this much more.
+/// Each piece of silk, the rime cloak and briar boots make blows hurt this much more.
 pub const THIN: f32 = 0.15;
 /// How fast stamina comes back with a bark hat.
 pub const STIFLED: f32 = 0.7;
@@ -49,6 +52,9 @@ pub const SHORT: f32 = 0.75;
 pub const THROWN: f32 = 2.0;
 /// Walking and running speed under a bark cloak.
 pub const HEAVY: f32 = 0.88;
+
+/// Stamina a roll costs under a cinder cloak, compared to the usual.
+pub const BURNING: f32 = 1.5;
 
 /// What a rare piece does besides, whatever it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,20 +102,21 @@ impl Piece {
 }
 
 impl Wear {
-    pub const ALL: [Wear; 11] = [
-        Wear::SilkHat, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::SilkCloak, Wear::LeatherCloak, Wear::BarkCloak, Wear::RimeCloak,
-        Wear::SilkBoots, Wear::LeatherBoots, Wear::BarkBoots,
+    pub const ALL: [Wear; 14] = [
+        Wear::SilkHat, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::CraneHat, Wear::SilkCloak, Wear::LeatherCloak, Wear::BarkCloak, Wear::RimeCloak,
+        Wear::CinderCloak, Wear::SilkBoots, Wear::LeatherBoots, Wear::BarkBoots, Wear::BriarBoots,
     ];
 
     pub fn spot(self) -> Spot {
         match self {
-            Wear::SilkHat | Wear::LeatherHat | Wear::BarkHat | Wear::LotusHat => Spot::Hat,
-            Wear::SilkCloak | Wear::LeatherCloak | Wear::BarkCloak | Wear::RimeCloak => Spot::Cloak,
-            Wear::SilkBoots | Wear::LeatherBoots | Wear::BarkBoots => Spot::Boots,
+            Wear::SilkHat | Wear::LeatherHat | Wear::BarkHat | Wear::LotusHat | Wear::CraneHat => Spot::Hat,
+            Wear::SilkCloak | Wear::LeatherCloak | Wear::BarkCloak | Wear::RimeCloak | Wear::CinderCloak => Spot::Cloak,
+            Wear::SilkBoots | Wear::LeatherBoots | Wear::BarkBoots | Wear::BriarBoots => Spot::Boots,
         }
     }
 
-    /// The least and the most a piece can give, in percent. For the rime cloak, hundredths of a second.
+    /// The least and the most a piece can give, in percent. For the rime cloak and briar
+    /// boots, hundredths of a second.
     pub fn range(self) -> (u32, u32) {
         match self {
             Wear::SilkHat => (25, 60),
@@ -123,6 +130,9 @@ impl Wear {
             Wear::BarkBoots => (40, 100),
             Wear::LotusHat => (25, 60),
             Wear::RimeCloak => (80, 160),
+            Wear::BriarBoots => (200, 500),
+            Wear::CinderCloak => (40, 90),
+            Wear::CraneHat => (12, 30),
         }
     }
 
@@ -131,6 +141,9 @@ impl Wear {
         match self {
             Wear::LotusHat => Some(Seed::Bloom),
             Wear::RimeCloak => Some(Seed::Frost),
+            Wear::BriarBoots => Some(Seed::Thorn),
+            Wear::CinderCloak => Some(Seed::Ember),
+            Wear::CraneHat => Some(Seed::Gale),
             _ => None,
         }
     }
@@ -175,14 +188,14 @@ impl Outfit {
 
     /// Share of a blow that is felt, in full health or not, in the middle of an attack or not.
     pub fn feels(&self, whole: bool, attacks: bool) -> f32 {
-        let thin = [Wear::SilkHat, Wear::SilkCloak, Wear::SilkBoots, Wear::RimeCloak].into_iter().filter(|wear| self.wears(*wear)).count();
+        let thin = [Wear::SilkHat, Wear::SilkCloak, Wear::SilkBoots, Wear::RimeCloak, Wear::BriarBoots].into_iter().filter(|wear| self.wears(*wear)).count();
         let shell = if whole && self.charmed(Charm::Shell) { SHELL } else { 1.0 };
         let steady = if attacks { 1.0 - self.gain(Wear::BarkHat) } else { 1.0 };
         (1.0 + THIN * thin as f32) * (1.0 - self.gain(Wear::BarkCloak)) * steady * shell
     }
 
     pub fn thrown(&self) -> f32 {
-        self.cost(Wear::LeatherBoots, THROWN) * (1.0 - self.gain(Wear::BarkBoots))
+        self.cost(Wear::LeatherBoots, THROWN) * self.cost(Wear::CraneHat, THROWN) * (1.0 - self.gain(Wear::BarkBoots))
     }
 
     /// How fast stamina comes back.
@@ -196,7 +209,7 @@ impl Outfit {
     }
 
     pub fn rolls_for(&self) -> f32 {
-        1.0 - self.gain(Wear::LeatherCloak)
+        (1.0 - self.gain(Wear::LeatherCloak)) * self.cost(Wear::CinderCloak, BURNING)
     }
 
     pub fn rolls(&self) -> f32 {
@@ -224,6 +237,21 @@ impl Outfit {
 
     pub fn drinks(&self) -> f32 {
         1.0 + self.gain(Wear::LotusHat)
+    }
+
+    /// How far attacks go, compared to the usual.
+    pub fn reaches(&self) -> f32 {
+        1.0 + self.gain(Wear::CraneHat)
+    }
+
+    /// How long those a roll goes past bleed.
+    pub fn tears(&self) -> f32 {
+        self.gain(Wear::BriarBoots)
+    }
+
+    /// How strong a fire a roll leaves behind, compared to a heavy attack.
+    pub fn scorches(&self) -> f32 {
+        self.gain(Wear::CinderCloak)
     }
 
     /// How long whoever strikes up close is held.
@@ -355,6 +383,29 @@ mod tests {
         assert!(after(&[], 8) > 50.0);
         assert_eq!((after(&[Wear::LotusHat], 14), after(&[Wear::LeatherCloak], 8)), (40.0, 40.0));
         assert!(after(&[Wear::LeatherCloak], 14) > 50.0);
+    }
+
+    #[test]
+    fn what_thorn_ember_and_gale_leave_changes_rolls_and_reach() {
+        let rolled = |clothes: &[Wear]| {
+            let (mut app, hero, foe) = scene(clothes);
+            *app.world_mut().get_mut::<Intent>(hero).unwrap() = Intent { roll: true, walk: Vec2::NEG_Y, ..Default::default() };
+            let mut bled = 0.0f32;
+            for _ in 0..40 {
+                app.update();
+                bled = bled.max(app.world().get::<Fighter>(foe).unwrap().bleeds);
+            }
+            let left = app.world().get::<Vitals>(foe).unwrap();
+            (bled, left.health_most - left.health)
+        };
+        assert_eq!(rolled(&[]), (0.0, 0.0));
+        assert!((rolled(&[Wear::BriarBoots]).0 - 3.5).abs() < 0.1);
+        // Once, not at every tick.
+        let burnt = rolled(&[Wear::CinderCloak]).1;
+        assert!((burnt - Attack::Roots.blow().damage * 0.65).abs() < 0.1, "burnt {burnt}");
+        let mut outfit = Outfit::default();
+        outfit.put(Piece::plain(Wear::CraneHat));
+        assert!((outfit.reaches() - 1.21).abs() < 0.001 && outfit.thrown() == THROWN);
     }
 
     #[test]

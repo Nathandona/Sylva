@@ -56,6 +56,8 @@ pub struct Site {
     pub crystals: Vec<(Vec3, f32)>,
     /// Where great lotuses open if it is planted with bloom.
     pub lotuses: Vec<Vec3>,
+    /// Where brambles, fire pods or columns of wind come out if it is planted with something else.
+    pub sprouts: Vec<Vec3>,
     pub frozen: bool,
 }
 
@@ -193,6 +195,7 @@ impl Site {
             finds: Vec::new(),
             crystals: Vec::new(),
             lotuses: Vec::new(),
+            sprouts: Vec::new(),
             frozen: false,
         };
         for side in [-1.0, 1.0] {
@@ -252,6 +255,7 @@ impl Site {
         }
         // After all the rest, so that what was there before places were added has not moved.
         let own = site.lay_finds(&mut Rng::new((hash(id.x, terrain.seed + 601, id.y) * 16_000_000.0) as u32 + 1), &trees, &good, 52.0, 210.0);
+        site.lay_sprouts(&trees, &good);
         // Trees are in the woods already: only what was added here is this site's own.
         site.solids.truncate(2);
         site.solids.push(Solid::round(vec2(site.rest.x, site.rest.z), 0.35));
@@ -356,6 +360,12 @@ impl Site {
         let own = clearing.lay_finds(&mut rng, &trees, &good, 100.0, 205.0);
         clearing.solids.extend(own);
         clearing.packs(&mut rng, &good, 100.0, 205.0, 6);
+        let glade = |p: Vec2| {
+            let shape = terrain.shape(p.x, p.y);
+            shape.river > 3.5 && shape.height > WATER_LEVEL + 0.3 && (p.y - terrain.stream_z(p.x)).abs() > 4.0
+        };
+        let path = |p: Vec2| (-60.0..12.0).contains(&p.y) && (p.x - terrain.path_x(p.y)).abs() < 3.0;
+        clearing.lay_sprouts(&trees, &|p| if p.distance(CENTRE) < GROVE { glade(p) && !path(p) } else { good(p) });
         clearing
     }
 

@@ -3,7 +3,7 @@
 
 use crate::{grown::Air, look::Ink, meshing::mesh_of};
 use bevy::{light::NotShadowCaster, prelude::*};
-use sylva_sim::{Body, Place, Player};
+use sylva_sim::{Body, Place, Player, arms::Seed};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash, terrain::WATER_LEVEL};
 
 pub struct WeatherPlugin;
@@ -97,7 +97,7 @@ fn wrap(v: f32, middle: f32, size: f32) -> f32 {
 }
 
 fn fall(time: Res<Time>, air: Res<Air>, camera: Single<&Transform, (With<Camera3d>, Without<Block>)>, mut blocks: Query<(&Block, &mut Transform, &mut Visibility)>) {
-    let snows = air.falls() == 1;
+    let snows = air.falls() == Some(Seed::Frost);
     let whole = BLOCK * AROUND.as_vec3();
     let around = camera.translation;
     for (block, mut drawn, mut seen) in &mut blocks {
@@ -119,7 +119,7 @@ fn fall(time: Res<Time>, air: Res<Air>, camera: Single<&Transform, (With<Camera3
 }
 
 fn splash(time: Res<Time>, air: Res<Air>, place: Res<Place>, camera: Single<&Transform, (With<Camera3d>, Without<Splash>)>, mut splashes: Query<(&mut Splash, &mut Transform, &mut Visibility)>, mut count: Local<i32>) {
-    let falls = !air.above() && air.falls() != 1;
+    let falls = !air.above() && air.falls() != Some(Seed::Frost);
     // In front of the camera, where they are seen.
     let ahead = camera.forward().xz().normalize_or_zero() * 8.0;
     for (mut splash, mut drawn, mut seen) in &mut splashes {
@@ -145,7 +145,7 @@ fn splash(time: Res<Time>, air: Res<Air>, place: Res<Place>, camera: Single<&Tra
 fn hover(time: Res<Time>, air: Res<Air>, place: Res<Place>, heroes: Query<(&Player, &Body)>, mut flies: Query<(&mut Firefly, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
     let out = ((air.dark - 1.2) / 0.5).clamp(0.0, 1.0) * (1.0 - air.rain * 3.0).max(0.0);
-    let shown = out > 0.0 && !air.above() && air.falls() != 1;
+    let shown = out > 0.0 && !air.above() && air.falls() != Some(Seed::Frost);
     *turn = (*turn + 1) % FIREFLIES;
     for (mut fly, mut drawn, mut seen) in &mut flies {
         show(&mut seen, shown);

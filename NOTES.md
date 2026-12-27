@@ -81,7 +81,11 @@ In order. Each step should be playable before the next one starts.
 - [x] On the ground: meadows in flower, mushrooms, stumps and fallen trunks, gourd lights along the roads
 - [ ] Playtest: is a camp fair for one hero? Are the four gourds too easy or too hard to light in time (`BURNS`)? Are there enough places, or too many?
 - [ ] Playtest: is the walk between two heart-trees too long or too empty? Are the clouds fair? Is the night bright enough?
-- [ ] Let Thorn, Ember and Gale be planted too
+- [x] Every seed can be planted, in both biomes, each with its look (`_thorn`, `_ember`, `_gale`), its rule for the land (`ground.rs`), its price and a piece of clothing. They come out beside the enemies, where fights are, then all over the region
+- [x] Thorn: brambles make whoever touches them bleed, enemies too, and a roll goes through. Hits of enemies make you bleed
+- [x] Ember: fire pods explode on everyone 0.9 s after they are touched or shot, and set each other off. Enemies explode 0.8 s after they die
+- [x] Gale: a jump in a column of wind carries a hero about 8 m high. Blows of enemies throw much further
+- [ ] Playtest: are the brambles, pods and wind useful in a fight, and are the new prices fair? The Gale one near a cliff above all
 
 ### 7. Full loop
 - [ ] Sword and shield, then bow, then dual swords
@@ -95,7 +99,7 @@ In order. Each step should be playable before the next one starts.
 
 ### 8. Endgame
 - [ ] Far regions that change the rules of a fight
-- [ ] Every seed can be planted in every biome, and neighbouring regions can combine
+- [ ] Neighbouring regions that were planted can combine
 - [ ] Rare traits and seeds found only far away
 - [ ] Guardians that can be fought again, stronger
 
@@ -138,7 +142,8 @@ Decided on 2026-12-26 unless marked as open.
 | Silk, to cast (each: blows hurt 15% more) | Stamina back 25 to 60% faster | Heavy attacks cost 20 to 50% less stamina | Attacking slows the steps 40 to 100% less |
 | Leather, to roll | 25 to 65% more damage right after a roll, 15% less otherwise | Rolls cost 25 to 60% less, wounds close later | Rolls 15 to 40% further, thrown twice as far |
 | Bark, to stand | Attacks are not interrupted, blows hurt 5 to 25% less meanwhile, stamina back 30% slower | Blows hurt 10 to 30% less, 12% slower | Pushed 40 to 100% less, no sliding on ice, rolls 25% shorter |
-| Planted region | Lotus (Bloom): healing gives 25 to 60% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | |
+| Planted region | Lotus (Bloom): healing gives 25 to 60% more, wounds never close by themselves | Rime (Frost): whoever strikes up close freezes for 0.8 to 1.6 s, blows hurt 15% more | Briar (Thorn): enemies a roll goes past bleed for 2 to 5 s, blows hurt 15% more |
+| Planted region | Crane (Gale): attacks reach 12 to 30% further, thrown twice as far | Cinder (Ember): each roll leaves an explosion, 40 to 90% of a heavy attack, rolls cost 50% more | |
 
 - **About 10 to 12 seeds in the end**, some found only in one biome. The game says what a seed does when it is picked up, and a page lists them all, with an outline for those not found.
 - **Few drops, so that each one is news** (`Luck` in `loot.rs`). What is left depends on who was beaten, not on how many: an ordinary enemy leaves a weapon one time in forty, never a rare one. A stalker does one time in four (the first always), and two in five of those are rare. The elder always leaves a rare one. New seeds never come from ordinary enemies: in the clearing, Ember, Frost and Thorn are in the three chests and the stalker leaves Bloom. Every other chest holds one thing: rarer in a ring of gourds (seven in ten) than in a camp (one in two) or in a hidden one (four in ten). A seed everyone has is left one time in eight, for a little health. Chests stay open for good (`opened` in `save.ron`: empty it to fill them again).

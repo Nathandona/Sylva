@@ -1,7 +1,7 @@
 //! Places worth a detour between two heart-trees. Each region has a few, most of them close enough
 //! to a road to be seen from it. What they do is in `finds.rs` of the simulation.
 
-use crate::noise::Rng;
+use crate::noise::{Rng, hash};
 use crate::site::Site;
 use crate::terrain::HOME;
 use crate::woods::Solid;
@@ -134,6 +134,36 @@ impl Site {
 
     fn ground(&self, p: Vec2) -> Vec3 {
         vec3(p.x, self.terrain.surface(p.x, p.y), p.y)
+    }
+
+    /// Where the ground answers to a planted seed: one spot beside each of those who live here, for
+    /// that is where fights are, then some more all over the region.
+    pub(crate) fn lay_sprouts(&mut self, trees: &[Solid], good: &dyn Fn(Vec2) -> bool) {
+        let mut rng = Rng::new((hash(self.id.x, self.terrain.seed + 602, self.id.y) * 16_000_000.0) as u32 + 1);
+        let flat = |at: Vec3| vec2(at.x, at.z);
+        let heart = flat(self.heart_tree);
+        let homes: Vec<Vec2> = self.lairs.iter().map(|(_, at)| flat(*at)).collect();
+        let kept: Vec<(Vec2, f32)> = [(self.heart_tree, 6.5), (self.spawn, 4.5), (self.rest, 4.0)]
+            .into_iter()
+            .chain(self.chests.iter().map(|(at, _)| (*at, 3.0)))
+            .chain(self.finds.iter().map(|find| (find.at, find.kind.room().0 + 2.0)))
+            .map(|(at, room)| (flat(at), room))
+            .collect();
+        for i in 0..homes.len() + 26 {
+            for _ in 0..12 {
+                let (from, least, most) = homes.get(i).map_or((heart, 12.0, 190.0), |home| (*home, 3.2, 8.0));
+                let p = from + Vec2::from_angle(rng.angle()) * rng.range(least, most);
+                let free = trees.iter().all(|tree| tree.at.distance(p) > tree.reach(p) + 1.5) && kept.iter().all(|(at, room)| at.distance(p) > *room);
+                if !free || self.terrain.region(p) != self.id || self.terrain.shape(p.x, p.y).road < 3.4 || !good(p) || !self.level(p, 1.4, 0.7) {
+                    continue;
+                }
+                if self.sprouts.iter().any(|other| flat(*other).distance(p) < 7.0) {
+                    continue;
+                }
+                self.sprouts.push(self.ground(p));
+                break;
+            }
+        }
     }
 
     fn level(&self, p: Vec2, room: f32, rise: f32) -> bool {

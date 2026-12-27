@@ -51,7 +51,8 @@ pub const FROM_BEHIND: f32 = 2.0;
 const DRINKS: f32 = 0.4;
 /// Cuts of a thorn seed bleed: health lost each second, and for how long.
 const BLEEDS: f32 = 5.0;
-const BLEEDING: f32 = 3.0;
+const HERO_BLEEDS: f32 = 3.0;
+pub(crate) const BLEEDING: f32 = 3.0;
 /// How far a dash goes at least and at most, and how far behind its target it ends.
 const DASH: (f32, f32) = (4.0, 7.5);
 const PAST: f32 = 1.7;
@@ -156,6 +157,11 @@ impl Fighter {
             opening: 0.0,
             force: 1.0,
         }
+    }
+
+    /// Opens a cut that goes on hurting for this long.
+    pub(crate) fn cut(&mut self, by: Option<Entity>, seconds: f32) {
+        (self.bleeds, self.cut_by) = (seconds, by);
     }
 
     pub fn tough(self, tough: bool) -> Self {
@@ -337,7 +343,7 @@ impl Wound {
         };
         let kill = if news.deadly && (self.attack.is_dagger() || self.attack == Attack::Blast) { LAST_BLAST } else { 0.0 };
         let damage = self.damage * share + kill;
-        (damage > 0.0).then_some(damage)
+        (damage > 0.0).then_some(damage * self.seeds.depth(Seed::Ember))
     }
 
     pub fn land(&self, victim: Entity, body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals) -> Struck {
@@ -379,8 +385,9 @@ impl Wound {
                 fighter.held = HOLD;
             }
         }
-        if self.seeds.has(Seed::Thorn) && self.attack.is_dagger() {
-            (fighter.bleeds, fighter.cut_by) = (BLEEDING, Some(self.by));
+        // Claws cut heroes too, where thorns grow.
+        if self.seeds.has(Seed::Thorn) && (self.attack.is_dagger() || fighter.side == Side::Heroes && self.attack.is_swing() && self.attack != Attack::Blast) {
+            fighter.cut(Some(self.by), BLEEDING * self.seeds.depth(Seed::Thorn));
         }
         if fighter.side == Side::Heroes {
             fighter.mercy = MERCY;
@@ -525,6 +532,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let crossed = fighter.target.filter(|_| fighter.passed && !heavy && fighter.chain > 0.0);
             let crossed = foes().find(|(foe, gap)| Some(*foe) == crossed && gap.length() < 4.5);
             let aim = crossed.map(|(_, gap)| heading(gap)).unwrap_or(looks.map_or(body.yaw, heading));
+            let far = wears.reaches();
             let arm = if arms.weapon() == Weapon::Mane { NEAR_LION } else { 1.9 };
             let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < arm && angle_between(heading(gap), aim) < 1.4);
             if fighter.chain == 0.0 {
@@ -536,9 +544,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let (reach, half) = match blow.shape {
                 _ if attack == Attack::Dash => (DASH.1, 0.6),
                 _ if attack == Attack::Pounce => (POUNCE.1 + 1.0, 0.6),
-                Shape::Arc { reach, half } => (reach + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
-                Shape::Shot { range, .. } => (range + 1.0, 0.4),
-                Shape::Roots { long, .. } => (long, 0.4),
+                Shape::Arc { reach, half } => (reach * far + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
+                Shape::Shot { range, .. } => (range * far + 1.0, 0.4),
+                Shape::Roots { long, .. } => (long * far, 0.4),
             };
             let target = foes()
                 .map(|(foe, gap)| (foe, gap, angle_between(heading(gap), aim)))
@@ -643,7 +651,7 @@ pub fn strike(
         let Ok(arms) = arms.get(by) else { continue };
         let seeds = arms.seeds;
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach, half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach * arms.outfit.reaches(), half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack));
         } else if !fighter.released {
             magic::cast(&mut commands, by, &body, &fighter, arms, attack);
         }
@@ -710,10 +718,37 @@ pub fn answer(mut news: MessageReader<Struck>, mut everyone: Query<(&Arms, &mut 
         let bramble = hit.attack.is_swing() && everyone.get(hit.victim).is_ok_and(|(arms, ..)| arms.outfit.charmed(Charm::Bramble));
         let Ok((arms, mut fighter, mut vitals)) = everyone.get_mut(hit.by) else { continue };
         if bramble && !vitals.is_down() {
-            (fighter.bleeds, fighter.cut_by) = (BLEEDING, Some(hit.victim));
+            fighter.cut(Some(hit.victim), BLEEDING);
         }
         if hit.deadly && arms.outfit.charmed(Charm::Dew) {
             vitals.stamina = (vitals.stamina + DEW).min(vitals.stamina_most);
+        }
+    }
+}
+
+/// What boots and cloaks do to those a roll goes past.
+pub fn tread(mut commands: Commands, mut everyone: Everyone, arms: Query<&Arms>, gaits: Query<&Gait>) {
+    let mut rolls = Vec::new();
+    for (by, body, _, fighter, vitals) in &everyone {
+        if body.roll == 0.0 || body.freeze > 0.0 || vitals.is_down() {
+            continue;
+        }
+        if fighter.wears.tears() > 0.0 {
+            rolls.push((by, fighter.side, body.at, fighter.wears.tears()));
+        }
+        // It has only just begun.
+        if body.roll == ROLL_TIME && fighter.wears.scorches() > 0.0 {
+            let damage = Attack::Roots.blow().damage * fighter.wears.scorches() * arms.get(by).map_or(1.0, Arms::might);
+            commands.spawn(magic::Blast::new(by, fighter.side, Seeds::default(), body.at, damage));
+        }
+    }
+    for (by, side, at, seconds) in rolls {
+        for (victim, body, _, mut fighter, vitals) in &mut everyone {
+            let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
+            let near = body.at.xz().distance(at.xz()) < girth + 0.6 && (body.at.y - at.y).abs() < 1.5;
+            if near && fighter.side != side && !vitals.is_down() && vitals.arriving == 0.0 {
+                fighter.cut(Some(by), seconds);
+            }
         }
     }
 }
@@ -726,7 +761,7 @@ pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<St
             continue;
         }
         fighter.bleeds -= dt;
-        vitals.health = (vitals.health - BLEEDS * dt).max(0.0);
+        vitals.health = (vitals.health - if fighter.side == Side::Heroes { HERO_BLEEDS } else { BLEEDS } * dt).max(0.0);
         vitals.calm = 0.0;
         if vitals.is_down() {
             let mut seeds = Seeds::default();

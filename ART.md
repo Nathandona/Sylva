@@ -18,7 +18,7 @@ Shapes come from nature and gardens: karst pillars, scholar's rocks, bamboo, rou
 ## The wanderer
 A lean traveller, weathered rather than cute: torn cinnabar cloak, scarf up to the nose, eyes in the shadow of a hat of bark plates and leaves, a staff that grew around a glowing seed. A living sapling, bent by the wind, grows from the hat. The sapling is the game's emblem.
 
-**Clothes** (a rare piece has its trim soaked in the light of its charm) change the outline first, then the material: silk is pale and veiled, leather is short with a turned-up brim and a feather, bark is a helmet and scales with moss. The lotus hat opens petals around the sapling and the rime cloak ends in icicles. Whatever is worn, the sapling, the red scarf and some red on the back stay, so that the hero is always the same traveller and is found at once in the green.
+**Clothes** (a rare piece has its trim soaked in the light of its charm) change the outline first, then the material: silk is pale and veiled, leather is short with a turned-up brim and a feather, bark is a helmet and scales with moss. The lotus hat opens petals around the sapling and the rime cloak ends in icicles. The crane hat is white feathers dipped in ink, the cinder cloak burns along its hem, and briar boots are wound in thorns. Whatever is worn, the sapling, the red scarf and some red on the back stay, so that the hero is always the same traveller and is found at once in the green.
 
 ## Enemies
 The forest's own things, woken up. At rest they pass for scenery. Whatever burns red on them swells before they strike, and what they throw is ember red too.
@@ -71,6 +71,8 @@ Each is told by its silhouette before its details. A **camp** is a wall of sharp
 Animals are small and quick to leave: spotted deer, hares, magpies with blue tails. They never carry red, so nobody takes them for a threat.
 
 ## Hours and weather
+A planted seed repaints a region, and each one must be told apart at a glance. **Frost** is snow on pale blue. **Bloom** is pink blossom under a peach sky. **Thorn** is deep malachite, creepers and lime shoots under a jade sky. **Ember** is gold and rust, an autumn that never ends, under smoky blue. **Gale** is silver green and wisteria. What hurts says so before it does: thorns shine, and a red ring lies on the ground where something is about to explode.
+
 The colours of things never change, only the light, the distance and the sky. **Dusk** is persimmon light on plum shadows. **Night** is indigo, never black: one must see who comes. The moon has a halo of two flat washes, stars are small squares, and fireflies light up one after the other. Gourds, embers and seeds keep their full colour, so the heart-tree and every threat stand out more than by day. **Rain** takes the sun away and brings the mist closer, in thin threads and small crowns on the ground. Where Frost grows it snows. Above the clouds nothing falls: only the mist rises.
 
 ## Biomes

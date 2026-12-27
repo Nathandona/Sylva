@@ -75,6 +75,25 @@ fn weave(wear: Option<Wear>, r: f32, angle: f32, y: f32, p: IVec3) -> Option<Mat
             let vein = ((turn * 14.0).fract() - 0.5).abs() > 0.44 && r > 4.0;
             (r < 15.6 + wave * 0.6 && y <= top && y > top - 1.7).then_some(if vein { Mat::LeafLight } else if r > 14.2 { Mat::LeafDark } else { Mat::LeafMid })
         }
+        // White feathers around a paper crown, their tips dipped in ink.
+        Some(Wear::CraneHat) => {
+            let feather = angle * 16.0 / TAU;
+            let (which, across) = (feather as i32, (feather.fract() - 0.5).abs() * 2.0);
+            let tip = if which % 2 == 0 { 16.4 } else { 13.6 };
+            let far = ((r - 7.4) / (tip - 7.4)).clamp(0.0, 1.0);
+            if r > tip || across > 1.0 - far.powi(4) * 0.9 {
+                return None;
+            }
+            // They turn up, as in the wind.
+            let top = hat_height(r) + 0.7 + far * far * if which % 2 == 0 { 4.4 } else { 2.2 };
+            (y <= top && y > top - 1.8).then_some(match () {
+                _ if (6.0..7.6).contains(&r) => Mat::Ochre,
+                _ if r < 6.0 => if ring % 2 == 0 && slide > 0.6 { Mat::ClothLight } else { Mat::Flower },
+                _ if far > 0.72 => Mat::Ink,
+                _ if across < 0.14 => Mat::ClothLight,
+                _ => Mat::Flower,
+            })
+        }
         _ => {
             let turn = angle * (3 + ring * 2) as f32 / TAU + ring as f32 * 0.37;
             // Leaves around the rim, every other one longer and higher.
@@ -121,6 +140,7 @@ fn charmed(mut shape: Assembly, piece: Option<Piece>) -> Assembly {
         Wear::BarkHat | Wear::BarkCloak | Wear::BarkBoots => Mat::MossDark,
         Wear::LotusHat => Mat::Petal,
         Wear::RimeCloak => Mat::ClothLight,
+        Wear::BriarBoots => Mat::MossDark,
         _ => Mat::Ochre,
     };
     for part in &mut shape.parts {
@@ -205,6 +225,11 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
                     let ice = angle * 5.0 + 20.0;
                     (ice.fract() - 0.5).abs() * 2.0 * (5.0 + hash(ice as i32, 7, 1) * 5.0)
                 }
+                // Eaten by the fire.
+                Some(Wear::CinderCloak) => {
+                    let tongue = angle * 4.0 + 20.0;
+                    1.0 + (tongue.fract() - 0.5).abs() * (4.0 + hash(tongue as i32, 9, 2) * 9.0)
+                }
                 // The cape ends in pointed leaves, the cloak is torn by brambles.
                 _ if cape => (angle * 4.0).cos().abs() * 5.0,
                 _ => strip * strip * 6.0,
@@ -243,6 +268,15 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
                     _ if fold < -0.6 => Mat::Cinnabar,
                     _ => Mat::Cloth,
                 },
+                Some(Wear::CinderCloak) => match () {
+                    _ if y < hem + 1.2 => Mat::Flame,
+                    _ if y < hem + 2.6 => Mat::Cinnabar,
+                    _ if cape && down < 2.5 => Mat::Ochre,
+                    // Sparks still run through it, more so near the hem.
+                    _ if hash(p.x / 2, p.y / 2, p.z / 2) > 0.985 - down * 0.0035 => Mat::Flame,
+                    _ if fold < -0.55 => Mat::Ink,
+                    _ => Mat::BarkDark,
+                },
                 _ if cape || fold < -0.75 => Mat::CinnabarDark,
                 _ => Mat::Cinnabar,
             })
@@ -253,6 +287,7 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
         Some(Wear::BarkCloak) => (26, 11, 1.4),
         Some(Wear::RimeCloak) => (27, 13, 1.2),
         Some(Wear::SilkCloak) => (27, 9, 1.0),
+        Some(Wear::CinderCloak) => (27, 12, 1.3),
         _ => (27, 12, 1.2),
     };
     out.push(part(cloth(long, 0.0, false), [16.5, long as f32 - 1.0, 13.5], [0.0; 3], Quat::IDENTITY));
@@ -297,6 +332,21 @@ pub fn shin(piece: Option<Piece>) -> Assembly {
                     _ if z <= 3 => Mat::Bark,
                     _ => Mat::BarkDark,
                 }),
+                _ => None,
+            },
+            // Canes wound around the leg, thorns out.
+            Some(Wear::BriarBoots) => match y {
+                0 => sole(2, 7).then_some(Mat::BarkDark),
+                1..=8 => {
+                    let foot = y < 3;
+                    let inside = if foot { sole(2, 7) } else { leg(2) };
+                    let thorn = if foot { x == 3 && (z == 2 || z == 5) && y == 2 } else { (x == 3 && z == 5 - y % 3 || x == 0 && z == 2) && y % 2 == 0 };
+                    match () {
+                        _ if inside && (y + z + p.x / 2) % 4 == 0 => Some(Mat::MossDark),
+                        _ if inside => Some(if hash(p.x, y, z) > 0.5 { Mat::Bark } else { Mat::BarkDark }),
+                        _ => thorn.then_some(Mat::Sprout),
+                    }
+                }
                 _ => None,
             },
             _ => match y {

@@ -266,11 +266,12 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Grown(Seed::Frost), Notice::Grown(Seed::Bloom), Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
         all.extend(Seed::ALL.map(Notice::Seed));
+        all.extend(Seed::ALL.map(Notice::Grown));
         let mut luck = sylva_sim::loot::Luck::new(3);
         for wear in sylva_sim::wear::Wear::ALL {
             all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));

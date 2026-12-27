@@ -54,7 +54,9 @@ pub fn deeper(seed: Seed, trees: usize) -> String {
     match seed {
         Seed::Frost => format!("Slows and holds {more} longer, in every weapon."),
         Seed::Bloom => format!("Heals {more} more, in every weapon."),
-        _ => format!("{more} stronger, in every weapon."),
+        Seed::Thorn => format!("Split shots hurt {more} more, and cuts bleed {more} longer."),
+        Seed::Ember => format!("Explosions hurt {more} more, in every weapon."),
+        Seed::Gale => format!("Throws enemies back {more} harder, in every weapon."),
     }
 }
 
@@ -64,13 +66,16 @@ pub fn wear(wear: Wear) -> &'static str {
         Wear::LeatherHat => "Leather hat",
         Wear::BarkHat => "Bark hat",
         Wear::LotusHat => "Lotus hat",
+        Wear::CraneHat => "Crane hat",
         Wear::SilkCloak => "Silk cloak",
         Wear::LeatherCloak => "Leather cloak",
         Wear::BarkCloak => "Bark cloak",
         Wear::RimeCloak => "Rime cloak",
+        Wear::CinderCloak => "Cinder cloak",
         Wear::SilkBoots => "Silk boots",
         Wear::LeatherBoots => "Leather boots",
         Wear::BarkBoots => "Bark boots",
+        Wear::BriarBoots => "Briar boots",
     }
 }
 
@@ -95,6 +100,9 @@ pub fn trade(piece: &Piece) -> [String; 2] {
         Wear::BarkBoots => [format!("Blows push you {much} less, and you do not slide on ice."), format!("You roll {} less far.", percent(wear::SHORT))],
         Wear::LotusHat => [format!("Everything that heals you gives {much} more."), "Your wounds never close by themselves.".into()],
         Wear::RimeCloak => [format!("Whoever strikes you up close freezes for {}.", much.replace(" s", " seconds")), thin],
+        Wear::BriarBoots => [format!("Enemies you roll past bleed for {}.", much.replace(" s", " seconds")), thin],
+        Wear::CinderCloak => [format!("Each roll leaves an explosion behind, {much} as strong as a heavy attack."), format!("Rolling costs {} more stamina.", percent(wear::BURNING))],
+        Wear::CraneHat => [format!("Your attacks reach {much} further."), "Blows throw you twice as far.".into()],
     }
 }
 
@@ -107,7 +115,22 @@ pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {
             ("Your Frost seed", deeper(seed, trees)),
             ("The enemies", "Their hits slow you down. The guardian leaves a rime cloak.".into()),
         ],
-        _ => [
+        Seed::Thorn => [
+            ("The land", "Brambles rise. Whoever touches them bleeds, so lead your enemies in.".into()),
+            ("Your Thorn seed", deeper(seed, trees)),
+            ("The enemies", "Their hits make you bleed. The guardian leaves briar boots.".into()),
+        ],
+        Seed::Ember => [
+            ("The land", "Fire pods grow. Touch or shoot one, and it soon explodes on everyone.".into()),
+            ("Your Ember seed", deeper(seed, trees)),
+            ("The enemies", "They explode shortly after they die. The guardian leaves a cinder cloak.".into()),
+        ],
+        Seed::Gale => [
+            ("The land", "Columns of wind rise. Jump in one, and it carries you far.".into()),
+            ("Your Gale seed", deeper(seed, trees)),
+            ("The enemies", "Their blows throw you much further. The guardian leaves a crane hat.".into()),
+        ],
+        Seed::Bloom => [
             ("The land", "Great lotuses open. They heal anyone who stands in them, enemies too.".into()),
             ("Your Bloom seed", deeper(seed, trees)),
             ("The enemies", "When one hurts you, those around it heal. The guardian leaves a lotus hat.".into()),
@@ -206,7 +229,7 @@ pub fn piece_rank(piece: &Piece) -> Rank {
 
 /// The number that tells a piece from others of its kind.
 pub fn much(wear: Wear, gain: u32) -> String {
-    if wear == Wear::RimeCloak { format!("{:.1} s", gain as f32 / 100.0) } else { format!("{gain}%") }
+    if matches!(wear, Wear::RimeCloak | Wear::BriarBoots) { format!("{:.1} s", gain as f32 / 100.0) } else { format!("{gain}%") }
 }
 
 pub fn rank(rank: Rank) -> &'static str {

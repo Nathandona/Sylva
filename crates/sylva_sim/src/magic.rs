@@ -85,6 +85,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     let (angles, share): (&[f32], f32) =
         if seeds.has(Seed::Thorn) { (&[-SPLIT, 0.0, SPLIT], SPLIT_SHARE) } else { (&[0.0], 1.0) };
     // The elder wakes the ground all around, with gaps to stand in.
+    let share = share * if seeds.has(Seed::Thorn) { seeds.depth(Seed::Thorn) } else { 1.0 };
     let around: Vec<f32> = (0..QUAKE_LINES).map(|i| (i as f32 - 0.5) * TAU / QUAKE_LINES as f32).collect();
     let (angles, share) = match attack {
         Attack::Quake => (&around[..], 1.0),
@@ -94,6 +95,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     // Foes do not guide their shots, so stepping aside is enough.
     let target = fighter.target.filter(|_| fighter.side == Side::Heroes);
     let forward = body.forward();
+    let far = arms.outfit.reaches();
     for angle in angles {
         let way = Vec2::from_angle(*angle).rotate(forward);
         match blow.shape {
@@ -111,7 +113,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     before: at,
                     way: Vec3::new(way.x, 0.0, way.y),
                     target,
-                    left: range,
+                    left: range * far,
                     struck: Vec::new(),
                 });
             }
@@ -127,7 +129,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     charge: fighter.charge,
                     from: body.at,
                     way,
-                    length: (short + (long - short) * fighter.charge) * if seeds.has(Seed::Gale) { CARRIES } else { 1.0 },
+                    length: far * (short + (long - short) * fighter.charge) * if seeds.has(Seed::Gale) { CARRIES } else { 1.0 },
                     reached: 0.4,
                     age: 0.0,
                     struck: Vec::new(),
@@ -160,20 +162,30 @@ pub fn freeze_path(commands: &mut Commands, by: Entity, side: Side, seeds: Seeds
 /// Seconds between what sets it off and the blast itself, so that both are seen.
 const FUSE: f32 = 0.09;
 
-/// Fire that an ember seed lets out, once, all around.
+/// Fire that is let out once, all around, by an ember seed or by the ground where ember grows.
 #[derive(Component, Debug)]
 pub struct Blast {
     by: Entity,
-    side: Side,
+    /// Whose friends it spares, if anyone's.
+    side: Option<Side>,
     seeds: Seeds,
     pub at: Vec3,
     damage: f32,
-    fuse: f32,
+    pub fuse: f32,
 }
 
 impl Blast {
     pub fn new(by: Entity, side: Side, seeds: Seeds, at: Vec3, damage: f32) -> Self {
-        Self { by, side, seeds, at, damage, fuse: FUSE }
+        Self { by, side: Some(side), seeds, at, damage, fuse: FUSE }
+    }
+
+    /// Spares nobody, and leaves time to get away.
+    pub fn wild(by: Entity, at: Vec3, damage: f32, fuse: f32) -> Self {
+        Self { by, side: None, seeds: Seeds::default(), at, damage, fuse }
+    }
+
+    pub fn is_wild(&self) -> bool {
+        self.side.is_none()
     }
 }
 
@@ -204,7 +216,8 @@ pub fn burst(
         for (victim, mut body, _, mut fighter, mut vitals) in &mut everyone {
             let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
             let gap = body.at - blast.at;
-            if gap.xz().length() > reach + girth || gap.y.abs() > 2.5 || !fighter.can_be_hurt_by(blast.side, &body, &vitals) {
+            let side = blast.side.unwrap_or(if fighter.side == Side::Heroes { Side::Foes } else { Side::Heroes });
+            if gap.xz().length() > reach + girth || gap.y.abs() > 2.5 || !fighter.can_be_hurt_by(side, &body, &vitals) {
                 continue;
             }
             let towards = gap.xz().normalize_or(-body.forward());
@@ -212,7 +225,7 @@ pub fn burst(
             let told = wound.land(victim, &mut body, &mut fighter, &mut vitals);
             news.write(told);
             if let Some(damage) = wound.blasts(&told) {
-                commands.spawn(Blast::new(blast.by, blast.side, blast.seeds, body.at, damage));
+                commands.spawn(Blast::new(blast.by, side, blast.seeds, body.at, damage));
             }
         }
     }

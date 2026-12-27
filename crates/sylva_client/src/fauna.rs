@@ -24,6 +24,8 @@ const NEAR: f32 = 38.0;
 const FAR: f32 = 62.0;
 const GONE: f32 = 84.0;
 const BUTTERFLIES: i32 = 14;
+/// How large they are, of the size they are cut in.
+const SMALL: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -485,7 +487,7 @@ fn flutter(
         // Never in a straight line.
         let stray = Vec3::new((t * 3.1 + i * 2.0).sin(), (t * 6.3 + i).sin() * 0.9, (t * 2.7 + i * 5.0).cos()) * 0.75;
         one.at += (way * 1.1 + stray) * dt;
-        let size = drawn.scale.x + (out as i32 as f32 - drawn.scale.x) * (1.0 - (-3.0 * dt).exp());
+        let size = drawn.scale.x + (if out { SMALL } else { 0.0 } - drawn.scale.x) * (1.0 - (-3.0 * dt).exp());
         let heading = way + stray * 0.5;
         *drawn = Transform::from_translation(one.at).with_rotation(Quat::from_rotation_y((-heading.x).atan2(-heading.z))).with_scale(Vec3::splat(if size < 0.01 { 0.0 } else { size }));
         for child in children.iter() {

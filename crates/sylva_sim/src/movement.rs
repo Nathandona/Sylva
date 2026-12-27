@@ -19,6 +19,12 @@ const GRAVITY_UP: f32 = 26.0;
 const GRAVITY_CUT: f32 = 52.0;
 const GRAVITY_DOWN: f32 = 38.0;
 const TOP_FALL: f32 = 24.0;
+/// Speed at which a column of wind throws whoever jumps in it, how little they weigh after that, how
+/// fast they come down at most, and how much faster than running they fly.
+const SOARS: f32 = 14.5;
+const GLIDES: f32 = 13.0;
+const GLIDE_FALL: f32 = 7.0;
+const FLIES: f32 = 1.35;
 /// How late or how early a jump may be pressed around leaving or touching the ground.
 const LATE_JUMP: f32 = 0.1;
 const EARLY_JUMP: f32 = 0.12;
@@ -94,7 +100,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         if ahead.length_squared() > 0.01 {
             body.yaw = turn_towards(body.yaw, heading(ahead), gait.turn * dt);
         }
-        let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace;
+        let target = walk * if intent.run { gait.run } else { gait.walk } * body.pace * if body.borne { FLIES } else { 1.0 };
         let grip = if on_ice { ICE_GRIP } else if body.grounded { 14.0 } else { 5.0 };
         current.lerp(target, 1.0 - (-grip * dt).exp())
     };
@@ -106,17 +112,21 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     body.footing = if body.grounded { LATE_JUMP } else { (body.footing - dt).max(0.0) };
     body.jump_asked = if intent.jump { EARLY_JUMP } else { (body.jump_asked - dt).max(0.0) };
     if body.jump_asked > 0.0 && body.footing > 0.0 && body.roll == 0.0 && body.driven.is_none() {
-        body.velocity.y = JUMP;
+        body.borne = body.lifts;
+        body.velocity.y = if body.lifts { SOARS } else { JUMP };
         body.grounded = false;
         body.footing = 0.0;
         body.jump_asked = 0.0;
     }
     let gravity = match body.velocity.y {
+        _ if body.borne => GLIDES,
         v if v <= 0.0 => GRAVITY_DOWN,
         _ if intent.jump_held => GRAVITY_UP,
         _ => GRAVITY_CUT,
     };
-    body.velocity.y = (body.velocity.y - gravity * dt).max(-TOP_FALL);
+    body.velocity.y = (body.velocity.y - gravity * dt).max(if body.borne { -GLIDE_FALL } else { -TOP_FALL });
+    // Told again at every tick, by the wind itself.
+    body.lifts = false;
 
     // One axis at a time, so walls let you slide along them.
     for axis in [Vec2::X, Vec2::Y] {
@@ -143,6 +153,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         body.at.y = floor;
         body.velocity.y = 0.0;
         body.grounded = true;
+        body.borne = false;
     } else {
         body.grounded = false;
     }

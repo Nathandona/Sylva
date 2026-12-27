@@ -49,7 +49,25 @@ pub fn assets_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")))
 }
 
+/// Land is built and thrown away on every core as one walks. Left alone, glibc keeps what was freed
+/// for later, and the game takes half a gigabyte more than it needs.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn give_memory_back() {
+    unsafe extern "C" {
+        fn mallopt(what: i32, value: i32) -> i32;
+    }
+    const TRIM_THRESHOLD: i32 = -1;
+    const MMAP_THRESHOLD: i32 = -3;
+    // SAFETY: called before any other thread exists, with options that glibc documents.
+    unsafe {
+        mallopt(TRIM_THRESHOLD, 1 << 20);
+        mallopt(MMAP_THRESHOLD, 1 << 18);
+    }
+}
+
 fn main() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    give_memory_back();
     let mut args = std::env::args().skip(1);
     let (mut motion, mut monkey, mut tried) = (false, None, None);
     let folder = match args.next().as_deref() {
@@ -66,7 +84,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|bloom|armor|dusk|night|rain | --capture <folder> [frost|bloom|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed]]");
             std::process::exit(2);
         }
         None => None,
@@ -123,7 +141,7 @@ fn main() {
             capture::install_motion(&mut app, folder);
         } else {
             let mut rest: Vec<String> = args.collect();
-            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "bloom", "dusk", "night", "rain"].contains(&word.as_str())) {
+            if let Some(place) = rest.iter().position(|word| ["wild", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
                 app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
             }
             capture::install(&mut app, folder, rest);

@@ -26,12 +26,13 @@ use bevy::{
 };
 use std::f32::consts::{PI, TAU};
 use std::{any::TypeId, path::PathBuf, time::Duration};
-use sylva_worldgen::{Dweller, FindKind, RegionId, World};
+use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, World};
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
     foe::{Brain, Foe, foe},
+    ground::Sprout,
     hours::Clock,
     loot::{Fallen, Gift, Luck},
     region::Regions,
@@ -98,6 +99,8 @@ const VIEWS: &[View] = &[
     View { name: "16-bark-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-grown-late", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "16-grown-late-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "17-map", at: Vec2::new(1.0, -41.0), yaw: 0.6, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -121,6 +124,8 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "52-meadow", at: Vec2::new(60.0, 40.0), yaw: -1.2, pitch: -0.15, distance: AWAY, walk: Vec2::ZERO },
     View { name: "53-woods", at: Vec2::new(-70.0, 30.0), yaw: 1.2, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "54-road-night", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "60-sprout", at: Vec2::new(-1.6, 2.2), yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "61-sprouts", at: Vec2::new(-2.0, 4.5), yaw: -0.2, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -198,7 +203,7 @@ fn fall_from(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantbloom", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall"];
 
 fn act(
     mut commands: Commands,
@@ -235,7 +240,7 @@ fn act(
         let rare = name.starts_with("rare");
         let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
         (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
-        let gap = if matches!(*name, "roar" | "paw") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
+        let gap = if matches!(*name, "roar" | "paw" | "pod") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
@@ -267,6 +272,7 @@ fn act(
                         commands.spawn(Fallen::new(Gift::Wear(piece), on_ground(start + Vec3::new((i % 4) as f32 * 1.1 - 1.6, 0.0, -1.7 - (i / 4) as f32 * 1.4))));
                     }
                 }
+                "pod" => drop(commands.spawn(Sprout::new(HOME, Seed::Ember, home))),
                 "heart" => drop(commands.spawn(Fallen::new(Gift::HeartSeed, on_ground(start - Vec3::Z * 1.6)))),
                 "gear" => {
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
@@ -299,7 +305,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantbloom" | "clothes") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "pod" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" | "clothes") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "gale" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") {
         intent.walk = Vec2::ZERO;
     }
@@ -342,9 +348,9 @@ fn act(
     intent.look = Some(if *name == "fall" { fall_from(&place).1 } else { Vec2::NEG_Y });
     if name.starts_with("plant") && since == warm {
         arms.hearts = 1;
-        intent.grow = Some(if *name == "plantfrost" { Seed::Frost } else { Seed::Bloom });
+        intent.grow = Seed::ALL.into_iter().find(|seed| name[5..].eq_ignore_ascii_case(&format!("{seed:?}")));
     }
-    intent.attack |= (*name == "push" || wanted.is_some() && *name != "emberdash") && since == warm;
+    intent.attack |= (matches!(*name, "push" | "pod") || wanted.is_some() && *name != "emberdash") && since == warm;
     intent.heavy |= wanted.is_some() && *name != "emberdash" && since == warm + 30;
     intent.heavy_held = *name == "heavy" && since < warm + 80;
     if *name == "drop" && since == warm - 1 {
@@ -389,7 +395,7 @@ fn act(
     }
     let every = match *name {
         "roll" | "jump" | "combo" | "push" | "dash" | "swap" | "emberdash" => 4,
-        "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" | "gale" => 6,
+        "heavy" | "frost" | "thorn" | "bloom" | "ember" | "leap" | "gale" | "pod" => 6,
         "claw" | "aside" | "spit" | "pounce" | "rake" => 6,
         "tumble" | "greatclaw" | "quake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => 9,
         "fall" => 10,
@@ -398,12 +404,12 @@ fn act(
         "menu" => 2,
         "chest" | "drop" => 8,
         "heart" => 12,
-        "plantfrost" | "plantbloom" => 15,
+        "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 15,
         _ => 3,
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantbloom" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
+        if shot == match *name { "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
@@ -492,6 +498,9 @@ fn run(
             "10-rest" => place.0.home().rest.xz(),
             "11-chest" => place.0.home().chests[0].0.xz(),
             "17-plant" => place.0.home().heart_tree.xz(),
+            // Beside what a planted seed brings out of the ground: only there once something grows.
+            "60-sprout" => place.0.home().sprouts[3].xz(),
+            "61-sprouts" => place.0.home().sprouts[0].xz(),
             _ => Vec2::ZERO,
         };
         // Places are looked at from where one comes in.
@@ -531,6 +540,7 @@ fn run(
             "16-leather" => &[Wear::LeatherHat, Wear::LeatherCloak, Wear::LeatherBoots],
             "16-bark" => &[Wear::BarkHat, Wear::BarkCloak, Wear::BarkBoots],
             "16-grown" => &[Wear::LotusHat, Wear::RimeCloak],
+            "16-grown-late" => &[Wear::CraneHat, Wear::CinderCloak, Wear::BriarBoots],
             // One missing, one worn of another kind.
             "16-clothes" => &[Wear::SilkHat, Wear::BarkCloak, Wear::LeatherBoots, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::SilkCloak, Wear::SilkBoots, Wear::BarkBoots],
             _ => &[],

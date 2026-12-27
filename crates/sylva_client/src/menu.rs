@@ -22,7 +22,7 @@ use sylva_sim::{
     fight::Vitals,
     finds::Lantern,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
-    region::{GROWS, Regions},
+    region::Regions,
     wear::{Piece, Spot, Wear},
     wild,
 };
@@ -314,25 +314,24 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             out.text(left, top, 2.0, Mat::Ink, "What will this forest become?");
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
-            for (i, seed) in GROWS.into_iter().enumerate() {
-                let (size, wide) = (Vec2::new(192.0, 170.0), 172.0);
-                let at = Vec2::new((i as f32 - 0.5) * 202.0, top - 105.0);
-                let found = seen.arms.found.has(seed);
+            let found = |seed: Seed| seen.arms.found.has(seed);
+            // The one that was chosen, or else the one that is pointed at. The first button closes.
+            let shown = menu.sure.or(menu.focus.checked_sub(1).and_then(|i| Seed::ALL.get(i).copied())).unwrap_or(Seed::ALL.into_iter().find(|seed| found(*seed)).unwrap_or(Seed::Frost));
+            for (i, seed) in Seed::ALL.into_iter().enumerate() {
+                let (at, size) = (Vec2::new((i as f32 - 2.0) * 80.5, top - 47.0), Vec2::new(74.0, 60.0));
                 let rim = if menu.sure == Some(seed) { Mat::Ochre } else { Mat::Earth };
-                cell(&mut out, at, size, rim, if found { Act::Choose(seed) } else { Act::Look });
-                let (x, y) = (at.x - wide / 2.0, at.y + size.y / 2.0);
-                out.add(x + 13.0, y - 22.0, 14.0, if found { What::Kept(seed, 28.0) } else { What::Shade(seed, 28.0) });
-                if !found {
-                    out.text(x + 36.0, y - 26.0, 1.0, Mat::Ink, "Unknown seed");
-                    out.wrapped(x, y - 54.0, wide, Mat::BarkDark, words::clue(seed));
-                    continue;
+                cell(&mut out, at, size, rim, if found(seed) { Act::Choose(seed) } else { Act::Look });
+                out.add(at.x, at.y + 8.0, 14.0, if found(seed) { What::Kept(seed, 30.0) } else { What::Shade(seed, 30.0) });
+                out.centred(at.x, at.y - 23.0, 1.0, Mat::Ink, if found(seed) { words::seed(seed) } else { "Unknown" });
+            }
+            let mut y = top - 98.0;
+            if found(shown) {
+                for (name, says) in words::region(shown, seen.arms.seeds.trees(shown) + 1) {
+                    out.text(left, y, 1.0, Mat::BarkDark, name);
+                    y = out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Ink, &says) - 8.0;
                 }
-                out.text(x + 36.0, y - 29.0, 2.0, Mat::Ink, words::seed(seed));
-                let mut y = y - 52.0;
-                for (name, says) in words::region(seed, seen.arms.seeds.trees(seed) + 1) {
-                    out.text(x, y, 1.0, Mat::BarkDark, name);
-                    y = out.wrapped(x, y - 11.0, wide, Mat::Ink, &says) - 3.0;
-                }
+            } else {
+                out.wrapped(left, y, WIDE - 50.0, Mat::BarkDark, words::clue(shown));
             }
             let low = -TALL / 2.0 + 27.0;
             match menu.sure {
@@ -836,7 +835,7 @@ fn steer(
             }
         }
         // On to the button that plants it.
-        Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + GROWS.len()),
+        Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + Seed::ALL.len()),
         Some(Act::Grow(seed)) => {
             wish(&mut heroes, |intent| intent.grow = Some(seed));
             menu.go(None);
@@ -1041,7 +1040,7 @@ mod tests {
     fn everything_fits_on_the_board() {
         let mut arms = Arms::hero();
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
-        GROWS.into_iter().for_each(|seed| arms.seeds.deepen(seed, 2));
+        Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, 2));
         let mut luck = sylva_sim::loot::Luck::new(5);
         arms.bag = (0..BAG).map(|_| luck.find(0.5, 9)).collect();
         arms.bags = BAGS;

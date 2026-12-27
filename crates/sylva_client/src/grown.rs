@@ -6,7 +6,7 @@ use crate::{
     camera::Orbit,
     effects::{Chips, ring, spark, streak},
     hero::ramp,
-    look::{Ink, look_of},
+    look::{Ink, STATES, look_of},
     magic::shade,
     meshing::mesh_of,
 };
@@ -14,11 +14,13 @@ use bevy::prelude::*;
 use std::f32::consts::TAU;
 use sylva_sim::{
     Body, Place, Player, SimSystems,
-    arms::{Arms, Seed},
+    arms::{Arms, Attack, Seed, Shape},
     hours::Clock,
     loot::Luck,
     wear::Wear,
-    region::{GROWS, LOTUS_REACH, Lotus, Planted, Regions},
+    ground::{DRAFT, FUSE, Sprout},
+    magic::Blast,
+    region::{LOTUS_REACH, Lotus, Planted, Regions},
 };
 use sylva_worldgen::{Assembly, HOME, Mat, RegionId, Part, VoxelModel, noise::hash, props};
 
@@ -26,7 +28,7 @@ pub struct GrownPlugin;
 
 impl Plugin for GrownPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wave>().init_resource::<Air>().add_systems(Update, (follow, breathe, raise, open, call, lamps).chain().after(SimSystems));
+        app.init_resource::<Wave>().init_resource::<Air>().add_systems(Update, (follow, breathe, raise, open, stir, call, lamps).chain().after(SimSystems));
     }
 }
 
@@ -81,12 +83,12 @@ impl Air {
 
     /// Whether one stands among the peaks, where rain falls below.
     pub fn above(&self) -> bool {
-        self.to >= 3
+        self.to >= STATES
     }
 
-    /// Leaves, snow or petals: what was planted here.
-    pub fn falls(&self) -> usize {
-        self.to % 3
+    /// What was planted here decides what falls: leaves, snow, petals.
+    pub fn falls(&self) -> Option<Seed> {
+        Seed::ALL.get((self.to % STATES).checked_sub(1)?).copied()
     }
 }
 
@@ -117,10 +119,13 @@ pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: 
 pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut Arms, With<Player>>) + use<> {
     let seed = match name {
         "frost" => Some(Seed::Frost),
+        "thorn" => Some(Seed::Thorn),
         "bloom" => Some(Seed::Bloom),
+        "ember" => Some(Seed::Ember),
+        "gale" => Some(Seed::Gale),
         "wild" | "armor" | "new" | "dusk" | "night" | "rain" => None,
         other => {
-            eprintln!("unknown region {other}. Choose wild, frost, bloom, armor, dusk, night, rain or new");
+            eprintln!("unknown region {other}. Choose wild, frost, thorn, bloom, ember, gale, armor, dusk, night, rain or new");
             std::process::exit(2);
         }
     };
@@ -159,8 +164,8 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<&mut
                     }
                 }
             }
-            // Both can be planted, whatever was found.
-            for seed in GROWS {
+            // Any can be planted, whatever was found.
+            for seed in Seed::ALL {
                 if !arms.found.has(seed) {
                     arms.found.toggle(seed);
                 }
@@ -204,6 +209,10 @@ struct Rises {
     size: f32,
     out: f32,
 }
+
+/// Belongs to a sprout of the rules.
+#[derive(Component)]
+struct Of(Entity);
 
 /// Belongs to a lotus of the rules.
 #[derive(Component)]
@@ -266,14 +275,17 @@ fn raise(
     regions: Res<Regions>,
     place: Res<Place>,
     lotuses: Query<(Entity, &Lotus), Added<Lotus>>,
+    sprouts: Query<(Entity, &Sprout), Added<Sprout>>,
     grown: Query<(Entity, &Rises)>,
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut shapes: Local<Vec<Handle<Mesh>>>,
+    mut thickets: Local<Vec<Handle<Mesh>>>,
 ) {
     if regions.is_changed() || place.is_changed() {
         for (entity, rises) in &grown {
-            if place.0.site(rises.region).is_none() {
+            // Gone with its region, or something else grows there now.
+            if place.0.site(rises.region).is_none() || regions.planted(rises.region).is_none() {
                 commands.entity(entity).despawn();
             }
         }
@@ -294,6 +306,30 @@ fn raise(
                 ));
             }
         }
+    }
+    if !sprouts.is_empty() && thickets.is_empty() {
+        thickets.extend((0..3).map(|i| meshes.add(mesh_of(&props::brambles(i * 5 + 3)))));
+        thickets.push(meshes.add(mesh_of(&props::fire_pod())));
+        thickets.push(meshes.add(mesh_of(&props::whorl())));
+    }
+    for (i, (of, sprout)) in sprouts.iter().enumerate() {
+        let which = match sprout.seed {
+            Seed::Ember => 3,
+            Seed::Gale => 4,
+            _ => i % 3,
+        };
+        // Lies on the slope.
+        let height = |x: f32, z: f32| place.0.terrain.surface(sprout.at.x + x, sprout.at.z + z);
+        let slope = Vec3::new(height(-0.8, 0.0) - height(0.8, 0.0), 1.6, height(0.0, -0.8) - height(0.0, 0.8)).normalize();
+        let turn = Quat::from_rotation_arc(Vec3::Y, slope) * Quat::from_rotation_y(hash(i as i32, 5, 9) * TAU);
+        commands.spawn((
+            Rises { region: sprout.region, size: 1.0, out: 0.0 },
+            Of(of),
+            Mesh3d(thickets[which].clone()),
+            MeshMaterial3d(ink.0.clone()),
+            // The wind turns over the grass, the others stand on the ground.
+            Transform::from_translation(sprout.at + slope * if sprout.seed == Seed::Gale { 0.4 } else { 0.0 }).with_rotation(turn).with_scale(Vec3::splat(0.001)),
+        ));
     }
     if lotuses.is_empty() {
         return;
@@ -317,9 +353,9 @@ fn open(
     time: Res<Time>,
     place: Res<Place>,
     wave: Res<Wave>,
-    lotuses: Query<&Lotus>,
+    (lotuses, sprouts): (Query<&Lotus>, Query<&Sprout>),
     bodies: Query<&Body>,
-    mut things: Query<(&mut Rises, Option<&mut Flower>, &mut Transform)>,
+    mut things: Query<(&mut Rises, Option<&mut Flower>, Option<&Of>, &mut Transform)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
     mut count: Local<i32>,
@@ -329,7 +365,7 @@ fn open(
         return;
     }
     let reach = wave.reach();
-    for (mut rises, flower, mut drawn) in &mut things {
+    for (mut rises, flower, of, mut drawn) in &mut things {
         let tree = place.0.terrain.heart(rises.region);
         if wave.is_in(rises.region) && drawn.translation.xz().distance(tree) > reach {
             continue;
@@ -338,6 +374,16 @@ fn open(
         // Shoots past its size, then settles.
         let out = ramp(0.0, 0.7, rises.out) * 1.12 - ramp(0.7, 1.0, rises.out) * 0.12;
         let mut size = Vec3::splat((out * rises.size).max(0.001));
+        if let Some(sprout) = of.and_then(|of| sprouts.get(of.0).ok()) {
+            // A pod that was touched swells and shakes. Once empty, it grows again.
+            let swells = sprout.fuse.map_or(0.0, |fuse| 1.0 - fuse / FUSE);
+            let shakes = swells * 0.07 * (t * 60.0).sin();
+            let grown = if sprout.seed == Seed::Ember { 0.12 + 0.88 * sprout.ripe().powi(3) } else { 1.0 };
+            if sprout.seed == Seed::Gale {
+                drawn.rotate_local_y(dt * 2.6);
+            }
+            size *= grown * (1.0 + 0.4 * swells) * Vec3::new(1.0 + shakes, 1.0 - shakes, 1.0 + shakes);
+        }
         if let Some(mut flower) = flower
             && let Ok(lotus) = lotuses.get(flower.of)
         {
@@ -357,6 +403,72 @@ fn open(
             }
         }
         drawn.scale = size;
+    }
+}
+
+/// Wind that rises, and rings of fire on the ground where something is about to burst.
+#[allow(clippy::too_many_arguments)]
+fn stir(
+    mut commands: Commands,
+    time: Res<Time>,
+    sprouts: Query<&Sprout>,
+    blasts: Query<&Blast>,
+    camera: Single<&Transform, With<Camera3d>>,
+    wave: Res<Wave>,
+    place: Res<Place>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+    mut wait: Local<f32>,
+    mut count: Local<i32>,
+) {
+    *wait += time.delta_secs();
+    if *wait < 0.05 {
+        return;
+    }
+    *wait = 0.0;
+    let near = |at: Vec3, far: f32| at.distance(camera.translation) < far;
+    let mut dice = |salt: i32| {
+        *count = (*count + 1) % 100_000;
+        hash(*count, salt, 83)
+    };
+    for draft in sprouts.iter().filter(|sprout| sprout.seed == Seed::Gale && near(sprout.at, 55.0)) {
+        if wave.is_in(draft.region) && draft.at.xz().distance(place.0.terrain.heart(draft.region)) > wave.reach() {
+            continue;
+        }
+        // Thick when close, a hint from afar.
+        let strands = if near(draft.at, 22.0) { 2 } else { (dice(0) < 0.4) as i32 };
+        for _ in 0..strands {
+            // Climbs in a spiral, wider with height.
+            let (angle, high) = (dice(1) * TAU, dice(2).powf(1.5) * 6.5);
+            let out = DRAFT * (0.55 + dice(3) * 0.3 + high * 0.05);
+            let on = |turn: f32, up: f32| draft.at + Vec3::new((angle + turn).cos() * out, 0.15 + high + up, (angle + turn).sin() * out);
+            let mat = if dice(4) < 0.6 { Mat::Gale } else { Mat::Flower };
+            for i in 0..6 {
+                let turn = i as f32 * 0.26;
+                streak(&mut commands, &chips, &ink, mat, on(turn, turn * 0.7), on(turn + 0.27, turn * 0.7 + 0.19), 0.035 + 0.011 * i as f32, 0.32 + i as f32 * 0.07);
+            }
+            if dice(5) < 0.16 {
+                spark(&mut commands, &chips, &ink, Mat::LeafLight, on(0.0, 0.0), Vec3::Y * (3.0 + dice(6) * 3.0), 0.0, 1.0, 0.07);
+            }
+        }
+    }
+    let Shape::Arc { reach, .. } = Attack::Blast.blow().shape else { return };
+    let pods = sprouts.iter().filter_map(|sprout| Some((sprout.at, sprout.fuse?)));
+    let last = blasts.iter().filter(|blast| blast.is_wild()).map(|blast| (blast.at, blast.fuse));
+    for (at, _) in pods.chain(last).filter(|(at, fuse)| *fuse > 0.0 && near(*at, 60.0)) {
+        for i in 0..20 {
+            let on = |i: f32| {
+                let p = at.xz() + Vec2::from_angle(i * TAU / 20.0) * reach;
+                Vec3::new(p.x, place.0.floor(p.x, p.y, at.y + 0.6) + 0.07, p.y)
+            };
+            streak(&mut commands, &chips, &ink, Mat::Ember, on(i as f32), on(i as f32 + 0.8), 0.06, 0.09);
+        }
+        // Drawn in, from the ring to the middle.
+        for _ in 0..2 {
+            let way = Vec2::from_angle(dice(7) * TAU);
+            let from = at + Vec3::new(way.x, 0.1, way.y) * reach * 0.8;
+            spark(&mut commands, &chips, &ink, Mat::Flame, from, Vec3::new(-way.x * 4.0, 1.6, -way.y * 4.0), 0.0, 0.4, 0.08);
+        }
     }
 }
 
@@ -382,7 +494,13 @@ fn call(mut commands: Commands, time: Res<Time>, regions: Res<Regions>, place: R
 fn lamps(regions: Res<Regions>, mut gourds: Query<(Ref<Gourds>, &mut Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>) {
     for (gourds, mut mesh) in &mut gourds {
         let Some(seed) = regions.planted(gourds.1).filter(|_| regions.is_changed() || gourds.is_added()) else { continue };
-        let (skin, waist, light) = if seed == Seed::Frost { (Mat::Ice, Mat::ClothLight, Mat::Flower) } else { (Mat::Petal, Mat::Flower, Mat::Glow) };
+        let (skin, waist, light) = match seed {
+            Seed::Frost => (Mat::Ice, Mat::ClothLight, Mat::Flower),
+            Seed::Thorn => (Mat::Sprout, Mat::LeafMid, Mat::Flower),
+            Seed::Bloom => (Mat::Petal, Mat::Flower, Mat::Glow),
+            Seed::Ember => (Mat::Flame, Mat::Ochre, Mat::Glow),
+            Seed::Gale => (Mat::Gale, Mat::ClothLight, Mat::Flower),
+        };
         let mut painted = gourds.0.clone();
         for part in &mut painted.parts {
             let model = &part.model;

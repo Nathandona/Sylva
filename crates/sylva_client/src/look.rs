@@ -14,18 +14,24 @@ use crate::grown::{Air, Wave};
 use sylva_sim::{Place, arms::Seed, region::Regions};
 use sylva_worldgen::{Biome as Land, RegionId};
 
-/// Each biome as `Biome` lists them: wild, then as frost and bloom make it.
-const BIOMES: [&str; 6] = [
+/// Each biome as `Biome` lists them: wild, then as each seed makes it, as `Seed` lists them.
+const BIOMES: [&str; 2 * STATES] = [
     "biomes/old_forest.ron",
     "biomes/old_forest_frost.ron",
+    "biomes/old_forest_thorn.ron",
     "biomes/old_forest_bloom.ron",
+    "biomes/old_forest_ember.ron",
+    "biomes/old_forest_gale.ron",
     "biomes/cloud_sea.ron",
     "biomes/cloud_sea_frost.ron",
+    "biomes/cloud_sea_thorn.ron",
     "biomes/cloud_sea_bloom.ron",
+    "biomes/cloud_sea_ember.ron",
+    "biomes/cloud_sea_gale.ron",
 ];
 /// What the time of day and the rain do to all of them.
 const HOURS: &str = "biomes/hours.ron";
-const STATES: usize = 3;
+pub const STATES: usize = 1 + Seed::ALL.len();
 /// Regions the shaders know about, the closest ones, and how far they look for them.
 const REGIONS: usize = 8;
 const REGIONS_REACH: f32 = 1100.0;
@@ -262,11 +268,7 @@ pub fn look_of(biome: Land, planted: Option<Seed>) -> usize {
         Land::OldForest => 0,
         Land::CloudSea => STATES,
     };
-    first + match planted {
-        Some(Seed::Frost) => 1,
-        Some(Seed::Bloom) => 2,
-        _ => 0,
-    }
+    first + planted.map_or(0, |seed| 1 + seed as usize)
 }
 
 #[derive(Resource)]

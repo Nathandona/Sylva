@@ -1,14 +1,15 @@
 //! What a region becomes. A guardian leaves a heart-seed, a hero plants it in the heart-tree, and
 //! the seed chosen for it changes the ground, the enemies and the heroes, for good.
 //!
-//! To let another seed grow: `GROWS`, its rules below, a biome file and what stands on the ground
-//! (`grown.rs` in the client).
+//! What frost and bloom do is below, what the others bring out of the ground is in `ground.rs`. The
+//! client has a biome file for each of them, and draws what they grow in `grown.rs`.
 
 use crate::{
     Body, Intent, Place, Player,
     arms::{Arms, BAGS, Seed},
     fight::{Struck, Vitals},
     foe::Foe,
+    ground::Sprout,
     wild::Lair,
 };
 use bevy_ecs::prelude::*;
@@ -17,8 +18,6 @@ use bevy_time::Time;
 use std::collections::{BTreeMap, HashSet};
 use sylva_worldgen::{RegionId, Site};
 
-/// Seeds that a heart-tree takes for now.
-pub const GROWS: [Seed; 2] = [Seed::Frost, Seed::Bloom];
 pub const TREE_REACH: f32 = 4.5;
 
 /// Where bloom grows, an enemy that hurts a hero gives this much health to all those around it.
@@ -111,7 +110,7 @@ pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<
         let Some(seed) = intent.grow.take() else { continue };
         let site = place.0.around(body.at);
         let there = regions.awaits(&arms, site).is_some_and(|tree| tree.distance(body.at) < TREE_REACH);
-        if there && !vitals.is_down() && GROWS.contains(&seed) && arms.found.has(seed) {
+        if there && !vitals.is_down() && arms.found.has(seed) {
             arms.hearts -= 1;
             regions.plant(site.id, seed);
             news.write(Planted { by, region: site.id, seed });
@@ -126,14 +125,18 @@ pub fn adapt(
     mut place: ResMut<Place>,
     mut everyone: Query<(&mut Arms, &Body, Has<Foe>)>,
     lotuses: Query<(Entity, &Lotus)>,
+    sprouts: Query<(Entity, &Sprout)>,
 ) {
     for (mut arms, body, foe) in everyone.iter_mut().filter(|(arms, ..)| regions.is_changed() || arms.is_added()) {
         if !foe {
             // Everyone gains from it, not only whoever planted it.
             Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.trees(seed)));
             arms.bags = regions.freed().min(BAGS);
-        } else if regions.planted(place.0.terrain.region(body.at.xz())) == Some(Seed::Frost) && !arms.seeds.has(Seed::Frost) {
-            arms.seeds.toggle(Seed::Frost);
+        } else if let Some(seed @ (Seed::Frost | Seed::Thorn | Seed::Gale)) = regions.planted(place.0.terrain.region(body.at.xz()))
+            && !arms.seeds.has(seed)
+        {
+            // They slow, cut, or throw back, as weapons with that seed do.
+            arms.seeds.toggle(seed);
         }
     }
     if !regions.is_changed() && !place.is_changed() {
@@ -145,12 +148,22 @@ pub fn adapt(
             commands.entity(entity).despawn();
         }
     }
+    for (entity, sprout) in &sprouts {
+        if !known.iter().any(|(id, seed, _)| *id == sprout.region && *seed == Some(sprout.seed)) {
+            commands.entity(entity).despawn();
+        }
+    }
     for (id, seed, frozen) in known {
         match seed {
             Some(Seed::Frost) if !frozen => place.0.freeze(id),
             Some(Seed::Bloom) if !lotuses.iter().any(|(_, lotus)| lotus.region == id) => {
                 for at in place.0.site(id).map_or(&[][..], |site| &site.lotuses) {
                     commands.spawn(Lotus { region: id, at: *at, left: LOTUS_HOLDS, open: true });
+                }
+            }
+            Some(seed @ (Seed::Thorn | Seed::Ember | Seed::Gale)) if !sprouts.iter().any(|(_, sprout)| (sprout.region, sprout.seed) == (id, seed)) => {
+                for at in place.0.site(id).map_or(&[][..], |site| &site.sprouts) {
+                    commands.spawn(Sprout::new(id, seed, *at));
                 }
             }
             _ => {}
@@ -196,7 +209,7 @@ pub fn nectar(time: Res<Time>, mut lotuses: Query<&mut Lotus>, mut everyone: Que
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         SimPlugin,
@@ -213,7 +226,7 @@ mod tests {
     use sylva_worldgen::{Dweller, HOME, World};
 
     /// A hero in front of the heart-tree, and an enemy that does not think, 3 m further back.
-    fn scene(kind: Dweller) -> (App, Entity, Entity) {
+    pub(crate) fn scene(kind: Dweller) -> (App, Entity, Entity) {
         let mut app = App::new();
         let mut world = World::new(7);
         world.home_mut().lairs.clear();
@@ -234,7 +247,7 @@ mod tests {
         app.world().resource::<Regions>().planted(HOME)
     }
 
-    fn planted(kind: Dweller, seed: Seed) -> (App, Entity, Entity) {
+    pub(crate) fn planted(kind: Dweller, seed: Seed) -> (App, Entity, Entity) {
         let (mut app, hero, foe) = scene(kind);
         let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
         arms.hearts = 1;
