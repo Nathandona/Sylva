@@ -360,6 +360,10 @@ impl Terrain {
                 if red && i % 4 != 0 && !fern {
                     continue;
                 }
+                // Stone and moss show between the tufts above the clouds.
+                if shape.clouds > 0.5 && i % 3 == 1 {
+                    continue;
+                }
                 let kind = match () {
                     _ if fern && shape.clouds > 0.5 => Kind::Cloudbloom,
                     _ if red && fern => Kind::Sage,
@@ -381,6 +385,10 @@ impl Terrain {
             }
             let shape = self.shape(p.x, p.y);
             if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > 0.4 {
+                continue;
+            }
+            // Cloud flowers grow in smaller drifts than the meadows below.
+            if shape.clouds > 0.5 && luck > 0.45 {
                 continue;
             }
             let kind = match () {

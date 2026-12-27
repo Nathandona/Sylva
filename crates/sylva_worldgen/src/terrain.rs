@@ -14,7 +14,7 @@ pub const CLOUD_LEVEL: f32 = 16.0;
 const DEEP: f32 = -14.0;
 /// Above the clouds, one side of each heart-tree's glade is open on the void: from this far from the
 /// tree, this wide on each side of the way, and this far out, in metres and radians.
-const VOID_FROM: f32 = 13.0;
+const VOID_FROM: f32 = 19.0;
 const VOID_HALF: f32 = 0.66;
 const VOID_TO: f32 = 130.0;
 /// The terraces of the canyon, in metres: low enough to be walked up.

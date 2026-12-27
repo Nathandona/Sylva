@@ -72,6 +72,8 @@ const AFAR: &[(IVec2, View)] = &[
     (IVec2::new(0, -1), View { name: "26-border-dusk", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "27-border-night", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "28-border-rain", at: Vec2::ZERO, yaw: 0.0, pitch: 0.05, distance: AWAY, walk: Vec2::ZERO }),
+    // Out over the open side of the glade, from beside the heart-tree.
+    (IVec2::new(0, -1), View { name: "29-cloud-void", at: Vec2::new(-5.0, -4.0), yaw: 0.93, pitch: -0.16, distance: AWAY, walk: Vec2::ZERO }),
     (IVec2::new(0, -1), View { name: "25-cloud-road", at: Vec2::new(-4.0, 70.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO }),
 ];
 

@@ -26,6 +26,7 @@ mod look;
 mod magic;
 mod menu;
 mod meshing;
+mod mist;
 mod monkey;
 mod notice;
 mod remnant;
@@ -145,7 +146,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),

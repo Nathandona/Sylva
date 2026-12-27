@@ -36,8 +36,8 @@
     )),
 
     palette: (
-        moss: "#ccd6b4",
-        moss_dark: "#adc4a2",
+        moss: "#b4c292",
+        moss_dark: "#96ad88",
         path: "#ecd0a0",
         earth: "#a9805f",
         bark: "#ad7d62",
@@ -49,7 +49,7 @@
         rock: "#e2dccb",
         rock_dark: "#a7b6bd",
         water: "#4db3ab",
-        grass: "#e6e8c6",
+        grass: "#dcdca8",
         bamboo: "#c9dc78",
         cinnabar: "#f04a30",
         cinnabar_dark: "#c43a34",
