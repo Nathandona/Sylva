@@ -15,7 +15,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{Biome, Dweller, FindKind, HOME, Site};
+use sylva_worldgen::{Biome, Dweller, FindKind, HOME, Site, first_seed, first_steps::FIRST_SEEDS};
 
 /// Seconds before something nobody wants is gone.
 const LASTS: f32 = 180.0;
@@ -267,13 +267,22 @@ impl Chest {
     }
 }
 
+/// The seeds of the three chests of the first region, the one on the way of a new hero first.
+pub fn first_seeds(seed: i32) -> [Seed; FIRST_SEEDS] {
+    let mut seeds = [Seed::Ember, Seed::Frost, Seed::Thorn];
+    seeds.rotate_left(first_seed(seed));
+    seeds
+}
+
 /// What a chest holds when nobody has opened it yet.
 pub(crate) fn fill(site: &Site, which: usize, far: u32, luck: &mut Luck) -> Vec<Gift> {
-    let by_hand = [(Seed::Ember, Wear::SilkHat), (Seed::Frost, Wear::LeatherBoots), (Seed::Thorn, Wear::BarkCloak)];
-    if let Some((seed, wear)) = by_hand.get(which).filter(|_| site.id == HOME) {
-        // Bloom, the last of them, is left by the stalker.
-        let gear = luck.find(if which == 0 { 1.0 } else { 0.5 }, far);
-        return vec![Gift::Seed(*seed), Gift::Wear(luck.sew(*wear, 0.0)), Gift::Gear(gear)];
+    let by_hand = [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak];
+    if let Some(wear) = by_hand.get(which).filter(|_| site.id == HOME) {
+        // The three seeds of these chests change places with the world, so that the first one met
+        // is not always the same. Bloom, the fourth, is left by the stalker.
+        let seed = first_seeds(site.terrain.seed)[which];
+        let gear = luck.find(if which == 0 { 0.0 } else { 0.5 }, far);
+        return vec![Gift::Seed(seed), Gift::Wear(luck.sew(*wear, 0.0)), Gift::Gear(gear)];
     }
     // One in the chest that a hunter guards.
     let seed = (site.biome == Biome::CloudSea && which == 0).then_some(Gift::Seed(Seed::Gale));

@@ -739,7 +739,7 @@ mod tests {
     }
 
     /// Those of the first glade, laid by hand. The first ones of its site.
-    const GLADE: usize = 10;
+    const GLADE: usize = 7;
 
     /// The real clearing, with its trees and rocks, and a hero a few steps from one lair.
     fn at_lair(which: usize, gap: f32) -> (App, Entity, Entity, Dweller) {
@@ -928,9 +928,9 @@ mod tests {
         for side in [-1.0f32, 1.0] {
             let mut world = World::new(7);
             let lairs: Vec<_> = world.home().lairs.iter().copied().filter(|(kind, at)| (4.0..40.0).contains(&(at.x * side)) && (-60.0..-20.0).contains(&at.z) && *kind != Dweller::Elder).collect();
-            assert_eq!(lairs.len(), 3, "{lairs:?}");
+            assert_eq!(lairs.len(), 2, "{lairs:?}");
             world.home_mut().lairs.clear();
-            let middle = lairs.iter().map(|(_, at)| *at).sum::<Vec3>() / 3.0;
+            let middle = lairs.iter().map(|(_, at)| *at).sum::<Vec3>() / 2.0;
             let at = middle + Vec3::new(-side * 9.0, 0.0, 0.0);
             let at = at.with_y(world.terrain.surface(at.x, at.z));
             let mut app = App::new();
@@ -1251,10 +1251,11 @@ mod tests {
         let world = app.world_mut();
         assert_eq!(world.query::<&Chest>().iter(world).filter(|chest| chest.open).count(), 1);
         let arms = world.get::<Arms>(hero).unwrap();
-        assert!(arms.found.has(Seed::Ember) && arms.seeds.has(Seed::Ember));
+        let first = crate::loot::first_seeds(7)[0];
+        assert!(arms.found.has(first) && arms.seeds.has(first));
         assert_eq!(arms.bag.len(), 2);
         let found = *arms.bag.last().unwrap();
-        assert!(found.power > 14 && found.knack.is_some());
+        assert!(found.power > 10 && found.knack.is_none());
 
         // A better one of the same kind can be held anywhere, but not in a fight. Another kind
         // waits at the root.

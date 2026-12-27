@@ -3,6 +3,7 @@
 
 pub mod drafts;
 pub mod finds;
+pub mod first_steps;
 pub mod first_tree;
 pub mod flora;
 pub mod isles;
@@ -18,6 +19,7 @@ pub mod world;
 
 pub use drafts::Draft;
 pub use finds::{Find, FindKind};
+pub use first_steps::{Lesson, Step, first_seed};
 pub use first_tree::Last;
 pub use isles::Isle;
 pub use massif::Massif;

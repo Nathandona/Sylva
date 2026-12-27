@@ -15,6 +15,7 @@ pub mod foe;
 pub mod forest;
 pub mod gardener;
 pub mod glide;
+pub mod goal;
 pub mod ground;
 pub mod hours;
 pub mod loot;
@@ -76,6 +77,7 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, (gardener::strokes, gardener::hexes, gardener::weak_points, ending::laws, ending::tally).chain().after(spell::resolve).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, ending::light.after(risk::rise).in_set(SimSystems))
             .add_systems(FixedUpdate, gardener::shut_in.after(movement::step).in_set(SimSystems))
+            .add_systems(FixedUpdate, goal::remember.after(risk::rest).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,

@@ -1,5 +1,6 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
+use crate::camera::Orbit;
 use crate::{cloth, effects::Edge, flask, glider, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
 use bevy::{math::Affine3A, prelude::*};
 use sylva_worldgen::Assembly;
@@ -237,8 +238,13 @@ pub fn spawn(
     place: Res<sylva_sim::Place>,
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut orbit: ResMut<Orbit>,
 ) {
-    let at = place.0.home().spawn;
+    // A new journey begins on a road, looking along the way to the first great tree.
+    let home = place.0.home();
+    let at = home.start;
+    let yaw = home.steps.first().map_or(0.0, |first| sylva_sim::movement::heading((first.at - at).xz()));
+    orbit.yaw = yaw;
     let limbs = [
         (Limb::Torso, torso()),
         (Limb::LeftThigh, thigh()),
@@ -258,8 +264,8 @@ pub fn spawn(
         .spawn((
             crate::journey::Bound,
             Player(0),
-            Body::new(at),
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw: 0.0, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
+            Body { yaw, ..Body::new(at) },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),

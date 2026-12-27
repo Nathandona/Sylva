@@ -21,7 +21,7 @@ impl Plugin for SettingsPlugin {
         let file = self.remembered.then(|| save::file("settings.ron")).flatten();
         let mut settings = file.as_deref().map(save::read::<Settings>).unwrap_or_default().checked();
         if !self.remembered {
-            (settings.taught, settings.moments) = (tips::COUNT, tips::ALL_MOMENTS);
+            (settings.taught, settings.moments, settings.goals) = (tips::COUNT, tips::ALL_MOMENTS, false);
         }
         app.insert_resource(settings.clone())
             .insert_resource(Slot { file, last: settings })
@@ -122,13 +122,15 @@ pub struct Settings {
     /// each. See `tips.rs`.
     pub taught: usize,
     pub moments: u8,
+    /// Whether one is told what there is to do next. Goes off with the lessons.
+    pub goals: bool,
     /// Only those that were changed, by the name of the key.
     keys: Vec<(Do, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, volume_all: 0.8, volume_effects: 0.9, volume_music: 0.7, taught: 0, moments: 0, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, volume_all: 0.8, volume_effects: 0.9, volume_music: 0.7, taught: 0, moments: 0, goals: true, keys: Vec::new() }
     }
 }
 
@@ -141,6 +143,9 @@ impl Settings {
         }
         self.keys.retain(|(what, name)| *what != Do::Gone && named(name).is_some());
         self.make_room_for_spells();
+        if self.moments == tips::OLDER_MOMENTS && self.taught >= tips::COUNT {
+            self.moments = tips::ALL_MOMENTS;
+        }
         self
     }
 

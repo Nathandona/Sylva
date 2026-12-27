@@ -11,8 +11,8 @@ use crate::{
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{gardener::Gardener, Body, Place, Player, SimSystems, arms::Arms, fight::{Fighter, Vitals}, foe::Foe, risk::Flasks, spell::{self, Dodged}};
-use sylva_worldgen::Mat;
+use sylva_sim::{gardener::Gardener, Body, Place, Player, SimSystems, arms::{Arms, Weapon}, fight::{Fighter, Vitals}, foe::{Brain, Foe, Mood}, risk::Flasks, spell::{self, Dodged, Returned}};
+use sylva_worldgen::{Dweller, Mat};
 
 pub struct TipsPlugin;
 
@@ -51,7 +51,7 @@ pub const COUNT: usize = 8;
 
 /// Those that come when what they are about first matters, whatever was learnt before. Each has a
 /// bit in `Settings::moments`.
-const MOMENTS: [Tip; 7] = [
+const MOMENTS: [Tip; 8] = [
     Tip { pieces: &[Word("Your blows draw sap, the amber bar. Spells need it.")], foe: false },
     Tip { pieces: &[Key(Do::Spell1), Word("to cast the spell of your seed")], foe: false },
     Tip { pieces: &[Key(Do::Roll), Word("at the last moment: a perfect dodge gives sap")], foe: true },
@@ -59,6 +59,7 @@ const MOMENTS: [Tip; 7] = [
     Tip { pieces: &[Key(Do::Reach), Word("by a great tree or its root to rest")], foe: false },
     Tip { pieces: &[Word("Jump, then"), Key(Do::Jump), Word("again in the air to open your leaf")], foe: false },
     Tip { pieces: &[Word("Walk into a cliff to climb it,"), Key(Do::Jump), Word("leaps off")], foe: false },
+    Tip { pieces: &[Fixed("Left click"), Word("as a thorn reaches you, to send it back")], foe: true },
 ];
 const OF_SAP: usize = 0;
 const OF_SPELL: usize = 1;
@@ -67,14 +68,24 @@ const OF_FLASK: usize = 3;
 const OF_REST: usize = 4;
 const OF_GLIDER: usize = 5;
 const OF_CLIMB: usize = 6;
+const OF_BACK: usize = 7;
+/// From this close a thistle that takes aim is worth a word, and a boulder calls for a roll.
+const AIMED: f32 = 13.0;
+const ROLLED: f32 = 12.0;
+/// A guardian that fights this close leaves no room for any word but those that keep one alive.
+const GUARDED: f32 = 30.0;
+/// The step of the tips that teaches to roll.
+const OF_ROLL: usize = 3;
 /// A drop this deep this far ahead calls for the leaf, and a wall this high this close for hands.
 const DROP: (f32, f32) = (6.0, 5.0);
 const CLIFF: (f32, f32) = (2.0, 2.0);
 /// Which is told first when several have found their moment: what keeps one alive.
-const FIRST: [usize; 7] = [OF_FLASK, OF_REST, OF_SAP, OF_SPELL, OF_DODGE, OF_GLIDER, OF_CLIMB];
+const FIRST: [usize; 8] = [OF_FLASK, OF_REST, OF_BACK, OF_SAP, OF_SPELL, OF_DODGE, OF_GLIDER, OF_CLIMB];
 /// How close to the root or the heart-tree the tip about rest comes, in metres.
 const BY_TREE: f32 = 8.0;
-pub const ALL_MOMENTS: u8 = (1 << MOMENTS.len()) - 1;
+pub const ALL_MOMENTS: u8 = u8::MAX >> (8 - MOMENTS.len());
+/// What all of them were before the one about thorns: an older file that says so had heard enough.
+pub const OLDER_MOMENTS: u8 = 127;
 /// The dodge is only told to whoever knows how to roll, and faces a blow this close, in metres.
 const KNOWS_ROLL: usize = 4;
 const THREATENED: f32 = 5.0;
@@ -149,8 +160,8 @@ fn show(
     mut settings: ResMut<Settings>,
     labels: Res<Labels>,
     heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks)>,
-    foes: Query<(&Body, &Fighter), With<Foe>>,
-    (mut dodged, place, keepers): (MessageReader<Dodged>, Res<Place>, Query<(&Gardener, &Vitals), Without<Player>>),
+    foes: Query<(&Body, &Fighter, &Foe, &Brain)>,
+    (mut dodged, mut returned, place, keepers): (MessageReader<Dodged>, MessageReader<Returned>, Res<Place>, Query<(&Gardener, &Vitals), Without<Player>>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
     mut carved: ResMut<Carved>,
@@ -163,9 +174,13 @@ fn show(
     let dt = time.delta_secs().min(0.05);
     let playing = !menu.is_open() && !vitals.is_down();
     let slipped = dodged.read().filter(|dodge| dodge.by == hero).count() > 0;
+    let sent_back = returned.read().filter(|back| back.by == hero).count() > 0;
+    let guardian = foes.iter().any(|(foe, _, Foe(kind), brain)| kind.guards() && brain.mood != Mood::Rest && foe.at.distance(body.at) < GUARDED);
     if board.moment.is_none() {
         let cheapest = arms.planted().map(spell::cost).fold(f32::MAX, f32::min);
-        let threatened = || foes.iter().any(|(foe, fighter)| fighter.winding_up() && foe.at.distance(body.at) < THREATENED);
+        let threatened = || foes.iter().any(|(foe, fighter, ..)| fighter.winding_up() && foe.at.distance(body.at) < THREATENED);
+        // Only the push of the staff sends shots back.
+        let aimed_at = arms.weapon() == Weapon::Staff && foes.iter().any(|(foe, fighter, Foe(kind), _)| *kind == Dweller::Thistle && fighter.winding_up() && foe.at.distance(body.at) < AIMED);
         let site = place.0.around(body.at);
         let by_tree = body.at.distance(site.rest) < BY_TREE || body.at.distance(site.heart_tree) < BY_TREE;
         let rise = |far: f32| {
@@ -180,6 +195,7 @@ fn show(
             by_tree && (flasks.used > 0 || vitals.health < vitals.health_most),
             body.grounded && rise(DROP.1) < -DROP.0,
             body.grounded && rise(CLIFF.1) > CLIFF.0,
+            aimed_at,
         ];
         board.moment = FIRST.into_iter().find(|i| now[*i] && settings.moments & 1 << i == 0).filter(|_| playing);
     }
@@ -189,9 +205,16 @@ fn show(
         return;
     }
     let tip = board.moment.map_or(TIPS.get(step), |moment| MOMENTS.get(moment));
-    let of_use = tip.is_some_and(|tip| board.moment.is_some() || !tip.foe || foes.iter().any(|(foe, _)| foe.at.distance(body.at) < CLOSE));
+    let near = |foe: &Body| foe.at.distance(body.at) < CLOSE;
+    // To roll is told in front of what rolls, or of a blow on its way.
+    let of_use = tip.is_some_and(|tip| match () {
+        _ if board.moment.is_some() || !tip.foe => true,
+        _ if step == OF_ROLL => foes.iter().any(|(foe, fighter, Foe(kind), _)| *kind == Dweller::Boulder && foe.at.distance(body.at) < ROLLED || fighter.winding_up() && near(foe)),
+        _ => foes.iter().any(|(foe, ..)| near(foe)),
+    });
     // The last one leaves before the next one comes.
-    let up = of_use && playing && (board.sheet.is_none() || board.step == step);
+    let allowed = !guardian || matches!(step, OF_ROLL) || step == COUNT + OF_FLASK || step == COUNT + OF_DODGE;
+    let up = of_use && playing && allowed && (board.sheet.is_none() || board.step == step);
 
     let keeper = keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals));
     if let Some(tip) = tip.filter(|_| up) {
@@ -224,10 +247,11 @@ fn show(
         _ if step == COUNT + OF_REST => [(held(Do::Reach), 0.01), (true, 0.0)],
         _ if step == COUNT + OF_GLIDER => [(body.gliding, 0.01), (true, 0.0)],
         _ if step == COUNT + OF_CLIMB => [(body.climbing.is_some(), 0.01), (true, 0.0)],
+        _ if step == COUNT + OF_BACK => [(sent_back, 0.0001), (true, 0.0)],
         // Nothing to try: it stays for as long as it takes to read.
         _ => [(up, 6.0), (true, 0.0)],
     };
-    if tip.is_some() && (playing || step == OF_BAG || step == OF_MAP) {
+    if tip.is_some() && (playing && allowed || step == OF_BAG || step == OF_MAP) {
         for (did, (now, _)) in board.did.iter_mut().zip(done) {
             *did += if now { dt } else { 0.0 };
         }

@@ -43,6 +43,8 @@ pub struct Regions {
     pub opened: HashSet<Lair>,
     /// Those whose waystone was read: every place there is known.
     pub read: HashSet<RegionId>,
+    /// Those at whose heart-tree a hero has rested.
+    pub rested: HashSet<RegionId>,
 }
 
 impl Regions {

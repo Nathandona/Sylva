@@ -3,10 +3,30 @@
 use sylva_sim::{
     spell,
     arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Temper, Weapon},
+    goal::Goal,
     loot::Gift,
     wear::{self, Charm, Piece, Wear},
 };
+use bevy::math::Vec2;
 use sylva_worldgen::{Biome, Mat};
+
+/// What there is to do next, in plain words.
+pub fn goal(goal: Goal) -> String {
+    match goal {
+        Goal::Road => "Follow the road to the great tree".into(),
+        Goal::Rest => "Rest at the great tree".into(),
+        Goal::Guardian => "Beat its guardian".into(),
+        Goal::Plant => "Plant the heart-seed".into(),
+        Goal::Next { biome: land, way } => format!("Go to the next great tree: {}, {}", biome(land), heading(way)),
+    }
+}
+
+/// The closest of eight directions, north being towards -z.
+fn heading(way: Vec2) -> &'static str {
+    const AROUND: [&str; 8] = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    let turn = way.x.atan2(-way.y) / std::f32::consts::FRAC_PI_4;
+    AROUND[(turn.round() as i32).rem_euclid(8) as usize]
+}
 
 pub fn seed(seed: Seed) -> &'static str {
     match seed {

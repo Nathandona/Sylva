@@ -27,6 +27,7 @@ mod flash;
 mod flask;
 mod gifts;
 mod glider;
+mod goal;
 mod grown;
 mod heights;
 mod hero;
@@ -143,7 +144,9 @@ fn main() {
     // Before the first save of all, the one of old is read where it lies.
     let saved = journey_file(journey::save_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("save.ron")).flatten());
     let map = journey_file(journey::map_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("map.ron")).flatten());
-    let open = journey::Open { slot, seed: root.as_deref().zip(slot).map_or(journey::FIRST_SEED, |(root, slot)| journey::seed(root, slot)) };
+    // Pictures and tests can be taken in another world.
+    let asked = std::env::var("SYLVA_SEED").ok().filter(|_| !real).and_then(|seed| seed.parse().ok());
+    let open = journey::Open { slot, seed: root.as_deref().zip(slot).map_or(asked.unwrap_or(journey::FIRST_SEED), |(root, slot)| journey::seed(root, slot)) };
 
     let plugins = DefaultPlugins.set(AssetPlugin {
         file_path: assets_dir().to_string_lossy().into_owned(),
@@ -173,7 +176,7 @@ fn main() {
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
-        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
+        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
         (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),

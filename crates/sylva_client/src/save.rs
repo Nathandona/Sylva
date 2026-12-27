@@ -188,6 +188,9 @@ struct Save {
     chests: Vec<((i32, i32), usize)>,
     /// Regions whose waystone was read.
     read: Vec<(i32, i32)>,
+    /// Regions at whose heart-tree one has rested.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rests: Vec<(i32, i32)>,
     /// The region the hero returns to.
     rests_in: (i32, i32),
     /// All there was when the world was one clearing.
@@ -230,7 +233,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
     }
 }
 
@@ -277,6 +280,8 @@ impl Save {
         self.chests.sort_unstable();
         self.read = regions.read.iter().map(pair).collect();
         self.read.sort_unstable();
+        self.rests = regions.rested.iter().map(pair).collect();
+        self.rests.sort_unstable();
         self.awaited = luck.awaited();
         self.order = regions.in_order().map(|(id, _)| (id.x, id.y)).collect();
         self
@@ -301,6 +306,7 @@ impl Save {
         regions.tamed.extend(self.tamed.iter().map(id));
         regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
         regions.read.extend(self.read.iter().map(id));
+        regions.rested.extend(self.rests.iter().map(id));
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
     }
 
@@ -494,6 +500,10 @@ pub fn load(
     if rests_in != HOME && regions.reached.contains(&rests_in) {
         body.at = Site::new(place.0.terrain, rests_in).spawn;
         vitals.return_to(body.at);
+    } else if regions.reached.contains(&HOME) {
+        // Whoever has been to the first tree no longer sets out from the start of the journey.
+        body.at = place.0.home().spawn;
+        vitals.return_to(body.at);
     }
     slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants).counting(&tally) });
 }
@@ -682,6 +692,26 @@ mod tests {
         assert_eq!((regions.planted(east), regions.planted(HOME)), (Some(Seed::Frost), None));
         assert_eq!(world.resource::<Clock>().played, 700.0);
         assert!(regions.tamed.contains(&east) && regions.read.contains(&east) && regions.reached.contains(&east));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn whoever_has_reached_the_first_tree_wakes_by_it() {
+        let folder = folder("first-tree");
+        let woken = || {
+            let mut app = game(&folder);
+            let world = app.world_mut();
+            (world.query_filtered::<&Body, With<Player>>().single(world).unwrap().at, app)
+        };
+        // Before that, the hero is left where the journey put them.
+        let (at, mut first) = woken();
+        assert_eq!(at, Vec3::ZERO);
+        first.world_mut().resource_mut::<Regions>().reached.insert(HOME);
+        first.world_mut().resource_mut::<Regions>().rested.insert(HOME);
+        first.update();
+        let (at, second) = woken();
+        assert_eq!(at, second.world().resource::<Place>().0.home().spawn);
+        assert!(second.world().resource::<Regions>().rested.contains(&HOME));
         fs::remove_dir_all(&folder).unwrap();
     }
 

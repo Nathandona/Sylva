@@ -150,8 +150,10 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 ### 10c. The order from here (2026-12-27)
 Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
 1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
-   - Each new journey starts somewhere else, by its seed (asked by Nathan): always a calm place, the same for every player of that world. A death still brings back to a heart-tree
-   - The chest and the root for tests leave the start, and the stalker and the elder are no longer 40 m from it
+   - [x] Each new journey starts somewhere else, by its seed (asked by Nathan): always a calm place, the same for every player of that world. A death still brings back to a heart-tree (before the first one is reached, to the start)
+   - [x] The chest and the root for tests leave the start, and the stalker and the elder are no longer 40 m from it
+   - [x] The road from the start teaches one thing at a time (hollow, chest with a first seed, boulder, thistle and rock, spring, two together), and a line says what to do next
+   - [ ] Playtest: is each lesson understood? How long to the first heart-seed? (by distances and fights, less than the 15 to 25 minutes hoped for)
 2. [ ] **Regions with a character** (Nathan, 2026-12-28: "it looks repetitive"). Two regions of one biome look the same today. Each biome gets 4 or 5 kinds of region, chosen by the seed, with their own trees, ground, light, mix of enemies and one landmark seen from afar
    - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
    - Clouds: windy islands, stone arches, drowned temple, fields of white flowers

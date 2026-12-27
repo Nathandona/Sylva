@@ -17,6 +17,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
     finds::{Lantern, Solved},
+    goal::Goal,
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     region::{Planted, Regions},
     wear::Piece,
@@ -56,6 +57,8 @@ pub enum Notice {
     Carved(u8),
     /// Roots of the First Tree that have broken, kinds of seed planted, and where the tree lies.
     Root(u8, u8, &'static str),
+    /// What there is to do next, in one line.
+    Goal(Goal),
 }
 
 #[derive(Resource, Default)]
@@ -81,6 +84,8 @@ const LEAST: f32 = 56.0;
 /// From the middle of the view to its top edge: under the compass and the name it shows.
 const UNDER: f32 = 130.0;
 const LASTS: f32 = 7.0;
+/// How high the sign of a board of one line is.
+const SIGN: f32 = 18.0;
 /// Seconds left to look at a region that changes, before the board says what it means.
 const AFTER: f32 = 4.0;
 
@@ -159,6 +164,9 @@ fn listen(
 fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
     let key = |what: Do, does: &str| Some((Some(what), does.to_string()));
     let picture;
+    if let Notice::Goal(goal) = notice {
+        return line(&words::goal(goal));
+    }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
@@ -233,6 +241,8 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             };
             (title, text, key(Do::Map, "open the map"))
         }
+        // Laid out above.
+        Notice::Goal(_) => unreachable!("a board of one line"),
         Notice::Full => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Warn));
             ("No room left".into(), "Drop something from your bag to take this.".into(), key(Do::Bag, "open your bag"))
@@ -265,6 +275,20 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         let (x, middle) = beside.map_or((x, y + LINE - BETWEEN - KEY / 2.0), |x| (x, top + CAPS / 2.0));
         let after = what.map_or(0.0, |what| out.keycap(x, middle, &labels.of(settings.key(what))) + BETWEEN);
         out.text(x + after, middle - CAPS / 2.0, 1.0, Mat::SilkDim, says);
+    }
+    (out, high)
+}
+
+/// A low board with a sign and a few words: what there is to do next.
+fn line(says: &str) -> (Sheet<()>, f32) {
+    let lines = letters::wrap(says, (WIDE - 2.0 * MARGIN - PICTURE - BETWEEN) as i32);
+    let high = 2.0 * MARGIN + SIGN.max(CAPS + (lines.len() as f32 - 1.0) * LINE);
+    let mut out = Sheet::default();
+    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, high)));
+    out.add(MARGIN - WIDE / 2.0 + PICTURE / 2.0, 0.0, 9.0, What::Sign(Sign::Tree, 2.0));
+    let top = (lines.len() as f32 - 1.0) * LINE / 2.0 - CAPS / 2.0;
+    for (i, says) in lines.into_iter().enumerate() {
+        out.text(MARGIN - WIDE / 2.0 + PICTURE + BETWEEN, top - i as f32 * LINE, 1.0, Mat::Silk, says);
     }
     (out, high)
 }
@@ -325,7 +349,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7), Notice::Goal(Goal::Road), Notice::Goal(Goal::Rest), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7) }), Notice::Goal(Goal::Next { biome: Biome::OldForest, way: Vec2::new(-0.7, -0.7) })];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
