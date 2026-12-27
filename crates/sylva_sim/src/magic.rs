@@ -132,7 +132,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
         match blow.shape {
             Shape::Arc { .. } => {}
             Shape::Shot { range, .. } => {
-                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Gust | Attack::Roar | Attack::WindCut | Attack::Coals | Attack::Shards) { 0.9 } else { 1.5 };
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Twin | Attack::Respit | Attack::Gust | Attack::Roar | Attack::WindCut | Attack::Coals | Attack::Shards) { 0.9 } else { 1.5 };
                 commands.spawn(Shot {
                     by,
                     side: fighter.side,

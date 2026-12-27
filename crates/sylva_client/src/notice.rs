@@ -21,7 +21,7 @@ use sylva_sim::{
     wear::Piece,
     wild::Reached,
 };
-use sylva_worldgen::{Biome, FindKind, Mat};
+use sylva_worldgen::{Biome, Dweller, FindKind, Mat};
 
 pub struct NoticePlugin;
 
@@ -47,6 +47,8 @@ pub enum Notice {
     Reached(Biome, u32),
     /// A waystone told where everything is.
     Told,
+    /// This guardian has changed, and its ground with it.
+    Turned(Dweller),
 }
 
 #[derive(Resource, Default)]
@@ -199,6 +201,11 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Bag, 4.0));
             ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), format!("{bag} opens it."))
         }
+        Notice::Turned(kind) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Ember));
+            let (title, text) = words::turned(kind);
+            (title.into(), text.into(), String::new())
+        }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
             ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
@@ -268,7 +275,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }

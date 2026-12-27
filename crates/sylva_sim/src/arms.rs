@@ -3,7 +3,10 @@
 //! To add a weapon: a `Weapon`, its line in `Weapon::attack`, and a `Blow` for each new `Attack`.
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
 
-use crate::wear::{Outfit, Piece, Spot, Wear};
+use crate::{
+    clouds, forest,
+    wear::{Outfit, Piece, Spot, Wear},
+};
 use bevy_ecs::prelude::*;
 use std::f32::consts::PI;
 
@@ -405,6 +408,26 @@ pub enum Attack {
     Stoop,
     Shards,
     Upheaval,
+    /// The second attacks of those of the forest, and what the elder does once angry: see
+    /// `forest.rs`. `Wake` is the change itself, of the elder and of the lion.
+    Reap,
+    Fell,
+    Twin,
+    Respit,
+    Bristle,
+    Stomp,
+    Maul,
+    Lash,
+    Crush,
+    Wake,
+    /// Those of the clouds: see `clouds.rs`.
+    Peck,
+    Redart,
+    Wingsweep,
+    Trample,
+    Toll,
+    Halo,
+    Swat,
     /// The gesture of a spell. It does nothing by itself: see `spell.rs`.
     Spell,
 }
@@ -493,6 +516,8 @@ impl Attack {
     pub fn blow(self) -> &'static Blow {
         const RANGE: f32 = 10.0;
         match self {
+            Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake => forest::blow(self),
+            Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat => clouds::blow(self),
             Attack::Bolt => &Blow {
                 windup: 0.15, strike: 0.08, recover: 0.24, shape: Shape::Shot { range: RANGE, speed: 17.0 }, damage: 7.0,
                 shove: 1.2, lunge: 0.0, glide: 0.6, stamina: 7.0, freeze: 0.03, staggers: false, breaks: false, charge: 0.0,

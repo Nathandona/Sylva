@@ -299,3 +299,12 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
         Gift::Gear(found) => format!("{} ({})", gear(&found), rank(found.rank).to_lowercase()),
     }
 }
+
+/// What a guardian does to its ground once half beaten: what to call it, and what to do.
+pub fn turned(kind: sylva_worldgen::Dweller) -> (&'static str, &'static str) {
+    if kind == sylva_worldgen::Dweller::Lion {
+        ("The clouds close in", "Stay away from the rim: whoever lingers in them is eaten away.")
+    } else {
+        ("The elder wakes the roots", "Walls of roots turn around the clearing. Jump them, or keep ahead.")
+    }
+}
