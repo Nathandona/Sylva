@@ -145,7 +145,7 @@ Before the sword and shield. In his words: moving is boring, the world is flat, 
 - [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [x] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
 - [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
-- [ ] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play
+- [x] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play (`docs/balance.md`: enemies are far hardier; guardians are still won too often by a usual player, and the first hour is too short)
 
 ### 10c. The order from here (2026-12-27)
 Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
@@ -158,6 +158,7 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - Forest: bamboo valley, land of lakes, giant roots to walk under, misty marsh, overgrown ruins
    - Clouds: windy islands, stone arches, drowned temple, fields of white flowers
    - Canyon: deep gorge, salt flats, forest of pillars, oasis
+   - No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
    - Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
 3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing

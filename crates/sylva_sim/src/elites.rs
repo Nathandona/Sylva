@@ -14,8 +14,10 @@ use bevy_math::Vec3;
 use sylva_worldgen::Dweller;
 
 /// Compared to an ordinary one: health, power of its blows, width, and seconds until it comes back.
-pub const HARDY: f32 = 1.9;
-const FIERCE: u32 = 4;
+pub const HARDY: f32 = 3.0;
+const FIERCE: u32 = 6;
+/// A plated one is only hurt from behind or when open: it needs less of it.
+const PLATED_HARDY: f32 = 1.8;
 pub const LARGE: f32 = 1.3;
 const RETURNS: f32 = 120.0;
 /// Briar: how hard its burst hits, and seconds of warning.
@@ -84,10 +86,11 @@ impl Elite {
 }
 
 /// Larger, hardier and fiercer, once.
-pub fn raise(mut new: Query<(&mut Fighter, &mut Vitals, &mut Arms, &mut Gait), Added<Elite>>) {
-    for (mut fighter, mut vitals, mut arms, mut gait) in &mut new {
+pub fn raise(mut new: Query<(&Elite, &mut Fighter, &mut Vitals, &mut Arms, &mut Gait), Added<Elite>>) {
+    for (elite, mut fighter, mut vitals, mut arms, mut gait) in &mut new {
         fighter.tough = true;
-        *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * HARDY).round(), RETURNS);
+        let hardy = if elite.rule == Rule::Plated { PLATED_HARDY } else { HARDY };
+        *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * hardy).round(), RETURNS);
         arms.gear.power += FIERCE;
         gait.radius *= LARGE;
     }
@@ -182,7 +185,7 @@ mod tests {
         let (mut app, _, spawn) = arena();
         let ram = dummy(&mut app, spawn, Dweller::Ram, 8.0);
         elite(&mut app, ram, Dweller::Ram);
-        assert_eq!(vitals(&app, ram).health, (95.0 * HARDY).round());
+        assert_eq!(vitals(&app, ram).health, (crate::foe::health(Dweller::Ram) * HARDY).round());
         assert!(fighter(&app, ram).tough);
     }
 

@@ -168,8 +168,8 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
         Attack::Bristle => const { &sweep(0.75, 2.8, 10.0) },
         Attack::Stomp => const { &sweep(0.85, 3.0, 16.0) },
         Attack::Maul => const { &held(1.30, 2.9, 24.0) },
-        Attack::Lash => const { &sweep(1.00, 4.6, 20.0) },
-        Attack::Crush => const { &held(1.55, 3.8, 30.0) },
+        Attack::Lash => const { &sweep(1.00, 4.6, 26.0) },
+        Attack::Crush => const { &held(1.55, 3.8, 26.0) },
         // The change of a guardian: it hurts nobody, and nothing hurts it.
         _ => const { &Blow {
             windup: 2.4, strike: 0.1, recover: 0.5, shape: Shape::Arc { reach: 0.0, half: 0.0 }, damage: 0.0,
@@ -377,7 +377,8 @@ pub(crate) mod tests {
             }
             app.update();
         }
-        lost(&app, hero)
+        // As the blow says: some kinds strike harder than it.
+        (lost(&app, hero) / crate::foe::might(kind) * 10.0).round() / 10.0
     }
 
     pub(crate) fn stands(_: Attack, _: f32, _: Vec2, _: &mut Intent) {}

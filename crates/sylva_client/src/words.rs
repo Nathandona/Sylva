@@ -15,7 +15,7 @@ pub fn goal(goal: Goal) -> String {
     match goal {
         Goal::Road => "Follow the road to the great tree".into(),
         Goal::Rest => "Rest at the great tree".into(),
-        Goal::Guardian => "Beat its guardian".into(),
+        Goal::Guardian => "Open the chests nearby, then beat the guardian".into(),
         Goal::Plant => "Plant the heart-seed".into(),
         Goal::Next { biome: land, way } => format!("Go to the next great tree: {}, {}", biome(land), heading(way)),
     }
