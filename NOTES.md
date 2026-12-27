@@ -72,6 +72,7 @@ In order. Each step should be playable before the next one starts.
 - [x] Enemies stronger with distance, and finds with higher numbers
 - [x] Heart-trees as distant landmarks and fast travel
 - [x] A compass strip at the top of the screen, a map (M) that fills in as one explores, from which to travel, and a small round map to turn on in the settings
+- [x] The map opens wider and shows every region around with its borders. Land nobody has seen is dark, without its roads, peaks or places (`Sight` in `chart.rs`)
 - [x] Larger bags: 6 more places for each region freed from its guardian, up to 48 (`BAG_MORE` in `arms.rs`). Every hero of the game gets them
 - [x] Day, night, rain and snow (`hours.rs`, `weather.rs`, colours in `hours.ron`). A day lasts 24 minutes, less than a third of it dark. For the eyes only: no rule of a fight changes
 - [x] Places to find, about six in each region, most of them near a road (`finds.rs` in all three crates): camps under a column of smoke, whose chest opens once all who keep it are beaten and which stay empty for good; four gourds of stone to light before the first goes out; springs that heal, then fill again; and waystones, which put every place and every hidden chest of their region on the map
