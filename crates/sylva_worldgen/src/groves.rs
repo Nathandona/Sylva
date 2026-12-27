@@ -57,9 +57,9 @@ fn culms(seed: u32, detail: Detail) -> Assembly {
     let mut patch = Assembly::default();
     let level = coarse(detail);
     let (count, thick) = match () {
-        _ if level < 1.5 => (15, 0.13),
-        _ if level < 2.5 => (13, 0.17),
-        _ if level < 4.0 => (8, 0.3),
+        _ if level < 1.5 => (13, 0.13),
+        _ if level < 2.5 => (11, 0.17),
+        _ if level < 4.0 => (7, 0.3),
         _ => (5, 0.55),
     };
     for i in 0..count {
@@ -71,7 +71,7 @@ fn culms(seed: u32, detail: Detail) -> Assembly {
             Some(if level < 1.5 && p.y % 6 == 0 { Mat::LeafDark } else { Mat::Bamboo })
         });
         patch.push(Part::new(culm, vec3(0.5, 1.0, 0.5), foot, turn, thick).rooted(0.14));
-        let sprays = if level < 1.5 { 5 } else if level < 4.0 { 3 } else { 1 };
+        let sprays = if level < 1.5 { 4 } else if level < 4.0 { 3 } else { 1 };
         for j in 0..sprays {
             let t = if sprays == 1 { 0.82 } else { 0.55 + j as f32 * 0.45 / (sprays - 1) as f32 };
             let at = foot + lean * tall * t;
@@ -502,7 +502,7 @@ pub(crate) fn roof(seed: u32, detail: Detail) -> Assembly {
 fn drift(variant: u32, afar: bool) -> Assembly {
     let mut rng = Rng::new(variant + 3700);
     let mut out = Assembly::default();
-    for i in 0..if afar { 6 } else { 15 } {
+    for i in 0..if afar { 5 } else { 11 } {
         let tall = rng.range(4.0, 9.0) as i32;
         let (voxel, head) = if afar { (0.12, 2) } else { (0.055, 3) };
         let at = around(i as f32 * 2.4) * (i as f32 / 16.0).sqrt() * 1.3;
@@ -735,7 +735,7 @@ impl Terrain {
                     continue;
                 }
                 let Some(shape) = self.roots(p, 4.6, 24.0) else { continue };
-                if shape.clouds < 0.45 && shape.canyon < 0.4 && dice.unit() < 0.86 {
+                if shape.clouds < 0.45 && shape.canyon < 0.4 && dice.unit() < 0.7 {
                     let scale = dice.range(0.8, 1.15);
                     found.push(self.stands(&mut dice, Kind::Culms, p, scale));
                 }
