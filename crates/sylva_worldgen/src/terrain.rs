@@ -398,10 +398,11 @@ impl Terrain {
         let (mut clouds, mut canyon, mut river) = (clouds, canyon, river);
         let own = around.last.map_or(0.0, |last| last.hallowed(p));
         if own > 0.0 {
-            height = lerp(height, around.last.map_or(height, |last| self.level_of(last)) + bumps * 0.1, own);
+            height = lerp(height, around.last.map_or(height, |last| self.level_of(last) + last.lie(p, bumps * 0.1)), own);
             clouds *= smoothstep(0.6, 0.0, own);
             canyon *= smoothstep(0.6, 0.0, own);
-            bare *= 1.0 - own;
+            // Nothing grows of itself in the garden of the First Tree.
+            bare = if around.last.is_some_and(|last| last.in_bowl(p)) { 1.0 } else { bare * (1.0 - own) };
             river = lerp(river, 1000.0, smoothstep(0.0, 0.3, own));
             pool &= own < 0.1;
         }
@@ -497,6 +498,7 @@ impl Terrain {
         let shape = self.shape(x, z);
         let wall = match () {
             _ if shape.canyon > 0.5 => Wall::Strata,
+            _ if self.around(vec2(x, z)).last.is_some_and(|last| last.in_bowl(vec2(x, z))) => Wall::Stone,
             _ if shape.clouds > 0.55 => Wall::Stone,
             _ => Wall::Earth,
         };
@@ -504,13 +506,17 @@ impl Terrain {
     }
 
     fn material(&self, x: f32, z: f32, shape: &Shape) -> Mat {
+        let around = self.around(vec2(x, z));
+        if let Some(mat) = around.last.and_then(|last| last.paved(vec2(x, z))) {
+            return mat;
+        }
         let ragged = value(x * 1.4, z * 1.4, self.seed + 20) * 1.3 - 0.65;
         let hand_laid = vec2(x, z).distance(CENTRE) < HAND_LAID.0;
         if shape.river < if hand_laid { 2.3 } else { 4.6 } + ragged && shape.clouds < 0.3 {
             return Mat::Path;
         }
         let on_path = hand_laid && (x - self.path_x(z)).abs() + ragged < 1.25 && (-60.0..12.0).contains(&z);
-        let avenue = self.around(vec2(x, z)).last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
+        let avenue = around.last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
         if on_path || avenue || shape.road + ragged < 1.5 {
             Mat::Path
         } else if shape.canyon > 0.5 + ragged * 0.3 {

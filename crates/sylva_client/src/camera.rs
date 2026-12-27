@@ -1,7 +1,7 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
 use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
-use sylva_sim::{Body, fight::{Fighter, Side, Vitals}};
+use sylva_sim::{Body, fight::{Fighter, Side, Vitals}, gardener::Gardener};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -30,6 +30,10 @@ impl Plugin for CameraPlugin {
 pub const AWAY: f32 = 7.8;
 pub const AWAY_RANGE: (f32, f32) = (2.5, 13.0);
 
+/// A colossus this close to the hero is looked at from further back, and so far up.
+const COLOSSUS: f32 = 34.0;
+const TIPS: f32 = 0.14;
+
 #[derive(Resource)]
 pub struct Orbit {
     pub yaw: f32,
@@ -41,6 +45,8 @@ pub struct Orbit {
     pub shake: f32,
     /// 1 when an enemy is locked: the camera steps aside so the hero does not hide it.
     pub aside: f32,
+    /// 1 near a colossus: the camera steps back and tips up to take it in.
+    pub tall: f32,
 }
 
 /// The enemy the camera and the hero keep facing.
@@ -49,7 +55,7 @@ pub struct Lock(pub Option<Entity>);
 
 impl Default for Orbit {
     fn default() -> Self {
-        Self { yaw: 0.12, pitch: -0.12, distance: AWAY, untouched: 0.0, shake: 0.0, aside: 0.0 }
+        Self { yaw: 0.12, pitch: -0.12, distance: AWAY, untouched: 0.0, shake: 0.0, aside: 0.0, tall: 0.0 }
     }
 }
 
@@ -94,16 +100,19 @@ fn lock_on(
     heroes: Query<(&Player, &Body, &Vitals)>,
     foes: Query<(Entity, &Body, &Fighter, &Vitals), Without<Player>>,
     settings: Res<Settings>,
+    colossi: Query<(), With<Gardener>>,
     mut lock: ResMut<Lock>,
 ) {
     let Some((_, hero, alive)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let pressed = settings.just_pressed(&keys, Do::Lock) || buttons.just_pressed(MouseButton::Middle);
     let view = Vec2::new(-orbit.yaw.sin(), -orbit.yaw.cos());
+    // A colossus can be locked from across its garden.
+    let wide = |foe: Entity| colossi.get(foe).map_or(1.0, |_| 2.2);
     let closest = |reach: f32, least: f32| {
         foes.iter()
             .filter(|(_, _, fighter, vitals)| fighter.side == Side::Foes && !vitals.is_down())
             .map(|(foe, body, ..)| (foe, (body.at - hero.at).xz()))
-            .filter(|(_, gap)| gap.length() < reach && gap.normalize_or_zero().dot(view) > least)
+            .filter(|(foe, gap)| gap.length() < reach * wide(*foe) && gap.normalize_or_zero().dot(view) > least)
             .min_by(|(_, a), (_, b)| {
                 let cost = |gap: &Vec2| gap.length() * (2.0 - gap.normalize_or_zero().dot(view));
                 cost(a).total_cmp(&cost(b))
@@ -114,7 +123,7 @@ fn lock_on(
         let held = foes.get(foe).ok().map(|(_, body, _, vitals)| (body.at.distance(hero.at), vitals.is_down()));
         match held {
             _ if pressed || alive.is_down() => lock.0 = None,
-            Some((away, false)) if away < 20.0 => {}
+            Some((away, false)) if away < 20.0 * wide(foe) => {}
             // On to the next one, if it is already part of the fight.
             Some((_, true)) => lock.0 = closest(9.0, -1.0),
             _ => lock.0 = None,
@@ -224,6 +233,7 @@ pub fn follow(
     mut orbit: ResMut<Orbit>,
     place: Res<Place>,
     heroes: Query<(&Player, &Hero, &Fighter)>,
+    colossi: Query<(&Body, &Vitals), With<Gardener>>,
     settings: Res<Settings>,
     mut late: Local<(Vec3, Vec3)>,
     mut camera: Single<&mut Transform, With<Camera3d>>,
@@ -240,12 +250,15 @@ pub fn follow(
     }
     *behind *= (-7.0 * time.delta_secs()).exp();
     *last = hero.feet;
-    let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
+    let near = colossi.iter().any(|(body, vitals)| !vitals.is_down() && body.at.distance(hero.feet) < COLOSSUS);
+    orbit.tall += (near as i32 as f32 - orbit.tall) * (1.0 - (-1.8 * time.delta_secs()).exp());
+    let distance_wanted = orbit.distance * (1.0 + 0.4 * orbit.tall);
+    let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3 + orbit.tall * 0.7) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
     let back = rotation * Vec3::Z;
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.
     let mut distance = 0.6;
-    while distance < orbit.distance {
+    while distance < distance_wanted {
         let p = shoulder + back * (distance + 0.25);
         let buried = place.0.floor(p.x, p.z, p.y) + 0.3 > p.y;
         let in_trunk = place.0.blocked(p.xz(), -0.15);
@@ -257,7 +270,8 @@ pub fn follow(
     orbit.shake *= (-9.0 * time.delta_secs()).exp();
     let (t, strength) = (time.elapsed_secs() * 47.0, if settings.shake { orbit.shake * 0.02 } else { 0.0 });
     let shaken = Quat::from_euler(EulerRot::YXZ, t.sin() * strength, (t * 1.31).cos() * strength, (t * 0.83).sin() * strength);
-    camera.translation = shoulder + back * distance.min(orbit.distance);
-    camera.rotation = rotation * shaken;
+    camera.translation = shoulder + back * distance.min(distance_wanted);
+    // Tipped up without moving, so that the head of a colossus stays in the picture.
+    camera.rotation = rotation * Quat::from_rotation_x(TIPS * orbit.tall) * shaken;
     sky.translation = camera.translation;
 }

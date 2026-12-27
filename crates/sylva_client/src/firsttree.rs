@@ -1,6 +1,6 @@
 //! The First Tree as it is seen: the tree itself, from as far as one likes, the walls of roots of
-//! the last place, the roots that close the way in and die back one by one, and the sawn trunks
-//! along the avenue. Where all of it stands is `first_tree.rs` of the world.
+//! the last place, the roots that close the way in and die back one by one, and the clipped trees
+//! and hedges of the avenue. The garden of the Gardener is dressed by `garden.rs`. Where all of it stands is `first_tree.rs` of the world.
 
 use crate::{
     look::{Ink, SUN_ONLY},
@@ -12,7 +12,7 @@ use std::f32::consts::TAU;
 use sylva_sim::{Place, SimSystems, ending::progress, region::Regions};
 use sylva_worldgen::{
     Assembly, Mat, Part, Terrain, VoxelModel,
-    first_tree::{BED, GATE_AT, Last, TALL, TRUNK, pillars},
+    first_tree::{ARENA_AT, AVENUE_END, BED, GATE_AT, Last, STAIR, TALL, TRUNK, WAY_IN, avenue_trees, hedges},
     noise::hash,
 };
 
@@ -43,7 +43,7 @@ struct Tree {
 #[derive(Component)]
 struct Seal(usize, bool);
 
-fn put(out: &mut Assembly, size: [i32; 3], pivot: [f32; 3], at: Vec3, turn: Quat, voxel: f32, f: impl FnMut(IVec3) -> Option<Mat>) {
+pub(crate) fn put(out: &mut Assembly, size: [i32; 3], pivot: [f32; 3], at: Vec3, turn: Quat, voxel: f32, f: impl FnMut(IVec3) -> Option<Mat>) {
     out.push(Part::new(VoxelModel::from_fn(size.into(), f), pivot.into(), at, turn, voxel));
 }
 
@@ -56,7 +56,7 @@ fn bark(p: IVec3, salt: i32) -> Mat {
 }
 
 /// A limb from `a` to `b`, so thick at each end, in metres.
-fn limb(out: &mut Assembly, a: Vec3, b: Vec3, thick: f32, thin: f32, voxel: f32, salt: i32, skin: fn(IVec3, i32) -> Mat) {
+pub(crate) fn limb(out: &mut Assembly, a: Vec3, b: Vec3, thick: f32, thin: f32, voxel: f32, salt: i32, skin: fn(IVec3, i32) -> Mat) {
     let way = b - a;
     let long = way.length() / voxel;
     let wide = (thick.max(thin) / voxel).ceil() as i32 * 2 + 1;
@@ -69,7 +69,7 @@ fn limb(out: &mut Assembly, a: Vec3, b: Vec3, thick: f32, thin: f32, voxel: f32,
 }
 
 /// A flat cloud of leaves, as old paintings draw the crown of a pine.
-fn pad(out: &mut Assembly, at: Vec3, wide: f32, high: f32, voxel: f32, salt: i32) {
+pub(crate) fn pad(out: &mut Assembly, at: Vec3, wide: f32, high: f32, voxel: f32, salt: i32) {
     let (w, h) = ((wide / voxel).ceil() as i32 + 2, (high / voxel).ceil() as i32 + 2);
     let middle = Vec3::new(w as f32, h as f32 * 0.6, w as f32);
     put(out, [w * 2, h * 2, w * 2], middle.into(), at, Quat::from_rotation_y(salt as f32), voxel, |p| {
@@ -163,7 +163,9 @@ fn wall(terrain: &Terrain, posts: &[Vec2]) -> Assembly {
     for (i, post) in posts.iter().enumerate() {
         let salt = (post.x * 3.0 + post.y * 7.0) as i32;
         let dice = |n: i32| hash(salt, n, 71);
-        let high = 1.7 + dice(1) * 1.3 + if i % 7 == 3 { 1.8 } else { 0.0 };
+        // Low along the stair down to the garden, where the camera looks over them.
+        let stair = (ARENA_AT..STAIR.1 + 4.0).contains(&terrain.last().measure(*post).0);
+        let high = (1.7 + dice(1) * 1.3 + if i % 7 == 3 { 1.8 } else { 0.0 }) * if stair { 0.5 } else { 1.0 };
         let lean = Vec3::new(dice(2) - 0.5, 0.0, dice(3) - 0.5) * 0.9;
         let knee = foot(*post) + Vec3::Y * high * 0.55 + lean;
         let top = foot(*post) + Vec3::Y * high - lean * 0.4;
@@ -178,21 +180,48 @@ fn wall(terrain: &Terrain, posts: &[Vec2]) -> Assembly {
     out
 }
 
-/// Sawn trunks along the avenue: all as high, all cut clean.
-fn stumps(terrain: &Terrain, last: &Last) -> Assembly {
+/// The avenue: two rows of great trees pruned exactly alike and clipped hedges, in too good an
+/// order, growing stiller and paler towards the gate. `pale` is the half next to it.
+fn avenue(terrain: &Terrain, last: &Last, pale: bool) -> Assembly {
     let mut out = Assembly::default();
-    for (i, at) in pillars(last).into_iter().enumerate() {
-        let foot = Vec3::new(at.x, terrain.surface(at.x, at.y) - 0.2, at.y);
-        put(&mut out, [11, 13, 11], [5.5, 0.0, 5.5], foot, Quat::from_rotation_y(i as f32 * 1.7), 0.18, |p| {
-            let r = Vec2::new(p.x as f32 - 5.0, p.z as f32 - 5.0).length();
-            let flare = if p.y < 3 { 0.6 } else { 0.0 };
-            (r < 4.4 + flare).then(|| match () {
-                _ if p.y == 12 => if (r * 1.1) as i32 % 2 == 0 { Mat::Ochre } else { Mat::Path },
-                _ => bark(p, i as i32),
-            })
+    let stood = |p: Vec2| Vec3::new(p.x, terrain.surface(p.x, p.y) - 0.2, p.y);
+    let near = |p: Vec2| last.measure(p).0 < (WAY_IN + AVENUE_END) / 2.0;
+    let skin: fn(IVec3, i32) -> Mat = if pale { |p, salt| if hash(p.x, p.y / 6, p.z + salt) > 0.5 { Mat::Rock } else { Mat::RockDark } } else { bark };
+    let (under, over) = if pale { (Mat::RockDark, Mat::Rock) } else { (Mat::LeafDark, Mat::LeafMid) };
+    let side = Vec3::new(-last.axis.y, 0.0, last.axis.x);
+    for at in avenue_trees(last).into_iter().filter(|p| near(*p) == pale) {
+        let foot = stood(at);
+        let inward = side * -last.measure(at).1.signum();
+        limb(&mut out, foot, foot + Vec3::Y * 8.6, 0.85, 0.42, 0.2, 3, skin);
+        // Three arms a side, each ending in one flat disc, every tree the same.
+        for (high, reach, wide) in [(3.6, 2.6, 1.7), (5.8, 2.0, 1.45), (7.8, 1.2, 1.2)] {
+            for way in [inward, -inward] {
+                let from = foot + Vec3::Y * (high - 0.7);
+                let end = foot + Vec3::Y * high + way * reach;
+                limb(&mut out, from, end, 0.26, 0.17, 0.16, 5, skin);
+                disc(&mut out, end + Vec3::Y * 0.3, wide, under, over);
+            }
+        }
+        disc(&mut out, foot + Vec3::Y * 9.0, 1.5, under, over);
+    }
+    for at in hedges(last).into_iter().filter(|p| near(*p) == pale) {
+        let turn = Quat::from_rotation_y((-last.axis.y).atan2(last.axis.x));
+        put(&mut out, [8, 9, 6], [4.0, 0.0, 3.0], stood(at), turn, 0.14, |p| {
+            Some(if p.y == 8 { over } else { under })
         });
     }
     out
+}
+
+/// A cloud of needles clipped flat, as no wind would leave it.
+fn disc(out: &mut Assembly, at: Vec3, wide: f32, under: Mat, over: Mat) {
+    const GRAIN: f32 = 0.18;
+    let n = (wide / GRAIN) as i32 * 2 + 1;
+    let middle = n as f32 / 2.0;
+    put(out, [n, 4, n], [middle, 2.0, middle], at, Quat::IDENTITY, GRAIN, |p| {
+        let r = Vec2::new(p.x as f32 + 0.5 - middle, p.z as f32 + 0.5 - middle).length() * GRAIN;
+        (r < wide - if p.y == 0 || p.y == 3 { 0.25 } else { 0.0 }).then_some(if p.y >= 2 { over } else { under })
+    });
 }
 
 /// One of the five roots across the way in: alive and arched, dead and grey, or lying once open.
@@ -258,12 +287,13 @@ fn raise(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut meshes: R
     commands.spawn((Mesh3d(rough.0), rough.1, MeshMaterial3d(ink.0.clone()), Transform::from_translation(foot), RenderLayers::layer(SUN_ONLY)));
 
     let posts = last.walls();
-    let mut shapes: Vec<Assembly> = last.rings().iter().map(|(middle, radius, _)| {
+    // The garden has its own walls (`garden.rs`): only the chambers are ringed here.
+    let mut shapes: Vec<Assembly> = last.rings().iter().skip(1).map(|(middle, radius, _)| {
         let own: Vec<Vec2> = posts.iter().copied().filter(|p| (p.distance(*middle) - radius).abs() < 0.05).collect();
         wall(&terrain, &own)
     }).collect();
     shapes.push(wall(&terrain, &last.passages()));
-    shapes.extend([stumps(&terrain, &last), bed(&terrain, &last)]);
+    shapes.extend([avenue(&terrain, &last, false), avenue(&terrain, &last, true), bed(&terrain, &last)]);
     for shape in shapes {
         // Made about the middle of itself, or it would be hidden by its distance to nowhere.
         let builder = standing(&shape, Strokes::Short);

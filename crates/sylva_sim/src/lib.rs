@@ -70,9 +70,10 @@ impl Plugin for SimPlugin {
             .init_resource::<ending::Patrols>()
             .init_resource::<ending::Chambers>()
             // The way to the end, and its keeper.
-            .add_systems(FixedUpdate, (ending::unseal, ending::patrols, ending::chambers, ending::shelter, ending::stay_down, gardener::tend).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
-            .add_systems(FixedUpdate, (gardener::hexes, ending::laws, ending::tally).chain().after(spell::resolve).before(loot::leave).in_set(SimSystems))
+            .add_systems(FixedUpdate, (ending::unseal, ending::patrols, ending::chambers, ending::shelter, ending::stay_down, gardener::tend, gardener::works).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
+            .add_systems(FixedUpdate, (gardener::strokes, gardener::hexes, gardener::weak_points, ending::laws, ending::tally).chain().after(spell::resolve).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, ending::light.after(risk::rise).in_set(SimSystems))
+            .add_systems(FixedUpdate, gardener::shut_in.after(movement::step).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,

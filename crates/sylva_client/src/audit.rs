@@ -172,7 +172,7 @@ fn row(every: f32, gain: f32, sounds: &[Snd]) -> Vec<(f32, Cmd)> {
 }
 
 fn tune(mode: Mode, fight: bool, guardian: bool, title: bool) -> Cmd {
-    Cmd::Music { mode, fight, guardian, title }
+    Cmd::Music { mode, fight, guardian, title, boss: None }
 }
 
 #[test]
@@ -220,4 +220,6 @@ fn write_wavs() {
     written("music-title.wav", scene(&bank, 60.0, &[tune(music::YU, false, false, true)], Vec::new()));
     let fight = [vec![(20.0, tune(music::YU, true, true, false)), (45.0, tune(music::YU, false, false, false))], row(1.3, 0.8, &[Swing, HitLight, Warn, HitHeavy, Swing, HitKill, Dodge, HitLight]).into_iter().map(|(at, cmd)| (at + 10.0, cmd)).collect()].concat();
     written("music-fight.wav", scene(&bank, 60.0, &[tune(music::YU, true, false, false), Cmd::Beds(beds6([0.35, 0.0, 0.75, 0.0, 0.0, 0.0]))], fight));
+    let garden = |layer: u8| Cmd::Music { mode: music::YU, fight: true, guardian: true, title: false, boss: Some(layer) };
+    written("music-garden.wav", scene(&bank, 60.0, &[garden(1)], vec![(20.0, garden(2)), (40.0, garden(3))]));
 }

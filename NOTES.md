@@ -167,6 +167,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
 - [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
 - [x] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The last fight rebuilt** (2026-12-27): a colossus of pruned wood in a sunk stone garden between the roots, reached by an avenue of clipped trees. Nine blows, each with one answer, the mask brought down by a broken balance, its name and a wide bar, three layers of music, and a death that leaves a living tree
 - [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 

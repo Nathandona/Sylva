@@ -48,8 +48,9 @@ sounds! {
     Sweep: 1, Hold: 1, Delayed: 1, Combo: 1, ComboNext: 1, Ring: 1,
     // A guardian that changes, the walls it raises, and the clouds that close in.
     Turned: 1, RootsRise: 1, TideComes: 1,
-    // The great shears of the Gardener, closing.
-    Shears: 1,
+    // The great shears of the Gardener, closing; its raked gravel thrown up, its mask cracking,
+    // and the old wood of it giving as it moves.
+    Shears: 1, Scree: 2, Crack: 1, Groan: 2,
     // What is at stake: the flask, rest, help, and the light where one fell.
     Gulp: 3, Healed: 1, Empty: 1, Spill: 1, Rested: 1, Revived: 1, Taken: 1,
     // The hands of fighters.
@@ -811,12 +812,48 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             }
             w
         }
-        // Two long blades that slide along each other, and meet.
+        // Two long blades that slide along each other, and meet: bronze as long as three men.
         Snd::Shears => {
-            let mut w = wave(0.55);
-            w.hiss(Pass::Band, 2400.0, 5200.0, 0.4, env(0.0, 0.04, 0.05), 0.8);
-            w.modes(vary(720.0), &BELL, env(0.09, 0.001, 0.07));
-            w.hiss(Pass::Band, 3600.0, 2600.0, 0.3, env(0.09, 0.001, 0.012), 1.2);
+            let mut w = wave(0.9);
+            w.hiss(Pass::Band, 1500.0, 4600.0, 0.35, env(0.0, 0.08, 0.06), 0.9);
+            w.modes(vary(430.0), &BELL, env(0.14, 0.001, 0.16));
+            w.modes(vary(1130.0), &STRUCK_STONE, env(0.14, 0.001, 0.05));
+            w.hiss(Pass::Band, 3600.0, 2200.0, 0.3, env(0.14, 0.001, 0.016), 1.2);
+            w.tone(120.0, 62.0, 0.05, env(0.14, 0.004, 0.09), 0.6);
+            w
+        }
+        // Stones thrown up and raining back.
+        Snd::Scree => {
+            let mut w = wave(0.9);
+            w.hiss(Pass::Low, 1400.0, 300.0, 0.7, env(0.0, 0.004, 0.09), 0.9);
+            w.crackle(160.0, 900.0, 4200.0, env(0.02, 0.03, 0.22), 0.7);
+            w.tone(90.0, 44.0, 0.04, env(0.0, 0.003, 0.08), 0.6);
+            w
+        }
+        // Porcelain giving way.
+        Snd::Crack => {
+            let mut w = wave(1.4);
+            w.hiss(Pass::High, 3000.0, 5000.0, 0.5, env(0.0, 0.001, 0.02), 1.3);
+            w.modes(vary(1650.0), &CHIME, env(0.0, 0.001, 0.12));
+            w.modes(vary(2350.0), &STRUCK_STONE, env(0.06, 0.001, 0.05));
+            w.crackle(60.0, 2000.0, 7000.0, env(0.05, 0.02, 0.2), 0.5);
+            w.tone(110.0, 48.0, 0.08, env(0.0, 0.004, 0.18), 0.8);
+            w
+        }
+        // Old wood bending under its own weight.
+        Snd::Groan => {
+            let mut w = wave(1.1);
+            let mut filter = Svf::default();
+            let mut turns: f32 = 0.0;
+            for i in 0..w.samples.len() {
+                let t = i as f32 / RATE;
+                // A stick and slip that slows and quickens.
+                turns += (38.0 + 26.0 * (t * 4.3).sin() + vary(2.0)) / RATE;
+                let kick = if turns.fract() < 0.06 { 1.0 } else { 0.0 };
+                let shape = (t / 0.25).min(1.0) * (1.0 - ((t - 0.75) / 0.35).clamp(0.0, 1.0));
+                w.samples[i] = filter.step(kick + w.noise() * 0.04, 340.0 + 120.0 * (t * 3.0).sin(), 0.07).1 * shape;
+            }
+            w.tone(64.0, 52.0, 0.6, env(0.0, 0.2, 0.3), 0.35);
             w
         }
         // Voxels swallow the view: many small blocks of wood knocking together, and a rush of air.

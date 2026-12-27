@@ -9,7 +9,7 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{Body, Place, Player, SimSystems, hours::Clock};
-use sylva_worldgen::{Assembly, FindKind, Mat, World, noise::hash, terrain::WATER_LEVEL};
+use sylva_worldgen::{first_tree::AVENUE_END, Assembly, FindKind, Mat, World, noise::hash, terrain::WATER_LEVEL};
 
 pub struct FaunaPlugin;
 
@@ -247,11 +247,16 @@ fn carve(mut commands: Commands, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>
     }
 }
 
+/// The Gardener lets nothing stir from the avenue of the First Tree inward.
+fn stilled(world: &World, p: Vec2) -> bool {
+    p.distance(world.terrain.last().tree) < AVENUE_END
+}
+
 /// Dry and open ground, away from roads and from what is worth a visit.
 fn suits(world: &World, p: Vec2, room: f32) -> bool {
     let shape = world.terrain.shape(p.x, p.y);
     let at = Vec3::new(p.x, shape.height, p.y);
-    shape.height > WATER_LEVEL + 0.3 && shape.clouds < 0.4 && shape.river > 5.5 && shape.road > 2.5 && shape.bare < 0.4 && !world.blocked(p, room)
+    shape.height > WATER_LEVEL + 0.3 && shape.clouds < 0.4 && shape.river > 5.5 && shape.road > 2.5 && shape.bare < 0.4 && !world.blocked(p, room) && !stilled(world, p)
         && world.around(at).finds.iter().all(|find| find.kind != FindKind::Camp || find.at.distance(at) > 16.0)
 }
 
@@ -470,7 +475,7 @@ fn flutter(
         if one.at.distance(body.at) > 26.0 {
             let p = body.at.xz() + Vec2::from_angle(dice.range(0.0, TAU)) * dice.range(5.0, 22.0);
             let shape = place.0.terrain.shape(p.x, p.y);
-            if shape.height < WATER_LEVEL || shape.clouds > 0.5 {
+            if shape.height < WATER_LEVEL || shape.clouds > 0.5 || stilled(&place.0, p) {
                 drawn.scale = Vec3::ZERO;
                 continue;
             }

@@ -5,6 +5,7 @@
 use crate::{
     camera::{self, Orbit},
     effects::Chips,
+    gardenerfolk::Unbroken,
     hud::view_size,
     look::{HudInk, HudMaterial, Ink},
 };
@@ -140,6 +141,7 @@ type Bodies<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static Body, &'static Vitals, Option<&'static Player>, &'static Children, Option<&'static mut Broken>, &'static mut Visibility),
+    Without<Unbroken>,
 >;
 
 fn part(
