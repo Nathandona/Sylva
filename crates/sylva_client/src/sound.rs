@@ -35,6 +35,7 @@ use sylva_sim::{
     fight::{Fighter, Side, Struck, Vitals},
     finds::{Lantern, Solved},
     foe::Foe,
+    gardener::{Hex, HexKind},
     hours::Clock,
     loot::{Chest, Picked},
     magic::{Blast, Burst, Fizzled},
@@ -86,7 +87,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, threats, ground, feet, places, boards, titles, stakes, ambience));
+            .add_systems(Update, (blows, finds, threats, ground, garden, feet, places, boards, titles, stakes, ambience));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -552,6 +553,7 @@ fn threats(
         }
         if lands && !landed && before.is_some() {
             match blow.shape {
+                _ if matches!(attack, Attack::Snip | Attack::Sweep | Attack::Cleave) => ears.at(Snd::Shears, body.at, 0.95, if attack == Attack::Cleave { 0.75 } else { 1.0 }, 2),
                 _ if attack == Attack::Burrow => ears.at(Snd::Slam, body.at, 0.6, 1.1, 2),
                 _ if attack == Attack::Tumble => ears.at(Snd::Roll, body.at, 0.9, 0.6, 2),
                 _ if matches!(attack, Attack::Pincer | Attack::Snap) => ears.at(Snd::Clack, body.at, 0.85, 1.0, 2),
@@ -572,6 +574,35 @@ fn threats(
         if blast.warns() && blast.at.distance(ears.listener.at) < 12.0 {
             ears.at(Snd::Fuse, blast.at, 0.7, 1.0, 2);
         }
+    }
+}
+
+/// The spells of the Gardener: the ground that is marked, then what comes out of it. Several come
+/// at once, and the nearest speaks for them.
+fn garden(mut ears: Ears, hexes: Query<(Entity, &Hex)>, mut heard: Local<HashMap<Entity, bool>>) {
+    let at = ears.listener.at;
+    let (mut told, mut comes): (Option<&Hex>, Option<&Hex>) = (None, None);
+    for (which, hex) in &hexes {
+        let was = heard.insert(which, hex.warning());
+        // Ice is what a prison leaves behind: it was heard already.
+        if hex.kind == HexKind::Ice {
+            continue;
+        }
+        let kept = match (was, hex.warning()) {
+            (None, true) => &mut told,
+            (Some(true), false) => &mut comes,
+            _ => continue,
+        };
+        if kept.is_none_or(|other| hex.at.distance(at) < other.at.distance(at)) {
+            *kept = Some(hex);
+        }
+    }
+    heard.retain(|which, _| hexes.contains(*which));
+    if let Some(hex) = told {
+        ears.at(Snd::Fuse, hex.at, 0.8, 0.8, 3);
+    }
+    if let Some(hex) = comes {
+        ears.at(voice_of(hex.kind.seed()), hex.at, 0.9, 0.8, 2);
     }
 }
 
@@ -932,7 +963,7 @@ fn ambience(
         *fighting = FIGHT_LASTS;
     }
     let fight = alive && *fighting > 0.0;
-    let guardian = fight && near(28.0).any(|(foe, ..)| matches!(foe.0, Dweller::Elder | Dweller::Lion | Dweller::Mantis));
+    let guardian = fight && near(28.0).any(|(foe, ..)| matches!(foe.0, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener));
     ears.out.tell(Cmd::Music { mode: mode_of(biome), fight, guardian, title });
 }
 

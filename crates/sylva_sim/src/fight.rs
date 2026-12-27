@@ -315,6 +315,8 @@ pub struct Vitals {
     pub arriving: f32,
     /// How much any healing gives, compared to the usual.
     drinks: f32,
+    /// Health does not go under this: a phase of the Gardener ends there.
+    pub floor: f32,
     /// How much sap fighting well gives, compared to the usual.
     draws: f32,
     /// What was lost a moment ago, and a bloom seed may give back.
@@ -336,6 +338,7 @@ impl Vitals {
             down: 0.0,
             arriving: 0.0,
             drinks: 1.0,
+            floor: 0.0,
             draws: 1.0,
             rally: Rally::new(health),
             returns_to,
@@ -504,7 +507,7 @@ impl Wound {
             vitals.health = (vitals.health - damage).min(vitals.health_most);
             return Struck { by: self.by, victim, at: body.at + Vec3::Y, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
         }
-        vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(0.0);
+        vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(vitals.floor);
         if self.swing.is_some() {
             let heavy = matches!(self.attack, Attack::Roots | Attack::Dash);
             fighter.marks.struck(self.by, heavy, self.seeds.has(Seed::Ember), from_behind(body, towards));
@@ -1006,7 +1009,7 @@ pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<St
             continue;
         }
         fighter.bleeds -= dt;
-        vitals.health = (vitals.health - if fighter.side == Side::Heroes { HERO_BLEEDS } else { BLEEDS } * dt).max(0.0);
+        vitals.health = (vitals.health - if fighter.side == Side::Heroes { HERO_BLEEDS } else { BLEEDS } * dt).max(vitals.floor);
         vitals.calm = 0.0;
         if vitals.is_down() {
             let mut seeds = Seeds::default();

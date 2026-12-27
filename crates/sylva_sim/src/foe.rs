@@ -64,6 +64,8 @@ fn ways(kind: Dweller) -> Ways {
         Dweller::Scorpion => Ways { notices: 8.5, strikes: (0.0, 2.7), keeps: 3.2, waits: (0.7, 0.9), strolls: true, answers: true, leaps: false, learns: 4 },
         Dweller::Lizard => Ways { notices: 9.5, strikes: (0.0, 2.4), keeps: 4.0, waits: (0.6, 0.9), strolls: true, answers: true, leaps: true, learns: 3 },
         Dweller::Whirl => Ways { notices: 11.0, strikes: (0.0, 10.0), keeps: 6.5, waits: (0.9, 1.1), strolls: false, answers: true, leaps: true, learns: 3 },
+        // Has no brain of this kind: `gardener.rs` thinks for it.
+        Dweller::Gardener => Ways { notices: 0.0, strikes: (0.0, 3.4), keeps: 3.4, waits: (1.0, 1.0), strolls: false, answers: false, leaps: false, learns: 0 },
         Dweller::Mantis => Ways { notices: 9.5, strikes: (0.0, 3.6), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
         Dweller::Strider => Ways { notices: 13.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: true, answers: false, leaps: false, learns: 6 },
     }
@@ -138,6 +140,8 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Lizard => (Weapon::Jaws, 64.0, 25.0),
         Dweller::Whirl => (Weapon::Brazier, 50.0, 25.0),
         Dweller::Mantis => (Weapon::Scythes, 480.0, 180.0),
+        // Its own numbers are in `gardener.rs`.
+        Dweller::Gardener => (Weapon::Claws, crate::gardener::HEALTH, f32::INFINITY),
         Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),
     }
 }
@@ -162,6 +166,7 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Lizard => Gait { walk: 2.8, run: 6.2, turn: 7.0, radius: 0.5 },
         Dweller::Whirl => Gait { walk: 2.2, run: 4.2, turn: 8.0, radius: 0.45 },
         Dweller::Mantis => Gait { walk: 2.5, run: 5.4, turn: 4.2, radius: 1.0 },
+        Dweller::Gardener => Gait { walk: 2.9, run: 5.0, turn: 5.0, radius: 0.75 },
         Dweller::Strider => Gait { walk: 2.4, run: 5.4, turn: 5.0, radius: 0.6 },
     };
     let (weapon, health, returns) = nature(kind);

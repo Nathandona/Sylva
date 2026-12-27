@@ -152,12 +152,13 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 
 ### 13. The ending
 The heart-trees all grew from one, the First Tree. Someone tends it who wants a garden where nothing ever changes: the Gardener. Every seed planted in the wild undoes that work.
-- [ ] **The First Tree**: about six regions from the start, in a direction that the seed of the world decides, seen from very far
-- [ ] Roots close it. **Five regions planted** open them, with at least three different seeds. Each one planted visibly breaks a root and wakes a stronger answer: elites on the roads, then guardians who know a new attack
-- [ ] The way in: one last place without a spring, where every kind of enemy met so far waits
-- [ ] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
-- [ ] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
-- [ ] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The First Tree**: about six regions from the start, in a direction that the seed of the world decides, seen from very far
+- [ ] Roots close it. **Five regions planted** open them, with at least three different seeds. Each one planted visibly breaks a root and wakes a stronger answer: elites on the roads, then guardians who know a new attack. Built: the roots, the seal and the elites after 1, 3 and 4 plantings. Not built: the guardians' new attack
+- [x] The way in: one last place without a spring, where every kind of enemy met so far waits
+- [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
+- [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
+- [x] A short ending scene, the time and the deaths, then the world stays open
+- [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 
 ### 14. Endgame

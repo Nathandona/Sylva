@@ -8,10 +8,12 @@ pub mod balance;
 pub mod canyon;
 pub mod elites;
 pub mod clouds;
+pub mod ending;
 pub mod fight;
 pub mod finds;
 pub mod foe;
 pub mod forest;
+pub mod gardener;
 pub mod ground;
 pub mod hours;
 pub mod loot;
@@ -64,6 +66,13 @@ impl Plugin for SimPlugin {
             .init_resource::<finds::Slain>()
             .add_message::<finds::Solved>()
             .init_resource::<loot::Luck>()
+            .init_resource::<ending::Tally>()
+            .init_resource::<ending::Patrols>()
+            .init_resource::<ending::Chambers>()
+            // The way to the end, and its keeper.
+            .add_systems(FixedUpdate, (ending::unseal, ending::patrols, ending::chambers, ending::shelter, ending::stay_down, gardener::tend).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
+            .add_systems(FixedUpdate, (gardener::hexes, ending::laws, ending::tally).chain().after(spell::resolve).before(loot::leave).in_set(SimSystems))
+            .add_systems(FixedUpdate, ending::light.after(risk::rise).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,

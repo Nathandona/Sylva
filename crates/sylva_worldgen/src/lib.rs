@@ -2,6 +2,7 @@
 //! so the client and a future co-op server can both build the exact same world.
 
 pub mod finds;
+pub mod first_tree;
 pub mod flora;
 pub mod noise;
 pub mod props;
@@ -13,6 +14,7 @@ pub mod woods;
 pub mod world;
 
 pub use finds::{Find, FindKind};
+pub use first_tree::Last;
 pub use site::{Dweller, Site};
 pub use terrain::{Biome, HOME, RegionId, Terrain, Wall, stratum};
 pub use voxel::{Assembly, Mat, Part, VoxelModel};

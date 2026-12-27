@@ -373,7 +373,7 @@ impl Harm {
             vitals.health = (vitals.health - damage).min(vitals.health_most);
             return;
         }
-        vitals.health = (vitals.health - damage).max(0.0);
+        vitals.health = (vitals.health - damage).max(vitals.floor);
         vitals.calm = 0.0;
         fighter.hurt_by = Some(self.by);
         let deadly = vitals.is_down();
@@ -396,7 +396,7 @@ fn wear_down(victim: Entity, by: Entity, seed: Seed, damage: f32, everyone: &mut
         return;
     }
     let damage = if seed == Seed::Ember { fighter.burns(damage) } else { damage };
-    vitals.health = (vitals.health - damage).clamp(0.0, vitals.health_most);
+    vitals.health = (vitals.health - damage).clamp(vitals.floor, vitals.health_most);
     vitals.calm = 0.0;
     fighter.hurt_by = Some(by);
     if vitals.is_down() {

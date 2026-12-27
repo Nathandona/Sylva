@@ -110,7 +110,8 @@ impl World {
         let own = self.sites.values().flat_map(|site| {
             // The three peaks of the first site were set by hand.
             let peaks = site.placements.iter().filter(|plant| plant.kind == crate::Kind::Peak).filter_map(|peak| peak.solid());
-            site.solids.iter().copied().chain(peaks)
+            let gate = site.gate.iter().copied().filter(|_| !site.open);
+            site.solids.iter().copied().chain(gate).chain(peaks)
         });
         let solids = trees.chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid()]).flatten().chain(own).filter(inside).collect();
         self.tiles.insert(tile, solids);
@@ -130,6 +131,14 @@ impl World {
     pub fn freeze(&mut self, id: RegionId) {
         if let Some(site) = self.sites.get_mut(&id).filter(|site| !site.frozen) {
             site.freeze();
+            self.settle();
+        }
+    }
+
+    /// The roots that close the way in draw back.
+    pub fn open_gate(&mut self, id: RegionId) {
+        if let Some(site) = self.sites.get_mut(&id).filter(|site| !site.open) {
+            site.open = true;
             self.settle();
         }
     }

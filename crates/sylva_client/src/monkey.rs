@@ -1,6 +1,7 @@
 //! `sylva --monkey <seed>`: presses keys at random without a window, for one minute of
 //! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds,
-//! and from 200 on in the red canyon.
+//! and from 200 on in the red canyon. From 400 on it plays at the end of the game, in the arena
+//! under the First Tree.
 
 use crate::title;
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
@@ -54,6 +55,7 @@ fn press(
 ) {
     monkey.tick += 1;
     let (seed, tick) = (monkey.seed, monkey.tick);
+    let last = seed >= 400;
     let dice = |salt: i32| hash(tick, salt, seed);
     keys.clear();
     mouse.clear();
@@ -91,7 +93,24 @@ fn press(
     let (body, vitals, arms, intent) = &mut *hero;
     let land = place.0.terrain;
     let away = if seed >= 200 { land.first_canyon() } else { RegionId::new(0, -1) };
-    if seed >= 100 && tick == 2 {
+    if last && (tick == 2 || tick % 600 == 599) {
+        if tick == 2 {
+            crate::endtry::plant(&mut regions, &land, 5);
+            crate::endtry::arm(arms, vitals);
+        }
+        let at = land.last().at(sylva_worldgen::first_tree::ARENA_AT + 6.0, 0.0);
+        **body = Body::new(Vec3::new(at.x, land.surface(at.x, at.y) + 0.1, at.y));
+        return;
+    }
+    // Once its keeper has fallen, the seed goes into the First Tree, and the end is shown.
+    if last && arms.hearts > 0 && tick % 100 == 50 && !vitals.is_down() {
+        let bed = place.0.around(body.at).heart_tree;
+        **body = Body::new(bed + Vec3::Y * 0.1);
+        intent.grow = Some(Seed::ALL[seed as usize % 5]);
+        println!("monkey {seed}: plants {:?} in the First Tree", Seed::ALL[seed as usize % 5]);
+        return;
+    }
+    if seed >= 100 && !last && tick == 2 {
         let heart = land.heart(away) + Vec2::Y * 4.0;
         **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
         return;
@@ -119,7 +138,7 @@ fn press(
         println!("monkey {seed}: {:?}", reacted.kind);
     }
     // Another world every ten seconds or so: two new ones, then the first again as the title screen.
-    if tick % (TICKS / 5) == 0 && tick < TICKS {
+    if !last && tick % (TICKS / 5) == 0 && tick < TICKS {
         let turn = tick / (TICKS / 5);
         let (next, to_title) = [(48213, false), (90001, false), (7, true), (7, false)][turn as usize - 1];
         println!("monkey {seed}: {} things, then world {next}", drawn.iter().count());
@@ -127,7 +146,7 @@ fn press(
     }
     let root = place.0.around(body.at).heart_tree + Vec3::Z * 2.0;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
-    if tick == TICKS / 4 {
+    if !last && tick == TICKS / 4 {
         arms.hearts = 1;
         Wear::ALL.into_iter().for_each(|wear| { arms.receive(Piece::plain(wear)); });
         Seed::ALL.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
@@ -147,7 +166,7 @@ fn press(
         *if dice(97) < 0.2 { &mut intent.toss } else { &mut intent.hold } = Some(own);
     }
     // Goes back and forth between two heart-trees.
-    if tick % 900 == 700 && !vitals.is_down() {
+    if !last && tick % 900 == 700 && !vitals.is_down() {
         let ends = [RegionId::new(0, 0), away];
         regions.reached.extend(ends);
         let here = place.0.terrain.region(Vec2::new(body.at.x, body.at.z));
@@ -188,7 +207,7 @@ fn press(
         monkey.fallen += 1;
     }
     // On to somebody else, or to a chest.
-    if !vitals.is_down() && tick % 400 == 1 {
+    if !last && !vitals.is_down() && tick % 400 == 1 {
         let places: Vec<Vec3> = foes.iter().map(|(_, foe, _)| foe.at).chain(chests.iter().map(|chest| chest.at)).chain(place.0.sites().flat_map(|site| site.finds.iter().map(|find| find.at))).collect();
         if let Some(at) = places.get((dice(90) * places.len() as f32) as usize) {
             **body = Body::new(*at + Vec3::new(1.5, 0.3, 1.5));

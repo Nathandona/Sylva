@@ -14,8 +14,12 @@ mod cloth;
 mod clothes;
 mod compass;
 mod effects;
+mod endtry;
 mod fauna;
+mod finale;
+mod gardenerfolk;
 mod finds;
+mod firsttree;
 mod flask;
 mod gifts;
 mod grown;
@@ -106,7 +110,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title]]");
             std::process::exit(2);
         }
         None => None,
@@ -165,10 +169,9 @@ fn main() {
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin),
         (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
-        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin),
-        (flask::FlaskPlugin, remnant::RemnantPlugin),
-        (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin),
-        spells::SpellsPlugin,
+        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
+        (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
+        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin),
     ));
     // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.
     if folder.is_none() || monkey.is_some() {
@@ -186,7 +189,10 @@ fn main() {
             app.add_plugins(title::TitlePlugin { root: root.clone(), opens: true });
         }
         if let Some(tried) = tried {
-            app.add_systems(PostStartup, grown::try_out(&tried).after(save::load));
+            match tried.as_str() {
+                "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
+                _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
+            };
         }
     }
     if let Some(folder) = folder {
@@ -205,7 +211,14 @@ fn main() {
             if rest.iter().any(|word| word.starts_with("title")) {
                 app.add_plugins(title::TitlePlugin { root: None, opens: false });
             }
-            capture::install(&mut app, folder, rest);
+            // The end has pictures of its own: `sylva --capture <folder> ending [shot...]`.
+            if let Some(place) = rest.iter().position(|word| word == "ending") {
+                rest.remove(place);
+                capture::install_bare(&mut app, folder);
+                endtry::install(&mut app, rest);
+            } else {
+                capture::install(&mut app, folder, rest);
+            }
         }
     }
     app.run();

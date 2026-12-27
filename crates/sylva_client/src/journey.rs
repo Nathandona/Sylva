@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use sylva_sim::{
     forest::Turned,
+    ending::{Chambers, Patrols, Tally},
     Body, Place,
     finds::{Lantern, Slain, Spring},
     fight::Struck,
@@ -196,6 +197,9 @@ pub fn reset(world: &mut World, open: Open) {
     world.insert_resource(open);
     world.insert_resource(Place(land));
     world.insert_resource(Regions::default());
+    world.insert_resource(Tally::default());
+    world.insert_resource(Patrols::default());
+    world.insert_resource(Chambers::default());
     let held = world.get_resource::<Clock>().and_then(|clock| clock.held);
     world.insert_resource(Clock { held, ..default() });
     world.insert_resource(Slain::default());

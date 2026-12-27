@@ -304,6 +304,19 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .add_systems(Update, (run, stage::play, stake).chain().after(crate::camera::command_hero));
 }
 
+/// Only the image to draw into and the hour: what is drawn is chosen elsewhere.
+pub fn install_bare(app: &mut App, folder: PathBuf) {
+    std::fs::create_dir_all(&folder).expect("cannot create the capture folder");
+    app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
+    let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+    app.insert_resource(Capture { folder, target, view: 0, only: Vec::new(), frame: 0, started: 0.0 })
+        .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
+        .insert_resource(wild::Quiet)
+        .add_systems(PostStartup, aim_at_image);
+}
+
 /// What each pass costs the graphics card, the heaviest first.
 fn tell_passes(passes: &DiagnosticsStore) {
     let mean = |path: String| passes.iter().find(|d| d.path().as_str() == path).and_then(|d| d.average()).unwrap_or(0.0);

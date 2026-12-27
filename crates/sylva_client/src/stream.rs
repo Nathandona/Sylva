@@ -167,7 +167,7 @@ impl Stream {
 pub struct Triangles(pub usize);
 
 /// Counted before it goes: from then on only the graphics card knows it.
-fn sent(meshes: &mut Assets<Mesh>, mesh: Mesh) -> (Handle<Mesh>, Triangles) {
+pub(crate) fn sent(meshes: &mut Assets<Mesh>, mesh: Mesh) -> (Handle<Mesh>, Triangles) {
     let count = Triangles(mesh.indices().map_or(0, |indices| indices.len() / 3));
     (meshes.add(mesh), count)
 }
@@ -338,6 +338,8 @@ impl Job {
                 let isles = self.terrain.isle(at).map(|isle| Thing::Shared(isle.kind, isle.variant, stands(&isle)));
                 peaks.map(peak).chain(isles).collect()
             }
+            // The First Tree is another thing altogether: `firsttree.rs`.
+            Layer::Heart if at == self.terrain.first_tree() => Vec::new(),
             Layer::Heart => {
                 let heart = self.terrain.heart(at);
                 let foot = Vec3::new(heart.x, self.terrain.surface(heart.x, heart.y), heart.y);

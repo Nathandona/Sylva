@@ -176,6 +176,7 @@ fn knees(kind: Dweller) -> (f32, f32) {
         Dweller::Lion => (0.62, 0.34),
         Dweller::Mantis => (0.7, 0.42),
         Dweller::Strider => (1.5, 0.3),
+        Dweller::Gardener => (0.9, 0.3),
         // Those who hang in the air come down.
         Dweller::Crane | Dweller::Bell => (1.0, 0.35),
         Dweller::Whirl => (0.85, 0.3),

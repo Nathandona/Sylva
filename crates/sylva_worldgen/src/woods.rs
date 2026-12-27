@@ -209,7 +209,7 @@ impl Terrain {
 
     /// Room for a trunk this far from roads, rivers and heart-trees, on ground that is not too steep.
     fn roots(&self, p: Vec2, off_road: f32, glade: f32) -> Option<Shape> {
-        if p.distance(CENTRE) < GROVE {
+        if p.distance(CENTRE) < GROVE || self.last().hallowed(p) > 0.4 {
             return None;
         }
         let shape = self.shape(p.x, p.y);
@@ -412,7 +412,7 @@ impl Terrain {
         let mut dice = self.dice(cell, 16);
         let p = (cell.as_vec2() + vec2(dice.range(0.1, 0.9), dice.range(0.1, 0.9))) * RANGE;
         let shape = self.shape(p.x, p.y);
-        if dice.unit() > 0.75 || shape.clouds < 0.7 || shape.road < 22.0 || self.heart(self.region(p)).distance(p) < 55.0 {
+        if self.last().hallowed(p) > 0.0 || dice.unit() > 0.75 || shape.clouds < 0.7 || shape.road < 22.0 || self.heart(self.region(p)).distance(p) < 55.0 {
             return None;
         }
         let scale = dice.range(0.7, 1.5);
@@ -429,7 +429,7 @@ impl Terrain {
         let wide = 26.0 * scale;
         // The view from the first glade was composed by hand.
         let ahead = p.y < CENTRE.y && p.y > -420.0 && (p.x + 90.0).abs() < 130.0;
-        if p.distance(CENTRE) < 190.0 || ahead {
+        if p.distance(CENTRE) < 190.0 || ahead || self.last().hallowed(p) > 0.0 {
             return None;
         }
         let shape = self.shape(p.x, p.y);

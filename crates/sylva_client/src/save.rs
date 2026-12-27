@@ -6,6 +6,7 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
+    ending::Tally,
     Body, Place, Player, SimSystems,
     arms::{Arms, BAGS, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
@@ -213,11 +214,23 @@ struct Save {
     /// Where the hero's light stands, with the sap and the heart-seeds it keeps.
     #[serde(skip_serializing_if = "Option::is_none")]
     light: Option<((f32, f32, f32), f32, u32)>,
+    /// Times a hero went down, whether a seed grows in the First Tree, and the regions in the
+    /// order they were planted.
+    #[serde(skip_serializing_if = "is_nought")]
+    deaths: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    ended: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    order: Vec<(i32, i32)>,
+}
+
+fn is_nought(count: &u32) -> bool {
+    *count == 0
 }
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
     }
 }
 
@@ -265,12 +278,23 @@ impl Save {
         self.read = regions.read.iter().map(pair).collect();
         self.read.sort_unstable();
         self.awaited = luck.awaited();
+        self.order = regions.in_order().map(|(id, _)| (id.x, id.y)).collect();
+        self
+    }
+
+    /// Adds what the end of the game counts.
+    fn counting(mut self, tally: &Tally) -> Self {
+        (self.deaths, self.ended) = (tally.deaths, tally.ended);
         self
     }
 
     fn lay(&self, regions: &mut Regions, luck: &mut Luck) {
         let id = |(x, z): &(i32, i32)| RegionId::new(*x, *z);
-        for (region, seed) in self.regions.iter().filter_map(|(region, name)| Some((id(region), seed_of(*name)?))) {
+        // Those whose turn is known first, then any a file from before knows nothing about.
+        let turn = |region: &(i32, i32)| self.order.iter().position(|other| other == region).unwrap_or(usize::MAX);
+        let mut planted = self.regions.clone();
+        planted.sort_by_key(|(region, _)| turn(region));
+        for (region, seed) in planted.iter().filter_map(|(region, name)| Some((id(region), seed_of(*name)?))) {
             regions.plant(region, seed);
         }
         regions.reached.extend(self.reached.iter().map(id));
@@ -452,6 +476,7 @@ pub fn load(
     mut regions: ResMut<Regions>,
     mut clock: ResMut<Clock>,
     (mut flasks, mut beaten, mut remnants): (Query<(&Player, &mut Flasks)>, ResMut<Beaten>, ResMut<Remnants>),
+    mut tally: ResMut<Tally>,
 ) {
     let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file).moved();
@@ -459,19 +484,20 @@ pub fn load(
     save.lay(&mut regions, &mut luck);
     let Some((_, mut flasks)) = flasks.iter_mut().find(|(player, _)| **player == Player(0)) else { return };
     save.resume(&mut flasks, &mut beaten, &mut remnants);
+    *tally = Tally { deaths: save.deaths, ended: save.ended };
     clock.played = if save.played.is_finite() { save.played.max(0.0) } else { 0.0 };
     let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
     if rests_in != HOME && regions.reached.contains(&rests_in) {
         body.at = Site::new(place.0.terrain, rests_in).spawn;
         vitals.return_to(body.at);
     }
-    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants) });
+    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants).counting(&tally) });
 }
 
-fn keep(mut slot: ResMut<Slot>, (beaten, remnants): (Res<Beaten>, Res<Remnants>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
+fn keep(mut slot: ResMut<Slot>, (beaten, remnants, tally): (Res<Beaten>, Res<Remnants>, Res<Tally>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
     let Some((_, arms, vitals, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rests_in = place.0.terrain.region(vitals.returns_to().xz());
-    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants) };
+    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants).counting(&tally) };
     // The time alone is written once a minute, and health waits for it or for something gained.
     let health = now.health;
     now.health = slot.last.as_ref().map_or(health, |last| last.health);
@@ -517,6 +543,25 @@ mod tests {
         flasks.used = 3;
         ron::from_str::<Save>("()").unwrap().resume(&mut flasks, &mut Beaten::default(), &mut Remnants::default());
         assert_eq!(flasks.used, 0);
+    }
+
+    #[test]
+    fn the_end_and_the_order_of_plantings_are_remembered() {
+        let mut regions = Regions::default();
+        let turns = [(RegionId::new(2, 0), Seed::Gale), (RegionId::new(-1, 0), Seed::Frost), (RegionId::new(6, -6), Seed::Bloom)];
+        turns.into_iter().for_each(|(id, seed)| regions.plant(id, seed));
+        let tally = Tally { deaths: 7, ended: true };
+        let text = ron::to_string(&Save::default().with(&regions, &Luck::new(1)).counting(&tally)).unwrap();
+        let save: Save = ron::from_str(&text).unwrap();
+        let mut again = Regions::default();
+        save.lay(&mut again, &mut Luck::new(1));
+        assert_eq!(again.in_order().collect::<Vec<_>>(), turns);
+        assert_eq!((save.deaths, save.ended), (7, true));
+        // An older file says nothing of it, and its regions come all the same.
+        let old: Save = ron::from_str("(regions: [((1, 0), Frost)])").unwrap();
+        let mut regions = Regions::default();
+        old.lay(&mut regions, &mut Luck::new(1));
+        assert_eq!((old.deaths, old.ended, regions.in_order().count()), (0, false, 1));
     }
 
     #[test]
@@ -589,6 +634,7 @@ mod tests {
             .init_resource::<Regions>()
             .init_resource::<Beaten>()
             .init_resource::<Remnants>()
+            .init_resource::<Tally>()
             .init_resource::<Clock>()
             .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
             .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())

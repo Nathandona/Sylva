@@ -10,6 +10,7 @@ use crate::{
     settings::{Do, Labels, Settings},
     words,
 };
+use sylva_sim::ending::{KINDS, TO_OPEN};
 use bevy::prelude::*;
 use std::collections::VecDeque;
 use sylva_sim::{
@@ -51,6 +52,10 @@ pub enum Notice {
     Lesson(&'static str, &'static str),
     /// This guardian has changed, and its ground with it.
     Turned(Dweller),
+    /// What an old stone says, by its number.
+    Carved(u8),
+    /// Roots of the First Tree that have broken, kinds of seed planted, and where the tree lies.
+    Root(u8, u8, &'static str),
 }
 
 #[derive(Resource, Default)]
@@ -114,6 +119,7 @@ fn listen(
     }
     if solved.read().any(|found| found.kind == FindKind::Waystone) {
         notices.waiting.push_back(Notice::Told);
+        notices.waiting.push_back(Notice::Carved((regions.read.len().saturating_sub(1) % words::CARVED.len()) as u8));
     }
     if let Some(planted) = planted.read().last() {
         *grown = Some((planted.seed, 0.0));
@@ -212,6 +218,20 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> S
             let (title, text) = words::turned(kind);
             (title.into(), text.into(), String::new())
         }
+        Notice::Carved(line) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Waystone, 4.0));
+            ("Carved on the stone".into(), words::CARVED[line as usize].into(), String::new())
+        }
+        Notice::Root(broken, kinds, bearing) => {
+            out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Sign(Sign::Tree, 4.0));
+            let (to_open, needed) = (TO_OPEN as u8, KINDS as u8);
+            let (title, text) = match () {
+                _ if broken < to_open => (format!("A root breaks, {broken} of {to_open}"), format!("Far to the {bearing}, one of the roots that close the First Tree has died back.")),
+                _ if kinds < needed => ("One knot still holds".into(), format!("The roots ask for {needed} kinds of seed. You have planted {kinds}.")),
+                _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}, under its keeper.")),
+            };
+            (title, text, format!("{} opens the map.", labels.of(settings.key(Do::Map))))
+        }
         Notice::Full => {
             out.add(-WIDE / 2.0 + 38.0, 0.0, 9.0, What::Slab(Vec2::splat(20.0), Mat::Earth));
             ("No room left".into(), "Drop something from your bag to take this.".into(), format!("{bag} opens your bag."))
@@ -281,7 +301,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
+        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Biome::OldForest, 0), Notice::Reached(Biome::CloudSea, 7)];
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }

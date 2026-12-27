@@ -35,6 +35,8 @@ const LOTUS_FILLS: f32 = 150.0;
 #[derive(Resource, Default, Debug)]
 pub struct Regions {
     planted: BTreeMap<(i32, i32), Seed>,
+    /// The regions planted, in the order they were.
+    order: Vec<RegionId>,
     /// Those whose guardian was beaten, and those whose heart-tree was reached.
     pub tamed: HashSet<RegionId>,
     pub reached: HashSet<RegionId>,
@@ -51,15 +53,23 @@ impl Regions {
 
     pub fn plant(&mut self, region: RegionId, seed: Seed) {
         self.planted.insert((region.x, region.y), seed);
+        self.order.retain(|other| *other != region);
+        self.order.push(region);
     }
 
     /// Wild again. Only for trying things out.
     pub fn forget(&mut self, region: RegionId) {
         self.planted.remove(&(region.x, region.y));
+        self.order.retain(|other| *other != region);
     }
 
     pub fn all_planted(&self) -> impl Iterator<Item = (RegionId, Seed)> + '_ {
         self.planted.iter().map(|((x, y), seed)| (RegionId::new(*x, *y), *seed))
+    }
+
+    /// What grows where, the latest planting last.
+    pub fn in_order(&self) -> impl Iterator<Item = (RegionId, Seed)> + '_ {
+        self.order.iter().filter_map(|id| Some((*id, self.planted(*id)?)))
     }
 
     /// In how many heart-trees a seed grows.
@@ -74,7 +84,9 @@ impl Regions {
 
     /// The heart-tree of a site, if this hero has something to plant there.
     pub fn awaits(&self, arms: &Arms, site: &Site) -> Option<Vec3> {
-        (self.planted(site.id).is_none() && arms.hearts > 0).then_some(site.heart_tree)
+        // The First Tree takes a seed only once its keeper has fallen.
+        let kept = site.id == site.terrain.first_tree() && !self.tamed.contains(&site.id);
+        (self.planted(site.id).is_none() && arms.hearts > 0 && !kept).then_some(site.heart_tree)
     }
 }
 
@@ -142,7 +154,10 @@ pub fn adapt(
     if !regions.is_changed() && !place.is_changed() {
         return;
     }
-    let known: Vec<(RegionId, Option<Seed>, bool)> = place.0.sites().map(|site| (site.id, regions.planted(site.id), site.frozen)).collect();
+    // With gale as the law of the world, columns of wind stand wherever nothing else grows.
+    let windy = crate::ending::law(&regions, place.0.terrain.first_tree()) == Some(Seed::Gale);
+    let grows = |id: RegionId| regions.planted(id).or(windy.then_some(Seed::Gale));
+    let known: Vec<(RegionId, Option<Seed>, bool)> = place.0.sites().map(|site| (site.id, grows(site.id), site.frozen)).collect();
     for (entity, lotus) in &lotuses {
         if !known.iter().any(|(id, seed, _)| *id == lotus.region && *seed == Some(Seed::Bloom)) {
             commands.entity(entity).despawn();

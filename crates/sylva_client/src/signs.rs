@@ -114,6 +114,7 @@ fn above(kind: Dweller) -> f32 {
         Dweller::Stalker | Dweller::Lion => 4.0,
         Dweller::Mantis => 4.8,
         Dweller::Elder => 5.4,
+        Dweller::Gardener => 6.9,
         Dweller::Strider => 4.2,
     }
 }

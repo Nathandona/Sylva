@@ -38,6 +38,8 @@ pub enum Dweller {
     Whirl,
     /// The great mantis of petrified wood. Guards the heart-trees of the canyon.
     Mantis,
+    /// The keeper of the First Tree, at the end of the game.
+    Gardener,
     /// Comes out only at night, on long legs, with a lantern under it.
     Strider,
 }
@@ -71,6 +73,9 @@ pub struct Site {
     /// Where brambles, fire pods or columns of wind come out if it is planted with something else.
     pub sprouts: Vec<Vec3>,
     pub frozen: bool,
+    /// Roots that close the way in to the First Tree, until the seal is broken.
+    pub gate: Vec<Solid>,
+    pub open: bool,
 }
 
 /// Half of the first glade's grass: the wild takes over outside of it.
@@ -80,7 +85,7 @@ pub(crate) const GROVE: f32 = 105.0;
 
 impl Dweller {
     pub fn guards(self) -> bool {
-        matches!(self, Dweller::Elder | Dweller::Lion | Dweller::Mantis)
+        matches!(self, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener)
     }
 
     /// Rare, dangerous, and worth it.
@@ -193,7 +198,11 @@ fn open_ground(terrain: &Terrain, peaks: &[Solid], p: Vec2) -> bool {
 
 impl Site {
     pub fn new(terrain: Terrain, id: RegionId) -> Self {
-        if id == HOME { Self::home(terrain) } else { Self::wild(terrain, id) }
+        match () {
+            _ if id == HOME => Self::home(terrain),
+            _ if id == terrain.first_tree() => Self::first(Self::empty(terrain, id)),
+            _ => Self::wild(terrain, id),
+        }
     }
 
     fn empty(terrain: Terrain, id: RegionId) -> Self {
@@ -216,6 +225,8 @@ impl Site {
             lotuses: Vec::new(),
             sprouts: Vec::new(),
             frozen: false,
+            gate: Vec::new(),
+            open: false,
         };
         for side in [-1.0, 1.0] {
             site.solids.push(Solid::round(heart + Vec2::X * side * (GATE.0 + 1.1), 1.45));

@@ -1,6 +1,7 @@
 //! The ground, the regions and the roads between their heart-trees. All of it is a pure function
 //! of the seed and of the place: nothing to store, nothing to save, and the same for everyone.
 
+use crate::first_tree::{LEAST_HIGH, Last};
 use crate::noise::{fbm, hash, lerp, smoothstep, value};
 use crate::voxel::Mat;
 use glam::{IVec2, Vec2, ivec2, vec2};
@@ -126,6 +127,8 @@ struct Around {
     key: (i32, IVec2),
     hearts: Vec<Heart>,
     roads: Vec<Road>,
+    /// The last place, if this block is near it.
+    last: Option<Last>,
 }
 
 const BLOCK: f32 = 64.0;
@@ -172,6 +175,10 @@ impl Terrain {
     }
 
     pub fn biome(&self, id: RegionId) -> Biome {
+        // The First Tree stands in the oldest of them.
+        if id == self.first_tree() {
+            return Biome::OldForest;
+        }
         // The road that leaves from behind the first heart-tree always leads to the clouds.
         if id == HOME {
             return Biome::OldForest;
@@ -206,7 +213,11 @@ impl Terrain {
 
     /// The region a point belongs to: the one whose heart-tree is closest.
     pub fn region(&self, p: Vec2) -> RegionId {
-        self.around(p).hearts.iter().min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p))).map_or(HOME, |heart| heart.id)
+        let around = self.around(p);
+        if around.last.is_some_and(|last| p.distance(last.tree) < crate::first_tree::PRECINCT) {
+            return self.first_tree();
+        }
+        around.hearts.iter().min_by(|a, b| a.at.distance_squared(p).total_cmp(&b.at.distance_squared(p))).map_or(HOME, |heart| heart.id)
     }
 
     /// How many regions away from the start this one is.
@@ -280,7 +291,9 @@ impl Terrain {
             .flat_map(|id| [self.road(id, IVec2::X), self.road(id, IVec2::Y)])
             .filter(|road| road.distance(middle) < BLOCK * 0.75 + 60.0)
             .collect();
-        Around { key, hearts, roads }
+        let last = self.last();
+        let last = (last.tree.distance(middle) < 340.0).then_some(last);
+        Around { key, hearts, roads, last }
     }
 
     /// Signed metres to the closest river of the wild, roughly, and how steep that measure is.
@@ -381,7 +394,41 @@ impl Terrain {
                 }
             }
         }
+        // The First Tree has ground of its own.
+        let (mut clouds, mut canyon, mut river) = (clouds, canyon, river);
+        let own = around.last.map_or(0.0, |last| last.hallowed(p));
+        if own > 0.0 {
+            height = lerp(height, around.last.map_or(height, |last| self.level_of(last)) + bumps * 0.1, own);
+            clouds *= smoothstep(0.6, 0.0, own);
+            canyon *= smoothstep(0.6, 0.0, own);
+            bare *= 1.0 - own;
+            river = lerp(river, 1000.0, smoothstep(0.0, 0.3, own));
+            pool &= own < 0.1;
+        }
         Shape { height, river, road, clouds, bare, canyon, pool }
+    }
+
+    /// How high the ground of the First Tree stands.
+    fn level_of(&self, last: Last) -> f32 {
+        (self.swell(last.tree) + 6.0).max(LEAST_HIGH)
+    }
+
+    /// Points along the roads from the first heart-tree to another, one every `step` metres or so:
+    /// east or west first, then north or south.
+    pub fn way_to(&self, id: RegionId, step: f32) -> Vec<Vec2> {
+        let mut points = Vec::new();
+        let mut at = HOME;
+        while at != id {
+            let way = if at.x != id.x { ivec2((id.x - at.x).signum(), 0) } else { ivec2(0, (id.y - at.y).signum()) };
+            let (road, back) = if way.min_element() < 0 { (self.road(at + way, -way), true) } else { (self.road(at, way), false) };
+            let count = (road.from.distance(road.to) / step).ceil() as i32;
+            points.extend((0..=count).map(|i| {
+                let s = i as f32 / count as f32;
+                road.at(if back { 1.0 - s } else { s })
+            }));
+            at += way;
+        }
+        points
     }
 
     /// The slow swell of the land. Roads follow it, and so are never steep.
@@ -463,7 +510,8 @@ impl Terrain {
             return Mat::Path;
         }
         let on_path = hand_laid && (x - self.path_x(z)).abs() + ragged < 1.25 && (-60.0..12.0).contains(&z);
-        if on_path || shape.road + ragged < 1.5 {
+        let avenue = self.around(vec2(x, z)).last.is_some_and(|last| last.avenue(vec2(x, z), ragged * 0.6));
+        if on_path || avenue || shape.road + ragged < 1.5 {
             Mat::Path
         } else if shape.canyon > 0.5 + ragged * 0.3 {
             let patch = fbm(x * 0.07, z * 0.07, self.seed + 30);

@@ -17,7 +17,8 @@ use crate::{
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use sylva_sim::{Body, Place, Player, arms::Seed, region::Regions};
+use sylva_sim::{
+    ending::progress,Body, Place, Player, arms::Seed, region::Regions};
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
 pub struct CompassPlugin;
@@ -175,7 +176,12 @@ fn turn(
     if compass.wait <= 0.0 {
         compass.wait = 0.25;
         compass.marks = chart.fell.map(|fell| Mark { at: fell.xz(), shape: Shape::Sign(Sign::Fell), name: "You fell here" }).into_iter().collect();
-        let known = trees(&place.0.terrain, &regions, &chart, at, REACH).into_iter().map(|(id, heart, known)| Mark {
+        // Once the first planting has told where it lies, the First Tree is always on it.
+        let first = place.0.terrain.first_tree();
+        if progress(&regions, first).planted > 0 && !regions.tamed.contains(&first) {
+            compass.marks.push(Mark { at: place.0.terrain.heart(first), shape: Shape::Sign(Sign::Tree), name: "The First Tree" });
+        }
+        let known = trees(&place.0.terrain, &regions, &chart, at, REACH).into_iter().filter(|(id, ..)| *id != first || regions.tamed.contains(&first)).map(|(id, heart, known)| Mark {
             at: heart,
             shape: match known {
                 Known::Afar => Shape::Sign(Sign::Afar),

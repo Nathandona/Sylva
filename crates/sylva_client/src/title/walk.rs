@@ -4,7 +4,7 @@
 
 use super::*;
 use bevy::{app::ScheduleRunnerPlugin, input::{ButtonState, InputSystems}, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
-use std::{collections::VecDeque, fs, path::{Path, PathBuf}, time::Duration};
+use std::{collections::{BTreeMap, VecDeque}, fs, path::{Path, PathBuf}, time::Duration};
 use sylva_sim::arms::{Arms, Seed};
 
 /// Frames for one world to give way to another, and to see what goes on being written after.
@@ -24,7 +24,7 @@ enum Step {
 /// What there was on disk at the start.
 struct Before {
     root: PathBuf,
-    save: String,
+    save: Fields,
     old: Vec<(PathBuf, Vec<u8>)>,
 }
 
@@ -36,10 +36,29 @@ struct Walk {
     tries: u32,
 }
 
-/// The save without the time played, which goes on.
-fn kept(file: &Path) -> String {
+/// Every field of a save by its name, without the time played, which goes on.
+type Fields = BTreeMap<String, String>;
+
+fn kept(file: &Path) -> Fields {
     let text = fs::read_to_string(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-    text.lines().filter(|line| !line.trim_start().starts_with("played:")).collect::<Vec<_>>().join("\n")
+    let (mut fields, mut name) = (Fields::new(), String::new());
+    for line in text.lines().filter(|line| line.starts_with("    ")) {
+        // Those of the save itself are four spaces in, and what they hold is deeper.
+        if let Some((field, _)) = line[4..].split_once(':').filter(|(field, _)| field.starts_with(|c: char| c.is_ascii_lowercase())) {
+            name = field.into();
+        }
+        fields.entry(name.clone()).or_default().push_str(line);
+    }
+    fields.remove("played");
+    assert!(fields.len() > 5, "{} is hardly a save", file.display());
+    fields
+}
+
+/// A newer game may add fields to an older save, but all there was has to be there.
+fn same(now: &Fields, before: &Fields) {
+    for (name, was) in before {
+        assert_eq!(now.get(name), Some(was), "{name} has changed");
+    }
 }
 
 fn at(world: &mut World, title: bool, slot: Option<usize>, seed: i32) {
@@ -58,7 +77,7 @@ fn fresh(world: &mut World) {
 }
 
 fn first_is_whole(before: &Before) {
-    assert_eq!(kept(&journey::save_file(&before.root, 1)), before.save, "the first journey has changed");
+    same(&kept(&journey::save_file(&before.root, 1)), &before.save);
 }
 
 fn steps() -> VecDeque<Step> {
@@ -123,7 +142,7 @@ fn steps() -> VecDeque<Step> {
         Check("erase the journey behind the title", |world, before| {
             at(world, true, None, 7);
             assert!(!before.root.join("journey-1").exists(), "written again after it was erased");
-            assert_eq!(kept(&before.root.join("erased-2/save.ron")), before.save);
+            same(&kept(&before.root.join("erased-2/save.ron")), &before.save);
         }),
         Tap(KeyCode::Escape),
         Choose(Act::New),

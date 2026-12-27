@@ -48,6 +48,8 @@ sounds! {
     Sweep: 1, Hold: 1, Delayed: 1, Combo: 1, ComboNext: 1, Ring: 1,
     // A guardian that changes, the walls it raises, and the clouds that close in.
     Turned: 1, RootsRise: 1, TideComes: 1,
+    // The great shears of the Gardener, closing.
+    Shears: 1,
     // What is at stake: the flask, rest, help, and the light where one fell.
     Gulp: 3, Healed: 1, Empty: 1, Spill: 1, Rested: 1, Revived: 1, Taken: 1,
     // The hands of fighters.
@@ -807,6 +809,14 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
                 w.modes(vary(980.0), &STRUCK_STONE, env(at, 0.001, 0.014));
                 w.hiss(Pass::Band, 2100.0, 1500.0, 0.35, env(at, 0.001, 0.008), 0.7);
             }
+            w
+        }
+        // Two long blades that slide along each other, and meet.
+        Snd::Shears => {
+            let mut w = wave(0.55);
+            w.hiss(Pass::Band, 2400.0, 5200.0, 0.4, env(0.0, 0.04, 0.05), 0.8);
+            w.modes(vary(720.0), &BELL, env(0.09, 0.001, 0.07));
+            w.hiss(Pass::Band, 3600.0, 2600.0, 0.3, env(0.09, 0.001, 0.012), 1.2);
             w
         }
         // Voxels swallow the view: many small blocks of wood knocking together, and a rush of air.

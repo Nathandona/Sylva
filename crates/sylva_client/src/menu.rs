@@ -17,6 +17,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 use sylva_sim::{
+    ending::progress,
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Own, Rank, Seed, Weapon},
     fight::Vitals,
@@ -89,6 +90,8 @@ pub struct Menu {
     asked: bool,
     /// The same for the heart-tree, with a heart-seed to plant.
     plants: bool,
+    /// The tree one plants in is the First Tree.
+    pub last: bool,
     /// Chosen for the heart-seed, but not planted yet: that cannot be undone.
     pub sure: Option<Seed>,
     /// Heart-trees one can travel to from here.
@@ -309,9 +312,17 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
     signs.extend(places(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().map(|spot| (spot.sign, spot.at.xz())));
     signs.push((facing(body.yaw), at));
+    // Once the first planting has told where it lies, the First Tree is on the edge of any map.
+    let first = place.terrain.first_tree();
+    let tree = to_board(place.terrain.heart(first));
+    if progress(regions, first).planted > 0 && !inside(&tree) {
+        let way = tree - MAP;
+        let share = ((WINDOW / 2.0 - 9.0) / way.abs().max(Vec2::splat(1.0))).min_element();
+        signs.push((Sign::Tree, at + (way * share) * Vec2::new(1.0, -1.0) * scale));
+    }
     Map {
         picture: chart.count,
-        names: known.iter().map(|(id, heart, _)| (words::biome(place.terrain.biome(*id)), heart.distance(at))).collect(),
+        names: known.iter().map(|(id, heart, _)| (if *id == first { "The First Tree" } else { words::biome(place.terrain.biome(*id)) }, heart.distance(at))).collect(),
         trees: known.into_iter().map(|(id, heart, known)| (id, to_board(heart), known)).collect(),
         signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).collect(),
         here: place.around(body.at).id,
@@ -343,7 +354,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             }
         }
         Page::Grow => {
-            out.text(left, top, 2.0, Mat::Ink, "What will this forest become?");
+            out.text(left, top, 2.0, Mat::Ink, if menu.last { "What will the world become?" } else { "What will this forest become?" });
             button(&mut out, Vec2::new(WIDE / 2.0 - 48.0, top + 5.0), Vec2::new(50.0, 17.0), "Close", Act::Close);
             out.add(0.0, top - 11.0, 6.5, What::Slab(Vec2::new(WIDE - 40.0, 1.0), Mat::Earth));
             let found = |seed: Seed| seen.arms.found.has(seed);
@@ -357,7 +368,11 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 out.centred(at.x, at.y - 23.0, 1.0, Mat::Ink, if found(seed) { words::seed(seed) } else { "Unknown" });
             }
             let mut y = top - 98.0;
-            if found(shown) {
+            if found(shown) && menu.last {
+                // One law for the whole world, on top of what it does to this ground.
+                out.text(left, y, 1.0, Mat::BarkDark, "Everywhere");
+                out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Ink, words::law(shown));
+            } else if found(shown) {
                 for (name, says) in words::region(shown, seen.arms.seeds.trees(shown) + 1) {
                     out.text(left, y, 1.0, Mat::BarkDark, name);
                     y = out.wrapped(left + 100.0, y, WIDE - 150.0, Mat::Ink, &says) - 8.0;
@@ -753,6 +768,7 @@ fn at_root(
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
     menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down() && regions.awaits(arms, place.0.around(body.at)).is_some();
+    menu.last = place.0.around(body.at).id == place.0.terrain.first_tree();
 }
 
 #[allow(clippy::too_many_arguments)]

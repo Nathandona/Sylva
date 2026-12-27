@@ -304,9 +304,32 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
 
 /// What a guardian does to its ground once half beaten: what to call it, and what to do.
 pub fn turned(kind: sylva_worldgen::Dweller) -> (&'static str, &'static str) {
-    if kind == sylva_worldgen::Dweller::Lion {
+    if kind == sylva_worldgen::Dweller::Gardener {
+        ("The garden changes", "The Gardener sets out another bed. Watch the ground, and turn it against them.")
+    } else if kind == sylva_worldgen::Dweller::Lion {
         ("The clouds close in", "Stay away from the rim: whoever lingers in them is eaten away.")
     } else {
         ("The elder wakes the roots", "Walls of roots turn around the clearing. Jump them, or keep ahead.")
     }
 }
+
+/// What the seed in the First Tree does to the whole world, for good.
+pub fn law(seed: Seed) -> &'static str {
+    match seed {
+        Seed::Frost => "Ice holds longer: every enemy that is frozen or held stays so half as long again.",
+        Seed::Thorn => "Thorns grow on everyone: whoever strikes you up close bleeds for it.",
+        Seed::Bloom => "What falls feeds you: every enemy you beat gives a little health back.",
+        Seed::Ember => "The fallen burst into fire, which only burns their own kind.",
+        Seed::Gale => "Columns of wind rise in every land, and carry whoever jumps into them.",
+    }
+}
+
+/// What the old stones say, one line each.
+pub const CARVED: [&str; 6] = [
+    "Every heart-tree was once a seed of the First Tree.",
+    "Far off, a tall keeper clips the world so that no leaf is ever out of place.",
+    "The keeper loved one spring so much that no other was let come.",
+    "Where a seed is planted, something the keeper cut begins to grow again.",
+    "Five trees in new leaf will loosen the roots around the old one.",
+    "Walk towards the oldest tree, and bring more than one kind of seed.",
+];
