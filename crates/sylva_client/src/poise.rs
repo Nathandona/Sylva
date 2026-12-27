@@ -2,6 +2,7 @@
 //! go down, the fall to their knees with sparks turning above them, and the size of the elites.
 
 use crate::{
+    gardenerfolk::Unbroken,
     camera::Orbit,
     effects::{Chips, ring, spark},
     hero::ramp,
@@ -17,6 +18,7 @@ use sylva_sim::{
     elites::{Elite, LARGE},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
+    gardener::Gardener,
 };
 use sylva_worldgen::{Assembly, Dweller, Mat, Part, VoxelModel, noise::hash};
 
@@ -76,7 +78,7 @@ fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.insert_resource(Shapes { frame: meshes.add(frame), fill: meshes.add(fill) });
 }
 
-fn dress(mut commands: Commands, new: Query<(Entity, &Fighter), Added<Foe>>, shapes: Res<Shapes>, ink: Res<HudInk>) {
+fn dress(mut commands: Commands, new: Query<(Entity, &Fighter), (Added<Foe>, Without<Gardener>)>, shapes: Res<Shapes>, ink: Res<HudInk>) {
     for (foe, fighter) in &new {
         if fighter.side != Side::Foes {
             continue;
@@ -138,8 +140,13 @@ fn topple(
 ) {
     for (body, fighter, foe, elite, mut kneel) in &mut foes {
         let down = fighter.balance.down > 0.0;
-        let (high, large) = hud::over(foe.0, elite);
-        let head = body.at + Vec3::Y * high * 0.7;
+        let (mut high, large) = hud::over(foe.0, elite);
+        let mut head = body.at + Vec3::Y * high * 0.7;
+        // The colossus falls on its face: the burst is where its mask lands.
+        if foe.0 == Dweller::Gardener {
+            let out = body.forward() * 4.2;
+            (high, head) = (1.8, body.at + Vec3::new(out.x, 1.3, out.y));
+        }
         if down && !kneel.was_down {
             ring(&mut commands, &chips, &ink, &[Mat::Glow, Mat::Ochre, Mat::Flower], head, Vec3::Y, 24, 8.0, 0.55 * large, 0.35);
             ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow], body.at + Vec3::Y * 0.15, Vec3::Y, 20, 6.0, 0.4 * large, 0.4);
@@ -193,7 +200,8 @@ fn unsize(mut elites: Query<&mut Transform, (With<Elite>, With<Kneel>)>) {
     }
 }
 
-fn kneel(time: Res<Time>, mut foes: Query<(&Fighter, &Foe, &mut Kneel, &mut Transform, Has<Elite>)>) {
+// The Gardener is left out: it brings its own mask to the ground.
+fn kneel(time: Res<Time>, mut foes: Query<(&Fighter, &Foe, &mut Kneel, &mut Transform, Has<Elite>), Without<Unbroken>>) {
     let dt = time.delta_secs();
     for (fighter, foe, mut kneel, mut drawn, elite) in &mut foes {
         let down = fighter.balance.down > 0.0;

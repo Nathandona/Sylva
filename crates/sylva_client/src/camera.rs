@@ -1,7 +1,7 @@
 //! Third-person camera, and the keys and mouse that drive the hero.
 
-use crate::{hero::Hero, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
-use sylva_sim::{Body, fight::{Fighter, Side, Vitals}};
+use crate::{hero::{Hero, ramp}, look::{MAX_FLASHES, Sky, flashes}, menu, settings::{Do, Settings}};
+use sylva_sim::{Body, fight::{Fighter, Side, Vitals}, glide::{TOP, TREETOPS, stride_pace}, gardener::Gardener};
 use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -29,6 +29,16 @@ impl Plugin for CameraPlugin {
 /// full screen does not feel too close.
 pub const AWAY: f32 = 7.8;
 pub const AWAY_RANGE: (f32, f32) = (2.5, 13.0);
+/// Degrees seen from top to bottom, and how many more at full speed.
+const FOV: f32 = 58.0;
+const WIDER: f32 = 7.0;
+/// Share of the distance added at full speed, and the most the view leans in a bank, in radians.
+const FALLS_BACK: f32 = 0.16;
+const LEANS: f32 = 0.05;
+
+/// A colossus this close to the hero is looked at from further back, and so far up.
+const COLOSSUS: f32 = 34.0;
+const TIPS: f32 = 0.14;
 
 #[derive(Resource)]
 pub struct Orbit {
@@ -41,6 +51,8 @@ pub struct Orbit {
     pub shake: f32,
     /// 1 when an enemy is locked: the camera steps aside so the hero does not hide it.
     pub aside: f32,
+    /// 1 near a colossus: the camera steps back and tips up to take it in.
+    pub tall: f32,
 }
 
 /// The enemy the camera and the hero keep facing.
@@ -49,7 +61,7 @@ pub struct Lock(pub Option<Entity>);
 
 impl Default for Orbit {
     fn default() -> Self {
-        Self { yaw: 0.12, pitch: -0.12, distance: AWAY, untouched: 0.0, shake: 0.0, aside: 0.0 }
+        Self { yaw: 0.12, pitch: -0.12, distance: AWAY, untouched: 0.0, shake: 0.0, aside: 0.0, tall: 0.0 }
     }
 }
 
@@ -67,7 +79,7 @@ fn spawn(mut commands: Commands, settings: Res<Settings>, mut orbit: ResMut<Orbi
         ShadowFilteringMethod::Hardware2x2,
         DebandDither::Disabled,
         Projection::Perspective(PerspectiveProjection {
-            fov: 58f32.to_radians(),
+            fov: FOV.to_radians(),
             near: 0.1,
             far: 2500.0,
             ..default()
@@ -94,16 +106,19 @@ fn lock_on(
     heroes: Query<(&Player, &Body, &Vitals)>,
     foes: Query<(Entity, &Body, &Fighter, &Vitals), Without<Player>>,
     settings: Res<Settings>,
+    colossi: Query<(), With<Gardener>>,
     mut lock: ResMut<Lock>,
 ) {
     let Some((_, hero, alive)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let pressed = settings.just_pressed(&keys, Do::Lock) || buttons.just_pressed(MouseButton::Middle);
     let view = Vec2::new(-orbit.yaw.sin(), -orbit.yaw.cos());
+    // A colossus can be locked from across its garden.
+    let wide = |foe: Entity| colossi.get(foe).map_or(1.0, |_| 2.2);
     let closest = |reach: f32, least: f32| {
         foes.iter()
             .filter(|(_, _, fighter, vitals)| fighter.side == Side::Foes && !vitals.is_down())
             .map(|(foe, body, ..)| (foe, (body.at - hero.at).xz()))
-            .filter(|(_, gap)| gap.length() < reach && gap.normalize_or_zero().dot(view) > least)
+            .filter(|(foe, gap)| gap.length() < reach * wide(*foe) && gap.normalize_or_zero().dot(view) > least)
             .min_by(|(_, a), (_, b)| {
                 let cost = |gap: &Vec2| gap.length() * (2.0 - gap.normalize_or_zero().dot(view));
                 cost(a).total_cmp(&cost(b))
@@ -114,7 +129,7 @@ fn lock_on(
         let held = foes.get(foe).ok().map(|(_, body, _, vitals)| (body.at.distance(hero.at), vitals.is_down()));
         match held {
             _ if pressed || alive.is_down() => lock.0 = None,
-            Some((away, false)) if away < 20.0 => {}
+            Some((away, false)) if away < 20.0 * wide(foe) => {}
             // On to the next one, if it is already part of the fight.
             Some((_, true)) => lock.0 = closest(9.0, -1.0),
             _ => lock.0 = None,
@@ -163,7 +178,7 @@ fn look_around(
             // Not too fast: a dash can end right behind them.
             turn.x += (((off + PI).rem_euclid(TAU) - PI) * (1.0 - (-6.0 * dt).exp())).clamp(-3.6 * dt, 3.6 * dt);
         }
-    } else if orbit.untouched > 0.8 {
+    } else if orbit.untouched > 0.8 && !hero.is_some_and(|(body, _)| body.gliding || body.climbing.is_some()) {
         turn.x += both(&settings, &keys, Do::Left, Do::Right) * 0.9 * dt;
     }
     orbit.yaw += turn.x;
@@ -223,13 +238,15 @@ pub fn follow(
     lock: Res<Lock>,
     mut orbit: ResMut<Orbit>,
     place: Res<Place>,
-    heroes: Query<(&Player, &Hero, &Fighter)>,
+    heroes: Query<(&Player, &Hero, &Fighter, &Body)>,
+    colossi: Query<(&Body, &Vitals), With<Gardener>>,
     settings: Res<Settings>,
     mut late: Local<(Vec3, Vec3)>,
-    mut camera: Single<&mut Transform, With<Camera3d>>,
+    mut fast: Local<(f32, f32)>,
+    mut camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
 ) {
-    let Some((_, hero, fighter)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, hero, fighter, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
     let wanted = lock.0.is_some() as i32 as f32;
     orbit.aside += (wanted - orbit.aside) * (1.0 - (-5.0 * time.delta_secs()).exp());
@@ -240,15 +257,26 @@ pub fn follow(
     }
     *behind *= (-7.0 * time.delta_secs()).exp();
     *last = hero.feet;
-    let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
+    // At speed the camera falls back and sees wider, and leans a little into a bank. Not for
+    // whoever wants the view to hold still.
+    let (wide, leans) = &mut *fast;
+    let flies = body.gliding || stride_pace(body) > 1.05;
+    let speed = if flies && settings.shake { ramp(7.0, TOP * 0.9, body.velocity.xz().length()) } else { 0.0 };
+    *wide += (speed - *wide) * (1.0 - (-2.0 * time.delta_secs()).exp());
+    let bank = if settings.shake { hero.bank_in_air() * LEANS / 0.62 } else { 0.0 };
+    *leans += (bank - *leans) * (1.0 - (-4.0 * time.delta_secs()).exp());
+    let near = colossi.iter().any(|(body, vitals)| !vitals.is_down() && body.at.distance(hero.feet) < COLOSSUS);
+    orbit.tall += (near as i32 as f32 - orbit.tall) * (1.0 - (-1.8 * time.delta_secs()).exp());
+    let away = orbit.distance * (1.0 + *wide * FALLS_BACK + 0.4 * orbit.tall);
+    let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3 + orbit.tall * 0.7) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
     let back = rotation * Vec3::Z;
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.
     let mut distance = 0.6;
-    while distance < orbit.distance {
+    while distance < away {
         let p = shoulder + back * (distance + 0.25);
         let buried = place.0.floor(p.x, p.z, p.y) + 0.3 > p.y;
-        let in_trunk = place.0.blocked(p.xz(), -0.15);
+        let in_trunk = p.y - place.0.floor(p.x, p.z, p.y) < TREETOPS && place.0.blocked(p.xz(), -0.15);
         if buried || in_trunk {
             break;
         }
@@ -257,7 +285,15 @@ pub fn follow(
     orbit.shake *= (-9.0 * time.delta_secs()).exp();
     let (t, strength) = (time.elapsed_secs() * 47.0, if settings.shake { orbit.shake * 0.02 } else { 0.0 });
     let shaken = Quat::from_euler(EulerRot::YXZ, t.sin() * strength, (t * 1.31).cos() * strength, (t * 0.83).sin() * strength);
-    camera.translation = shoulder + back * distance.min(orbit.distance);
-    camera.rotation = rotation * shaken;
-    sky.translation = camera.translation;
+    // Tipped up without moving, so that the head of a colossus stays in the picture.
+    let (view, lens) = &mut *camera;
+    view.translation = shoulder + back * distance.min(away);
+    view.rotation = rotation * Quat::from_rotation_x(TIPS * orbit.tall) * shaken * Quat::from_rotation_z(*leans);
+    sky.translation = view.translation;
+    if let Projection::Perspective(lens) = &mut **lens {
+        let fov = (FOV + WIDER * *wide).to_radians();
+        if (lens.fov - fov).abs() > 0.0005 {
+            lens.fov = fov;
+        }
+    }
 }

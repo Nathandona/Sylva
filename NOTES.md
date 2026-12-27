@@ -137,12 +137,22 @@ The rules are in `spell.rs` of the simulation, and what they look like in `spell
 
 ### 10b. What Nathan found missing (2026-12-27)
 Before the sword and shield. In his words: moving is boring, the world is flat, the last boss and the bag feel cheap, and something flashes on the screen.
-- [ ] Flashes on the screen while the land loads
-- [ ] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [x] Flashes on the screen while the land loads (`--monkey flash` looks for them)
+- [x] **Moving is fun**: a glider, columns of rising air (`drafts.rs`), climbing, and a stride that grows on long runs
+- [ ] Playtest: does the glider feel right (dive, pull, A and D), is climbing ever unwanted, can the drafts be seen well enough (`--try glide`)
 - [ ] **Height**: massifs, cliffs and valleys everywhere, and islands above the clouds that one can stand on, with something worth it on top
-- [ ] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
+- [x] **The Gardener again**: a colossus in a garden of raked stone under the roots of the First Tree, instead of a man on a lawn
 - [x] **A bag that looks like it belongs to a hard game**: the hero in the middle, large pieces, real comparisons, darker boards
-- [ ] Numbers of the fight against those of other games of the kind
+- [x] Numbers of the fight against those of other games of the kind: a roll protects for 0.52 s (Elden Ring 0.47), a drink takes 1 s (Dark Souls 2 about 2). By calculation an ordinary enemy takes 6 to 9 light hits and kills in 5 or 6, from the start to the First Tree. Beyond it, enemies and finds stop growing (`growth` in `foe.rs`): they used to kill in one or two
+- [ ] A player made of numbers (human reactions and mistakes) fights hundreds of times, to settle difficulty while nobody can play
+
+### 10c. The order from here (2026-12-27)
+Nathan cannot play for now and asked to go on by measuring. Cube World, the closest game to this one, was blamed for having no goal, for first hours where everything kills you, and for gear that became useless in the next region.
+1. [ ] **The first hour**: it teaches the game, the first fights are fair, and a first seed is planted early
+2. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
+3. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
+4. [ ] Step 11, then step 14
+No new weapon, biome or boss before the first hour is good.
 
 ### 11. Sword and shield
 - [ ] Block and parry, which feed sap and balance. Its five spells
@@ -167,11 +177,12 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **The Gardener fights with the seeds the player planted**: one phase for each of the three most planted, with their spells and their reactions. Two players do not meet the same last fight, and planting was also choosing it
 - [x] A last choice: which seed grows in the First Tree. It gives its colour to the ending and one lasting law to the world
 - [x] A short ending scene, the time and the deaths, then the world stays open
+- [x] **The last fight rebuilt** (2026-12-27): a colossus of pruned wood in a sunk stone garden between the roots, reached by an avenue of clipped trees. Nine blows, each with one answer, the mask brought down by a broken balance, its name and a wide bar, three layers of music, and a death that leaves a living tree
 - [ ] Playtest: does the Gardener take 3 to 4 minutes of a good player, is each of its blows and spells read in time, and is the way there worth it (`--try ending` at the way in, `--try gardener` in the arena)
 - Aim: 8 to 12 hours the first time
 
 ### 14. Endgame
-**After the ending, rules grow and numbers do not.** Health and damage of enemies stop growing at the distance of the First Tree, and so does the power of weapons (today weapons stop at 60 while enemies grow for ever). What gets harder is what one has to do.
+**After the ending, rules grow and numbers do not.** Health and damage of enemies stop growing at the distance of the First Tree, and so does the power of weapons (built: `growth` in `foe.rs`). What gets harder is what one has to do.
 
 - [ ] **Far lands**: beyond the First Tree each region has a law, then two, then three. They come from the seed of the world and are told before one enters. Examples: two guardians at once; springs are dry; the fallen rise again unless they were set off by a reaction; enemies borrow a spell; it is always night; perfect dodges heal but flasks do not
 - [ ] **Trials**, at any freed heart-tree: its guardian again, with hardships chosen by the player (one flask, no lock, faster, shorter time, two laws). Each adds to a score from 1 to 20 that decides the reward. The best score of each guardian is saved and seen on its heart-tree. Winning also allows another seed to be planted there
@@ -187,7 +198,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Bow, then dual swords, with their spells and feats
 - [ ] Frozen pines, and seeds up to 10 or 12
 - [ ] Village with people, a shop and crafting. People come back as regions are planted
-- [ ] Glider and climbing
+- [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
 ### 16. Share it

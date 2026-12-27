@@ -71,6 +71,9 @@ pub struct Composer {
     /// What the game says: in a fight, and against a guardian.
     pub fight: bool,
     pub guardian: bool,
+    /// Before the Gardener, its own theme: 0 is the hush while it wakes, then one layer more for
+    /// each phase.
+    pub boss: Option<u8>,
     /// On the title screen, where phrases follow each other more closely.
     title: bool,
     /// How much of the drum is heard, 0 to 1.
@@ -83,7 +86,7 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(seed: u32, mode: Mode) -> Self {
-        Self { dice: Dice::new(seed), mode, fight: false, guardian: false, title: false, drum: 0.0, wait: FIRST, beat: 0.0, half: 0 }
+        Self { dice: Dice::new(seed), mode, fight: false, guardian: false, boss: None, title: false, drum: 0.0, wait: FIRST, beat: 0.0, half: 0 }
     }
 
     fn pick(&mut self, n: u32) -> u32 {
@@ -121,6 +124,42 @@ impl Composer {
         self.wait = at + self.dice.between(silence.0, silence.1);
     }
 
+    /// One half beat of the Gardener's theme: a figure that never changes, as its garden would
+    /// have it, with the drum of a fight. Each phase lays one more voice over the last.
+    fn garden(&mut self, layer: u8, out: &mut Vec<Note>) {
+        const FIGURE: [i32; 8] = [0, 0, 3, 2, 0, -2, -1, 0];
+        let step = self.half % 32;
+        let mut put = |snd: Snd, gain: f32, rate: f32, pan: f32, hold: f32| out.push(Note { snd, rate, gain, pan, delay: 0.0, hold, slide: 0.0 });
+        // The figure, low on the silk strings, over two slow strokes of the drum.
+        if step % 4 == 0 {
+            let (snd, rate) = tuned(&QIN, self.mode.note(FIGURE[(step / 4) as usize] - 5));
+            put(snd, 0.75, rate, -0.15, 0.0);
+        }
+        if matches!(step % 16, 0 | 3 | 8) {
+            put(Snd::Drum, if step % 16 == 0 { 0.85 } else { 0.5 }, 0.66, -0.05, 0.0);
+        }
+        if layer >= 2 {
+            if step % 2 == 1 {
+                let (snd, rate) = tuned(&QIN, self.mode.note(FIGURE[(step % 8) as usize]));
+                put(snd, 0.32, rate, 0.25, 0.4);
+            }
+            if matches!(step % 8, 2 | 4 | 7) {
+                put(Snd::Rim, 0.28, 1.0, 0.3, 0.0);
+            }
+        }
+        if layer >= 3 {
+            // A flute, high and long, and the drum doubled.
+            if step % 8 == 0 {
+                let (snd, rate) = tuned(&XIAO, self.mode.note([5, 7, 8, 6][(step / 8) as usize]));
+                put(snd, 0.3, rate, 0.05, 2.1);
+            }
+            if matches!(step % 16, 6 | 11 | 14 | 15) {
+                put(Snd::Drum, 0.45, 0.95, 0.15, 0.0);
+            }
+        }
+        self.half += 1;
+    }
+
     /// One half beat of the drum, and now and then a low string under it.
     fn strike(&mut self, out: &mut Vec<Note>) {
         let step = self.half % 16;
@@ -153,6 +192,20 @@ impl Composer {
 
     /// Lets `dt` seconds pass, and says what starts in them.
     pub fn tick(&mut self, dt: f32, out: &mut Vec<Note>) {
+        if let Some(layer) = self.boss {
+            // Nothing else plays, and nothing at all while it wakes.
+            (self.wait, self.drum) = (FIRST, 0.0);
+            if layer == 0 {
+                (self.beat, self.half) = (0.0, 0);
+                return;
+            }
+            self.beat -= dt;
+            if self.beat <= 0.0 {
+                self.beat += GUARD_HALF_BEAT;
+                self.garden(layer, out);
+            }
+            return;
+        }
         let to = if self.fight { 1.0 } else { 0.0 };
         let step = dt / if self.fight { COMES } else { LEAVES };
         self.drum += (to - self.drum).clamp(-step, step);
@@ -215,6 +268,19 @@ mod tests {
             listen(&mut composer, 300.0).len()
         };
         assert!(notes(true) > notes(false) * 3 / 2);
+    }
+
+    #[test]
+    fn each_phase_of_the_garden_adds_a_voice_and_waking_is_silent() {
+        let mut composer = Composer::new(7, YU);
+        composer.fight = true;
+        let mut notes = [0; 4];
+        for (layer, count) in notes.iter_mut().enumerate() {
+            composer.boss = Some(layer as u8);
+            *count = listen(&mut composer, 20.0).len();
+        }
+        assert_eq!(notes[0], 0);
+        assert!(notes[1] > 0 && notes[2] > notes[1] && notes[3] > notes[2], "{notes:?}");
     }
 
     #[test]

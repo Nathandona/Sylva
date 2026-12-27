@@ -7,6 +7,7 @@ use crate::{
     packs::Guard,
     arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
     forest,
+    gardener,
     magic,
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
@@ -285,6 +286,15 @@ impl Fighter {
         }
     }
 
+    /// An attack, a roll or a spell was asked for and waits for its turn.
+    pub(crate) fn wants_to_act(&self) -> bool {
+        self.wants_blow.is_some() || self.wants_roll || self.wants_cast.is_some()
+    }
+
+    pub(crate) fn wants_roll(&self) -> bool {
+        self.wants_roll
+    }
+
     /// Too fast to be touched, or to be stopped by anyone in the way.
     pub fn dashing(&self) -> bool {
         // From just before it leaves until just after it lands.
@@ -414,7 +424,7 @@ impl Vitals {
         self.sap = (self.sap + sap * self.draws).min(spell::SAP_MOST);
     }
 
-    fn spend(&mut self, effort: f32) {
+    pub(crate) fn spend(&mut self, effort: f32) {
         self.stamina = (self.stamina - effort).max(0.0);
         self.rested = 0.0;
     }
@@ -574,7 +584,7 @@ fn angle_between(a: f32, b: f32) -> f32 {
     ((a - b + PI).rem_euclid(TAU) - PI).abs()
 }
 
-pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>, place: Res<Place>, shots: Query<&magic::Shot>, mut refused: MessageWriter<Refused>) {
+pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>, place: Res<Place>, shots: Query<&magic::Shot>, rolls: (Query<&gardener::Stroke>, Query<&gardener::Hex>), mut refused: MessageWriter<Refused>) {
     let dt = time.delta_secs();
     let standing: Vec<(Entity, Side, Vec2)> = everyone
         .iter()
@@ -757,6 +767,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             let incoming = (arms.weapon() == Weapon::Staff && !heavy)
                 .then(|| {
                     let coming = shots.iter().filter(|shot| shot.side != fighter.side).map(|shot| (shot.at.xz() - here, shot.way.xz()));
+                    // So does whatever the Gardener sends rolling over its garden.
+                    let rolling = rolls.0.iter().filter_map(gardener::Stroke::rolling).chain(rolls.1.iter().filter_map(gardener::Hex::rolling));
+                    let coming = coming.chain(rolling.filter(|_| fighter.side == Side::Heroes).map(|(at, way)| (at - here, way)));
                     coming.filter(|(gap, way)| gap.length() < INCOMING && way.normalize_or_zero().dot(-gap.normalize_or_zero()) > 0.8).map(|(gap, _)| gap).next()
                 })
                 .flatten();

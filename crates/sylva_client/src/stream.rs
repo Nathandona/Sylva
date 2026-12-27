@@ -8,6 +8,7 @@ use crate::{
     meshing::{MeshBuilder, Strokes, mesh_of, placed, standing},
 };
 use bevy::{
+    asset::AssetEventSystems,
     camera::{primitives::Aabb, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
     light::NotShadowCaster,
     platform::collections::{HashMap, HashSet},
@@ -25,7 +26,12 @@ pub struct StreamPlugin;
 
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (follow, sharpen, glow, hide_far));
+        app.add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (glow, hide_far)).add_systems(
+            PostUpdate,
+            // Before anything of this frame is placed, measured or sent to the card. Later, the old
+            // land would be gone a frame before the new one is drawn, and the sky show through.
+            (follow, sharpen).chain().after(crate::camera::follow).before(TransformSystems::Propagate).before(AssetEventSystems),
+        );
     }
 }
 

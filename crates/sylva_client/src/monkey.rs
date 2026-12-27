@@ -3,7 +3,7 @@
 //! and from 200 on in the red canyon. From 400 on it plays at the end of the game, in the arena
 //! under the First Tree.
 
-use crate::title;
+use crate::{camera::Orbit, title};
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
@@ -11,6 +11,10 @@ use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed, Weapon}, fi
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
+/// When it takes to the air or, when true, to a wall, and for how long: between the other
+/// worlds, never on the title screen.
+const CROSSES: [(i32, bool); 4] = [(100, false), (950, true), (1620, false), (3050, true)];
+const CROSSING: i32 = 180;
 
 #[derive(Resource)]
 struct Monkey {
@@ -19,6 +23,8 @@ struct Monkey {
     fallen: i32,
     beaten: i32,
     down: Vec<Entity>,
+    /// Ticks spent under the leaf and on a wall.
+    crossed: (i32, i32),
 }
 
 pub fn install(app: &mut App, seed: i32) {
@@ -26,7 +32,7 @@ pub fn install(app: &mut App, seed: i32) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)));
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
     app.add_plugins(title::TitlePlugin { root: None, opens: false }).insert_resource(title::Deaf);
-    app.insert_resource(Monkey { seed, tick: 0, fallen: 0, beaten: 0, down: Vec::new() })
+    app.insert_resource(Monkey { seed, tick: 0, fallen: 0, beaten: 0, down: Vec::new(), crossed: (0, 0) })
         .insert_resource(Luck::new(seed as u32 * 7919))
         // Each at another hour, every other one in the rain.
         .insert_resource(Clock { held: (seed % 2 == 1).then_some(1.0), ..Clock::at(seed as f64 * 0.17) })
@@ -36,7 +42,8 @@ pub fn install(app: &mut App, seed: i32) {
             }
         })
         // In place of the hands on the keyboard.
-        .add_systems(PreUpdate, press.in_set(InputSystems));
+        // After what reads the real keyboard, which would wipe what was just pressed.
+        .add_systems(PreUpdate, press.after(InputSystems));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -52,6 +59,7 @@ fn press(
     (chests, mut lanterns): (Query<&Chest>, Query<&mut Lantern>),
     (mut exit, mut reacted): (MessageWriter<AppExit>, MessageReader<Reacted>),
     (mut commands, drawn): (Commands, Query<(), With<Transform>>),
+    (mut orbit, mut wall): (ResMut<Orbit>, Local<Option<(Vec3, Vec2)>>),
 ) {
     monkey.tick += 1;
     let (seed, tick) = (monkey.seed, monkey.tick);
@@ -91,6 +99,8 @@ fn press(
         keys.clear_just_pressed(KeyCode::Space);
     }
     let (body, vitals, arms, intent) = &mut *hero;
+    monkey.crossed.0 += body.gliding as i32;
+    monkey.crossed.1 += body.climbing.is_some() as i32;
     let land = place.0.terrain;
     let away = if seed >= 200 { land.first_canyon() } else { RegionId::new(0, -1) };
     if last && (tick == 2 || tick % 600 == 599) {
@@ -113,6 +123,39 @@ fn press(
     if seed >= 100 && !last && tick == 2 {
         let heart = land.heart(away) + Vec2::Y * 4.0;
         **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
+        return;
+    }
+    // Random blows would fold the leaf at once: now and then it only moves, from high up or at
+    // the foot of a cliff, with the jump pressed here and there.
+    let window = CROSSES.into_iter().find(|(from, _)| (*from..*from + CROSSING).contains(&tick));
+    if let Some((from, climbs)) = window.filter(|_| !last && !vitals.is_down() && vitals.arriving == 0.0) {
+        keys.clear();
+        keys.release_all();
+        mouse.release_all();
+        mouse.clear();
+        if tick == from {
+            vitals.stamina = vitals.stamina_most;
+            if climbs {
+                let (at, way) = *wall.insert(sylva_sim::glide::cliff(&place.0));
+                **body = Body::new(at);
+                body.yaw = sylva_sim::movement::heading(way);
+                orbit.yaw = body.yaw;
+            } else {
+                body.at.y += 40.0;
+                (body.grounded, body.footing) = (false, 0.0);
+            }
+        }
+        // The camera is held towards the wall: a locked enemy would turn it away.
+        if let Some((_, way)) = wall.filter(|_| climbs) {
+            orbit.yaw = sylva_sim::movement::heading(way);
+        }
+        keys.press(settings.key(Do::Ahead));
+        if !climbs && dice(120) < 0.3 {
+            keys.press(settings.key(if seed % 2 == 0 { Do::Left } else { Do::Right }));
+        }
+        if !climbs && tick == from + 30 || dice(121) < 0.008 {
+            keys.press(settings.key(Do::Jump));
+        }
         return;
     }
     // Casts whatever is in the weapon, now with one kind, now with the other, and other seeds.
@@ -217,6 +260,8 @@ fn press(
         println!("monkey {seed}: {} seconds, {} beaten, fell {} times", tick / 60, monkey.beaten, monkey.fallen);
     }
     if tick == TICKS {
+        let (glided, climbed) = monkey.crossed;
+        println!("monkey {seed}: glided {glided} ticks, climbed {climbed}");
         println!("monkey {seed}: still standing");
         exit.write(AppExit::Success);
     }

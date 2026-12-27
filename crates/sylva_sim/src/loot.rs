@@ -6,7 +6,7 @@ use crate::{
     arms::{Arms, Gear, Knack, Own, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::{Fighter, Struck, Vitals},
     finds::{BURNS, LANTERN_REACH, Lantern, Seal},
-    foe::Foe,
+    foe::{Foe, growth},
     region::{Regions, TREE_REACH},
     risk::{Remnants, Resting},
     wear::{Charm, Piece, Wear},
@@ -155,6 +155,7 @@ impl Luck {
     /// A weapon better than those one starts with. `rare` is the chance that it has a knack, and
     /// `far` how many regions away from the start it is found.
     pub fn find(&mut self, rare: f32, far: u32) -> Gear {
+        let far = growth(far);
         let kind = [Weapon::Staff, Weapon::Daggers][self.below(2)];
         let is_rare = self.roll() < rare;
         let temper = Temper::ALL[self.below(Temper::ALL.len())];

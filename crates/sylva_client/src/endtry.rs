@@ -21,14 +21,15 @@ use sylva_sim::{
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Knack, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::Vitals,
+    fight::Fighter,
     foe::Foe,
-    gardener::Gardener,
+    gardener::{Gardener, Hex, Stroke, Work},
     region::Regions,
     spell::SAP_MOST,
 };
 use sylva_worldgen::{
     Dweller, RegionId, Site, Terrain,
-    first_tree::{ARENA_AT, AVENUE_END, CHAMBERS_AT, WAY_IN},
+    first_tree::{ARENA_AT, AVENUE_END, CHAMBERS_AT, WAY_IN, ground_at},
 };
 
 /// The five regions, close to the start, and what grows in each. The latest last.
@@ -109,6 +110,12 @@ enum What {
     Look,
     /// The Gardener, taken to this phase.
     Phase(usize),
+    /// One of its strokes, so many seconds after it was told.
+    Blow(Work, f32),
+    /// Its balance broken.
+    Kneels,
+    /// Beaten, so many seconds ago.
+    Beaten(f32),
     /// The end, so long after it began.
     End(f32),
     Grow,
@@ -124,15 +131,31 @@ const fn shot(name: &'static str, at: (f32, f32), view: (f32, f32, f32), planted
 const SHOTS: &[Shot] = &[
     shot("e1-tree-far", (520.0, 0.0), (0.0, 0.04, 6.0), 1, 90, What::Look),
     shot("e2-tree-road", (AVENUE_END + 25.0, 6.0), (0.0, 0.2, 7.0), 1, 60, What::Look),
+    shot("e2-avenue", (AVENUE_END - 5.0, 0.0), (0.0, -0.1, 8.0), 0, 60, What::Look),
     shot("e3-way-shut", (WAY_IN + 3.0, 0.0), (0.0, -0.08, 8.0), 0, 45, What::Look),
     shot("e4-way-three", (WAY_IN + 2.0, 0.0), (0.0, -0.12, 7.0), 3, 45, What::Look),
     shot("e5-way-open", (WAY_IN + 2.0, 0.0), (0.0, -0.12, 7.0), 5, 45, What::Look),
     shot("e6-chamber", (CHAMBERS_AT[0] + 8.0, 0.0), (0.0, -0.32, 8.0), 5, 45, What::Look),
     shot("e7-chamber-last", (CHAMBERS_AT[2] + 9.0, 0.0), (0.0, -0.3, 8.0), 5, 45, What::Look),
-    shot("e8-arena-frost", (ARENA_AT + 13.0, 0.0), (0.0, -0.22, 9.0), 5, 400, What::Phase(0)),
-    shot("e9-arena-ember", (ARENA_AT + 13.0, 0.0), (0.0, -0.22, 9.0), 5, 560, What::Phase(1)),
-    shot("e10-arena-gale", (ARENA_AT + 13.0, 0.0), (0.0, -0.22, 9.0), 5, 560, What::Phase(2)),
-    shot("e11-keeper", (ARENA_AT - 2.0, 1.6), (0.25, 0.08, 4.0), 5, 30, What::Phase(0)),
+    shot("g1-arena", (ARENA_AT + 24.0, 0.0), (0.0, -0.3, 10.0), 5, 60, What::Look),
+    shot("g2-name", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 150, What::Phase(0)),
+    shot("g2-colossus", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 330, What::Phase(0)),
+    shot("g2-side", (ARENA_AT + 11.0, 4.0), (0.95, -0.14, 10.0), 5, 330, What::Phase(0)),
+    shot("g3-shear", (ARENA_AT + 8.0, 0.0), (0.0, -0.36, 10.0), 5, 320, What::Blow(Work::Shear, 0.95)),
+    shot("g3-snap", (ARENA_AT + 8.0, 0.0), (0.0, -0.4, 10.0), 5, 320, What::Blow(Work::Snap, 1.0)),
+    shot("g3-stab", (ARENA_AT + 8.0, 0.0), (0.3, -0.3, 10.0), 5, 320, What::Blow(Work::Stab, 1.45)),
+    shot("g3-stuck", (ARENA_AT + 8.0, 0.0), (0.4, -0.3, 10.0), 5, 340, What::Blow(Work::Stab, 2.4)),
+    shot("g3-flare", (ARENA_AT + 6.0, 0.0), (0.0, -0.4, 10.0), 5, 320, What::Blow(Work::Flare, 0.85)),
+    shot("g3-stamp", (ARENA_AT + 10.0, 0.0), (0.0, -0.36, 10.0), 5, 320, What::Blow(Work::Stamp, 1.4)),
+    shot("g3-rake", (ARENA_AT + 10.0, 0.0), (0.0, -0.42, 11.0), 5, 320, What::Blow(Work::Rake, 1.35)),
+    shot("g3-grab", (ARENA_AT + 13.0, 0.0), (0.35, -0.36, 10.0), 5, 320, What::Blow(Work::Grab, 1.2)),
+    shot("g3-topiary", (ARENA_AT + 12.0, 0.0), (0.25, -0.3, 10.0), 5, 320, What::Blow(Work::Topiary, 1.35)),
+    shot("g3-lamp", (ARENA_AT + 9.0, 0.0), (0.0, -0.4, 11.0), 5, 320, What::Blow(Work::Lamp, 1.15)),
+    shot("g4-phase2", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 620, What::Phase(1)),
+    shot("g5-phase3", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 680, What::Phase(2)),
+    shot("g6-maskdown", (ARENA_AT + 9.0, 1.5), (0.35, -0.3, 8.0), 5, 420, What::Kneels),
+    shot("g7-death", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 900, What::Beaten(3.9)),
+    shot("g8-tree", (ARENA_AT + 11.0, 0.0), (0.0, -0.12, 9.0), 5, 1100, What::Beaten(9.0)),
     shot("e12-grow", (15.0, 0.0), (0.0, -0.1, 6.0), 5, 30, What::Grow),
     shot("e13-end-tree", (16.0, 0.0), (0.0, 0.0, 6.0), 5, 40, What::End(3.0)),
     shot("e14-end-rise", (16.0, 0.0), (0.0, 0.0, 6.0), 5, 90, What::End(12.0)),
@@ -166,7 +189,8 @@ fn take(
     mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
     (mut menu, mut notices, mut regions): (ResMut<Menu>, ResMut<Notices>, ResMut<Regions>),
     (place, stream, time): (Res<Place>, Res<Stream>, Res<Time<Real>>),
-    mut keepers: Query<(&mut Vitals, &Gardener), Without<Player>>,
+    mut keepers: Query<(Entity, &Body, &mut Fighter, &mut Vitals, &mut Gardener), Without<Player>>,
+    told: Query<Entity, Or<(With<Stroke>, With<Hex>)>>,
     foes: Query<(Entity, &Foe), Without<Player>>,
     finale: Option<ResMut<Finale>>,
     seen: Single<&VisibleEntities>,
@@ -224,10 +248,33 @@ fn take(
     // The hero is never hurt in a picture.
     vitals.health = vitals.health_most;
     match shot.what {
-        What::Phase(phase) => {
-            for (mut own, keeper) in &mut keepers {
+        What::Phase(_) | What::Blow(..) | What::Kneels | What::Beaten(_) => {
+            let settle = shot.wait;
+            let phase = match shot.what {
+                What::Phase(phase) => phase,
+                What::Beaten(_) => 2,
+                _ => 0,
+            };
+            for (me, own_body, mut fighter, mut own, mut keeper) in &mut keepers {
+                keeper.hush(100.0);
                 if keeper.phase < phase && keeper.pause == 0.0 {
                     own.health = own.floor;
+                }
+                match shot.what {
+                    What::Blow(work, after) if frame + (after * 60.0) as u32 == settle => {
+                        told.iter().for_each(|entity| commands.entity(entity).despawn());
+                        let from = own_body.at;
+                        let way = (body.at.xz() - from.xz()).normalize_or(Vec2::Y);
+                        let at = match work {
+                            Work::Shear | Work::Flare | Work::Stamp | Work::Lamp => from,
+                            Work::Topiary => ground_at(&land, from.xz() + way * 3.5),
+                            _ => body.at,
+                        };
+                        commands.spawn(Stroke::new(work, me, from, at, way));
+                    }
+                    What::Kneels if frame + 90 == settle => fighter.balance.add(100.0),
+                    What::Beaten(after) if frame + (after * 60.0) as u32 == settle => own.health = 0.0,
+                    _ => {}
                 }
             }
         }
