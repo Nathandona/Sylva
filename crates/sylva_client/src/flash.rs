@@ -22,6 +22,8 @@ const LEAST: usize = 16;
 /// Shaders are compiled first.
 const WAITS: usize = 260;
 const FRAMES: usize = 1500;
+/// Ten seconds.
+const FILMED: usize = 601;
 /// Metres a second: as fast as anyone ever goes.
 const SPEED: f32 = 12.0;
 
@@ -120,6 +122,10 @@ fn sudden(counts: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 fn compare(shot: On<ScreenshotCaptured>, taken: Query<&Taken>, mut flash: ResMut<Flash>) {
     let Ok(Taken(frame)) = taken.get(shot.entity) else { return };
+    // `SYLVA_FILM=<folder>` keeps the first pictures, to be made into a film.
+    if let Some(folder) = std::env::var_os("SYLVA_FILM").filter(|_| *frame < WAITS + FILMED) && let Ok(image) = shot.image.clone().try_into_dynamic() {
+        let _ = image.to_rgb8().save(PathBuf::from(folder).join(format!("{:04}.png", frame - WAITS)));
+    }
     let mean = means(&shot.image);
     flash.seen.push_back((*frame, mean, shot.image.clone()));
     if flash.seen.len() < 3 {

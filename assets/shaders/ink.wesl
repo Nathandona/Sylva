@@ -45,7 +45,20 @@ fn vertex(raw: Corner) -> VertexOutput {
     out.position = position_world_to_clip(out.world_position.xyz);
     out.uv = vec2<f32>(f32(raw.face.y & 255u), face.y);
     out.uv_b = vec2<f32>(tone, face.w * 0.25);
+    @if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = raw.instance_index;
     return out;
+}
+
+// Whether this point of the screen shows something that comes or goes (see `fade.rs`).
+@if(FADES)
+fn shows(tag: u32, at: vec2<f32>) -> bool {
+    let age = globals.time - f32(tag & 0x7fffffffu) * 0.001;
+    // The clock starts again after an hour. A hair below nothing is only rounding: what has just come
+    // would be whole for one frame.
+    let done = select(clamp(age / 0.5, 0.0, 1.0), 1.0, age < -1.0);
+    let grain = fract(52.9829189 * fract(dot(floor(at), vec2<f32>(0.06711056, 0.00583715))));
+    return (grain < done) != ((tag >> 31u) == 1u);
 }
 
 // Where the wind has moved something.
@@ -257,6 +270,13 @@ fn sky_seen_in(dir: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let position = in.world_position.xyz;
+    // How much land one point of the screen covers, in voxels of the ground.
+    let covers = max(length(dpdx(position)), length(dpdy(position))) / GROUND_VOXEL;
+    @if(FADES) {
+        if (!shows(mesh_functions::get_tag(in.instance_index), in.position.xy)) {
+            discard;
+        }
+    }
     let normal = normalize(in.world_normal);
     let to_eye = view.world_position.xyz - position;
     let away = length(to_eye);
@@ -266,6 +286,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var tone = in.uv_b.x;
     if (tone < 0.0) {
         tone = hash3(floor((position - normal * 0.02) / GROUND_VOXEL) + 0.5);
+        // Voxels smaller than a point of the screen would glitter as one walks.
+        tone = mix(tone, 0.5, smoothstep(0.4, 1.4, covers));
     }
     let region = region_of(position);
     var albedo = land.looks[u32(region.z)].palette[material].rgb;

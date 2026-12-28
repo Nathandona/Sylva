@@ -469,9 +469,22 @@ pub fn flashes(lights: [Vec4; MAX_FLASHES], air: Vec3) -> DistanceFog {
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
+#[bind_group_data(Fading)]
 pub struct InkMaterial {
     #[uniform(0)]
     land: LandUniform,
+    /// See `fade.rs`.
+    fades: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(C)]
+pub struct Fading(u32);
+
+impl From<&InkMaterial> for Fading {
+    fn from(ink: &InkMaterial) -> Self {
+        Self(ink.fades as u32)
+    }
 }
 
 impl Material for InkMaterial {
@@ -491,7 +504,7 @@ impl Material for InkMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         // Shadows only need to know where things are.
         if !layout.0.contains(FACE) || descriptor.vertex.shader_defs.contains(&"PREPASS_PIPELINE".into()) {
@@ -502,6 +515,13 @@ impl Material for InkMaterial {
         descriptor.vertex.shader_defs.extend(defs.map(Into::into));
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.extend(defs.map(Into::into));
+        }
+        if key.bind_group_data.0 == 1 {
+            let defs = ["FADES", "VERTEX_OUTPUT_INSTANCE_INDEX"];
+            descriptor.vertex.shader_defs.extend(defs.map(Into::into));
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.extend(defs.map(Into::into));
+            }
         }
         Ok(())
     }
@@ -591,7 +611,7 @@ pub struct HudInk(pub Handle<HudMaterial>);
 
 /// The one material everything in the world shares.
 #[derive(Resource)]
-pub struct Ink(pub Handle<InkMaterial>);
+pub struct Ink(pub Handle<InkMaterial>, pub Handle<InkMaterial>);
 
 /// Follows the camera, so the sky is always equally far.
 #[derive(Component)]
@@ -608,7 +628,7 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     commands.insert_resource(HudInk(huds.add(HudMaterial::default())));
-    commands.insert_resource(Ink(inks.add(InkMaterial::default())));
+    commands.insert_resource(Ink(inks.add(InkMaterial::default()), inks.add(InkMaterial { fades: true, ..default() })));
     commands.spawn((
         Sky,
         Mesh3d(meshes.add(Sphere::new(1500.0).mesh().uv(32, 18))),

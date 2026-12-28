@@ -25,6 +25,7 @@ mod gardenerfolk;
 mod gardenermarks;
 mod finds;
 mod firsttree;
+mod fade;
 mod flash;
 mod flask;
 mod gifts;
@@ -45,6 +46,7 @@ mod meshing;
 mod mist;
 mod mixer;
 mod monkey;
+mod swap;
 mod mushroomfolk;
 mod music;
 mod notice;
@@ -103,7 +105,7 @@ fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
     let mut args = std::env::args().skip(1);
-    let (mut motion, mut monkey, mut tried, mut walks, mut flashes) = (false, None, None, false, false);
+    let (mut motion, mut monkey, mut tried, mut walks, mut flashes, mut swaps) = (false, None, None, false, false, false);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
@@ -113,6 +115,7 @@ fn main() {
             let which = args.next();
             walks = which.as_deref() == Some("title");
             flashes = which.as_deref() == Some("flash");
+            swaps = which.as_deref() == Some("swap");
             monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
             Some(PathBuf::new())
         }
@@ -121,7 +124,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -214,6 +217,8 @@ fn main() {
             title::walk::install(&mut app, root.expect("checked above"));
         } else if flashes {
             flash::install(&mut app);
+        } else if swaps {
+            swap::install(&mut app);
         } else if let Some(seed) = monkey {
             monkey::install(&mut app, seed);
         } else if motion {

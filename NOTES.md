@@ -86,7 +86,8 @@ In order. Each step should be playable before the next one starts.
 - [x] Gale: a jump in a column of wind carries a hero about 8 m high. Blows of enemies throw much further
 - [ ] Playtest: are the brambles, pods and wind useful in a fight, and are the new prices fair? The Gale one near a cliff above all
 - [x] Twice as fast and a third of the memory: about 12 ms a frame instead of 22 at 1080p on the Iris Xe (13 in the elder's quake instead of 23), under 700 MB instead of 1.7 GB or more after a minute of play
-- [ ] Playtest: do trees or grass visibly change shape as one walks towards them (`SHARP` and `reaches` in `stream.rs`)?
+- [x] Nathan saw the land change shape while walking (2026-12-28). One level of detail now passes into the next over half a second, grass comes out of the ground, and `--monkey swap` measures what still jumps
+- [ ] Playtest: is it calm enough now (`TAKES` in `fade.rs`, `reaches` in `stream.rs`)?
 
 ### 7. Depth of the fight: sap and spells
 Decided on 2026-12-27: depth before new classes. The numbers are first guesses, to be settled by playing.
