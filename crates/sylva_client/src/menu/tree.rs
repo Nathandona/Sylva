@@ -443,7 +443,8 @@ pub(super) fn lay(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen) {
     out.add(0.0, LINE_Y, 0.0, What::Wood(Vec2::new(WIDE, LINE_TALL)));
     out.carve(TREE.0, TOP - Face::Title.caps(), Face::Title, Mat::Silk, "Skills");
     // The header of the board stands lower than its pane, so the way back is placed by hand.
-    action(out, TREE.1, HIGH, 50.0, "Back", Act::Go(menu.from));
+    let end = action(out, TREE.1, HIGH, 50.0, "Back", Act::Go(menu.from));
+    action(out, end, HIGH, 50.0, "Book", Act::Go(super::Page::Book));
 
     let branches = order(seen);
     let column = |i: usize| Vec2::new(TREE.0 + COLUMN * (i as f32 + 0.5), LIFT[i]);
@@ -553,7 +554,7 @@ mod tests {
             arms.gear = sylva_sim::arms::Gear::worn(weapon);
             for at_root in [false, true] {
                 for points in [0, 23] {
-                    let seen = Seen { trial: Default::default(), arms: &arms, at_root, may_take: at_root, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills, points: [points; 5] };
+                    let seen = Seen { trial: Default::default(), arms: &arms, at_root, may_take: at_root, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills, points: [points; 5], found: &[] };
                     let mut menu = Menu { page: Some(Page::Skills), at_root, ..default() };
                     let buttons = sheet(&menu, Page::Skills, &seen).buttons.len();
                     for focus in 0..buttons {
