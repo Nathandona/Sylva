@@ -31,6 +31,7 @@ pub const HEALTH_LIMIT: f32 = 240.0;
 const RICHER: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Gift {
     Seed(Seed),
     /// Raises the most health one can have.
@@ -54,6 +55,7 @@ impl Gift {
 }
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fallen {
     pub gift: Gift,
     pub at: Vec3,
@@ -67,6 +69,7 @@ pub struct Fallen {
     /// Kept by `Regions::owed` until taken, so that quitting loses nothing.
     pub owed: Option<Owed>,
     /// Who reached for it. It flies to them.
+    #[serde(skip)]
     pub(crate) called_by: Option<Entity>,
 }
 
@@ -101,6 +104,7 @@ pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Itera
 }
 
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Picked {
     pub by: Entity,
     pub gift: Gift,
@@ -245,6 +249,7 @@ pub const CHEST_REACH: f32 = 2.0;
 pub const SETTLED: f32 = 4.0;
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Chest {
     pub at: Vec3,
     pub yaw: f32,

@@ -105,8 +105,8 @@ impl Air {
     }
 }
 
-pub fn breathe(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, clock: Res<Clock>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>, mut held: Local<Option<f32>>) {
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+pub fn breathe(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, regions: Res<Regions>, wave: Res<Wave>, clock: Res<Clock>, heroes: Query<(&Player, &Body)>, mut air: ResMut<Air>, mut last: Local<Vec3>, mut held: Local<Option<f32>>) {
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let terrain = place.0.terrain;
     let region = terrain.region(body.at.xz());
     // The sky, the light and the mist glide with the walk, by the same field as the ground.
@@ -534,8 +534,8 @@ fn stir(
 }
 
 /// The tree calls whoever carries something to plant in it: light rises in the gate.
-fn call(mut commands: Commands, time: Res<Time>, regions: Res<Regions>, place: Res<Place>, heroes: Query<(&Player, &Body, &Arms)>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
-    let carries = heroes.iter().find(|(player, ..)| **player == Player(0)).and_then(|(_, body, arms)| regions.awaits(arms, place.0.around(body.at)));
+fn call(me: Res<crate::Me>, mut commands: Commands, time: Res<Time>, regions: Res<Regions>, place: Res<Place>, heroes: Query<(&Player, &Body, &Arms)>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
+    let carries = heroes.iter().find(|(player, ..)| **player == me.0).and_then(|(_, body, arms)| regions.awaits(arms, place.0.around(body.at)));
     let Some(tree) = carries else { return };
     *wait += time.delta_secs();
     if *wait < 0.07 {

@@ -110,6 +110,7 @@ pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regi
 /// The one who is wanted in a region, as they stand in the world. Their name and their rule are
 /// `Terrain::wanted`.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Quarry {
     pub region: RegionId,
     pub odd: Odd,
@@ -182,6 +183,7 @@ pub(crate) fn harden(mut new: Query<(&Quarry, &crate::foe::Foe, &mut Vitals, &mu
 
 /// What beating the wanted of a region gives, for certain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Prize {
     /// Something rare to wear.
     Wear(Wear),

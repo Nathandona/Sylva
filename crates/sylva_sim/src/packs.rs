@@ -46,6 +46,7 @@ const LIES: f32 = 4.0;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[require(Knows)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Role {
     Shield,
     Mender,
@@ -54,6 +55,7 @@ pub enum Role {
 
 /// The group an enemy belongs to.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Band(pub u32);
 
 /// What a role remembers.
@@ -68,20 +70,24 @@ pub struct Knows {
 
 /// Someone casting slowly, to be seen and stopped.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cast {
     pub role: Role,
     /// Seconds left, out of `of`.
     pub left: f32,
     pub of: f32,
+    #[entities]
     pub on: Option<Entity>,
 }
 
 /// Came when a caller blew its horn. It is gone once beaten.
 #[derive(Component)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Called;
 
 /// What keeps blows out. Set each tick from what the enemy is.
 #[derive(Clone, Copy, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Guard {
     /// A shield that is up.
     pub shield: bool,
@@ -118,6 +124,7 @@ impl Guard {
 
 /// What someone of a group is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lot {
     pub band: Option<u32>,
     pub role: Option<Role>,

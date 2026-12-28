@@ -904,3 +904,12 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 }
+
+/// Read only what a visitor brings along. Never repair or move the original.
+pub fn visiting(file: Option<&Path>) -> Arms {
+    let mut arms = Arms::hero();
+    if let Some(save) = file.and_then(|file| fs::read_to_string(file).ok()).and_then(|text| ron::from_str::<Save>(&text).ok()) {
+        save.moved().give(&mut arms, &mut Vitals::hero(Vec3::ZERO));
+    }
+    arms
+}

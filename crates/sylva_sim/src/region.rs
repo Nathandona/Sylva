@@ -38,6 +38,7 @@ pub type Owed = ((i32, i32), bool);
 
 /// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Regions {
     planted: BTreeMap<(i32, i32), Seed>,
     /// The regions planted, in the order they were.
@@ -105,6 +106,7 @@ impl Regions {
 
 /// A heart-seed was just planted.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Planted {
     pub by: Entity,
     pub region: RegionId,
@@ -113,6 +115,7 @@ pub struct Planted {
 
 /// Heals whoever stands in it, friend or foe, until it is empty. Then it closes for a while.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lotus {
     pub region: RegionId,
     pub at: Vec3,

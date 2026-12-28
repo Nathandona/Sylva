@@ -82,7 +82,9 @@ const HURTS: f32 = 16.0;
 
 /// A crack in the ground that throws fire, again and again, as long as the mantis fights.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vent {
+    #[entities]
     of: Entity,
     pub at: Vec3,
     /// Seconds until it glows again.

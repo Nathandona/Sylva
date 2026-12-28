@@ -268,6 +268,7 @@ impl Listener {
 }
 
 fn listen(
+    me: Res<crate::Me>,
     mut listener: ResMut<Listener>,
     heroes: Query<(Entity, &Player, &Body)>,
     camera: Single<(&Transform, &Projection), With<Camera3d>>,
@@ -281,7 +282,7 @@ fn listen(
         Projection::Perspective(lens) => (lens.fov / 2.0).tan() * lens.aspect_ratio,
         _ => 1.0,
     };
-    if let Some((hero, _, body)) = heroes.iter().find(|(_, player, _)| **player == Player(0)) {
+    if let Some((hero, _, body)) = heroes.iter().find(|(_, player, _)| **player == me.0) {
         (listener.hero, listener.at) = (Some(hero), body.at);
     }
 }
@@ -794,6 +795,7 @@ fn ground(
 
 /// The empty flask, rest, and the light where the player fell, taken back.
 fn stakes(
+    me: Res<crate::Me>,
     mut ears: Ears,
     keys: Res<ButtonInput<KeyCode>>,
     (settings, menu): (Res<Settings>, Res<Menu>),
@@ -807,12 +809,12 @@ fn stakes(
             ears.here(Snd::Rested, 0.8, 1.0, 3);
         }
     }
-    let Some((_, flasks, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, flasks, vitals)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     if flasks.left() == 0 && !vitals.is_down() && !menu.is_open() && settings.just_pressed(&keys, Do::Drink) {
         ears.here(Snd::Empty, 0.6, 1.0, 2);
     }
     // A light that is gone while the hero stands on it was taken. One that moved was not.
-    let now = remnants.0.get(&0).map(|light| light.at);
+    let now = remnants.0.get(&me.0.0).map(|light| light.at);
     if let (Some(was), None) = (*lay, now)
         && was.distance(ears.listener.at) < 4.0
         && !vitals.is_down()
@@ -1086,6 +1088,7 @@ fn mode_of(biome: Biome) -> Mode {
 
 #[allow(clippy::too_many_arguments)]
 fn ambience(
+    me: Res<crate::Me>,
     ears: Ears,
     time: Res<Time<Real>>,
     (settings, menu): (Res<Settings>, Res<Menu>),
@@ -1125,7 +1128,7 @@ fn ambience(
         land.surface(at.x + cos * far, at.z + sin * far) < WATER_LEVEL
     });
     let water = if biome == Biome::CloudSea { 0.0 } else { (wet.count() as f32 / 5.0).min(1.0) };
-    let light = remnants.0.get(&0).map_or(0.0, |light| (1.0 - light.at.distance(at) / LIGHT_HEARD).max(0.0));
+    let light = remnants.0.get(&me.0.0).map_or(0.0, |light| (1.0 - light.at.distance(at) / LIGHT_HEARD).max(0.0));
     let roots = walls.iter().filter(|wall| wall.stands()).map(|wall| {
         // To the nearest point of the wall, which runs outwards.
         let out = (at - wall.home).xz();
@@ -1136,7 +1139,7 @@ fn ambience(
         let far = at.xz().distance(tide.home.xz());
         tide.age > WAITS && far > tide.radius() && far < 22.0
     });
-    let glide = heroes.iter().find(|(player, ..)| **player == Player(0)).filter(|(.., body)| body.gliding);
+    let glide = heroes.iter().find(|(player, ..)| **player == me.0).filter(|(.., body)| body.gliding);
     let around = Around {
         glide: glide.map_or(0.0, |(.., body)| 0.25 + 0.75 * ((body.velocity.length() - 6.0) / 13.0).clamp(0.0, 1.0)),
         light,
@@ -1151,7 +1154,7 @@ fn ambience(
     };
     ears.out.tell(Cmd::Beds(beds(around)));
 
-    let alive = heroes.iter().any(|(player, vitals, _)| *player == Player(0) && !vitals.is_down());
+    let alive = heroes.iter().any(|(player, vitals, _)| *player == me.0 && !vitals.is_down());
     let near = |far: f32| foes.iter().filter(move |(_, body, fighter, vitals)| fighter.side == Side::Foes && !vitals.is_down() && body.at.distance(at) < far);
     if near(FIGHT_NEAR).any(|(_, _, fighter, _)| fighter.swing.is_some()) {
         *fighting = FIGHT_LASTS;

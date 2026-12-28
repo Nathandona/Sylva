@@ -26,6 +26,7 @@ pub const GLADE: f32 = 15.0;
 
 /// Which enemy of its region this is, or which chest.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lair {
     pub region: RegionId,
     pub which: usize,
@@ -33,6 +34,7 @@ pub struct Lair {
 
 /// A hero came to a heart-tree for the first time.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Reached {
     pub by: Entity,
     pub region: RegionId,
@@ -126,6 +128,7 @@ pub fn furnish(mut commands: Commands, place: Res<Place>, regions: Res<Regions>,
 
 /// Went over the edge, down into the clouds.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fell {
     pub who: Entity,
     pub at: Vec3,
@@ -202,6 +205,7 @@ pub fn edge(world: &World) -> (Vec3, Vec2) {
 
 /// Went from one heart-tree to another.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Travelled {
     pub by: Entity,
     pub to: RegionId,

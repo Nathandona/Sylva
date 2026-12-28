@@ -145,6 +145,7 @@ type Bodies<'w, 's> = Query<
 >;
 
 fn part(
+    me: Res<crate::Me>,
     mut commands: Commands,
     mut bodies: Bodies,
     limbs: Query<(&Crumbs, &GlobalTransform)>,
@@ -158,7 +159,7 @@ fn part(
 ) {
     let (eye, projection) = *camera;
     for (owner, body, vitals, player, children, broken, mut shown) in &mut bodies {
-        let mine = player == Some(&Player(0));
+        let mine = player == Some(&me.0);
         // Whoever a friend may still help up lies there whole for as long.
         let holds = if mine { HERO_HOLDS + vitals.waits() } else { FOE_HOLDS };
         let falls = vitals.is_down() && vitals.down > holds && broken.is_none();

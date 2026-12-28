@@ -80,13 +80,13 @@ fn tie(mesh: &mut Mesh) {
 
 pub fn dress(
     mut commands: Commands,
-    heroes: Query<Entity, Added<Hero>>,
+    heroes: Query<(Entity, &sylva_sim::Player), Added<Hero>>,
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut poses: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
-    for hero in &heroes {
-        let shape = clothes::cloak(None);
+    for (hero, player) in &heroes {
+        let shape = crate::hero::dye(clothes::cloak(None), *player);
         let mut mesh = mesh_of(&shape);
         tie(&mut mesh);
         let net = net();
@@ -117,19 +117,19 @@ pub fn dress(
 
 /// Another cloak on the same net.
 pub fn redress(
-    mut heroes: Query<(&Arms, &mut Cloak), Changed<Arms>>,
+    mut heroes: Query<(&sylva_sim::Player, &Arms, &mut Cloak), Changed<Arms>>,
     mut sheets: Query<&mut Mesh3d>,
     mut joints: Query<&mut Crumbs>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    for (arms, mut cloak) in &mut heroes {
+    for (player, arms, mut cloak) in &mut heroes {
         let wears = arms.outfit.at(Spot::Cloak);
         if cloak.wears == wears {
             continue;
         }
         let Ok(mut drawn) = sheets.get_mut(cloak.sheet) else { continue };
         cloak.wears = wears;
-        let shape = clothes::cloak(wears);
+        let shape = crate::hero::dye(clothes::cloak(wears), *player);
         let mut mesh = mesh_of(&shape);
         tie(&mut mesh);
         drawn.0 = meshes.add(mesh);

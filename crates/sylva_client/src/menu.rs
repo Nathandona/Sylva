@@ -688,6 +688,7 @@ pub fn next<A>(buttons: &[(Vec2, Vec2, A)], focus: usize, way: Vec2) -> usize {
 
 /// Reaching for the root shows what the tree keeps, unless something else is closer at hand.
 fn at_root(
+    me: Res<crate::Me>,
     keys: Res<ButtonInput<KeyCode>>,
     settings: Res<Settings>,
     (place, regions): (Res<Place>, Res<Regions>),
@@ -696,7 +697,7 @@ fn at_root(
     fallen: Query<(Entity, &Fallen)>,
     mut menu: ResMut<Menu>,
 ) {
-    let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     menu.at_root = body.at.distance(place.0.around(body.at).rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
     // The feats open on what is in hand.
@@ -712,6 +713,7 @@ fn at_root(
 
 #[allow(clippy::too_many_arguments)]
 fn steer(
+    me: Res<crate::Me>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut menu: ResMut<Menu>,
@@ -812,7 +814,7 @@ fn steer(
             let left = (mouse.just_pressed(MouseButton::Left), mouse.pressed(MouseButton::Left), mouse.just_released(MouseButton::Left));
             menu.down = left.1 && under == Some(menu.focus) && menu.held_up().is_none();
             if matches!(page, Page::Bag | Page::Tree) {
-                chosen = chosen.or(handle(menu, &mut heroes, &settings, &keys, left, (over, under)));
+                chosen = chosen.or(handle(me.0, menu, &mut heroes, &settings, &keys, left, (over, under)));
                 // Dragged around the hero of the bag, they turn.
                 if left.1
                     && menu.pressing.is_none()
@@ -859,11 +861,11 @@ fn steer(
         }
         Some(Act::Quit) => drop(exit.write(AppExit::Success)),
         // Clicked again, a thing goes back: the bag stays open to try them on.
-        Some(Act::Use(own)) if menu.may_change() => wish(&mut heroes, |intent, _| intent.hold = Some(own)),
+        Some(Act::Use(own)) if menu.may_change() => wish(me.0, &mut heroes, |intent, _| intent.hold = Some(own)),
         Some(Act::Seed(seed)) if menu.may_change() => {
             let mut waits = false;
             let was = menu.picked;
-            wish(&mut heroes, |intent, arms| {
+            wish(me.0, &mut heroes, |intent, arms| {
                 let free = arms.socket_of(seed).is_none() && arms.planted().count() < arms.gear.slots as usize;
                 // With a free place, or a single one, there is nothing to ask.
                 if free || arms.gear.slots <= 1 {
@@ -876,7 +878,7 @@ fn steer(
         }
         Some(Act::Socket(socket)) if menu.may_change() => {
             let picked = menu.picked.take();
-            wish(&mut heroes, |intent, arms| match picked {
+            wish(me.0, &mut heroes, |intent, arms| match picked {
                 Some(seed) => (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)),
                 // What is in it comes out.
                 None => intent.plant = arms.in_socket(socket),
@@ -886,18 +888,18 @@ fn steer(
         Some(Act::Zoom(way)) => chart.zoom = chart.zoom.saturating_add_signed(way as isize).min(ZOOMS.len() - 1),
         Some(Act::Travel(to)) => {
             if menu.leads.contains(&to) {
-                wish(&mut heroes, |intent, _| intent.travel = Some(to));
+                wish(me.0, &mut heroes, |intent, _| intent.travel = Some(to));
                 menu.go(None);
             }
         }
         // On to the button that plants it.
         Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + Seed::ALL.len()),
         Some(Act::Grow(seed)) => {
-            wish(&mut heroes, |intent, _| intent.grow = Some(seed));
+            wish(me.0, &mut heroes, |intent, _| intent.grow = Some(seed));
             menu.go(None);
         }
         Some(Act::Tab(tab)) => menu.tab = tab,
-        Some(Act::Pick(feat, pick)) => wish(&mut heroes, |intent, _| intent.choose = Some((feat, pick))),
+        Some(Act::Pick(feat, pick)) => wish(me.0, &mut heroes, |intent, _| intent.choose = Some((feat, pick))),
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
         Some(Act::Volume(which)) => {
             let volume = match which {
@@ -944,8 +946,8 @@ fn steer(
 }
 
 /// Like everything else, the menu only writes wishes.
-fn wish(heroes: &mut Query<(&Player, &mut Intent, &Arms)>, wants: impl FnOnce(&mut Intent, &Arms)) {
-    if let Some((_, mut intent, arms)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) {
+fn wish(me: Player, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, wants: impl FnOnce(&mut Intent, &Arms)) {
+    if let Some((_, mut intent, arms)) = heroes.iter_mut().find(|(player, ..)| **player == me) {
         wants(&mut intent, arms);
     }
 }
@@ -953,8 +955,8 @@ fn wish(heroes: &mut Query<(&Player, &mut Intent, &Arms)>, wants: impl FnOnce(&m
 /// The mouse in the bag, and the keys that act on what is pointed at. A thing is chosen when the
 /// button is let go over it, because until then it could be dragged: onto a key, onto the hero, or
 /// out of the bag. `left` says whether the button went down, is down, or came up.
-fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, settings: &Settings, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
-    let Some(mut arms) = heroes.iter().find(|(player, ..)| **player == Player(0)).map(|(.., arms)| arms.clone()) else { return None };
+fn handle(me: Player, menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, settings: &Settings, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
+    let Some(mut arms) = heroes.iter().find(|(player, ..)| **player == me).map(|(.., arms)| arms.clone()) else { return None };
     let of = |act: Option<Act>, arms: &Arms| match act? {
         Act::Use(own) => Some(Held::Own(own)),
         Act::Seed(seed) => Some(Held::Seed(seed)),
@@ -995,7 +997,7 @@ fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, se
                     _ => {}
                 }
                 if asked != (None, None, None, None) {
-                    wish(heroes, |intent, _| (intent.plant, intent.socket, intent.toss, intent.hold) = asked);
+                    wish(me, heroes, |intent, _| (intent.plant, intent.socket, intent.toss, intent.hold) = asked);
                 }
             }
         }
@@ -1007,7 +1009,7 @@ fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, se
     if keys.just_pressed(KeyCode::KeyX)
         && let Some(Act::Use(own)) = focused
     {
-        wish(heroes, |intent, _| intent.toss = Some(own));
+        wish(me, heroes, |intent, _| intent.toss = Some(own));
     }
     // The key of a spell, over a seed: that is its key from now on.
     let seed = menu.picked.or(match of(focused, &arms) {
@@ -1019,7 +1021,7 @@ fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, se
             if settings.just_pressed(keys, key) {
                 arms.place(seed, socket);
                 menu.picked = None;
-                wish(heroes, |intent, _| (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)));
+                wish(me, heroes, |intent, _| (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)));
             }
         }
     }
@@ -1028,6 +1030,7 @@ fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, se
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
@@ -1045,10 +1048,10 @@ fn draw(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms, body, vitals, mastery)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, arms, body, vitals, mastery)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let map = (menu.page == Some(Page::Map)).then(|| {
         chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
-        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != Player(0)).map(|(_, _, friend, _, _)| friend.at).collect();
+        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != me.0).map(|(_, _, friend, _, _)| friend.at).collect();
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
@@ -1204,9 +1207,9 @@ fn veil(
 }
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
-fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
+fn wait(guest: Option<Res<sylva_net::Guest>>, menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
     let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some());
-    let waits = menu.is_open() && !asked;
+    let waits = menu.is_open() && !asked && guest.is_none() && heroes.iter().count() < 2;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
     }
@@ -1312,6 +1315,7 @@ mod tests {
     #[test]
     fn the_mouse_drags_and_clicks() {
         let mut app = App::new();
+        app.insert_resource(crate::Me(Player(0)));
         app.init_resource::<Settings>().init_resource::<ButtonInput<KeyCode>>();
         let mut arms = Arms::hero();
         for seed in [Seed::Frost, Seed::Ember] {
@@ -1339,7 +1343,7 @@ mod tests {
                 for (at, left, keys) in [(from, (true, true, false), &none), (to, (false, true, false), &none), (to, (false, false, true), &keys)] {
                     let under = under(&menu, at);
                     menu.focus = under.unwrap_or(menu.focus);
-                    act = act.or(handle(&mut menu, &mut heroes, &settings, keys, left, (Some(at), under)));
+                    act = act.or(handle(Player(0), &mut menu, &mut heroes, &settings, keys, left, (Some(at), under)));
                 }
                 *says.lock().unwrap() = act;
             }).unwrap();
@@ -1368,6 +1372,7 @@ mod tests {
     #[test]
     fn the_keyboard_is_enough() {
         let mut app = App::new();
+        app.insert_resource(crate::Me(Player(0)));
         app.add_message::<CursorMoved>()
             .add_message::<AppExit>()
             .init_resource::<ButtonInput<KeyCode>>()

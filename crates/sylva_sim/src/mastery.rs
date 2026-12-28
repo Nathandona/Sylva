@@ -37,6 +37,7 @@ const ROOTED: f32 = 1.2;
 const WAVE: (f32, f32) = (3.5, 9.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Feat {
     /// Staff: send back three shots in one fight.
     Return,
@@ -132,6 +133,7 @@ impl Perk {
 
 /// What a hero has done and chosen.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Mastery {
     /// One bit for each feat done.
     pub done: u16,
@@ -142,6 +144,7 @@ pub struct Mastery {
     /// Was hurt in this fight.
     hurt: bool,
     /// The swing that is being counted, and whom it has hit.
+    #[serde(skip)]
     swing: (u32, Vec<Entity>),
 }
 
@@ -197,6 +200,7 @@ impl Mastery {
 
 /// A feat was just done.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Earned {
     pub by: Entity,
     pub feat: Feat,

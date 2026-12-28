@@ -1,0 +1,125 @@
+//! A host runs the usual simulation. A guest only sends keys and draws its replica.
+mod input;
+mod link;
+mod replica;
+mod smooth;
+pub mod check;
+
+use bevy::prelude::*;
+use bevy_replicon::prelude::*;
+use serde::{Deserialize, Serialize};
+use sylva_sim::{*, arms::Arms, fight::{Fighter, Side, Vitals}};
+pub use link::{PORT, leave, stop};
+
+/// Bump for incompatible changes even when the registered type names stay the same.
+const PROTOCOL: u32 = 1;
+
+#[derive(Resource, Clone, Copy)]
+pub struct Me(pub Player);
+
+#[derive(Resource)]
+pub struct Guest(Arms);
+
+#[derive(Resource)]
+pub struct Left(pub &'static str);
+
+#[derive(Resource, Serialize, Deserialize)]
+pub struct Seed(pub i32);
+
+#[derive(Message, Serialize, Deserialize)]
+struct Join(Arms);
+
+#[derive(Message, Serialize, Deserialize)]
+struct Welcome(Player);
+
+#[derive(Component)]
+struct Owner(Entity);
+
+#[derive(Component, Default, Serialize, Deserialize)]
+struct Ack(u64);
+
+#[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
+pub struct Received;
+
+fn protocol(app: &mut App, host: bool) {
+    app.add_plugins(RepliconPlugins)
+        .add_client_message::<Join>(Channel::Ordered)
+        .add_client_message::<input::Keys>(Channel::Unreliable)
+        .add_server_message::<Welcome>(Channel::Ordered)
+        .replicate::<Ack>()
+        .replicate_resource::<Seed>();
+    app.world_mut().resource_mut::<ProtocolHasher>().add_custom((env!("CARGO_PKG_VERSION"), PROTOCOL));
+    replica::install(app, host);
+}
+
+/// Install after SimPlugin. Port zero asks the OS for a free port.
+pub fn host(app: &mut App, port: u16, seed: i32) -> Result<u16, Box<dyn std::error::Error>> {
+    protocol(app, true);
+    app.insert_resource(Me(Player(0))).insert_resource(Seed(seed))
+        .add_systems(PreUpdate, (admit, input::receive).chain().after(ServerSystems::Receive))
+        .add_systems(FixedUpdate, input::play.before(SimSystems))
+        .add_systems(FixedPostUpdate, acknowledge);
+    link::open(app, Err(port))
+}
+
+pub fn join(app: &mut App, address: &str, arms: Arms) -> Result<(), Box<dyn std::error::Error>> {
+    protocol(app, false);
+    app.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(arms))
+        .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
+        .init_resource::<loot::Luck>()
+        .init_resource::<input::History>()
+        .add_observer(|_: On<ProtocolMismatch>, mut commands: Commands| {
+            commands.insert_resource(Left("You and the host need the same version of Sylva."));
+        })
+        .add_systems(OnEnter(ClientState::Connected), |guest: Res<Guest>, mut hello: MessageWriter<Join>| {
+            hello.write(Join(guest.0.clone()));
+        })
+        .add_systems(PreUpdate, welcome.after(ClientSystems::Receive).in_set(Received))
+        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain());
+    link::open(app, Ok(address.parse()?))?;
+    Ok(())
+}
+
+fn admit(
+    mut commands: Commands, mut arrivals: MessageReader<FromClient<Join>>,
+    clients: Query<(), With<AuthorizedClient>>, heroes: Query<(Entity, &Player, &Body, Option<&Owner>)>,
+    mut answers: MessageWriter<ToClients<Welcome>>, mut close: MessageWriter<DisconnectRequest>,
+) {
+    let mut taken = Vec::new();
+    let mut home = None;
+    for (id, player, body, owner) in &heroes {
+        if let Some(owner) = owner {
+            if !clients.contains(owner.0) {
+                commands.entity(id).despawn();
+            } else {
+                taken.push((owner.0, player.0));
+            }
+        } else if player.0 == 0 {
+            home = Some(body.at);
+        }
+    }
+    for request in arrivals.read() {
+        let Some(client) = request.client_id.entity() else { continue };
+        if !clients.contains(client) || taken.iter().any(|(id, _)| *id == client) { continue }
+        let Some(n) = (1..=3).find(|n| !taken.iter().any(|(_, i)| i == n)) else { continue };
+        let (Some(at), Some(arms)) = (home, input::equipment(&request.message.0)) else {
+            close.write(DisconnectRequest { client });
+            continue;
+        };
+        taken.push((client, n));
+        commands.spawn((Player(n), Body::new(at), arms, Fighter::new(Side::Heroes), Vitals::hero(at),
+            Owner(client), input::Queue::default(), Ack::default()));
+        answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome(Player(n)) });
+    }
+}
+
+fn acknowledge(mut heroes: Query<(&input::Queue, &mut Ack)>) {
+    for (queue, mut ack) in &mut heroes { ack.0 = queue.used; }
+}
+
+fn welcome(mut me: ResMut<Me>, mut replies: MessageReader<Welcome>, seed: Option<Res<Seed>>, mut place: ResMut<Place>) {
+    if let Some(seed) = seed && place.0.terrain.seed != seed.0 {
+        place.0 = sylva_worldgen::World::new(seed.0);
+    }
+    for reply in replies.read() { me.0 = reply.0; }
+}

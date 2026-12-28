@@ -142,8 +142,8 @@ fn splash(time: Res<Time>, air: Res<Air>, place: Res<Place>, camera: Single<&Tra
 }
 
 /// Fireflies wander close to the ground and light up one after the other.
-fn hover(time: Res<Time>, air: Res<Air>, place: Res<Place>, heroes: Query<(&Player, &Body)>, mut flies: Query<(&mut Firefly, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
-    let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+fn hover(me: Res<crate::Me>, time: Res<Time>, air: Res<Air>, place: Res<Place>, heroes: Query<(&Player, &Body)>, mut flies: Query<(&mut Firefly, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
+    let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let out = ((air.dark - 1.2) / 0.5).clamp(0.0, 1.0) * (1.0 - air.rain * 3.0).max(0.0);
     let shown = out > 0.0 && !air.above() && air.falls() != Some(Seed::Frost);
     *turn = (*turn + 1) % FIREFLIES;

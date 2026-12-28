@@ -496,7 +496,7 @@ fn marks(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2) -> Vec<M
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn turn(
     time: Res<Time<Real>>,
-    (settings, menu, orbit): (Res<Settings>, Res<Menu>, Res<Orbit>),
+    (me, settings, menu, orbit): (Res<crate::Me>, Res<Settings>, Res<Menu>, Res<Orbit>),
     (place, regions, chart): (Res<Place>, Res<Regions>, Res<Chart>),
     heroes: Query<(&Player, &Body)>,
     (projection, windows): (Single<&Projection, With<Camera3d>>, Query<&Window>),
@@ -522,7 +522,7 @@ fn turn(
         drawn_at.scale = Vec3::ZERO;
         return;
     }
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let (terrain, at, yaw) = (place.0.terrain, body.at.xz(), orbit.yaw);
     let view = view_of(&projection);
     // In the fine points of the boards, from the top right corner, whatever the shape of the window.
@@ -603,7 +603,7 @@ fn turn(
         map.wait = 0.25;
         map.marks = marks(&terrain, &regions, &chart, at);
     }
-    let friends = heroes.iter().filter(|(player, _)| **player != Player(0)).map(|(_, friend)| Mark { at: friend.at.xz(), shape: Shape::Sign(Sign::Friend), name: "Friend" });
+    let friends = heroes.iter().filter(|(player, _)| **player != me.0).map(|(_, friend)| Mark { at: friend.at.xz(), shape: Shape::Sign(Sign::Friend), name: "Friend" });
     let all: Vec<Mark> = friends.chain(map.marks.iter().copied()).collect();
 
     // Where each sign stands: those that are further than the edge wait there, smaller. One that

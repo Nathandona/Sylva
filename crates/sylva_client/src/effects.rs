@@ -137,6 +137,7 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 }
 
 fn burst(
+    me: Res<crate::Me>,
     mut commands: Commands,
     mut news: MessageReader<Struck>,
     fighters: Query<(&Fighter, Option<&Player>, Option<&Foe>)>,
@@ -154,7 +155,7 @@ fn burst(
             Stopped::Parry => (26, 0.55, [Mat::Flower, Mat::Ochre, Mat::Flame]),
             Stopped::Broke => (18, 1.0, [Mat::Cinnabar, Mat::BarkDark, Mat::Ink]),
         };
-        if player == Some(&Player(0)) {
+        if player == Some(&me.0) {
             orbit.shake = orbit.shake.max(shake);
         }
         for i in 0..amount {
@@ -177,9 +178,9 @@ fn burst(
             continue;
         }
         let Ok((victim, wounded, kind)) = fighters.get(hit.victim) else { continue };
-        let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player, _)| player == Some(&Player(0)));
+        let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player, _)| player == Some(&me.0));
         let strong = hit.attack.blow().breaks || hit.deadly;
-        if wounded == Some(&Player(0)) {
+        if wounded == Some(&me.0) {
             orbit.shake = 1.0;
         } else if struck_by_me {
             orbit.shake = orbit.shake.max(if strong { 0.8 } else if hit.behind { 0.5 } else if hit.attack.blow().staggers { 0.35 } else { 0.12 });

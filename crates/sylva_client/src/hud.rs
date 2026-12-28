@@ -21,7 +21,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, dress_foes.after(SimSystems))
+            .add_systems(Update, (dress_foes, friends).after(SimSystems))
             // After the camera has moved.
             .add_systems(PostUpdate, (foe_bars, mark).before(TransformSystems::Propagate));
     }
@@ -209,4 +209,24 @@ fn mark(
     **drawn = Transform::from_translation(foe + Vec3::Y * (high + 0.14 * large + (t * 3.5).sin() * 0.03))
         .with_rotation(Quat::from_rotation_y(t * 1.5))
         .with_scale(Vec3::splat(large.sqrt()));
+}
+
+/// A small pale diamond above each friend. It goes away with the body.
+fn friends(
+    mut commands: Commands,
+    me: Res<crate::Me>,
+    heroes: Query<(Entity, &sylva_sim::Player), Added<crate::hero::Hero>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    ink: Res<HudInk>,
+    mut shape: Local<Option<Handle<Mesh>>>,
+) {
+    for (who, player) in &heroes {
+        if *player == me.0 { continue }
+        let mesh = shape.get_or_insert_with(|| meshes.add(carved([7, 9, 7], [3.5, 4.5, 3.5], 0.025, |p| {
+            let r = (p.x - 3).abs() + (p.z - 3).abs() + (p.y - 4).abs() * 3 / 4;
+            (r <= 3).then_some(if p.y < 4 { Mat::Ochre } else { Mat::Flower })
+        })));
+        commands.spawn((ChildOf(who), Mesh3d(mesh.clone()), MeshMaterial3d(ink.0.clone()),
+            Transform::from_xyz(0.0, 2.65, 0.0), NotShadowCaster));
+    }
 }

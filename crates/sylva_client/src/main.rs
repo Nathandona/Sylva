@@ -13,6 +13,8 @@ mod chest;
 mod cloth;
 mod clothes;
 mod countries;
+mod coop;
+use sylva_net::Me;
 mod damp;
 mod effects;
 mod endtry;
@@ -106,8 +108,10 @@ fn give_memory_back() {
 fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
+    let together = std::env::args().nth(1).as_deref() == Some("--capture") && std::env::args().nth(3).as_deref() == Some("coop");
     let mut args = std::env::args().skip(1);
     let (mut motion, mut monkey, mut tried, mut walks, mut flashes, mut swaps) = (false, None, None, false, false, false);
+    let (mut host, mut join) = (None, None);
     let folder = match args.next().as_deref() {
         Some(option @ ("--capture" | "--motion")) => {
             motion = option == "--motion";
@@ -115,11 +119,23 @@ fn main() {
         }
         Some("--monkey") => {
             let which = args.next();
+            if which.as_deref() == Some("coop") { return sylva_net::check::run() }
             walks = which.as_deref() == Some("title");
             flashes = which.as_deref() == Some("flash");
             swaps = which.as_deref() == Some("swap");
             monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
             Some(PathBuf::new())
+        }
+        Some("--host") => {
+            host = Some(args.next().map_or(Ok(sylva_net::PORT), |port| port.parse()).unwrap_or_else(|_| {
+                eprintln!("Use --host followed by a UDP port.");
+                std::process::exit(2)
+            }));
+            None
+        }
+        Some("--join") => {
+            join = Some(args.next().unwrap_or_default());
+            None
         }
         Some("--try") => {
             tried = Some(args.next().unwrap_or_default());
@@ -139,7 +155,7 @@ fn main() {
         std::process::exit(2);
     }
     let real = folder.is_none() || walks;
-    let plays = real && tried.is_none();
+    let plays = real && tried.is_none() && join.is_none();
     let root = real.then(journey::root).flatten();
     if plays
         && let Some(root) = &root
@@ -148,6 +164,9 @@ fn main() {
         eprintln!("the old save could not be copied into a journey: {error}");
     }
     let slot = root.as_deref().filter(|_| tried.as_deref() != Some("new")).and_then(journey::last);
+    let slot = if host.is_some() && slot.is_none() && let Some(root) = &root {
+        journey::begin(root, 1, journey::FIRST_SEED).map_err(|err| eprintln!("Could not start the host journey: {err}")).ok().map(|_| 1)
+    } else { slot };
     let journey_file = |file: fn(&std::path::Path, usize) -> PathBuf| root.as_deref().zip(slot).map(|(root, slot)| file(root, slot));
     // Before the first save of all, the one of old is read where it lies.
     let saved = journey_file(journey::save_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("save.ron")).flatten());
@@ -175,8 +194,28 @@ fn main() {
             ..default()
         }));
     }
+    app.insert_resource(Me(sylva_sim::Player(0)));
+    if together {
+        coop::picture(&mut app);
+    } else if let Some(address) = &join {
+        if let Err(err) = sylva_net::join(&mut app, address, save::visiting(saved.as_deref())) {
+            eprintln!("Could not join {address}: {err}. Use --join 127.0.0.1:47631.");
+            return;
+        }
+        coop::visiting(&mut app);
+    } else {
+        app.add_plugins(sylva_sim::SimPlugin);
+        if let Some(port) = host {
+            match sylva_net::host(&mut app, port, open.seed) {
+                Ok(port) => {
+                    println!("Hosting Sylva on UDP port {port}");
+                    coop::hosting(&mut app);
+                }
+                Err(err) => { eprintln!("Could not host the game: {err}"); return }
+            }
+        }
+    }
     app.add_plugins((
-        sylva_sim::SimPlugin,
         look::LookPlugin,
         (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
         camera::CameraPlugin,
@@ -185,8 +224,8 @@ fn main() {
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
-        (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, relief::ReliefPlugin),
-        settings::SettingsPlugin { remembered: folder.is_none() },
+        (chart::ChartPlugin { file: map.filter(|_| real && join.is_none()), keeps: plays }, relief::ReliefPlugin),
+        settings::SettingsPlugin { remembered: folder.is_none() && join.is_none() },
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
         (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
         (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
@@ -200,11 +239,11 @@ fn main() {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
         app.insert_resource(sylva_sim::loot::Luck::new(now));
         // Without the save, everything starts over, and the save stays as it is.
-        if tried.as_deref() != Some("new") {
+        if join.is_none() && tried.as_deref() != Some("new") {
             app.add_plugins(save::SavePlugin { keeps: plays, file: saved });
         }
         if plays {
-            app.add_plugins(title::TitlePlugin { root: root.clone(), opens: true });
+            app.add_plugins(title::TitlePlugin { root: root.clone(), opens: host.is_none() });
         }
         if let Some(tried) = tried {
             match tried.as_str() {
@@ -215,7 +254,9 @@ fn main() {
         }
     }
     if let Some(folder) = folder {
-        if walks {
+        if together {
+            capture::install_bare(&mut app, folder);
+        } else if walks {
             title::walk::install(&mut app, root.expect("checked above"));
         } else if flashes {
             flash::install(&mut app);

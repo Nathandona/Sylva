@@ -44,6 +44,7 @@ pub const PARRY_SAP: f32 = 20.0;
 pub const PARRY_BALANCE: f32 = 55.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Stopped {
     Block,
     Parry,
@@ -52,6 +53,7 @@ pub enum Stopped {
 }
 
 #[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Shield {
     pub up: bool,
     /// Seconds it has been up.
@@ -65,6 +67,7 @@ pub struct Shield {
     /// A press that waits for its turn.
     pub(crate) wanted: f32,
     /// What was stopped this tick.
+    #[serde(skip)]
     stopped: Vec<(Entity, Attack, Stopped)>,
     /// The knack of spring on the sword, and the share a light shield takes off a block.
     pub(crate) spring: bool,
@@ -179,6 +182,7 @@ pub(crate) fn warded(by: Entity, victim: Entity, body: &Body, towards: Vec2) -> 
 
 /// A blow met a shield.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Guarded {
     pub by: Entity,
     /// Who struck.

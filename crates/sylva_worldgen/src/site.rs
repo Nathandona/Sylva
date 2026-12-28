@@ -15,6 +15,7 @@ use glam::{IVec2, Vec2, Vec3, Vec3Swizzles, vec2, vec3};
 
 /// Enemies pass for things of the forest until someone comes close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Dweller {
     /// A dead stump. Hunts, and strikes with its claws.
     Hollow,

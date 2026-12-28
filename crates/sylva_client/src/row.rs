@@ -434,6 +434,7 @@ struct Held {
 }
 
 fn tell(
+    me: Res<crate::Me>,
     time: Res<Time>,
     lock: Res<Lock>,
     heroes: Query<(Entity, &Player, &Vitals, &Arms, &Flasks, &Fighter)>,
@@ -442,7 +443,7 @@ fn tell(
     (keys, settings): (Res<ButtonInput<KeyCode>>, Res<Settings>),
     mut told: ResMut<Told>,
 ) {
-    let Some((hero, _, vitals, arms, flasks, fighter)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
+    let Some((hero, _, vitals, arms, flasks, fighter)) = heroes.iter().find(|(_, player, ..)| **player == me.0) else { return };
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let told = &mut *told;
@@ -511,6 +512,7 @@ fn tell(
 /// Lays everything out, and hangs what changed.
 #[allow(clippy::too_many_arguments)]
 fn draw(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time>,
     heroes: Query<(&Player, &Vitals, &Arms, &Flasks, &Fighter)>,
@@ -525,7 +527,7 @@ fn draw(
     mut shapes: Local<HashMap<String, Handle<Mesh>>>,
     mut health_was: Local<f32>,
 ) {
-    let Some((_, vitals, arms, flasks, fighter)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, vitals, arms, flasks, fighter)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let (root, place, seen) = &mut *row;
     let plan = plan(arms.gear.slots, vitals.health_most);
     let held = Held {

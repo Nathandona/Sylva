@@ -146,7 +146,9 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
 
 /// Spores that hang in the air and bite whoever stays in them.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cloud {
+    #[entities]
     of: Entity,
     pub at: Vec3,
     /// Seconds until it opens. The ground glows meanwhile.

@@ -34,6 +34,7 @@ const LAST_HURTS: f32 = 14.0;
 pub const LAST_FUSE: f32 = 0.8;
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Sprout {
     pub region: RegionId,
     pub seed: Seed,

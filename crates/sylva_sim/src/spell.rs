@@ -158,6 +158,7 @@ pub(crate) fn drawn_by(attack: Attack) -> f32 {
 /// What a spell left on someone. Only spells write it, except for who was thrown by a gale seed and
 /// who is open after a perfect dodge.
 #[derive(Clone, Copy, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Marks {
     /// Seconds left of being frozen by a spell: a heavy blow shatters.
     pub frozen: f32,
@@ -166,6 +167,7 @@ pub struct Marks {
     /// Seconds left of bleeding from brambles, how much each second, and who grew them.
     pub bleeding: f32,
     gash: f32,
+    #[serde(skip)]
     cut_by: Option<Entity>,
     /// Seconds left of the mark that feeds whoever hits, and what it can still give.
     pub lotus: f32,
@@ -175,15 +177,21 @@ pub struct Marks {
     /// Seconds left of being open after a perfect dodge.
     pub open: f32,
     /// Who threw them, and for how long a wall or somebody else in the way still stuns.
+    #[serde(skip)]
     thrown: Option<(Entity, f32)>,
     /// What the blows of this tick set off.
+    #[serde(skip)]
     shattered: Option<Entity>,
+    #[serde(skip)]
     lit: Option<Entity>,
+    #[serde(skip)]
     set_off: Option<Entity>,
+    #[serde(skip)]
     drunk: Option<(Entity, f32)>,
 }
 
 #[derive(Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Stuck {
     pub by: Entity,
     /// Seconds until it bursts by itself.
@@ -230,6 +238,7 @@ impl Marks {
 
 /// A move of the daggers that a spell makes. Nothing touches the hero meanwhile.
 #[derive(Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Flight {
     pub kind: Flies,
     /// Seconds since it began.
@@ -238,11 +247,13 @@ pub struct Flight {
     /// Where it began, and where a dive goes.
     pub from: Vec3,
     pub to: Vec3,
+    #[serde(skip)]
     target: Option<Entity>,
     power: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Flies {
     /// Leaps back from the ice.
     Back,
@@ -255,6 +266,7 @@ pub enum Flies {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// Ice, once it has caught whoever was there.
     Prison,
@@ -274,8 +286,10 @@ pub enum Kind {
 
 /// What a spell left in the world.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Field {
     pub kind: Kind,
+    #[entities]
     pub by: Entity,
     pub at: Vec3,
     pub way: Vec2,
@@ -308,6 +322,7 @@ impl Field {
 
 /// A spell that was let go.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spelled {
     pub by: Entity,
     pub seed: Seed,
@@ -317,12 +332,14 @@ pub struct Spelled {
 
 /// A spell that was asked for and cannot be cast.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Refused {
     pub by: Entity,
     pub why: Why,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Why {
     Sap,
     /// The daggers' mark and seed need someone to put them on.
@@ -330,6 +347,7 @@ pub enum Why {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Reaction {
     Shatter,
     Ignite,
@@ -338,6 +356,7 @@ pub enum Reaction {
 }
 
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Reacted {
     pub kind: Reaction,
     pub at: Vec3,
@@ -349,6 +368,7 @@ pub struct Reacted {
 
 /// A perfect dodge: `by` slipped out of the blow of `whom`.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Dodged {
     pub by: Entity,
     pub at: Vec3,
@@ -357,6 +377,7 @@ pub struct Dodged {
 
 /// A shot sent back: `by` returned it to `whom`.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Returned {
     pub by: Entity,
     pub at: Vec3,

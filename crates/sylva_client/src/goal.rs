@@ -19,6 +19,7 @@ impl Plugin for GoalPlugin {
 
 /// Whoever turned the lessons off is told nothing.
 fn say(
+    me: Res<crate::Me>,
     settings: Res<Settings>,
     place: Res<Place>,
     regions: Res<Regions>,
@@ -26,7 +27,7 @@ fn say(
     mut notices: ResMut<Notices>,
     mut said: Local<Option<(i32, Goal)>>,
 ) {
-    let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let now = goal(&place.0.terrain, &regions, arms.hearts, body.at).filter(|_| settings.goals).map(|goal| (place.0.terrain.seed, goal));
     if now == *said {
         return;
