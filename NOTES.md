@@ -163,6 +163,9 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - [ ] Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
 3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
+   - [x] The land, its three kinds of region (great caps one can climb, lantern pools, coral terraces), within two regions of every start
+   - [x] The puffball, the shellcap, the glimmer and the moth queen, their elites, sounds and music, the looks of the five planted seeds (tuned by bot, `docs/balance.md`)
+   - [ ] Playtest: is the dark readable while fighting, does the lure fool anyone, is the way up onto the caps found?
 5. [ ] **Crafting**, proposed and wanted "complex", first version not detailed with him yet: a weapon of three parts (heart, body, binding), few materials that come from how one fights, results that change with what is planted in the region, hidden combinations kept in a book, recipes found in the world, traits grafted from one weapon to another. Staff and daggers, 6 materials and about 10 combinations to begin with
 6. [ ] Step 11, then step 14
 The first hour comes before anything else.
@@ -179,7 +182,8 @@ The first hour comes before anything else.
 - [ ] Weapons that only a planted region gives
 - [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
 - [x] Red canyon, without a seed of its own yet: terraced gorges, arches and towers of rock, a scorpion, a lizard, a whirl and the mantis that opens vents below half health, the looks of all five planted seeds. One neighbour of the first region is always a canyon
-- [ ] A seed or two found only in the red canyon
+- [x] Mushroom hollow, without a seed of its own yet
+- [ ] A seed or two found only in the red canyon or in the mushroom hollow
 - [ ] Playtest: can the mesas be climbed where one wants to? Are the four of the canyon fair (the sting, the burrow, the vents)? Is there always room to dodge in the gorges?
 
 ### 13. The ending

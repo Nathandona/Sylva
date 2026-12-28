@@ -93,6 +93,8 @@ The colours of things never change, only the light, the distance and the sky. **
 | Sea of clouds | warm gold / azurite | in game |
 | Red canyon | pale gold / violet | in game |
 | Frozen pines | pale rose / deep blue | concept |
-| Mushroom hollow | mint / aubergine | concept |
+| Mushroom hollow | mint / aubergine | in game |
 
 **The red canyon** is the warm half of the same scroll: cliffs striped in rose, rust and ochre, pale sand, jade pools, twisted pines and dry yellow grass. The rock is never the red of the hero and of threats. Terraced mesas, winding gorges, towers left standing and arches over the roads. Its enemies are dark against the pale ground, with ember eyes: a scorpion of stone and root, a lizard that goes under the sand, a whirl of grit that carries a brazier, and a great mantis of petrified wood that guards the heart-trees.
+
+**The mushroom hollow** is the night page of the scroll, dim even at noon: deep blue-violet and teal, wide sunken bowls, stepped caps as broad as a house with glowing gills, still pools, coral terraces of shelf fungus, spores that drift. What shines is painted as shining (the palette), never a lamp for each mushroom. So that the dark stays readable, the ground underfoot and the road are pale, the hero keeps their red, and the enemies are pale or ink against it with points of light: a puffball, a walking cap, a glimmer that passes for harmless lights, and a moth queen whose lantern goes out at half health.

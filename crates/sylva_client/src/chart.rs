@@ -197,7 +197,7 @@ fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, sight: impl Fn(Ve
                 // Gorges: brown lines for the cliffs, then sand and pale stone from one terrace to the next.
                 _ if canyon > 0.5 => (high, if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre }),
                 // Dark ground under the caps, with their lights in patches.
-                _ if shape.hollow + mixed * fades(shape.hollow) > 0.5 => (high, if woods > 0.62 { Mat::Sprout } else if woods > 0.3 { Mat::RockDark } else { Mat::BarkDark }),
+                _ if shape.hollow + mixed * fades(shape.hollow) > 0.5 => (high, if woods > 0.76 { Mat::Sprout } else if woods > 0.42 { Mat::RockDark } else { Mat::BarkDark }),
                 _ if shape.bare > 0.6 => (high, Mat::Rock),
                 _ if clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
                 _ if woods > 0.5 => (high, Mat::LeafMid),
