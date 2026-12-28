@@ -4,14 +4,14 @@
 use crate::{
     board::{BETWEEN, CAPS, Carved, Fade, MARGIN, Sheet, What, hang, hung, key_wide, view_of},
     effects::Chips,
-    hud::{clear_of, view_size},
+    row::clear_of,
     letters,
     look::HudMaterial,
     menu::{Menu, Page},
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{gardener::Gardener, Body, Place, Player, SimSystems, arms::{Arms, Weapon}, fight::{Fighter, Vitals}, foe::{Brain, Foe, Mood}, risk::Flasks, spell::{self, Dodged, Returned}, shield::{Guarded, Stopped}};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::{Arms, Weapon}, fight::{Fighter, Vitals}, foe::{Brain, Foe, Mood}, risk::Flasks, spell::{self, Dodged, Returned}, shield::{Guarded, Stopped}};
 use sylva_worldgen::{Dweller, Mat};
 
 pub struct TipsPlugin;
@@ -166,7 +166,7 @@ fn show(
     labels: Res<Labels>,
     heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks)>,
     foes: Query<(&Body, &Fighter, &Foe, &Brain)>,
-    (mut dodged, mut returned, place, keepers, mut guarded): (MessageReader<Dodged>, MessageReader<Returned>, Res<Place>, Query<(&Gardener, &Vitals), Without<Player>>, MessageReader<Guarded>),
+    (mut dodged, mut returned, place, windows, mut guarded): (MessageReader<Dodged>, MessageReader<Returned>, Res<Place>, Query<&Window>, MessageReader<Guarded>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
     mut carved: ResMut<Carved>,
@@ -226,10 +226,11 @@ fn show(
     let allowed = !guardian || matches!(step, OF_ROLL) || step == COUNT + OF_FLASK || step == COUNT + OF_DODGE;
     let up = of_use && playing && allowed && (board.sheet.is_none() || board.step == step);
 
-    let keeper = keepers.iter().any(|(keeper, vitals)| crate::bossbar::shown(keeper, vitals));
+    // Just above the row at the foot of the view, and under the hero.
+    let low = clear_of(windows.single().ok().map(|window| window.physical_height() as f32));
     if let Some(tip) = tip.filter(|_| up) {
         let (mut new, wide) = sheet(tip, &settings, &labels);
-        new.from_middle = Vec2::new(0.0, clear_of(view_size(*projection), wide / 2.0, keeper) + TALL / 2.0 - 180.0);
+        new.from_middle = Vec2::new(0.0, low + TALL / 2.0 - 180.0);
         // Also when a key turns out to have another name on this keyboard.
         if board.sheet.as_ref() != Some(&new) {
             hang(&mut commands, *root, &new, None, &mut carved, &mut meshes, &chips, &board.ink);
@@ -285,8 +286,6 @@ fn show(
     if !up && board.fade.shown == 0.0 && board.sheet.take().is_some() {
         commands.entity(*root).despawn_related::<Children>();
     }
-    // Just above what hangs at the foot of the view, and under the hero.
-    let low = clear_of(view_size(*projection), board.wide / 2.0, keeper);
     **drawn = hung(view_of(&projection), Vec2::new(0.0, low + TALL / 2.0 - 180.0), board.wide + 20.0);
     drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
 }
@@ -296,7 +295,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tips_leave_room_for_the_bars() {
+    fn tips_leave_room_for_the_row() {
         for tip in TIPS.iter().chain(&MOMENTS) {
             let (sheet, wide) = sheet(tip, &Settings::default(), &Labels::default());
             assert!(wide < 350.0, "{wide}");

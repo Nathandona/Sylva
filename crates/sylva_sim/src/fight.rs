@@ -44,7 +44,7 @@ const ASIDE: f32 = 0.6;
 const INCOMING: f32 = 4.0;
 /// A press made this early still counts.
 const EARLY: f32 = 0.25;
-const TIRED: f32 = 5.0;
+pub const TIRED: f32 = 5.0;
 const ANGER: f32 = 1.3;
 const WALK: f32 = 4.2;
 /// Share of its windup during which an enemy still follows its prey.

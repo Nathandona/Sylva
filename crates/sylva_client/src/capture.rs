@@ -236,6 +236,13 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "93-strider-night", at: Vec2::new(0.0, 4.0), yaw: 0.0, pitch: -0.3, distance: 7.0, walk: Vec2::ZERO },
     View { name: "94-fallen", at: Vec2::new(0.0, 4.0), yaw: 0.0, pitch: -0.3, distance: 8.0, walk: Vec2::ZERO },
     // The flasks and what can be won back, then the light where a hero fell, near and far.
+    // The row at the foot of the view, in the states it can be in (`row.rs`).
+    View { name: "r-calm", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "r-fight", at: Vec2::new(7.7, -6.0), yaw: 0.35, pitch: -0.12, distance: 4.4, walk: Vec2::ZERO },
+    View { name: "r-seeds", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "r-rare", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "r-daggers", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "r-sword", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "19-flask", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "19-light", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "19-light-far", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: 0.0, distance: AWAY, walk: Vec2::ZERO },
@@ -792,11 +799,14 @@ fn far_from_draft(land: &Terrain) -> (Vec2, f32) {
 }
 
 /// What some views need of flasks and lights, once the hero is set.
-fn stake(capture: Res<Capture>, place: Res<Place>, mut heroes: Query<(&mut Flasks, &mut Vitals, &Body), With<Player>>, mut remnants: ResMut<Remnants>) {
+fn stake(capture: Res<Capture>, place: Res<Place>, mut heroes: Query<(&mut Flasks, &mut Vitals, &Body, &mut sylva_sim::fight::Fighter), With<Player>>, mut remnants: ResMut<Remnants>) {
     let named = |view: &&View| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name);
     let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
-    let Ok((mut flasks, mut vitals, body)) = heroes.single_mut() else { return };
+    let Ok((mut flasks, mut vitals, body, mut fighter)) = heroes.single_mut() else { return };
     flasks.used = 0;
+    if name.starts_with("r-") {
+        crate::row::stake(name, &mut flasks, &mut fighter);
+    }
     remnants.0.clear();
     if name == "19-flask" {
         flasks.used = 1;
@@ -1157,6 +1167,9 @@ fn run(
     }
     **vitals = Vitals::hero(body.at);
     lock.0 = None;
+    if view.name.starts_with("r-") {
+        crate::row::stage(view.name, vitals, arms);
+    }
     if view.name == "5-fight" {
         (vitals.health_most, vitals.health, vitals.stamina) = (140.0, 92.0, 45.0);
         lock.0 = foes.iter().min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at))).map(|(foe, ..)| foe);

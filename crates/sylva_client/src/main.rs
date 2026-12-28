@@ -52,6 +52,7 @@ mod poise;
 mod remnant;
 mod rest;
 mod roles;
+mod row;
 mod save;
 mod scene;
 mod seeds;
@@ -183,7 +184,7 @@ fn main() {
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
         (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
-        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
+        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
         (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
         (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
     ));
