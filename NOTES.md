@@ -299,6 +299,15 @@ The order is the one of the list above.
 ## Ideas
 - A seed that only opens under the moon.
 
+## Built by
+Which helper wrote what, so that the parts most likely to hide mistakes are read again first. "Reviewed" is ticked once a stronger model or Nathan has read the code, not only when the tests pass. Work before this list was not recorded.
+
+| What | Written by | Main files | Reviewed |
+| --- | --- | --- | --- |
+| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] |
+| Foes against a group, far lands, trials | Sonnet 5.6 | `crowd.rs`, `laws.rs`, `trials.rs` | [ ] |
+| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] |
+
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
 - What is dropped on the ground is lost when the game is closed.
