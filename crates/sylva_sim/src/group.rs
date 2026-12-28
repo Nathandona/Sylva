@@ -16,10 +16,10 @@ use sylva_worldgen::Dweller;
 /// A little beyond the longest chase, so a friend with a staff still counts.
 pub const NEAR: f32 = 24.0;
 /// Added for each friend. The bar is still shown as a fraction of one full bar.
-const HEALTH: f32 = 0.42;
-const BALANCE: f32 = 0.45;
+const HEALTH: f32 = 0.5;
+const BALANCE: f32 = 0.5;
 /// Reinforcements have no roles of their own.
-const BAND_LIMIT: usize = 12;
+const BAND_LIMIT: usize = 15;
 /// Five points of damage draw a metre of attention. A metre fades each second.
 const DAMAGE: f32 = 5.0;
 const BLOOM: f32 = 6.0;

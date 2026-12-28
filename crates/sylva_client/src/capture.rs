@@ -1075,6 +1075,7 @@ fn run(
             }
             "17-grow" | "17-give" => {
                 menu.giving = view.name == "17-give";
+                [Seed::Frost, Seed::Thorn, Seed::Ember].into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
                 menu.point(3);
                 menu.sure = Some(Seed::Frost);
             }
