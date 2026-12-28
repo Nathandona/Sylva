@@ -109,6 +109,8 @@ pub struct Notices {
     pub waiting: VecDeque<Notice>,
     /// One hangs at the top of the view.
     pub up: bool,
+    /// The land has other laws than a moment ago: the one that hangs is no longer true.
+    left: bool,
 }
 
 #[derive(Component, Default)]
@@ -118,6 +120,8 @@ struct Hung {
     sheet: Option<Sheet<()>>,
     fade: Fade,
     ink: Handle<HudMaterial>,
+    /// What hangs tells the law of a land.
+    law: bool,
 }
 
 /// Wrap prose before it stretches across the sky.
@@ -160,6 +164,9 @@ fn listen(
             let had = before.filter(|(seed, _)| *seed == land.seed).map(|(_, id)| land.laws(id)).unwrap_or_default();
             let laws = land.laws(here.1);
             if laws != had {
+                // Whoever crosses fast is not told of lands already left behind.
+                notices.waiting.retain(|notice| !matches!(notice, Notice::Law(_)));
+                notices.left = true;
                 notices.waiting.extend(laws.iter().map(Notice::Law));
             }
         }
@@ -468,6 +475,9 @@ fn show(
     if !menu.is_open() {
         board.age += dt;
     }
+    if std::mem::take(&mut notices.left) && board.law {
+        board.age = LASTS;
+    }
     // Others are waiting: each one stays long enough to be read.
     let lasts = if notices.waiting.is_empty() { LASTS } else { 4.5 };
     let up = board.sheet.is_some() && board.age < lasts && !menu.is_open();
@@ -478,6 +488,7 @@ fn show(
             commands.entity(*root).despawn_related::<Children>();
         }
         if let Some(notice) = notices.waiting.pop_front() {
+            board.law = matches!(notice, Notice::Law(_));
             let (new, size) = sheet(notice, arms, skills.copied().unwrap_or_default(), &settings, &labels);
             board.size = size;
             board.sheet = Some(new);
