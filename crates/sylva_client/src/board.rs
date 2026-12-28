@@ -256,17 +256,17 @@ const SINKS: f32 = 2.0;
 /// A thick slab seen from the front, a little from above: its face with stepped corners, the edge
 /// at the top that takes the light, and its underside.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Block {
-    size: IVec2,
-    mat: Mat,
-    shade: Shade,
+pub(crate) struct Block {
+    pub(crate) size: IVec2,
+    pub(crate) mat: Mat,
+    pub(crate) shade: Shade,
     /// How far it is lit, in `STEPS`.
-    lit: u8,
-    down: bool,
+    pub(crate) lit: u8,
+    pub(crate) down: bool,
     /// How long and how many the steps of its corners are, and how thick it is.
-    step: i32,
-    steps: i32,
-    thick: i32,
+    pub(crate) step: i32,
+    pub(crate) steps: i32,
+    pub(crate) thick: i32,
 }
 
 impl Block {
@@ -290,7 +290,7 @@ impl Block {
         (foot..top).contains(&row).then(|| (self.steps - (row - foot).min(top - 1 - row) / self.step).max(0) * self.step)
     }
 
-    fn shape(&self) -> Mesh {
+    pub(crate) fn shape(&self) -> Mesh {
         let wide = self.size.x;
         let shade = self.shade * (1.0 + LIT * self.lit as f32 / STEPS as f32);
         let (mut positions, mut surface, mut motion, mut indices) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new(), Vec::<[f32; 2]>::new(), Vec::<u32>::new());

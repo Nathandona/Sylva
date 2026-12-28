@@ -1,5 +1,5 @@
 //! How the Gardener is announced and followed: its name across the screen as it wakes, then a
-//! wide bar at the bottom with its health, a notch where each phase ends and its balance beneath.
+//! wide bar at the top with its health, a notch where each phase ends and its balance beneath.
 //! It is the one enemy too large to wear its bars over its head.
 
 use crate::{hud::view_size, letters, look::HudInk, menu::Menu, meshing::mesh_of};
@@ -32,8 +32,10 @@ const THIN: i32 = 2;
 const CALLED: (f32, f32) = (0.8, 3.8);
 /// From this moment of its waking the bar comes up.
 const COMES: f32 = INTRO * 0.6;
-/// Voxels of the view that the bar and its name take, which the bars of the hero give up.
-pub(crate) const ROOM: f32 = (HIGH + THIN + 16) as f32;
+/// Voxels from the top of the view to the top of the name, and how high the whole is: the foot of
+/// the view belongs to the hero, and notices hang under this.
+const UNDER: f32 = 5.0;
+const TALL: f32 = (HIGH + THIN + 4 + PLATE.y) as f32;
 
 /// Whether the bar of this keeper is in the view.
 pub(crate) fn shown(keeper: &Gardener, vitals: &Vitals) -> bool {
@@ -129,7 +131,7 @@ fn show(
         *lost += (health - *lost) * (1.0 - (-3.0 * time.delta_secs()).exp());
     }
     let view = view_size(*projection) * AWAY;
-    let low = -view.y + 3.0 * VOXEL;
+    let low = view.y - (UNDER + TALL) * VOXEL;
     let at = |x: f32, y: f32, z: f32| Vec3::new(x * VOXEL, low + y * VOXEL, -AWAY + z * VOXEL * 0.5);
     let left = -(LONG as f32) / 2.0;
     let called = standing && (CALLED.0..CALLED.1).contains(&awake);
@@ -144,11 +146,12 @@ fn show(
             Piece::Name => (rises >= 1.0, at(-letters::width(NAME) as f32 / 2.0, (HIGH + THIN + 4) as f32 + PLATE_UNDER, 3.0), Vec3::ONE),
             Piece::NamePlate => (rises >= 1.0, at(-PLATE.x as f32 / 2.0, (HIGH + THIN + 4) as f32, 0.0), Vec3::ONE),
             Piece::Title | Piece::Shadow => {
+                // Measured from the foot of the view, not from the bar.
                 let large = 4.0 * (0.85 + 0.15 * ((awake - CALLED.0) * 5.0).clamp(0.0, 1.0));
                 let out = if *piece == Piece::Shadow { Vec2::new(0.9, -0.9) } else { Vec2::ZERO };
                 let x = (-letters::width(NAME) as f32 / 2.0 + out.x) * large;
                 // High enough to leave the mask in sight.
-                let y = view.y / VOXEL * 1.5 + out.y * large;
+                let y = view.y / VOXEL * 1.5 + out.y * large - (low + view.y) / VOXEL;
                 (called, at(x, y, if *piece == Piece::Shadow { 1.0 } else { 3.0 }), Vec3::splat(large))
             }
         };
