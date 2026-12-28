@@ -9,6 +9,7 @@ The world has no end, and each journey begins somewhere else in it. The old fore
 - **Your weapon is your class.** A mage's staff or an assassin's daggers for now, and you can change at any great tree.
 - **Seeds of magic change how a weapon behaves.** Each of the five also brings a spell, and some react with each other.
 - **Planting changes the land.** Beat the guardian of a region, plant a seed in its great tree, and the whole region changes with it.
+- **Every direction has its reason.** The map tells what the regions around you hold: the seed their guardian keeps, a named enemy that is wanted and what it leaves, and what to beware of.
 - **There is an end.** Plant five regions, with at least three different seeds, to open the First Tree, where the Gardener fights back with the seeds you planted.
 
 Fights are meant to be hard but fair: every blow is announced, and health does not come back by itself. It is played alone for now, and co-op is planned. The game is still in development, and [NOTES.md](NOTES.md) says what comes next.

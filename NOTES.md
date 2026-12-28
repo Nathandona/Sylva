@@ -177,6 +177,7 @@ The first hour comes before anything else.
 - [x] Heart-trees and waystones tell what the neighbouring regions hold: the guardian's seed, the Wanted and their reward, a danger. Read on the map by pointing at a heart-tree, and the goal line names them after the first planting
 - [x] **Wanted**: a named elite in each region but the first, one of eight odd rules, a lair off the road, a rare piece or weapon for certain, and they do not come back
 - [x] Weapons that only a planted region gives: the first rest at its heart-tree after planting gives one of the kind in hand, with a trait of its seed (Rime, Barbed, Nectar, Sunder, Squall)
+- [ ] Small gap: the prize of a Wanted, or the weapon of a planted region, is lost if one quits before picking it up
 - [ ] Playtest: is each odd rule seen in time, are the Wanted too easy for a good player, is the choice of a direction felt
 - [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
 - [x] Red canyon, without a seed of its own yet: terraced gorges, arches and towers of rock, a scorpion, a lizard, a whirl and the mantis that opens vents below half health, the looks of all five planted seeds. One neighbour of the first region is always a canyon
