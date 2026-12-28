@@ -1,15 +1,26 @@
 //! A host runs the usual simulation. A guest only sends keys and draws its replica.
 mod input;
-mod link;
+mod lean;
+pub mod link;
 mod replica;
 mod smooth;
 pub mod check;
+#[cfg(test)]
+mod line_tests;
+
+/// The tests that play two copies against the clock take turns: side by side they cannot keep
+/// its pace, and a late frame looks like a bad line.
+#[cfg(test)]
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sylva_sim::{*, arms::Arms, fight::{Fighter, Side, Vitals}, mastery::Mastery};
-pub use link::{PORT, leave};
+pub use link::{PORT, close as leave};
 
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
@@ -58,29 +69,46 @@ struct Ack(u64);
 #[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
 pub struct Received;
 
-fn protocol(app: &mut App, host: bool) {
-    app.add_plugins(RepliconPlugins)
+fn protocol(app: &mut App) {
+    app.add_plugins(replica::replicon())
         .add_client_message::<Join>(Channel::Ordered)
         .add_client_message::<input::Keys>(Channel::Unreliable)
         .add_server_message::<Welcome>(Channel::Ordered)
         .replicate::<Ack>()
         .replicate_resource::<Seed>();
     app.world_mut().resource_mut::<ProtocolHasher>().add_custom((env!("CARGO_PKG_VERSION"), PROTOCOL));
-    replica::install(app, host);
+    replica::install(app);
+    link::plugin(app);
+    app.add_systems(PreUpdate, lost.run_if(resource_changed::<link::Line>).after(ClientSystems::Receive));
+}
+
+fn lost(line: Res<link::Line>, mut commands: Commands) {
+    if let link::Line::Lost(why) = *line {
+        commands.insert_resource(Left(match why {
+            link::Loss::Ended => "The host ended the game.",
+            link::Loss::Version => "You and the host need the same version of Sylva.",
+            link::Loss::Cut => "The connection to the host was lost.",
+            link::Loss::NoAnswer | link::Loss::Full => "No game answered at that address, or it is already full.",
+        }));
+    }
 }
 
 /// Install after SimPlugin. Port zero asks the OS for a free port.
 pub fn host(app: &mut App, port: u16, seed: i32) -> Result<u16, Box<dyn std::error::Error>> {
-    protocol(app, true);
+    protocol(app);
     app.insert_resource(Me(Player(0))).insert_resource(Seed(seed))
         .add_systems(PreUpdate, (admit, input::receive).chain().after(ServerSystems::Receive))
         .add_systems(FixedUpdate, input::play.before(SimSystems))
         .add_systems(FixedPostUpdate, acknowledge);
-    link::open(app, Err(port))
+    link::host(app.world_mut(), (port != 0).then_some(port))?;
+    match app.world().resource::<link::Line>() {
+        link::Line::Open { port, .. } => Ok(*port),
+        _ => Err("the game was not opened".into()),
+    }
 }
 
 pub fn join(app: &mut App, address: &str, visitor: Visitor) -> Result<(), Box<dyn std::error::Error>> {
-    protocol(app, false);
+    protocol(app);
     app.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(visitor))
         .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
         .init_resource::<loot::Luck>()
@@ -92,8 +120,8 @@ pub fn join(app: &mut App, address: &str, visitor: Visitor) -> Result<(), Box<dy
             hello.write(Join(guest.0.clone()));
         })
         .add_systems(PreUpdate, (welcome, smooth::fighters).after(ClientSystems::Receive).in_set(Received))
-        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain());
-    link::open(app, Ok(address.parse()?))?;
+        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others, smooth::swings).chain());
+    link::join(app.world_mut(), link::Where::Direct(address.parse()?))?;
     Ok(())
 }
 

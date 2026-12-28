@@ -51,7 +51,8 @@ pub struct Rally {
     seen: f32,
     /// What was lost, by slices of time, the newest first.
     lost: [f32; SLICES],
-    /// Time since the newest slice began.
+    /// Time since the newest slice began. A guest has no use for it.
+    #[serde(skip)]
     age: f32,
 }
 
@@ -69,6 +70,11 @@ impl Rally {
     }
 
     pub(crate) fn pass(&mut self, dt: f32) {
+        // With nothing to give back there is no time to keep, and nothing to send to a guest.
+        if self.lost == [0.0; SLICES] {
+            self.age = 0.0;
+            return;
+        }
         self.age += dt;
         if self.age >= RALLY / SLICES as f32 {
             self.age -= RALLY / SLICES as f32;

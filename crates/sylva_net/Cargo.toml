@@ -6,9 +6,17 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+argon2 = "0.6.0"
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_state"] }
 bevy_replicon = { version = "0.45", default-features = false, features = ["client", "server"] }
-bevy_replicon_renet = "0.21.1"
+blake3 = "1"
+iroh = "1.7"
+miniz_oxide = "0.9"
+netdev = "0.48"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
+socket2 = { version = "0.6", features = ["all"] }
 sylva_sim = { path = "../sylva_sim" }
 sylva_worldgen = { path = "../sylva_worldgen" }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
+url = "2"

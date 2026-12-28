@@ -44,6 +44,11 @@ pub struct Balance {
 }
 
 impl Balance {
+    /// See `Fighter::only_shown`.
+    pub(crate) fn forget(&mut self) {
+        (self.quiet, self.firm) = (0.0, 0.0);
+    }
+
     pub fn add(&mut self, much: f32) {
         if self.down <= 0.0 && self.firm <= 0.0 {
             self.fill = (self.fill + much).min(FULL);

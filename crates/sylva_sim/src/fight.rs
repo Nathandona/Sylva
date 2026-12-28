@@ -30,6 +30,10 @@ pub enum Side {
 }
 
 pub const FLINCH: f32 = 0.36;
+/// Stamina comes back this long after the last thing that cost some.
+const RECOVERS_AFTER: f32 = 0.5;
+/// Past this long nothing asks how long ago someone was struck.
+const SETTLED: f32 = 30.0;
 /// A foe that was just made to flinch holds firm for a while, so it cannot be locked in place.
 /// Tough ones are only brought down by their balance (`balance.rs`).
 const FIRM: f32 = 1.3;
@@ -178,6 +182,18 @@ pub struct Fighter {
 }
 
 impl Fighter {
+    /// Drops what only the rules ask of an enemy, and counts its blows in coarser steps: a guest
+    /// draws it and never plays it, and what has not changed is not sent again. The guest fills
+    /// in the time between two steps.
+    pub fn only_shown(&mut self) {
+        const STEP: f32 = 0.25;
+        self.since = if self.swing.is_some() { (self.since / STEP).floor() * STEP } else { 0.0 };
+        self.flinch = (self.flinch * 10.0).ceil() / 10.0;
+        (self.firm, self.chain, self.patience) = (0.0, 0.0, 0.0);
+        self.balance.forget();
+        self.shield.forget();
+    }
+
     pub fn new(side: Side) -> Self {
         Self {
             side,
@@ -665,8 +681,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
         (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
-        vitals.rested += dt;
-        vitals.calm += dt;
+        // Neither is read past a few seconds, and one that stops growing need not be sent again.
+        vitals.rested = (vitals.rested + dt).min(RECOVERS_AFTER * 2.0);
+        vitals.calm = (vitals.calm + dt).min(SETTLED.max(vitals.calm));
         vitals.arriving = (vitals.arriving - dt).max(0.0);
         if vitals.is_down() || vitals.arriving > 0.0 {
             *intent = Intent::default();
@@ -679,7 +696,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             body.driven = Some(Vec2::ZERO);
             continue;
         }
-        if vitals.rested > 0.5 {
+        if vitals.rested > RECOVERS_AFTER {
             let held = if fighter.shield.up { shield::BREATHES } else { 1.0 };
             vitals.stamina = (vitals.stamina + BREATH * wears.breath() * held * dt).min(vitals.stamina_most);
         }

@@ -232,7 +232,12 @@ fn drive_guest(world: &mut World) {
     } else if other.frame < end {
         other.frame += 1;
         let frame = other.frame;
-        if !holding(frame) {
+        if holding(frame) {
+            // Held, but not stopped: what it last saw must still be told.
+            host.world_mut().insert_resource(check::Held);
+            host.update();
+        } else {
+            host.world_mut().remove_resource::<check::Held>();
             wander(host.world_mut(), Player(0), frame);
             stir(host.world_mut(), frame);
             let before = Instant::now();

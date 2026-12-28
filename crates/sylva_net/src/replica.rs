@@ -1,54 +1,67 @@
 //! One list for both ends. Replicon holds dependent messages until the
 //! corresponding entity insertions have been applied.
-use super::*;
-use bevy::ecs::entity::EntityMapper;
-use bevy_replicon::shared::{server_entity_map::ServerEntityMap, replication::registry::{receive_fns::default_remove, rule_fns::{default_serialize, default_deserialize}}};
+use super::{lean::{Turn, tell}, *};
+use bevy_replicon::{server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
 
-pub(super) fn install(app: &mut App, host: bool) {
+/// The one setting of replicon: it sends when told to, and not on every tick.
+pub(super) fn replicon() -> impl PluginGroup {
+    RepliconPlugins.set(ServerPlugin { tick_schedule: None, ..ServerPlugin::default() })
+}
+
+/// What the host does at the end of a tick, in this order.
+#[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
+struct Packing;
+
+/// The same for host and guest, whichever this game is now or later becomes.
+pub(super) fn install(app: &mut App) {
     macro_rules! objects {
         ($($kind:ty),*) => {$(
-            if host { app.register_required_components::<$kind, Replicated>(); }
+            app.register_required_components::<$kind, Replicated>();
             app.replicate::<$kind>();
         )*};
     }
-    objects!(Body, loot::Fallen, loot::Chest, finds::Lantern, finds::Spring, ground::Sprout,
-        region::Lotus, magic::Shot, magic::Roots, magic::Blast, canyon::Vent, forest::Spoke,
+    objects!(loot::Fallen, loot::Chest, finds::Lantern, finds::Spring, ground::Sprout,
+        region::Lotus, magic::Roots, magic::Blast, canyon::Vent, forest::Spoke,
         clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field);
-    app.replicate::<Player>().replicate::<Gait>().replicate::<Vitals>().replicate::<Arms>()
-        .replicate::<mastery::Mastery>().replicate::<foe::Foe>().replicate::<foe::Brain>()
+    app.register_required_components::<Body, Replicated>();
+    app.register_required_components::<magic::Shot, Replicated>();
+    app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
+        .replicate::<mastery::Mastery>().replicate::<foe::Foe>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>();
+    app.init_resource::<Turn>()
+        .configure_sets(FixedPostUpdate, Packing.run_if(in_state(ServerState::Running)))
+        .add_systems(FixedPostUpdate, (
+            (|mut turn: ResMut<Turn>| turn.0 = turn.0.wrapping_add(1), lean::far_away).chain().before(Packing),
+            (|turn: Res<Turn>, mut tick: ResMut<ServerTick>| {
+                if turn.sends() { tick.increment() }
+            }).after(Packing),
+        ).chain().run_if(in_state(ServerState::Running)));
+    tell::<Body>(app, Packing);
+    tell::<Fighter>(app, Packing);
+    tell::<Vitals>(app, Packing);
+    tell::<magic::Shot>(app, Packing);
+    tell::<foe::Brain>(app, Packing);
+    tell::<risk::Flasks>(app, Packing);
+    tell::<hours::Clock>(app, Packing);
     // The HUD needs these even before a connection is established. Sign
     // the existing resource entities so replication reuses them.
     macro_rules! shared {
         ($($kind:ty => $id:literal),*) => {$(
-            app.init_resource::<$kind>().replicate::<$kind>();
+            app.init_resource::<$kind>();
             let id = app.world().resource_entity::<$kind>().unwrap();
-            let mut resource = app.world_mut().entity_mut(id);
-            resource.insert(Signature::from_hash($id));
-            if host { resource.insert(Replicated); }
+            app.world_mut().entity_mut(id).insert((Signature::from_hash($id), Replicated));
         )*};
     }
     shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5);
-    // Entity references inside tuples and nested values aren't component fields.
-    app.replicate_with(RuleFns::<Fighter>::new(default_serialize, |ctx, bytes| {
-        let mut fighter: Fighter = default_deserialize(ctx, bytes)?;
-        if let Some(seed) = &mut fighter.marks.seed { seed.by = ctx.get_mapped(seed.by); }
-        if let Some((_, foe, _)) = &mut fighter.shield.earned { *foe = ctx.get_mapped(*foe); }
-        Ok(fighter)
-    }));
-    app.replicate_with(RuleFns::<risk::Flasks>::new(default_serialize, |ctx, bytes| {
-        let mut flasks: risk::Flasks = default_deserialize(ctx, bytes)?;
-        if let Some((friend, _)) = &mut flasks.helping { *friend = ctx.get_mapped(*friend); }
-        Ok(flasks)
-    }));
-    if !host {
-        app.set_receive_fns::<Body>(smooth::keep_told::<Body>, default_remove::<Body>)
-            .set_receive_fns::<Fighter>(smooth::keep_told::<Fighter>, default_remove::<Fighter>);
-    }
-    messages(app, host);
+    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>();
+    // A guest who comes again starts counting their ticks anew, as the host does.
+    app.add_systems(OnEnter(ClientState::Connected), |history: Option<ResMut<input::History>>| {
+        if let Some(mut history) = history { *history = default(); }
+    });
+    messages(app);
 }
 
 // A shot can already be gone. Never invent an entity for a message or use
@@ -62,19 +75,27 @@ macro_rules! news {
         #[derive(Message, Serialize, Deserialize, Clone, Copy)]
         enum News { $($name($kind)),* }
 
-        fn messages(app: &mut App, host: bool) {
-            app.add_server_message::<News>(Channel::Ordered);
-            if host {
-                $(app.add_systems(FixedPostUpdate, |mut events: MessageReader<$kind>, mut out: MessageWriter<ToClients<News>>| {
-                    for event in events.read() {
-                        out.write(ToClients { targets: SendTargets::CLIENTS_ONLY, message: News::$name(*event) });
+        fn messages(app: &mut App) {
+            app.add_server_message::<News>(Channel::Ordered).init_resource::<Gathered>()
+                .add_systems(PreUpdate, deliver.after(ClientSystems::Receive).run_if(in_state(ClientState::Connected)))
+                // What happened is told together with what it left behind.
+                .add_systems(FixedPostUpdate, (|turn: Res<Turn>, mut news: ResMut<Gathered>, mut out: MessageWriter<ToClients<News>>| {
+                    if turn.sends() {
+                        for message in news.0.drain(..) {
+                            out.write(ToClients { targets: SendTargets::CLIENTS_ONLY, message });
+                        }
                     }
-                });)*
-            } else {
-                $(app.add_message::<$kind>();)*
-                app.add_systems(PreUpdate, deliver.after(ClientSystems::Receive));
-            }
+                }).after(Packing).run_if(in_state(ServerState::Running)));
+            $(
+                app.add_message::<$kind>();
+                app.add_systems(FixedPostUpdate, (|mut events: MessageReader<$kind>, mut news: ResMut<Gathered>| {
+                    news.0.extend(events.read().map(|event| News::$name(*event)));
+                }).in_set(Packing));
+            )*
         }
+
+        #[derive(Resource, Default)]
+        struct Gathered(Vec<News>);
 
         #[allow(unused_mut)]
         fn deliver(mut commands: Commands, mut incoming: MessageReader<News>, map: Res<ServerEntityMap>) {

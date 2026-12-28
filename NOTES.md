@@ -229,8 +229,8 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux
 - [ ] **Testers other than Nathan: the first two or three already after step 9**, more after the ending
-- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. Works on one computer or a home network (`--host`, `--join`), with rules for groups of up to 4. What is left is listed in `docs/coop.md`
-- [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest received about 250 kB/s in a fight, too much for the internet. Not measured or seen yet: the Gardener against a group, a guest while the host plants, the ending. Giving a seed to a friend's tree has no notice or sound
+- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. Works on one computer or a home network (`--host`, `--join`), with rules for groups of up to 4. Friends on another network join by a code. What is left is listed in `docs/coop.md`
+- [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest now receives about 38 kB/s in a fight (`docs/coop.md`). Joining by code was tried only between two processes of one computer, behind a VPN: not yet between two computers, on a campus network, on a phone hotspot or from China. Not measured or seen yet: the Gardener against a group, a guest while the host plants, the ending. Giving a seed to a friend's tree has no notice or sound
 - [ ] Steam page and trailer
 
 ## Plan for the classes

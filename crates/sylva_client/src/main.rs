@@ -234,6 +234,9 @@ fn main() {
             match sylva_net::host(&mut app, port, open.seed) {
                 Ok(port) => {
                     println!("Hosting Sylva on UDP port {port}");
+                    if let sylva_net::link::Line::Open { code: Some(code), .. } = app.world().resource::<sylva_net::link::Line>() {
+                        println!("Code to join: {code}");
+                    }
                     coop::hosting(&mut app);
                 }
                 Err(err) => { eprintln!("Could not host the game: {err}"); return }
