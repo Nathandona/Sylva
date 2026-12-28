@@ -101,6 +101,7 @@ pub fn differences(server: &mut World, client: &mut World) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{collections::VecDeque, net::UdpSocket, time::Instant};
 
     fn run(server: &mut App, client: &mut App, frames: usize) {
         for _ in 0..frames {
@@ -141,16 +142,94 @@ mod tests {
     fn another_version_is_turned_away() {
         let (mut server, port) = server();
         let mut client = app(7);
-        protocol(&mut client, false);
+        join(&mut client, &format!("127.0.0.1:{port}"), default()).unwrap();
         // As if it came from an older build.
         client.world_mut().resource_mut::<ProtocolHasher>().add_custom("older");
-        client.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(Visitor::default()))
-            .add_observer(|_: On<ProtocolMismatch>, mut commands: Commands| commands.insert_resource(Left("version")));
-        link::open(&mut client, Ok(format!("127.0.0.1:{port}").parse().unwrap())).unwrap();
         client.finish();
         client.cleanup();
-        run(&mut server, &mut client, 40);
-        assert_eq!(client.world().resource::<Left>().0, "version");
+        run(&mut server, &mut client, 60);
+        assert_eq!(client.world().resource::<Left>().0, "You and the host need the same version of Sylva.");
         assert_eq!(server.world_mut().query::<&Player>().iter(server.world()).count(), 1);
+    }
+
+    /// Passes packets on to the host, and back, each one late by `delay`.
+    fn far(port: u16, delay: Duration) -> u16 {
+        let (near, away) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        away.connect(("127.0.0.1", port)).unwrap();
+        near.set_nonblocking(true).unwrap();
+        away.set_nonblocking(true).unwrap();
+        let listens = near.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut guest = None;
+            let mut flying: VecDeque<(Instant, bool, Vec<u8>)> = VecDeque::new();
+            let mut bytes = [0; 2048];
+            let born = Instant::now();
+            while born.elapsed() < Duration::from_secs(30) {
+                while let Ok((n, from)) = near.recv_from(&mut bytes) {
+                    guest = Some(from);
+                    flying.push_back((Instant::now() + delay, true, bytes[..n].to_vec()));
+                }
+                while let Ok(n) = away.recv(&mut bytes) {
+                    flying.push_back((Instant::now() + delay, false, bytes[..n].to_vec()));
+                }
+                while flying.front().is_some_and(|(due, ..)| *due <= Instant::now()) {
+                    let (_, there, packet) = flying.pop_front().unwrap();
+                    let _ = match guest {
+                        _ if there => away.send(&packet),
+                        Some(guest) => near.send_to(&packet, guest),
+                        None => Ok(0),
+                    };
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        listens
+    }
+
+    #[test]
+    fn far_from_the_host_the_guests_hero_still_moves_at_once() {
+        let (mut server, port) = server();
+        server.insert_resource(wild::Quiet);
+        let mut client = visitor(far(port, Duration::from_millis(75)), default());
+        let start = Instant::now();
+        let mut frame = 0;
+        let mut step = |server: &mut App, client: &mut App| {
+            server.update();
+            client.update();
+            frame += 1;
+            std::thread::sleep((start + STEP * frame).saturating_duration_since(Instant::now()));
+        };
+        let own = |client: &mut App| {
+            let me = client.world().resource::<Me>().0;
+            client.world_mut().query::<(&Player, &Body)>().iter(client.world()).find(|(p, _)| **p == me).map(|(_, body)| body.at)
+        };
+        for _ in 0..90 { step(&mut server, &mut client); }
+        let mut at = own(&mut client).expect("the guest has a hero by now");
+        let from = at;
+        let (mut longest, mut began) = (0.0f32, None);
+        for tick in 0..240 {
+            let me = client.world().resource::<Me>().0;
+            for (player, mut key) in client.world_mut().query::<(&Player, &mut Intent)>().iter_mut(client.world_mut()) {
+                if *player == me {
+                    key.walk = if tick < 150 { Vec2::X } else { Vec2::ZERO };
+                    key.roll |= tick == 60;
+                    key.jump |= tick == 110;
+                }
+            }
+            step(&mut server, &mut client);
+            let now = own(&mut client).unwrap();
+            if began.is_none() && now.xz().distance(from.xz()) > 0.01 {
+                began = Some(tick);
+            }
+            longest = longest.max(now.xz().distance(at.xz()));
+            at = now;
+        }
+        // The host needs nine ticks to hear of it and answer.
+        assert!(began.is_some_and(|tick| tick < 4), "began at {began:?}");
+        assert!(longest < 0.35, "a jump of {longest} m");
+        assert!(at.xz().distance(from.xz()) > 4.0, "went {} m", at.xz().distance(from.xz()));
+        let host = server.world_mut().query::<(&Player, &Body)>().iter(server.world()).find(|(p, _)| p.0 == 1).map(|(_, body)| body.at).unwrap();
+        assert!(host.distance(at) < 0.2, "the host has them {} m away", host.distance(at));
+        assert_eq!(presses(server.world_mut()), presses(client.world_mut()));
     }
 }

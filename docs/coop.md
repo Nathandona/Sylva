@@ -29,7 +29,7 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 - A beaten hero can be helped up. Only when all who are near are down is the fight lost.
 
 ## Steps
-- [ ] Connection: host, join by address, see each other walk and fight, two copies on one computer
+- [x] Connection: host, join by address, see each other walk and fight, two copies on one computer
 - [ ] Rules for a group: scaling, rewards, planting together, menus without a pause
 - [ ] Heroes and world saved for host and guests, leaving, losing the connection, coming back
 - [ ] Join with a short code, through home routers

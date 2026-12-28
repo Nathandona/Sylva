@@ -7,7 +7,8 @@ use sylva_sim::Place;
 
 pub fn visiting(app: &mut App) {
     looking(app);
-    app.add_systems(Last, return_home);
+    // Whoever closes the game says goodbye, so that the host does not wait for them.
+    app.add_systems(Last, (sylva_net::leave.run_if(on_message::<AppExit>), return_home));
 }
 
 /// A guest's window, without the way back to the title screen.
@@ -75,10 +76,13 @@ pub fn picture(app: &mut App) {
             heroes: Query<(), With<crate::hero::Hero>>, mut frame: Local<u32>, mut exit: MessageWriter<AppExit>| {
             if heroes.iter().count() != 2 { return }
             *frame += 1;
+            let file = capture.folder.join("coop.png");
+            if *frame == 1 { let _ = std::fs::remove_file(&file); }
             if *frame == 100 {
-                commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(capture.folder.join("coop.png")));
+                commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(file.clone()));
             }
-            if *frame == 125 { exit.write(AppExit::Success); }
+            // It is written from another thread: not before it is there.
+            if *frame > 125 && (file.exists() || *frame > 1000) { exit.write(AppExit::Success); }
         });
 }
 
