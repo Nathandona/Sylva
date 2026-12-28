@@ -102,7 +102,11 @@ fn press(
     monkey.crossed.0 += body.gliding as i32;
     monkey.crossed.1 += body.climbing.is_some() as i32;
     let land = place.0.terrain;
-    let away = if seed >= 200 { land.first_canyon() } else { RegionId::new(0, -1) };
+    let away = match seed {
+        300.. => land.first_hollow(),
+        200.. => land.first_canyon(),
+        _ => RegionId::new(0, -1),
+    };
     if last && (tick == 2 || tick % 600 == 599) {
         if tick == 2 {
             crate::endtry::plant(&mut regions, &land, 5);

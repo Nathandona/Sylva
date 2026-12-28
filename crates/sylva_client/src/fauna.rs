@@ -288,8 +288,9 @@ fn come(
     }
     *wait = 0.35;
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
-    // No deer in the canyon: there is nothing for them to graze.
-    let here = if place.0.terrain.shape(body.at.x, body.at.z).canyon > 0.5 { [Kind::Hare, Kind::Hare, Kind::Magpie] } else { [Kind::Deer, Kind::Hare, Kind::Magpie] };
+    // No deer in the canyon or in the hollow: there is nothing for them to graze.
+    let land = place.0.terrain.shape(body.at.x, body.at.z);
+    let here = if land.canyon > 0.5 || land.hollow > 0.5 { [Kind::Hare, Kind::Hare, Kind::Magpie] } else { [Kind::Deer, Kind::Hare, Kind::Magpie] };
     let kind = here[(dice.roll() * 3.0) as usize % 3];
     let (most, least, many) = kind.groups();
     let mut known: Vec<u32> = animals.iter().filter(|animal| animal.kind == kind).map(|animal| animal.herd).collect();
