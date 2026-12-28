@@ -135,6 +135,9 @@ pub enum What {
     Map(u32),
     /// How many times larger than one point to a voxel.
     Sign(Sign, f32),
+    /// A small drawing around its middle, a voxel a point: all in one colour, or each letter in
+    /// its own, see `row::paint`.
+    Art(&'static [&'static str], Option<Mat>),
 }
 
 impl What {
@@ -513,6 +516,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 place.scale = Vec3::splat(*size);
                 cut!(format!("{mat:?} {text}"), || letters::line(text, *mat))
             }
+            What::Art(art, mat) => cut!(format!("art {mat:?} {}", art.concat()), || crate::row::sketch(art, *mat)),
             What::Slab(size, mat) => {
                 place.scale = size.extend(1.0);
                 chips.of(*mat)

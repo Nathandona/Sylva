@@ -5,6 +5,7 @@
 //! The key is read in `fight::act`, blows meet the shield in `fight::Wound::land`, and what a stop
 //! does to the one who struck is here.
 
+use crate::skills::Skill;
 use crate::{
     Body,
     arms::{Arms, Attack},
@@ -212,9 +213,12 @@ pub fn answer(mut everyone: Everyone, arms: Query<&Arms>, mut told: MessageWrite
         if stop.how != Stopped::Broke
             && let Ok(arms) = arms.get(stop.by)
         {
-            let warded = everyone.get(stop.by).is_ok_and(|(_, _, _, fighter, _)| fighter.shield.ward > 0.0);
-            if warded && let Ok((.., mut vitals)) = everyone.get_mut(stop.by) {
-                vitals.heal(spell::WARD_HEALS);
+            let (warded, drowses) = everyone.get(stop.by).map_or((false, false), |(_, _, _, fighter, _)| (fighter.shield.ward > 0.0, fighter.knows(Skill::DrowsyPollen)));
+            if warded {
+                crate::newspells::mend(&mut everyone, stop.by, stop.by, spell::WARD_HEALS);
+                if drowses && let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(stop.whom) {
+                    fighter.marks.drowsy = crate::newspells::DROWSY;
+                }
             }
             // A shot leaves its owner out of reach.
             if !spell::is_shot(stop.attack) {

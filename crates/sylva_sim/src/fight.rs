@@ -15,6 +15,8 @@ use crate::{
     shield::{self, Meets, Shield},
     numbers::{BREATH, ROLL_COST, force},
     risk::{ALONE, DRINK_PACE, Rally},
+    newspells::Boons,
+    skills::Spell,
     wear::{Charm, DEW, OPENING, Outfit, Wear},
 };
 use bevy_ecs::prelude::*;
@@ -154,9 +156,9 @@ pub struct Fighter {
     /// What spells and reactions left on them.
     pub marks: Marks,
     /// The seed of the spell being cast, and the move of the daggers that follows some.
-    pub casting: Option<Seed>,
+    pub casting: Option<Spell>,
     pub flight: Option<Flight>,
-    wants_cast: Option<Seed>,
+    wants_cast: Option<Spell>,
     /// Attacks so far, and how many hits of the latest ones gave sap.
     pub(crate) swings: u32,
     pub(crate) drawn: [(u32, u8); 4],
@@ -176,6 +178,11 @@ pub struct Fighter {
     /// The knight's, up or down.
     pub shield: Shield,
     /// The changes of mastery that act now, set by `mastery::equip`.
+    /// The skills taken and the spells on the three keys, put here by `skills::equip`.
+    pub skills: u64,
+    pub spells: [Option<Spell>; 3],
+    /// What spells left for a while on a hero.
+    pub boons: Boons,
     pub perks: u32,
     /// Seconds left in which what a perfect dodge set up waits for its blow.
     pub(crate) primed: f32,
@@ -230,6 +237,9 @@ impl Fighter {
             casting: None,
             flight: None,
             wants_cast: None,
+            skills: 0,
+            spells: [None; 3],
+            boons: Boons::default(),
             swings: 0,
             drawn: [(0, 0); 4],
             dodged: false,
@@ -372,6 +382,8 @@ pub struct Vitals {
     draws: f32,
     /// What was lost a moment ago, and a bloom seed may give back.
     rally: Rally,
+    /// Health the Glass heart holds back of the most one has.
+    pub cut: f32,
     returns_to: Vec3,
     returns_after: f32,
 }
@@ -392,6 +404,7 @@ impl Vitals {
             floor: 0.0,
             draws: 1.0,
             rally: Rally::new(health),
+            cut: 0.0,
             returns_to,
             returns_after,
         }
@@ -425,6 +438,16 @@ impl Vitals {
 
     pub fn is_down(&self) -> bool {
         self.health <= 0.0
+    }
+
+    /// Holds back this share of the most health one has, or gives it back.
+    pub(crate) fn cut_back(&mut self, share: f32) {
+        let whole = self.health_most + self.cut;
+        let cut = (whole * share).round();
+        if cut != self.cut {
+            (self.health_most, self.cut) = (whole - cut, cut);
+            self.health = self.health.min(self.health_most);
+        }
     }
 
     pub(crate) fn heal(&mut self, health: f32) {
@@ -573,7 +596,13 @@ impl Wound {
             vitals.health = (vitals.health - damage).min(vitals.health_most);
             return Struck { by: self.by, victim, at: body.at + Vec3::Y, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
         }
-        vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(vitals.floor);
+        if fighter.side == Side::Heroes && fighter.boons.stops > 0.0 {
+            fighter.boons.stops = 0.0;
+            return shield::warded(self.by, victim, body, towards);
+        }
+        let taken = fighter.marks.suffer(self.by, damage);
+        let taken = fighter.boons.soak(taken);
+        vitals.health = (vitals.health - taken).max(vitals.floor);
         if self.swing.is_some() {
             // The knight's last cut also breaks what a spell set up: not every stop earns a heavy one.
             let heavy = self.attack.is_heavy() || self.attack == Attack::Cleave;
@@ -669,6 +698,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         (fighter.shield.spring, fighter.shield.light) = (arms.gear.knack == Some(Knack::Spring), arms.gear.tempered(Temper::Light));
         (fighter.shield.quick, fighter.shield.all) = (fighter.has(Perk::Reparry), fighter.has(Perk::AllSides));
         fighter.primed = (fighter.primed - dt).max(0.0);
+        fighter.boons.pass(dt);
         for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed, &mut fighter.opening] {
             *timer = (*timer - dt).max(0.0);
         }
@@ -679,7 +709,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
         (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         // Neither is read past a few seconds, and one that stops growing need not be sent again.
         vitals.rested = (vitals.rested + dt).min(RECOVERS_AFTER * 2.0);
@@ -742,11 +772,11 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.patience = EARLY;
         }
         let casts = fighter.side == Side::Heroes && Weapon::HELD.contains(&arms.weapon());
-        if let Some(seed) = slot.filter(|_| casts).and_then(|slot| arms.in_socket(slot as usize)) {
-            if vitals.sap < spell::cost(seed) {
+        if let Some(spell) = slot.filter(|_| casts).and_then(|slot| fighter.spells.get(slot as usize).copied().flatten()) {
+            if vitals.sap < spell.cost(fighter.skills) {
                 refused.write(Refused { by: entity, why: Why::Sap });
             } else {
-                (fighter.wants_cast, fighter.wants_blow, fighter.wants_roll) = (Some(seed), None, false);
+                (fighter.wants_cast, fighter.wants_blow, fighter.wants_roll) = (Some(spell), None, false);
                 fighter.patience = EARLY;
             }
         }
@@ -806,7 +836,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                     fighter.aim = gap.map_or(body.yaw, heading);
                     fighter.swings += 1;
                     vitals.spend(attack.blow().stamina * arms.gear.effort() * wears.effort(true));
-                    fighter.force = force(&wears, &arms.gear, true, attack, fighter.opening > 0.0);
+                    fighter.force = force(&wears, &arms.gear, true, attack, fighter.opening > 0.0) * fighter.glass();
                     fighter.opening = 0.0;
                     fighter.begin(attack);
                     fighter.chain = 0.0;
@@ -838,7 +868,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.wants_roll = false;
             fighter.dodged = false;
             intent.roll = true;
-        } else if let Some(seed) = fighter.wants_cast
+        } else if let Some(spell) = fighter.wants_cast
             && may_chain
             && body.grounded
             && body.roll == 0.0
@@ -854,12 +884,12 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 .filter(|(_, gap, off)| gap.length() < spell::FAR && *off < 0.4)
                 .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
             fighter.wants_cast = None;
-            if target.is_none() && arms.weapon() == Weapon::Daggers && matches!(seed, Seed::Bloom | Seed::Ember) {
+            if target.is_none() && arms.weapon() == Weapon::Daggers && spell.needs_someone(Weapon::Daggers) {
                 refused.write(Refused { by: entity, why: Why::Nobody });
             } else {
                 fighter.target = target.map(|(foe, ..)| foe);
                 fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
-                fighter.casting = Some(seed);
+                fighter.casting = Some(spell);
                 fighter.swing = Some(Attack::Spell);
                 (fighter.since, fighter.charge, fighter.released) = (0.0, 0.0, false);
                 (fighter.passed, fighter.chain) = (false, 0.0);
@@ -919,7 +949,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             }
             fighter.swings += 1;
             vitals.spend(blow.stamina * arms.gear.effort() * wears.effort(heavy));
-            fighter.force = force(&wears, &arms.gear, heavy, attack, fighter.opening > 0.0);
+            fighter.force = force(&wears, &arms.gear, heavy, attack, fighter.opening > 0.0) * fighter.glass();
             fighter.opening = 0.0;
             fighter.swing = Some(attack);
             fighter.since = 0.0;
@@ -1031,7 +1061,7 @@ pub fn strike(
             continue;
         }
         if let Shape::Arc { reach, half } = attack.blow().shape {
-            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach * arms.outfit.reaches(), half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force, arms.gear.knack, fighter.swings, false));
+            blows.push((by, fighter.side, body.at, body.yaw, body.forward(), attack, seeds, reach * arms.outfit.reaches(), half, fighter.struck.clone(), fighter.charge, arms.might() * fighter.force * fighter.marks.weak(), arms.gear.knack, fighter.swings, false));
             // The sweeping riposte, and the blow that counts as from behind after a dodge.
             if let Some(last) = blows.last_mut() {
                 if attack == Attack::Riposte && fighter.has(Perk::Whirl) {
@@ -1195,7 +1225,7 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
         let home = vitals.returns_to;
         *body = Body::new(home.with_y(place.0.floor(home.x, home.z, home.y)));
         *fighter = Fighter { tough: fighter.tough, answers: fighter.answers, answered: fighter.answered, ..Fighter::new(fighter.side) };
-        *vitals = Vitals::new(vitals.health_most, home, vitals.returns_after);
+        *vitals = Vitals { cut: vitals.cut, ..Vitals::new(vitals.health_most, home, vitals.returns_after) };
         vitals.arriving = ARRIVAL;
     }
 }

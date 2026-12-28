@@ -1,5 +1,6 @@
 //! A sliding window with cumulative acknowledgements. Always repeat the oldest
 //! unacknowledged tick too, so a longer burst of loss cannot leave a permanent gap.
+use sylva_sim::skills::Lesson;
 use super::*;
 use std::collections::{BTreeMap, VecDeque};
 use sylva_sim::{arms::{Own, BAG, BAGS, BAG_MORE, POWER_LIMIT, SLOTS_LIMIT, Weapon}, mastery::Mastery};
@@ -45,7 +46,7 @@ impl History {
 pub(super) fn presses(key: &Intent) -> u64 {
     let flags = [key.jump, key.roll, key.drink, key.attack, key.heavy, key.reach_out];
     let chosen = [key.cast.is_some(), key.plant.is_some(), key.grow.is_some(), key.travel.is_some(),
-        key.hold.is_some(), key.toss.is_some(), key.choose.is_some()];
+        key.hold.is_some(), key.toss.is_some(), key.choose.is_some(), key.lesson.is_some()];
     flags.into_iter().chain(chosen).filter(|pressed| *pressed).count() as u64
 }
 
@@ -66,6 +67,7 @@ fn carry(mut next: Intent, left: &Intent) -> Intent {
     next.hold = next.hold.or(left.hold);
     next.toss = next.toss.or(left.toss);
     next.choose = next.choose.or(left.choose);
+    next.lesson = next.lesson.or(left.lesson);
     next
 }
 
@@ -88,6 +90,7 @@ fn checked(mut key: Intent) -> Option<Intent> {
         || !key.hold.is_none_or(item) || !key.toss.is_none_or(item)
         || key.art.is_some() || key.cast.is_some_and(|i| i >= 3) || key.socket.is_some_and(|i| i >= 3)
         || key.choose.is_some_and(|(i, p)| i as usize >= mastery::FEATS || p > 2)
+        || matches!(key.lesson, Some(Lesson::Bind(i, _)) if i >= 3)
         || key.travel.is_some_and(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > 100_000)
     {
         return None;

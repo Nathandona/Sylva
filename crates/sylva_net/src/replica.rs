@@ -27,7 +27,7 @@ pub(super) fn install(app: &mut App) {
     app.register_required_components::<Body, Replicated>();
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
-        .replicate::<mastery::Mastery>().replicate::<foe::Foe>()
+        .replicate::<mastery::Mastery>().replicate::<sylva_sim::skills::Skills>().replicate::<foe::Foe>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()

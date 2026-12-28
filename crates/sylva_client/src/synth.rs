@@ -41,6 +41,9 @@ sounds! {
     BladeFrost: 1, BladeThorn: 1, BladeBloom: 1, BladeEmber: 1, BladeGale: 1, DiveLand: 1,
     // The knight: the five spells of the shield, a blow that meets it, one turned back at the
     // last moment, and a guard that gives way.
+    // The spells that are learnt: petals that take wing, a flower that lulls, ground that catches
+    // and a rock on its way down.
+    Petals: 1, Lull: 1, Cinders: 1, Meteor: 1,
     KnightFrost: 1, KnightThorn: 1, KnightBloom: 1, KnightEmber: 1, KnightGale: 1, Block: 2, Parry: 1, GuardBreak: 1,
     // Those of the red canyon: the late sting, the ground that breaks, the whirl, pincers and jaws.
     Rattle: 1, Rumble: 1, Whirl: 1, Clack: 1,
@@ -687,6 +690,39 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             let mut w = wave(0.3);
             w.hiss(Pass::Band, 900.0, 2200.0, 0.8, env(0.0, 0.07, 0.04), 0.7);
             w.modes(260.0, &WOOD, env(0.1, 0.003, 0.025));
+            w
+        }
+        Snd::Petals => {
+            let mut w = wave(1.1);
+            for (i, note) in [74.0, 78.0, 81.0, 86.0, 90.0].into_iter().enumerate() {
+                w.pluck(hertz(note), i as f32 * 0.07, 0.25, 0.8, 0.35);
+            }
+            w.hiss(Pass::Band, 1800.0, 5200.0, 0.5, env(0.0, 0.25, 0.2), 0.25);
+            w
+        }
+        // Three falling notes, soft, as of one nodding off.
+        Snd::Lull => {
+            let mut w = wave(2.0);
+            for (i, note) in [76.0, 72.0, 67.0].into_iter().enumerate() {
+                w.modes(hertz(note), &CHIME, env(i as f32 * 0.28, 0.08, 0.45));
+            }
+            w.hiss(Pass::Band, 900.0, 300.0, 0.3, env(0.1, 0.6, 0.4), 0.2);
+            w
+        }
+        Snd::Cinders => {
+            let mut w = wave(1.4);
+            w.hiss(Pass::Band, 300.0, 1900.0, 0.4, env(0.0, 0.3, 0.45), 0.9);
+            for i in 0..18 {
+                let at = 0.05 + i as f32 * 0.06 + (i % 5) as f32 * 0.011;
+                w.modes(900.0 + (i * 137 % 700) as f32, &WOOD, env(at, 0.001, 0.008));
+            }
+            w
+        }
+        // A whistle that comes down for as long as the rock falls.
+        Snd::Meteor => {
+            let mut w = wave(2.1);
+            w.tone(1500.0, 220.0, 0.9, env(0.0, 1.7, 0.12), 0.22);
+            w.hiss(Pass::Band, 2600.0, 180.0, 0.25, env(0.2, 1.7, 0.15), 0.8);
             w
         }
         Snd::Refused => {

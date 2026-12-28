@@ -38,6 +38,7 @@ mod heights;
 mod hero;
 mod hollow;
 mod hud;
+mod icons;
 mod journey;
 mod letters;
 mod look;

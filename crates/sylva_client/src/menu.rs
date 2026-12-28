@@ -2,6 +2,7 @@
 //! lets one tick through whenever something was asked of it.
 
 mod bag;
+mod tree;
 
 pub use bag::{Filter, Sort};
 
@@ -23,6 +24,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 use sylva_sim::{
+    skills::{Lesson, Skill, Skills, Spell},
     arms::Weapon,
     mastery::{Feat, Mastery, Perk},
     ending::progress,
@@ -51,7 +53,7 @@ impl Plugin for MenuPlugin {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Page {
     /// Everything the hero has: what is on, the seeds, and what is carried.
     Bag,
@@ -61,12 +63,15 @@ pub enum Page {
     Grow,
     /// What was seen of the world, and the way to other heart-trees.
     Map,
+    #[default]
     Pause,
     Settings,
     Keys,
     Sound,
     /// Mastery: what was done with each weapon, and the changes to choose from.
     Feats,
+    /// The skill tree, and the three spell keys.
+    Skills,
     /// The world is open to friends: how to reach it, and who is there.
     Invite,
     /// The line to a friend's world was lost, and is being tried again.
@@ -172,6 +177,12 @@ pub struct Menu {
     /// Heart-trees one can travel to from here.
     leads: Vec<RegionId>,
     buttons: Vec<(Vec2, Vec2, Act)>,
+    /// The page the skill tree was opened from, the knot that was last pointed at, a spell that
+    /// waits for its key, and one that the mouse carries.
+    from: Page,
+    knot: Option<Act>,
+    spell: Option<Spell>,
+    carry: Option<tree::Carry>,
 }
 
 impl Menu {
@@ -199,8 +210,27 @@ impl Menu {
         (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         (self.row, self.spin) = (0, 0.0);
+        (self.knot, self.spell, self.carry) = (None, None, None);
         (self.grip, self.picked, self.pressing, self.over, self.down) = (None, None, None, false, false);
         self.buttons.clear();
+    }
+
+    /// The spell on its way to a key, and where the mouse has it.
+    fn carried(&self) -> Option<Spell> {
+        self.carry.filter(|carry| carry.up).map(|carry| carry.spell)
+    }
+
+    fn at(&self) -> Option<Vec2> {
+        self.carry.filter(|carry| carry.up).map(|carry| carry.at)
+    }
+
+    /// For a capture: the knot that is told, and a spell on its way.
+    pub fn tell(&mut self, skill: Skill) {
+        self.knot = Some(Act::Knot(skill));
+    }
+
+    pub fn choose(&mut self, spell: Spell) {
+        self.spell = Some(spell);
     }
 
     /// What is being dragged.
@@ -293,6 +323,11 @@ enum Act {
     Sort(Sort),
     /// Shows the feats of one weapon.
     Tab(usize),
+    /// A knot of the skill tree, the free spell of a branch, a spell key, and giving a branch back.
+    Knot(Skill),
+    Root(Seed),
+    Key(usize),
+    Forget(Seed),
     /// Takes a change of mastery: the feat, and 0 for neither, 1 or 2.
     Pick(u8, u8),
     /// The code of this world, or its address, for a friend.
@@ -361,8 +396,9 @@ const VEILED: f32 = 0.34;
 fn size(page: Page) -> Vec2 {
     let (wide, high) = match page {
         Page::Bag | Page::Tree => (bag::WIDE, bag::HIGH),
-        Page::Pause => (224.0, 180.0 + BUTTON + GAP - GROUP - CAPS),
+        Page::Pause => (224.0, 180.0 + 2.0 * (BUTTON + GAP) - GROUP - CAPS),
         Page::Feats => (440.0, FEATS_HIGH),
+        Page::Skills => (tree::WIDE, tree::HIGH),
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
         Page::Keys => (440.0, 238.0 - GROUP - CAPS),
@@ -456,6 +492,9 @@ struct Seen<'a> {
     map: Option<&'a Map>,
     /// The most health and stamina the hero has.
     hero: (f32, f32),
+    /// The skill tree of the hero, and the points of each branch.
+    skills: Skills,
+    points: [u16; 5],
     mastery: Option<&'a Mastery>,
 }
 
@@ -557,6 +596,10 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         bag::lay(&mut out, menu, seen, page == Page::Tree);
         return out;
     }
+    if page == Page::Skills {
+        tree::lay(&mut out, menu, seen);
+        return out;
+    }
     let Vec2 { x: width, y: mut high } = size(page);
     let door = &menu.door;
     match page {
@@ -569,7 +612,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     let (left, right, low) = (MARGIN - width / 2.0, width / 2.0 - MARGIN, MARGIN - high / 2.0);
     let inner = right - left;
     match page {
-        Page::Bag | Page::Tree => {}
+        Page::Bag | Page::Tree | Page::Skills => {}
         Page::Grow => {
             let top = out.header(width, high, if menu.giving { words::GIVE } else if menu.last { "What will the world become?" } else { "What will this forest become?" });
             action(&mut out, right, high, 50.0, "Close", Act::Close);
@@ -663,9 +706,9 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         Page::Pause => {
             let top = out.header(width, high, "Paused");
             let pitch = BUTTON + GAP;
-            let mut ways = vec![("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Feats", Act::Go(Page::Feats)), ("Settings", Act::Go(Page::Settings))];
+            let mut ways = vec![("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Skills", Act::Go(Page::Skills)), ("Feats", Act::Go(Page::Feats)), ("Settings", Act::Go(Page::Settings))];
             if !door.guest {
-                ways.insert(4, ("Invite friends", Act::Go(Page::Invite)));
+                ways.insert(5, ("Invite friends", Act::Go(Page::Invite)));
             }
             let count = ways.len() as f32;
             for (i, (label, act)) in ways.into_iter().enumerate() {
@@ -886,7 +929,7 @@ fn steer(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut moved: MessageReader<CursorMoved>,
     projection: Single<&Projection, With<Camera3d>>,
-    mut heroes: Query<(&Player, &mut Intent, &Arms)>,
+    mut heroes: Query<(&Player, &mut Intent, &Arms, Option<&Skills>)>,
     (mut chart, wheel, motion): (ResMut<Chart>, Res<AccumulatedMouseScroll>, Option<Res<AccumulatedMouseMotion>>),
     (mut exit, mut session): (MessageWriter<AppExit>, Option<ResMut<Session>>),
 ) {
@@ -933,10 +976,11 @@ fn steer(
         // Nothing but giving up leaves this one.
         Some(Page::Lost) if escape => chosen = Some(Act::GoHome),
         // The first press only lets go of what is held.
-        Some(_) if escape && (menu.held_up().is_some() || menu.picked.is_some()) => (menu.grip, menu.picked, menu.pressing) = (None, None, None),
+        Some(_) if escape && (menu.held_up().is_some() || menu.picked.is_some() || menu.spell.is_some()) => (menu.grip, menu.picked, menu.pressing, menu.spell, menu.carry) = (None, None, None, None, None),
         Some(page) if escape => menu.go(match page {
             Page::Settings | Page::Invite => Some(Page::Pause),
             Page::Keys | Page::Sound => Some(Page::Settings),
+            Page::Skills => Some(menu.from),
             _ => None,
         }),
         Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
@@ -979,9 +1023,9 @@ fn steer(
                 menu.focus = under.unwrap_or(menu.focus);
             }
             let left = (mouse.just_pressed(MouseButton::Left), mouse.pressed(MouseButton::Left), mouse.just_released(MouseButton::Left));
-            menu.down = left.1 && under == Some(menu.focus) && menu.held_up().is_none();
+            menu.down = left.1 && under == Some(menu.focus) && menu.held_up().is_none() && menu.carried().is_none();
             if matches!(page, Page::Bag | Page::Tree) {
-                chosen = chosen.or(handle(me.0, menu, &mut heroes, &settings, &keys, left, (over, under)));
+                chosen = chosen.or(handle(me.0, menu, &mut heroes, &keys, left, (over, under)));
                 // Dragged around the hero of the bag, they turn.
                 if left.1
                     && menu.pressing.is_none()
@@ -990,6 +1034,16 @@ fn steer(
                     && let Some(motion) = &motion
                 {
                     menu.spin += motion.delta.x * 0.012;
+                }
+            } else if page == Page::Skills {
+                if let Some((.., arms, skills)) = heroes.iter().find(|(player, ..)| **player == me.0) {
+                    let (arms, skills) = (arms.clone(), skills.copied().unwrap_or_default());
+                    let (clicked, asked) = tree::handle(menu, &skills, &arms, left, (over, under));
+                    chosen = chosen.or(clicked);
+                    if asked.is_some() {
+                        wish(me.0, &mut heroes, |intent, _| intent.lesson = asked);
+                    }
+                    bind_keys(me.0, menu, &mut heroes, &settings, &keys);
                 }
             } else if left.0
                 && let Some(under) = under
@@ -1013,7 +1067,31 @@ fn steer(
 
     match chosen {
         None | Some(Act::Look) => {}
+        // Taken if the rules agree: they alone know.
+        Some(Act::Knot(skill)) => {
+            let skills = heroes.iter().find(|(player, ..)| **player == me.0).and_then(|(.., skills)| skills.copied()).unwrap_or_default();
+            if !skills.has(skill) {
+                wish(me.0, &mut heroes, |intent, _| intent.lesson = Some(Lesson::Take(skill)));
+            } else if menu.at_root && let Some(spell) = skill.teaches() {
+                menu.spell = (menu.spell != Some(spell)).then_some(spell);
+            }
+        }
+        Some(Act::Root(seed)) => {
+            let found = heroes.iter().any(|(player, _, arms, _)| *player == me.0 && arms.found.has(seed));
+            if menu.at_root && found {
+                let spell = Spell::of(seed);
+                menu.spell = (menu.spell != Some(spell)).then_some(spell);
+            }
+        }
+        Some(Act::Key(key)) => {
+            let spell = menu.spell.take();
+            wish(me.0, &mut heroes, |intent, _| intent.lesson = Some(Lesson::Bind(key as u8, spell)));
+        }
+        Some(Act::Forget(seed)) => wish(me.0, &mut heroes, |intent, _| intent.lesson = Some(Lesson::Forget(seed))),
         Some(Act::Go(page)) => {
+            if page == Page::Skills {
+                menu.from = was.unwrap_or(Page::Pause);
+            }
             if page == Page::Invite
                 && let Some(session) = &mut session
             {
@@ -1139,17 +1217,33 @@ fn steer(
 }
 
 /// Like everything else, the menu only writes wishes.
-fn wish(me: Player, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, wants: impl FnOnce(&mut Intent, &Arms)) {
-    if let Some((_, mut intent, arms)) = heroes.iter_mut().find(|(player, ..)| **player == me) {
+fn wish(me: Player, heroes: &mut Query<(&Player, &mut Intent, &Arms, Option<&Skills>)>, wants: impl FnOnce(&mut Intent, &Arms)) {
+    if let Some((_, mut intent, arms, _)) = heroes.iter_mut().find(|(player, ..)| **player == me) {
         wants(&mut intent, arms);
+    }
+}
+
+/// A spell key pressed over a spell of the tree: that is its key from now on.
+fn bind_keys(me: Player, menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms, Option<&Skills>)>, settings: &Settings, keys: &ButtonInput<KeyCode>) {
+    let spell = menu.spell.or(match menu.buttons.get(menu.focus).map(|(.., act)| *act) {
+        Some(Act::Root(seed)) => Some(Spell::of(seed)),
+        Some(Act::Knot(skill)) => skill.teaches(),
+        _ => None,
+    });
+    let Some(spell) = spell.filter(|_| menu.at_root) else { return };
+    for (place, key) in Do::SPELLS.into_iter().enumerate() {
+        if settings.just_pressed(keys, key) {
+            menu.spell = None;
+            wish(me, heroes, |intent, _| intent.lesson = Some(Lesson::Bind(place as u8, Some(spell))));
+        }
     }
 }
 
 /// The mouse in the bag, and the keys that act on what is pointed at. A thing is chosen when the
 /// button is let go over it, because until then it could be dragged: onto a key, onto the hero, or
 /// out of the bag. `left` says whether the button went down, is down, or came up.
-fn handle(me: Player, menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, settings: &Settings, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
-    let Some(mut arms) = heroes.iter().find(|(player, ..)| **player == me).map(|(.., arms)| arms.clone()) else { return None };
+fn handle(me: Player, menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms, Option<&Skills>)>, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
+    let Some(arms) = heroes.iter().find(|(player, ..)| **player == me).map(|(_, _, arms, _)| arms.clone()) else { return None };
     let of = |act: Option<Act>, arms: &Arms| match act? {
         Act::Use(own) => Some(Held::Own(own)),
         Act::Seed(seed) => Some(Held::Seed(seed)),
@@ -1204,20 +1298,6 @@ fn handle(me: Player, menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent,
     {
         wish(me, heroes, |intent, _| intent.toss = Some(own));
     }
-    // The key of a spell, over a seed: that is its key from now on.
-    let seed = menu.picked.or(match of(focused, &arms) {
-        Some(Held::Seed(seed)) => Some(seed),
-        _ => None,
-    });
-    if let Some(seed) = seed.filter(|_| menu.may_change()) {
-        for (socket, key) in Do::SPELLS.into_iter().enumerate().take(arms.gear.slots as usize) {
-            if settings.just_pressed(keys, key) {
-                arms.place(seed, socket);
-                menu.picked = None;
-                wish(me, heroes, |intent, _| (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)));
-            }
-        }
-    }
     chosen
 }
 
@@ -1228,7 +1308,7 @@ fn draw(
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
-    heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>, Option<&Identity>)>,
+    heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>, Option<&Identity>, Option<&Skills>)>,
     (mut chart, place, regions): (ResMut<Chart>, Res<Place>, Res<Regions>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
@@ -1241,14 +1321,18 @@ fn draw(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms, body, vitals, mastery, _)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    let Some((_, arms, body, vitals, mastery, _, skills)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let map = (menu.page == Some(Page::Map)).then(|| {
         chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
-        let friends: Vec<(Vec3, String)> = heroes.iter().filter(|(player, ..)| **player != me.0).map(|(_, _, friend, _, _, who)| (friend.at, who.map_or_else(String::new, |who| who.name.clone()))).collect();
+        let friends: Vec<(Vec3, String)> = heroes.iter().filter(|(player, ..)| **player != me.0).map(|(_, _, friend, _, _, who, _)| (friend.at, who.map_or_else(String::new, |who| who.name.clone()))).collect();
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery, skills: skills.copied().unwrap_or_default(), points: Seed::ALL.map(|seed| skills.map_or(0, |skills| skills.points(&regions, me.0, seed))) };
+    // What was last pointed at is still told when the mouse moves off it.
+    if let Some(act @ (Act::Knot(_) | Act::Root(_))) = menu.buttons.get(menu.focus).map(|(.., act)| *act) {
+        menu.knot = Some(act);
+    }
     let unit = fine(windows.single().ok().map(|window| window.physical_height() as f32));
     carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
@@ -1401,7 +1485,7 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(guest: Option<Res<sylva_net::Guest>>, menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some());
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some() || intent.lesson.is_some());
     let waits = menu.is_open() && !asked && guest.is_none() && heroes.iter().count() < 2;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
@@ -1477,15 +1561,15 @@ mod tests {
         for door in &doors {
             for page in [Page::Pause, Page::Invite, Page::Lost] {
                 let menu = Menu { page: Some(page), door: door.clone(), ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("{page:?}, open {}, guest {}", door.open, door.guest));
             }
         }
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats] {
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats, Page::Skills] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
                 let menu = Menu { page: Some(page), giving: focus % 2 == 1, focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
             }
         }
@@ -1500,7 +1584,7 @@ mod tests {
         for tab in 0..Weapon::HELD.len() {
             for mastery in [None, Some(&mastery)] {
                 let menu = Menu { page: Some(Page::Feats), tab, ..default() };
-                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery });
+                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("feats of {tab}"));
                 assert_eq!(sheet.buttons.len(), 1 + 3 + 8);
                 // The words of a change stay on its button.
@@ -1532,7 +1616,7 @@ mod tests {
                     for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
                         let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
                         let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
-                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None });
+                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                         assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
@@ -1555,15 +1639,15 @@ mod tests {
         arms.gear.slots = 2;
         arms.place(Seed::Frost, 0);
         arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
-        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None });
+        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
         app.world_mut().spawn((Player(0), Intent::default(), arms));
         app.insert_resource(Menu { page: Some(Page::Bag), settled: true, buttons: sheet.buttons.clone(), ..default() });
         // Goes down at one place, up at another. Says what was chosen and what was wished for.
         let mut pull = |from: Vec2, to: Vec2, key: Option<KeyCode>| {
             let chosen = std::sync::Arc::new(std::sync::Mutex::new(None));
             let says = chosen.clone();
-            app.world_mut().run_system_once(move |mut menu: ResMut<Menu>, mut heroes: Query<(&Player, &mut Intent, &Arms)>, settings: Res<Settings>| {
-                heroes.iter_mut().for_each(|(_, mut intent, _)| *intent = Intent::default());
+            app.world_mut().run_system_once(move |mut menu: ResMut<Menu>, mut heroes: Query<(&Player, &mut Intent, &Arms, Option<&Skills>)>| {
+                heroes.iter_mut().for_each(|(_, mut intent, ..)| *intent = Intent::default());
                 let none = ButtonInput::default();
                 let mut keys = ButtonInput::default();
                 key.into_iter().for_each(|key| keys.press(key));
@@ -1572,7 +1656,7 @@ mod tests {
                 for (at, left, keys) in [(from, (true, true, false), &none), (to, (false, true, false), &none), (to, (false, false, true), &keys)] {
                     let under = under(&menu, at);
                     menu.focus = under.unwrap_or(menu.focus);
-                    act = act.or(handle(Player(0), &mut menu, &mut heroes, &settings, keys, left, (Some(at), under)));
+                    act = act.or(handle(Player(0), &mut menu, &mut heroes, keys, left, (Some(at), under)));
                 }
                 *says.lock().unwrap() = act;
             }).unwrap();
@@ -1581,7 +1665,7 @@ mod tests {
             (act, intent.plant, intent.socket, intent.toss, intent.hold)
         };
         let at = |button: usize| sheet.buttons[button].0;
-        let (frost, ember) = (SEEDS + Seed::Frost as usize, SEEDS + Seed::Ember as usize);
+        let ember = SEEDS + Seed::Ember as usize;
         let hero = bag::DRAGS.0;
         let nothing = (None, None, None, None, None);
         assert_eq!(pull(at(SHELF), at(SHELF), None), (Some(Act::Use(Own::Gear(0))), None, None, None, None), "a click");
@@ -1593,8 +1677,6 @@ mod tests {
         assert_eq!(pull(at(SOCKETS), Vec2::new(400.0, 0.0), None), (None, Some(Seed::Frost), None, None, None), "out of the weapon");
         assert_eq!(pull(at(ember), Vec2::new(400.0, 0.0), None), nothing, "one that is not in it");
         assert_eq!(pull(at(HAND), Vec2::new(400.0, 0.0), None).3, None, "never without a weapon");
-        let pressed = pull(at(frost), at(frost), Some(Settings::default().key(Do::SPELLS[1])));
-        assert_eq!((pressed.1, pressed.2), (Some(Seed::Frost), Some(1)), "its key, over a seed");
     }
 
     /// Opens the bag, takes the better staff, changes a key, and leaves without attacking.
@@ -1626,7 +1708,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -1657,7 +1739,7 @@ mod tests {
         assert_eq!(closed.0, None);
         assert!(closed.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(KeyCode::ArrowDown);
         }
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Settings));
@@ -1672,7 +1754,7 @@ mod tests {
         assert!(press(KeyCode::Escape).0.is_none());
         // Back to the settings, then to the volumes, which left and right change.
         press(KeyCode::Escape);
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(KeyCode::ArrowDown);
         }
         press(KeyCode::Enter);

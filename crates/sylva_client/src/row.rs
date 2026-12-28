@@ -6,6 +6,7 @@
 //! the foot of the view. Shapes are cut once and hung again, never made every frame.
 
 use crate::{
+    icons,
     board::{Block, GAP, fine, seen_at},
     bossbar, camera::Lock,
     flask, letters,
@@ -19,12 +20,13 @@ use crate::{
 use bevy::{light::NotShadowCaster, mesh::VertexAttributeValues, platform::collections::HashMap, prelude::*};
 use std::f32::consts::PI;
 use sylva_sim::{
+    skills::Spell,
     Player, SimSystems,
     arms::{Arms, Gear, Rank, SLOTS_LIMIT, Seed, Weapon},
     fight::{Fighter, TIRED, Vitals},
     gardener::Gardener,
     risk::Flasks,
-    spell::{self, Refused, SAP_MOST},
+    spell::{Refused, SAP_MOST},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -125,7 +127,7 @@ struct Told {
     jolt: f32,
     /// Seconds left to show that something changed.
     changed: f32,
-    seeds: Option<(sylva_sim::arms::Seeds, Weapon, usize)>,
+    seeds: Option<([Option<Spell>; 3], Weapon)>,
     /// Seconds left of shaking, and which spell it is that shakes.
     refused: f32,
     asked: Option<usize>,
@@ -303,7 +305,7 @@ const MOUSE: &[&str] = &[
     ".WWWWW.",
 ];
 
-fn paint(c: u8, right: Option<bool>) -> Option<Mat> {
+pub fn paint(c: u8, right: Option<bool>) -> Option<Mat> {
     Some(match c {
         b'w' => Mat::Silk,
         b'W' => Mat::SilkDim,
@@ -318,6 +320,8 @@ fn paint(c: u8, right: Option<bool>) -> Option<Mat> {
         b'b' => Mat::Bamboo,
         b's' => Mat::Sprout,
         b'r' => Mat::Rock,
+        b'm' => Mat::Petal,
+        b'n' => Mat::Flame,
         b'L' => if right == Some(false) { Mat::Glow } else { Mat::SilkDim },
         b'R' => if right == Some(true) { Mat::Glow } else { Mat::SilkDim },
         _ => return None,
@@ -334,6 +338,18 @@ fn drawing(art: &[&str], right: Option<bool>) -> Assembly {
     let model = VoxelModel::from_fn(IVec3::new(size.x, size.y, 1), |p| art[(size.y - 1 - p.y) as usize].as_bytes().get(p.x as usize).and_then(|c| paint(*c, right)));
     let mut out = Assembly::default();
     out.push(Part::new(model, Vec3::ZERO, Vec3::ZERO, Quat::IDENTITY, 1.0));
+    out
+}
+
+/// A drawing of the boards, centred: in the colour given, or in its own.
+pub fn sketch(art: &[&str], mat: Option<Mat>) -> Assembly {
+    let size = size_of(art);
+    let model = VoxelModel::from_fn(IVec3::new(size.x, size.y, 1), |p| {
+        let c = art[(size.y - 1 - p.y) as usize].as_bytes().get(p.x as usize).copied().filter(|c| *c != b'.')?;
+        mat.or_else(|| paint(c, None))
+    });
+    let mut out = Assembly::default();
+    out.push(Part::new(model, Vec3::new(size.x as f32 / 2.0, size.y as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, 1.0));
     out
 }
 
@@ -472,7 +488,7 @@ fn tell(
         told.changed = told.changed.max(2.0);
     }
     told.left = flasks.left();
-    let ready: [bool; SLOTS_LIMIT] = std::array::from_fn(|slot| arms.in_socket(slot).is_some_and(|seed| vitals.sap >= spell::cost(seed)));
+    let ready: [bool; SLOTS_LIMIT] = std::array::from_fn(|slot| fighter.spells[slot].is_some_and(|spell| vitals.sap >= spell.cost(fighter.skills)));
     for slot in 0..SLOTS_LIMIT {
         if ready[slot] && told.ready.is_some_and(|was| !was[slot]) {
             told.popped[slot] = 0.0;
@@ -484,7 +500,7 @@ fn tell(
     if (sap - told.sap).abs() > 0.005 {
         told.changed = told.changed.max(2.0);
     }
-    let seeds = (arms.seeds, arms.weapon(), arms.gear.slots);
+    let seeds = (fighter.spells, arms.weapon());
     if told.seeds != Some(seeds) {
         told.seeds = Some(seeds);
         told.changed = 2.5;
@@ -529,7 +545,8 @@ fn draw(
 ) {
     let Some((_, vitals, arms, flasks, fighter)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let (root, place, seen) = &mut *row;
-    let plan = plan(arms.gear.slots, vitals.health_most);
+    // Three keys from the start, however many places the weapon has.
+    let plan = plan(SLOTS_LIMIT, vitals.health_most);
     let held = Held {
         keys: std::array::from_fn(|i| settings.pressed(&keys, Do::SPELLS[i])),
         light: mouse.pressed(MouseButton::Left) || settings.pressed(&keys, Do::Light),
@@ -572,10 +589,10 @@ fn draw(
     for slot in 0..plan.slots {
         let (from, id) = (things.0.len(), 40 + slot as u16 * 10);
         let x = plan.spells[slot];
-        let seed = arms.in_socket(slot);
+        let seed = fighter.spells[slot];
         let down = held.keys[slot];
         let (foot, top) = face(down);
-        let cost = seed.map(spell::cost);
+        let cost = seed.map(|spell| spell.cost(fighter.skills));
         let ready = cost.is_some_and(|cost| vitals.sap >= cost);
         let age = told.popped[slot];
         let mut slab = block(IVec2::splat(BLOCK), if ready { Mat::LacquerLit } else { Mat::Lacquer }, if seed.is_some() { 1.0 } else { 0.75 }, 3, 2);
@@ -593,7 +610,13 @@ fn draw(
                 } else {
                     things.flat(id + 2, x + 2, foot, IVec2::new(BLOCK - 4, 2), Mat::Glow, 0.85, 1.2);
                 }
-                things.put(id + 3, Shape::Seed(seed, !ready), (x + 15) as f32, ((foot + top) / 2 - 1) as f32, 4.0);
+                match icons::of(seed) {
+                    Some(art) => {
+                        let size = size_of(art);
+                        things.put(id + 3, Shape::Art(art, None, !ready), (x + (BLOCK - size.x) / 2 + 2) as f32, (foot + (top - foot - size.y) / 2 - 2) as f32, 4.0);
+                    }
+                    None => things.put(id + 3, Shape::Seed(seed.seed(), !ready), (x + 15) as f32, ((foot + top) / 2 - 1) as f32, 4.0),
+                }
             }
             None => {
                 things.flat(id + 1, x + 5, foot + 4, IVec2::new(BLOCK - 10, top - foot - 9), Mat::Lacquer, 0.5, 1.0);

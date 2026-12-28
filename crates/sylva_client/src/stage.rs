@@ -14,6 +14,7 @@ use sylva_sim::{
     fight::{Fighter, Vitals},
     foe::{Foe, foe},
     magic::Shot,
+    skills::{Skill, Skills, Spell},
     spell::{Dodged, Field, Reacted, Reaction, Returned, SAP_MOST},
 };
 use sylva_worldgen::Dweller;
@@ -52,12 +53,14 @@ struct Scene {
     foes: &'static [(Dweller, f32, f32)],
     cues: &'static [(u32, Cue)],
     until: Until,
+    /// The spells on the keys, when they are not those of the seeds.
+    learnt: &'static [Spell],
 }
 
 use Cue::{Cast, Heavy, Push, Slip, Theirs};
 use Dweller::{Hollow, Thistle};
 use Seed::{Bloom, Ember, Frost, Gale, Thorn};
-use Weapon::{Daggers, Staff};
+use Weapon::{Daggers, Staff, Sword};
 
 const AHEAD: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 6.0), (Hollow, 1.4, 6.6), (Hollow, -1.5, 5.6)];
 const ROUND: &[(Dweller, f32, f32)] = &[(Hollow, 0.2, 1.8), (Hollow, 1.6, 0.6), (Hollow, -1.6, 0.9)];
@@ -66,7 +69,12 @@ const NEAR: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 4.2), (Hollow, 1.4, 4.8), (
 const ONE: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 3.6)];
 
 const fn scene(name: &'static str, weapon: Weapon, seeds: &'static [Seed], foes: &'static [(Dweller, f32, f32)], cues: &'static [(u32, Cue)], until: Until) -> Scene {
-    Scene { name, weapon, seeds, foes, cues, until }
+    Scene { name, weapon, seeds, foes, cues, until, learnt: &[] }
+}
+
+/// A scene of a spell that is learnt in the skill tree.
+const fn taught(name: &'static str, weapon: Weapon, learnt: &'static [Spell], foes: &'static [(Dweller, f32, f32)], until: u32) -> Scene {
+    Scene { name, weapon, seeds: &[], foes, cues: ONCE, until: Until::Tick(until), learnt }
 }
 
 const ONCE: &[(u32, Cue)] = &[(0, Cast(0))];
@@ -92,6 +100,15 @@ const SCENES: &[Scene] = &[
     scene("s84-dodge", Staff, &[Frost], &[(Hollow, 0.0, 1.7)], &[(10, Theirs), (11, Slip)], Until::After(News::Dodged, 6)),
     scene("s85-returned", Staff, &[Frost], &[(Thistle, 0.0, 5.5)], &[(10, Theirs), (11, Push)], Until::After(News::Returned, 7)),
     scene("s86-many", Staff, &[Thorn, Bloom, Gale], AHEAD, &[(60, Cast(0)), (120, Cast(1)), (180, Cast(2))], Until::Tick(330)),
+    taught("s87-swarm-staff", Staff, &[Spell::Swarm], AHEAD, 22),
+    taught("s88-bud-staff", Staff, &[Spell::Sleeping], AHEAD, 50),
+    taught("s88-asleep-staff", Staff, &[Spell::Sleeping], AHEAD, 100),
+    taught("s88-asleep-sword", Sword, &[Spell::Sleeping], ROUND, 40),
+    taught("s89-cinders-staff", Staff, &[Spell::Cinders], AHEAD, 60),
+    taught("s89-cinders-sword", Sword, &[Spell::Cinders], ROUND, 45),
+    taught("s89-meteor-falls", Staff, &[Spell::Meteor], AHEAD, 108),
+    taught("s89-meteor-staff", Staff, &[Spell::Meteor], AHEAD, 138),
+    taught("s89-meteor-sword", Sword, &[Spell::Meteor], ROUND, 70),
 ];
 
 /// The one with several fields alive, whose frames are counted: before any spell, then with all.
@@ -123,7 +140,7 @@ pub struct Played {
 pub fn play(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
-    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms, &mut Skills), With<Player>>,
     mut foes: Query<(Entity, &Fighter, &mut Vitals), (With<Foe>, Without<Player>)>,
     (shots, fields): (Query<&Shot>, Query<Entity, With<Field>>),
     (mut reacted, mut dodged, mut returned): (MessageReader<Reacted>, MessageReader<Dodged>, MessageReader<Returned>),
@@ -144,7 +161,7 @@ pub fn play(
         }
         return;
     };
-    let (body, intent, vitals, arms) = &mut *hero;
+    let (body, intent, vitals, arms, skills) = &mut *hero;
     let settle = if capture.first() { SETTLE * 6 } else { SETTLE };
     if frame <= 4 {
         // One tick for each frame, however slow the drawing is.
@@ -172,6 +189,19 @@ pub fn play(
             }
         }
         scene.seeds.iter().for_each(|seed| arms.plant(*seed));
+        // Both grown branches, without their last powers, and the keys as the scene wants them.
+        **skills = Skills { offered: u8::MAX, ..Skills::default() };
+        for seed in [Seed::Bloom, Seed::Ember] {
+            skills.away[seed as usize] = 30;
+        }
+        if !scene.learnt.is_empty() {
+            let last = [Skill::SecondSpring, Skill::BloodLotus, Skill::GlassHeart, Skill::EndlessFuse];
+            skills.taken = [Seed::Bloom, Seed::Ember].into_iter().flat_map(Skill::of).filter(|skill| !last.contains(skill)).fold(0, |all, skill| all | skill.bit());
+        }
+        let keys = scene.learnt.iter().copied().chain(scene.seeds.iter().map(|seed| Spell::of(*seed)));
+        for (key, spell) in skills.keys.iter_mut().zip(keys) {
+            *key = Some(spell);
+        }
         for (kind, right, ahead) in scene.foes {
             let home = ground(at.x + right, at.z - ahead);
             // Sturdy, to be seen with what is on them. They only pose.

@@ -13,6 +13,7 @@ use crate::{
 use sylva_sim::{
     arms::{Arms, Gear, Own, Rank, SLOTS_LIMIT, Seed, Weapon},
     numbers::numbers,
+    skills::Spell,
     wear::{Piece, Spot, Wear},
 };
 use sylva_worldgen::Mat;
@@ -242,11 +243,6 @@ fn word(out: &mut Sheet<Act>, menu: &Menu, x: f32, y: f32, says: &str, lit: bool
     wide
 }
 
-/// The key of a socket.
-fn key_of(seen: &Seen, socket: usize) -> String {
-    seen.labels.short(seen.settings.key(Do::SPELLS[socket.min(2)]))
-}
-
 /// Lays out the whole of it. The buttons are: the way out, the weapon in hand, what is worn, the
 /// seeds, the sockets, the cells of the grid, then the words, and the way to the other page.
 pub fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool) {
@@ -290,6 +286,8 @@ pub fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool) {
         let (name, other) = if tree { ("Your bag", Page::Bag) } else { ("Heart-tree", Page::Tree) };
         let wide = letters::width(name) as f32 + 16.0;
         button(out, Vec2::new(CARRIED.1 - wide / 2.0, TOP - 8.0), Vec2::new(wide, 17.0), name, Act::Go(other));
+        let tree = letters::width("Skills") as f32 + 16.0;
+        button(out, Vec2::new(CARRIED.1 - wide - GAP - tree / 2.0, TOP - 8.0), Vec2::new(tree, 17.0), "Skills", Act::Go(Page::Skills));
     }
     detail(out, menu, seen, pointed, then.as_ref());
     keys(out, menu, seen, pointed, closes);
@@ -353,13 +351,9 @@ fn seeds(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen) {
             continue;
         }
         cell(out, at, size, Rank::Worn, Act::Seed(seed));
-        let socket = arms.socket_of(seed);
         if up != Some(Held::Seed(seed)) {
-            // One that is in the weapon is only a memory here, under the name of its key.
-            out.add(at.x, at.y + if socket.is_some() { -3.0 } else { 1.0 }, BEFORE, What::Kept(seed, if socket.is_some() { 17.0 } else { 23.0 }));
-        }
-        if let Some(socket) = socket {
-            out.text(at.x - 13.0, at.y + 7.0, 1.0, Mat::Gold, key_of(seen, socket));
+            // One that is in the weapon is only a memory here.
+            out.add(at.x, at.y + 1.0, BEFORE, What::Kept(seed, if arms.socket_of(seed).is_some() { 17.0 } else { 23.0 }));
         }
     }
     out.carve(from, PLANTED_Y, Face::Head, Mat::Silk, format!("In your {}", words::kind(arms.weapon())));
@@ -379,9 +373,8 @@ fn seeds(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen) {
         let (mat, shade) = if waits { (Mat::Gold, 0.24) } else if seed.is_some() { (Mat::LacquerLit, PLAIN) } else { (Mat::LacquerLit, HOLLOW) };
         out.add(at.x, at.y, 6.3, if waits || seed.is_some() { What::Cell(size, mat, shade) } else { What::Card(size, mat, shade) });
         out.buttons.push((at, size, Act::Socket(i)));
-        out.text(at.x - wide / 2.0 + 7.0, at.y - 2.0, 1.0, if waits { Mat::Silk } else { Mat::Gold }, key_of(seen, i));
         if let Some(seed) = seed.filter(|seed| up != Some(Held::Seed(*seed))) {
-            out.add(at.x + 4.0, at.y + 1.0, BEFORE, What::Kept(seed, 22.0));
+            out.add(at.x, at.y + 1.0, BEFORE, What::Kept(seed, 22.0));
         }
     }
 }
@@ -575,16 +568,12 @@ fn about_seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed) {
     }
     out.add(picture.x, picture.y, 30.0, What::Seed(seed, 36.0));
     let y = title(out, words::seed(seed));
-    let socket = arms.socket_of(seed);
-    if let Some(socket) = socket {
-        out.text(left, y, 1.0, Mat::Gold, format!("On {}", key_of(seen, socket)));
-    }
     // Only what is true now: with another weapon in hand, the board says something else.
     let mut part = |y: f32, head: String, says: &str| {
         out.text(left, y, 1.0, Mat::SilkDim, head);
         out.wrapped(left, y - LINE, wide, Mat::Silk, says) - BETWEEN
     };
-    let mut y = part(y - LINE - GROUP, format!("Its spell, {}", words::costs(seed)), words::spell(seed, arms.weapon()));
+    let mut y = part(y - LINE - GROUP, format!("Its spell, {}", words::costs(Spell::of(seed), 0)), words::spell(Spell::of(seed), arms.weapon()));
     y = part(y, format!("While in your {}", words::kind(arms.weapon())), words::effect(seed, arms.weapon()));
     if arms.seeds.trees(seed) > 0 {
         part(y, format!("Grows in {}", words::trees(arms.seeds.trees(seed))), &words::deeper(seed, arms.seeds.trees(seed)));
@@ -647,13 +636,12 @@ fn table(out: &mut Sheet<Act>, seen: &Seen, then: Option<&Arms>) {
 fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, end: f32) {
     let arms = seen.arms;
     let act = out.buttons.get(menu.focus).map(|(.., act)| *act);
-    let spells = || (0..arms.gear.slots).map(|socket| key_of(seen, socket)).collect::<Vec<_>>().join(" ");
     let mut says: Vec<(String, String)> = Vec::new();
     let mut say = |key: &str, does: &str| says.push((key.into(), does.into()));
     match (menu.held_up(), act) {
         (Some(held), act) => {
             let does = match (held, act) {
-                (Held::Seed(_), Some(Act::Socket(socket))) => format!("put it on {}", key_of(seen, socket)),
+                (Held::Seed(_), Some(Act::Socket(_))) => "put it in".to_string(),
                 (Held::Seed(seed), _) if menu.outside && arms.seeds.has(seed) => "take it out".into(),
                 (Held::Own(own), _) if menu.outside && arms.may_toss(own) => "drop it here".into(),
                 (Held::Own(Own::Gear(_)), _) if menu.on_hero => "take it".into(),
@@ -663,7 +651,7 @@ fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, 
             say("Let go", &does);
         }
         _ if menu.picked.is_some() => {
-            say(&spells(), "choose its key");
+            say("Click", "choose its place");
             say("Escape", "never mind");
         }
         (None, Some(Act::Use(_) | Act::Seed(_) | Act::Socket(_))) if !seen.may_take => says.push((String::new(), "Not in the middle of a fight.".into())),
@@ -682,7 +670,7 @@ fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, 
             say("Click", "take it out");
         }
         (None, Some(Act::Seed(_))) => {
-            say(&spells(), "put it on that key");
+            say("Click", "put it in your weapon");
         }
         _ => {}
     }

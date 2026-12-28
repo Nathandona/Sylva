@@ -1,10 +1,10 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    skills::{Skill, Spell},
     mastery::{Feat, Perk},
     reasons::{self, Prize},
     region::Regions,
-    spell,
     arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Seeds, Temper, Weapon},
     goal::Goal,
     loot::Gift,
@@ -163,9 +163,12 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
     }
 }
 
-/// What the spell of a seed does with the weapon in hand.
-pub fn spell(seed: Seed, weapon: Weapon) -> &'static str {
-    match (seed, weapon) {
+/// What a spell does with the weapon in hand.
+pub fn spell(spell: Spell, weapon: Weapon) -> &'static str {
+    if spell.taught_by().is_some() {
+        return learnt(spell, weapon);
+    }
+    match (spell.seed(), weapon) {
         (Seed::Frost, Weapon::Sword) => "Strike the ground with your shield: ice fans out and freezes. A heavy attack shatters.",
         (Seed::Thorn, Weapon::Sword) => "A ring of brambles springs up around you. They slow, and make enemies bleed.",
         (Seed::Bloom, Weapon::Sword) => "A lotus opens on your shield: it covers all sides, and what it stops heals you.",
@@ -184,9 +187,100 @@ pub fn spell(seed: Seed, weapon: Weapon) -> &'static str {
     }
 }
 
-/// The sap a spell takes, and the key that casts it, if the seed is in the weapon.
-pub fn costs(seed: Seed) -> String {
-    format!("{:.0} sap", spell::cost(seed))
+fn learnt(spell: Spell, weapon: Weapon) -> &'static str {
+    match (spell, weapon) {
+        (Spell::Swarm, Weapon::Sword) => "Petals fly to the three most wounded heroes and heal them. Each one then stops the next blow.",
+        (Spell::Swarm, Weapon::Daggers) => "Petals fly to the three most wounded heroes and heal them. They run faster for a moment.",
+        (Spell::Swarm, _) => "Petals fly to the three most wounded heroes and heal them. Then they jump once more.",
+        (Spell::Sleeping, Weapon::Sword) => "A flower opens around you at once and puts enemies to sleep. The blow that wakes one hurts more.",
+        (Spell::Sleeping, Weapon::Daggers) => "Leap back and leave a bud that puts enemies to sleep. The blow that wakes one hurts more.",
+        (Spell::Sleeping, _) => "A bud opens where you aim and puts enemies to sleep. The blow that wakes one hurts more.",
+        (Spell::Cinders, Weapon::Sword) => "A ring of ground burns around you. It sets alight whatever stands in it.",
+        (Spell::Cinders, Weapon::Daggers) => "The ground burns behind your steps for a while. It sets alight whatever stands in it.",
+        (Spell::Cinders, _) => "A line of ground burns ahead of you. It sets alight whatever stands in it.",
+        (Spell::Meteor, Weapon::Sword) => "Leap, and come down with a falling rock. It spares you.",
+        (Spell::Meteor, Weapon::Daggers) => "A rock falls on the enemy you aim at and follows it. It burns you too if you stay close.",
+        (Spell::Meteor, _) => "A great rock falls where you aim. It burns you too if you stay close.",
+        _ => "",
+    }
+}
+
+pub fn spell_name(spell: Spell) -> &'static str {
+    match spell {
+        Spell::Frost => "Ice prison",
+        Spell::Thorn => "Brambles",
+        Spell::Bloom => "Lotus",
+        Spell::Ember => "Fire seed",
+        Spell::Gale => "Whirlwind",
+        Spell::Swarm => "Swarm of petals",
+        Spell::Sleeping => "Sleeping flower",
+        Spell::Cinders => "Trail of cinders",
+        Spell::Meteor => "Meteor",
+    }
+}
+
+pub fn skill(skill: Skill) -> &'static str {
+    match skill {
+        Skill::DeepRoots => "Deep roots",
+        Skill::WidePetals => "Wide petals",
+        Skill::MorningDew => "Morning dew",
+        Skill::KindHands => "Kind hands",
+        Skill::Overflow => "Overflow",
+        Skill::DrowsyPollen => "Drowsy pollen",
+        Skill::SharedSap => "Shared sap",
+        Skill::SecondBloom => "Second bloom",
+        Skill::SwarmOfPetals => spell_name(Spell::Swarm),
+        Skill::SleepingFlower => spell_name(Spell::Sleeping),
+        Skill::SecondSpring => "Second spring",
+        Skill::BloodLotus => "Blood lotus",
+        Skill::WhiteHeat => "White heat",
+        Skill::WideFire => "Wide fire",
+        Skill::DryWood => "Dry wood",
+        Skill::HotGround => "Embers",
+        Skill::Chain => "Chain",
+        Skill::Tinder => "Tinder",
+        Skill::Sparks => "Sparks",
+        Skill::Fever => "Fever",
+        Skill::TrailOfCinders => spell_name(Spell::Cinders),
+        Skill::Meteor => spell_name(Spell::Meteor),
+        Skill::GlassHeart => "Glass heart",
+        Skill::EndlessFuse => "Endless fuse",
+    }
+}
+
+/// What a skill does, with the weapon in hand for those that are spells.
+pub fn lesson(skill: Skill, weapon: Weapon) -> &'static str {
+    if let Some(taught) = skill.teaches() {
+        return spell(taught, weapon);
+    }
+    match skill {
+        Skill::DeepRoots => "Bloom spells heal a quarter more.",
+        Skill::WidePetals => "Bloom spells reach a quarter wider and last a quarter longer.",
+        Skill::MorningDew => "Bloom spells cost 10 less sap.",
+        Skill::KindHands => "You help a friend up in half the time. They rise with twice the health.",
+        Skill::Overflow => "What heals beyond full health becomes a skin of petals. It holds up to 30 for 8 seconds.",
+        Skill::DrowsyPollen => "Enemies your Bloom spells touch hit 20% weaker for 4 seconds.",
+        Skill::SharedSap => "A friend your spell heals gains 15 sap, once a cast. Alone, you gain it.",
+        Skill::SecondBloom => "Casting any spell heals the most wounded hero near you by 12.",
+        Skill::SecondSpring => "A hero who falls near you, or you, rises at once with half their health. Once every two minutes.",
+        Skill::BloodLotus => "What your spells heal also hurts the nearest enemy by as much.",
+        Skill::WhiteHeat => "Ember spells hurt 15% more.",
+        Skill::WideFire => "The explosions of your spells reach 20% wider.",
+        Skill::DryWood => "Ember spells cost 10 less sap.",
+        Skill::HotGround => "The explosions of your spells leave hot ground for 3 seconds.",
+        Skill::Chain => "An enemy your spells kill explodes, and that can kill as well.",
+        Skill::Tinder => "Setting a bleeding enemy alight gives three times the rest of the bleeding at once.",
+        Skill::Sparks => "The explosions of your spells throw three sparks that burst.",
+        Skill::Fever => "Under 35% health your Ember spells hurt half as much again.",
+        Skill::GlassHeart => "Everything you do hurts 40% more. Your health is a third lower.",
+        Skill::EndlessFuse => "An explosion that catches three enemies, or a tough one twice, gives back 30 sap.",
+        _ => "",
+    }
+}
+
+/// The sap a spell takes with these skills.
+pub fn costs(spell: Spell, taken: u64) -> String {
+    format!("{:.0} sap", spell.cost(taken))
 }
 
 pub fn biome(biome: Biome) -> &'static str {

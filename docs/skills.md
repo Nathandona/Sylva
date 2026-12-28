@@ -143,7 +143,7 @@ Found by doing them, then kept in a book on the page of the tree, with who was t
 On the page of the heart-tree, beside the bag, and to be read anywhere from the pause menu. Five branches of a real tree in blocks, the one in the middle that was planted most, its knots lit when they are taken. Pointing at one says in one or two sentences what it does with the weapon in hand. The three keys stand below, spells are dragged there. A branch that has nothing yet shows only its seed.
 
 ## Steps
-- [ ] Points, the page, the three keys, saves, co-op, with Bloom and Ember whole
+- [x] Points, the page, the three keys, saves, co-op, with Bloom and Ember whole
 - [ ] Frost and Thorn
 - [ ] Gale, the combinations and their book
 - [ ] The bots spend points, and each last power is measured alone and in a group
