@@ -31,6 +31,7 @@ use std::f32::consts::{PI, TAU};
 use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, Terrain, World, woods::{Kind, RANGE}};
 use sylva_sim::{
+    mastery::{Feat, Mastery},
     Body, Intent, Place, Player,
     arms::{Arms, Attack, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
     fight::Vitals,
@@ -194,6 +195,7 @@ const VIEWS: &[View] = &[
     View { name: "16-grown-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown-late", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown-late-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
+    View { name: "18-feats", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-map", at: Vec2::new(1.0, -41.0), yaw: 0.6, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -321,7 +323,22 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play, stake).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake, feats).chain().after(crate::camera::command_hero));
+}
+
+/// A knight with some feats done and some changes taken, for the page that shows them.
+fn feats(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut Arms, &mut Mastery), With<Player>>) {
+    if Capture::views(&capture.only).nth(capture.view).is_none_or(|view| view.name != "18-feats") {
+        return;
+    }
+    for (mut arms, mut mastery) in &mut heroes {
+        if arms.weapon() != Weapon::Sword {
+            arms.gear = Gear::worn(Weapon::Sword);
+        }
+        (mastery.done, menu.tab) = (1 << Feat::Parries as u16 | 1 << Feat::Wall as u16, 2);
+        mastery.picks[Feat::Parries as usize] = 2;
+        (mastery.counts[Feat::Answer as usize], mastery.counts[Feat::Giant as usize]) = (0, 0);
+    }
 }
 
 /// Only the image to draw into and the hour: what is drawn is chosen elsewhere.
@@ -946,6 +963,7 @@ fn run(
             "16-sound" => Some(Page::Sound),
             "17-map" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
+            "18-feats" => Some(Page::Feats),
             _ => None,
         };
         let worn = match view.name.trim_end_matches("-back") {

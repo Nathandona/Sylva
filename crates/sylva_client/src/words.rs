@@ -1,6 +1,7 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    mastery::{Feat, Perk},
     reasons::{self, Prize},
     region::Regions,
     spell,
@@ -662,5 +663,52 @@ mod tests {
         assert!(said(&then, &now).contains(&(false, "Rolls cost 33% more".into())));
         assert_eq!(then.outfit.rolls_for(), 0.75);
         assert_eq!(Outfit::default().feels(false, false) * 1.15, then.outfit.feels(false, false));
+    }
+}
+
+/// What a feat asks.
+pub fn feat(feat: Feat) -> &'static str {
+    match feat {
+        Feat::Return => "Send back three shots in one fight",
+        Feat::React => "Set off three reactions in one fight",
+        Feat::Three => "Hit three enemies with one spell or heavy blow",
+        Feat::Untouched | Feat::Ghost => "Fell an elite or a guardian without a wound",
+        Feat::Slip => "Slip ten blows with perfect dodges",
+        Feat::Backs => "Strike five backs without being hit",
+        Feat::Cross => "Cross two enemies with one dash",
+        Feat::Parries => "Parry three times in one fight",
+        Feat::Answer => "Fell a tough enemy with a riposte or a bash",
+        Feat::Wall => "Stop ten blows in one fight, guard unbroken",
+        Feat::Giant => "Parry a guardian",
+    }
+}
+
+/// What a change of mastery does, in the few words a button holds.
+pub fn perk(perk: Perk) -> &'static str {
+    match perk {
+        Perk::Burst => "Shots sent back burst",
+        Perk::Mend => "Sending a shot back heals",
+        Perk::SapBack => "Reactions give back sap",
+        Perk::Breathe => "Reactions fill your stamina",
+        Perk::Pierce => "Great bolts fly through",
+        Perk::Rooted => "Roots hold the first they catch",
+        Perk::Steadfast => "Blows do not stop your spells",
+        Perk::Primed => "Perfect dodge: great bolt next",
+        Perk::SlipBreath => "Perfect dodges cost no stamina",
+        Perk::SlipBack => "Next blow after one is a backstab",
+        Perk::BackBleed => "Backstabs cause bleeding",
+        Perk::BackBreath => "Backstabs give back stamina",
+        Perk::FreeDash => "A dash that crosses is free",
+        Perk::DashWind => "Your dash looses a wind blade",
+        Perk::AnyRoll => "Roll out of any swing",
+        Perk::Harvest => "A kill fills your stamina",
+        Perk::Reparry => "Parry again at once",
+        Perk::ParryWave => "Parries knock all around back",
+        Perk::Whirl => "Your riposte sweeps all around",
+        Perk::Leap => "Your riposte leaps far",
+        Perk::AllSides => "Your guard covers all sides",
+        Perk::Stride => "Walk freely behind the shield",
+        Perk::BashOpens => "Your bash leaves them open",
+        Perk::ParryMends => "Parries heal recent wounds",
     }
 }

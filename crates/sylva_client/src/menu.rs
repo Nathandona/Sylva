@@ -7,7 +7,7 @@ pub use bag::{Filter, Sort};
 
 use crate::{
     chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
-    board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HEADER, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
     effects::Chips,
     letters,
     look::{BiomeFile, HudMaterial, VEIL_AFTER},
@@ -21,6 +21,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 use sylva_sim::{
+    arms::Weapon,
+    mastery::{Feat, Mastery, Perk},
     ending::progress,
     Body, Intent, Place, Player,
     arms::{Arms, Gear, Own, Rank, Seed, Seeds},
@@ -60,12 +62,16 @@ pub enum Page {
     Settings,
     Keys,
     Sound,
+    /// Mastery: what was done with each weapon, and the changes to choose from.
+    Feats,
 }
 
 #[derive(Resource, Default)]
 pub struct Menu {
     pub page: Option<Page>,
     pub focus: usize,
+    /// Whose feats are shown, by place in `Weapon::HELD`.
+    pub tab: usize,
     /// Waits for the key that will do this.
     listens: Option<Do>,
     /// The mouse belonged to the game before the menu opened.
@@ -202,6 +208,10 @@ enum Act {
     ResetKeys,
     Filter(Filter),
     Sort(Sort),
+    /// Shows the feats of one weapon.
+    Tab(usize),
+    /// Takes a change of mastery: the feat, and 0 for neither, 1 or 2.
+    Pick(u8, u8),
     /// Only there to be looked at.
     Look,
 }
@@ -258,7 +268,8 @@ const VEIL_AWAY: f32 = 0.45;
 fn size(page: Page) -> Vec2 {
     let (wide, high) = match page {
         Page::Bag | Page::Tree => (bag::WIDEST, HIGH),
-        Page::Pause => (224.0, 180.0),
+        Page::Pause => (224.0, 180.0 + BUTTON + GAP),
+        Page::Feats => (440.0, FEATS_HIGH),
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
         Page::Keys => (440.0, 238.0),
@@ -268,6 +279,9 @@ fn size(page: Page) -> Vec2 {
     };
     Vec2::new(wide, high)
 }
+
+/// The header, the three weapons, four feats of two lines each, and a line of help.
+const FEATS_HIGH: f32 = HEADER + BUTTON + GROUP + 4.0 * (CAPS + BETWEEN + BUTTON) + 3.0 * GROUP + GROUP + CAPS + MARGIN;
 
 /// The width that must always fit in the window.
 fn wide(page: Option<Page>) -> f32 {
@@ -315,6 +329,14 @@ fn button(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
     sheet.buttons.push((at, size, act));
 }
 
+/// A button that stays lit while it is the one that is chosen.
+fn tab(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, lit: bool, act: Act) {
+    let (ground, edge) = if lit { (Mat::Malachite, Mat::Gold) } else { (Mat::LacquerLit, Mat::Malachite) };
+    sheet.add(at.x, at.y, 6.5, What::Card(size, ground, edge));
+    sheet.centred(at.x, at.y - CAPS / 2.0, 1.0, if matches!(act, Act::Look) { Mat::SilkDim } else { Mat::Silk }, label);
+    sheet.buttons.push((at, size, act));
+}
+
 /// What is chosen from the header, from the right edge of the board leftwards. Says where the
 /// next one ends.
 fn action(sheet: &mut Sheet<Act>, right: f32, high: f32, wide: f32, label: &str, act: Act) -> f32 {
@@ -345,6 +367,7 @@ struct Seen<'a> {
     map: Option<&'a Map>,
     /// The most health and stamina the hero has.
     hero: (f32, f32),
+    mastery: Option<&'a Mastery>,
     /// How wide the view is, in points.
     wide: f32,
 }
@@ -495,16 +518,53 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         Page::Pause => {
             let top = out.header(width, high, "Paused");
             let pitch = BUTTON + GAP;
-            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
+            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Feats", Act::Go(Page::Feats)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
                 button(&mut out, Vec2::new(0.0, top - BUTTON / 2.0 - i as f32 * pitch), Vec2::new(inner, BUTTON), label, act);
             }
             // The two ways out, a group apart, as wide together as the others.
-            let row = top - 4.0 * pitch + GAP - GROUP - BUTTON / 2.0;
+            let row = top - 5.0 * pitch + GAP - GROUP - BUTTON / 2.0;
             let half = (inner - BETWEEN) / 2.0;
             for (x, label, act) in [(left + half / 2.0, "Leave to title", Act::Leave), (right - half / 2.0, "Quit the game", Act::Quit)] {
                 button(&mut out, Vec2::new(x, row), Vec2::new(half, BUTTON), label, act);
             }
             out.centred(0.0, low, 1.0, Mat::SilkDim, "Your progress is always saved.");
+        }
+        Page::Feats => {
+            let top = out.header(width, high, "Feats");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Pause));
+            let third = (inner - 2.0 * GAP) / 3.0;
+            let shown = Weapon::HELD[menu.tab.min(2)];
+            for (i, weapon) in Weapon::HELD.into_iter().enumerate() {
+                let at = Vec2::new(left + third / 2.0 + i as f32 * (third + GAP), top - BUTTON / 2.0);
+                let name = ["Staff", "Daggers", "Sword and shield"][i];
+                tab(&mut out, at, Vec2::new(third, BUTTON), name, weapon == shown, Act::Tab(i));
+            }
+            let mut y = top - BUTTON - GROUP;
+            let half = (inner - BETWEEN) / 2.0;
+            let none = Mastery::default();
+            let mastery = seen.mastery.unwrap_or(&none);
+            for feat in Feat::of(shown) {
+                out.text(left, y - CAPS, 1.0, Mat::Silk, words::feat(feat));
+                let (far, asks) = mastery.progress(feat);
+                let progress = if mastery.has_done(feat) {
+                    "done".to_string()
+                } else if asks == 1 {
+                    "not yet".to_string()
+                } else {
+                    format!("{far} of {asks}")
+                };
+                out.text(right - letters::width(&progress) as f32, y - CAPS, 1.0, Mat::SilkDim, progress);
+                for (i, perk) in Perk::of(feat).into_iter().enumerate() {
+                    let at = Vec2::new(left + half / 2.0 + i as f32 * (half + BETWEEN), y - CAPS - BETWEEN - BUTTON / 2.0);
+                    let pick = i as u8 + 1;
+                    let taken = mastery.pick(feat) == pick;
+                    let act = if mastery.has_done(feat) { Act::Pick(feat as u8, if taken { 0 } else { pick }) } else { Act::Look };
+                    tab(&mut out, at, Vec2::new(half, BUTTON), words::perk(perk), taken, act);
+                }
+                y -= CAPS + BETWEEN + BUTTON + GROUP;
+            }
+            let help = if seen.at_root { "By a great tree, choose and change freely." } else { "A choice is changed by a great tree." };
+            out.centred(0.0, low, 1.0, Mat::SilkDim, help);
         }
         Page::Settings => {
             let set = seen.settings;
@@ -586,6 +646,10 @@ fn at_root(
     let Some((_, body, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     menu.at_root = body.at.distance(place.0.around(body.at).rest) < REST_REACH && !vitals.is_down();
     menu.settled = vitals.calm >= SETTLED;
+    // The feats open on what is in hand.
+    if menu.page != Some(Page::Feats) {
+        menu.tab = Weapon::HELD.iter().position(|kind| *kind == arms.weapon()).unwrap_or(0);
+    }
     let near = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter(), lanterns.iter());
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
@@ -760,6 +824,8 @@ fn steer(
             wish(&mut heroes, |intent| intent.grow = Some(seed));
             menu.go(None);
         }
+        Some(Act::Tab(tab)) => menu.tab = tab,
+        Some(Act::Pick(feat, pick)) => wish(&mut heroes, |intent| intent.choose = Some((feat, pick))),
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
         Some(Act::Volume(which)) => {
             let volume = match which {
@@ -818,7 +884,7 @@ fn draw(
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
-    heroes: Query<(&Player, &Arms, &Body, &Vitals)>,
+    heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>)>,
     (mut chart, place, regions): (ResMut<Chart>, Res<Place>, Res<Regions>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
@@ -830,14 +896,14 @@ fn draw(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms, body, vitals)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, arms, body, vitals, mastery)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let map = (menu.page == Some(Page::Map)).then(|| {
         chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
-        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != Player(0)).map(|(_, _, friend, _)| friend.at).collect();
+        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != Player(0)).map(|(_, _, friend, _, _)| friend.at).collect();
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery, wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
     carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
     let mut jumps = !lively;
@@ -981,7 +1047,7 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some());
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some());
     let waits = menu.is_open() && !asked;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
@@ -1024,13 +1090,13 @@ mod tests {
             about: vec![vec![(false, "Its guardian keeps Bloom, which you have.".into()); 4]; 3],
             ..default()
         };
-        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound] {
+        for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes, Filter::Seeds][focus % 4];
                 let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
                 // A window of 16:9, and one of 16:10.
                 let width = if focus % 2 == 0 { 640.0 } else { 576.0 };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), wide: width });
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None, wide: width });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
                 for (at, what) in &sheet.things {
                     // The words about a thing end above the numbers of the hero.
@@ -1042,6 +1108,27 @@ mod tests {
                         let table = ["Now", "With it", "Light hit", "Heavy hit", "Health", "Stamina", "Stamina a second", "Roll cost", "Damage taken"];
                         assert!(at.y > bag::TABLE || table.contains(&text.as_str()) || text.chars().all(|c| !c.is_alphabetic()), "{focus}: {text} at {at}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_weapon_has_a_page_of_feats_that_fits() {
+        let arms = Arms::hero();
+        let mut mastery = Mastery::default();
+        mastery.done = 0b1010_1010_1010;
+        mastery.picks = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2];
+        for tab in 0..Weapon::HELD.len() {
+            for mastery in [None, Some(&mastery)] {
+                let menu = Menu { page: Some(Page::Feats), tab, ..default() };
+                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery, wide: 640.0 });
+                assert_spaced(&sheet, &format!("feats of {tab}"));
+                assert_eq!(sheet.buttons.len(), 1 + 3 + 8);
+                // The words of a change stay on its button.
+                for (i, perk) in Feat::of(Weapon::HELD[tab]).flat_map(Perk::of).enumerate() {
+                    let wide = sheet.buttons[4 + i].1.x;
+                    assert!(letters::width(words::perk(perk)) as f32 + 2.0 * GAP <= wide, "{} on {wide}", words::perk(perk));
                 }
             }
         }
@@ -1067,7 +1154,7 @@ mod tests {
                     for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
                         let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
                         let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
-                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), wide: 576.0 });
+                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None, wide: 576.0 });
                         assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
@@ -1103,7 +1190,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), wide: 640.0 });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, wide: 640.0 });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -1132,7 +1219,7 @@ mod tests {
         assert_eq!((taken.0, taken.3), (None, Some(Own::Gear(0))));
         assert!(taken.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
-        for _ in 0..3 {
+        for _ in 0..4 {
             press(KeyCode::ArrowDown);
         }
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Settings));
@@ -1147,7 +1234,7 @@ mod tests {
         assert!(press(KeyCode::Escape).0.is_none());
         // Back to the settings, then to the volumes, which left and right change.
         press(KeyCode::Escape);
-        for _ in 0..3 {
+        for _ in 0..4 {
             press(KeyCode::ArrowDown);
         }
         press(KeyCode::Enter);

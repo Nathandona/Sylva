@@ -1,6 +1,7 @@
 //! What leaves the staff and lives on its own: seeds of light, and roots in the ground.
 
 use crate::{
+    mastery::Perk,
     Body, Gait, Place,
     arms::{Arms, Attack, CHARGED, Knack, Seed, Seeds, Shape},
     fight::{CARRIES, Everyone, Fighter, Side, Struck, Wound},
@@ -49,6 +50,7 @@ pub struct Shot {
     swing: Option<u32>,
     /// How much faster than its attack it flies.
     haste: f32,
+    returned: bool,
 }
 
 /// How much faster a shot flies once sent back, and how much harder it hits.
@@ -70,6 +72,7 @@ impl Shot {
         // Far enough to get there, however far it came.
         self.left = self.at.distance(home) + 8.0;
         self.swing = None;
+        self.returned = true;
         self.struck.clear();
     }
 }
@@ -149,6 +152,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
                     // The blade of wind comes with a cut that drew its own.
                     swing: (attack != Attack::WindCut).then_some(fighter.swings),
                     haste: 1.0,
+                    returned: false,
                 });
             }
             Shape::Roots { short, long, speed } => {
@@ -317,6 +321,8 @@ pub fn fly(
             Attack::Coals | Attack::Shards | Attack::Scales => 0.4,
             _ => 0.2,
         };
+        let perks = everyone.get(shot.by).map_or(0, |(_, _, _, fighter, _)| fighter.perks);
+        let has = |perk: Perk| perks & 1 << perk as u32 != 0;
         let (mut healed, mut reaped) = (0.0, 0.0);
         let mut hit = false;
         let mut hit_one = false;
@@ -341,7 +347,11 @@ pub fn fly(
             }
             shot.struck.push(victim);
             hit_one = true;
-            hit = !shot.seeds.has(Seed::Gale) || shot.struck.len() == THROUGH;
+            let through = shot.seeds.has(Seed::Gale) || shot.attack == Attack::GreatBolt && has(Perk::Pierce);
+            hit = !through || shot.struck.len() == THROUGH;
+            if shot.returned && has(Perk::Burst) {
+                commands.spawn(Blast::new(shot.by, shot.side, shot.seeds, body.at, shot.damage));
+            }
             shot.damage *= KEEPS;
             shot.target = None;
             break;

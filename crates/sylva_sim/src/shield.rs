@@ -69,6 +69,9 @@ pub struct Shield {
     /// The knack of spring on the sword, and the share a light shield takes off a block.
     pub(crate) spring: bool,
     pub(crate) light: f32,
+    /// What mastery changes: every raise can parry, and the guard covers all sides.
+    pub(crate) quick: bool,
+    pub(crate) all: bool,
     /// Seconds left of the lotus on it: it covers all sides, and what it stops heals.
     pub ward: f32,
 }
@@ -91,7 +94,7 @@ impl Shield {
     }
 
     pub(crate) fn raise(&mut self, fresh: bool) {
-        self.fresh = fresh || self.rest >= FRESH;
+        self.fresh = fresh || self.quick || self.rest >= FRESH;
         (self.up, self.since, self.wanted, self.earned) = (true, 0.0, 0.0, None);
     }
 
@@ -129,7 +132,7 @@ pub(crate) enum Meets {
 
 /// What the shield of `body` does about a blow of `by`.
 pub(crate) fn meet(shield: &mut Shield, body: &mut Body, vitals: &mut Vitals, by: Entity, attack: Attack, towards: Vec2) -> Meets {
-    if !shield.up || !blockable(attack) || !(covers(body, towards) || shield.ward > 0.0) {
+    if !shield.up || !blockable(attack) || !(covers(body, towards) || shield.ward > 0.0 || shield.all) {
         return Meets::Nothing;
     }
     let parried = shield.parries(if shield.spring { SPRING } else { 1.0 });

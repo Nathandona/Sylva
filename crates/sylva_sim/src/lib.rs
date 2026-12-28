@@ -30,6 +30,7 @@ pub mod packs;
 pub mod reasons;
 pub mod region;
 pub mod risk;
+pub mod mastery;
 pub mod shield;
 pub mod spell;
 #[cfg(test)]
@@ -51,6 +52,7 @@ impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
+            .add_message::<mastery::Earned>()
             .add_message::<magic::Fizzled>()
             .add_message::<magic::Burst>()
             .add_message::<forest::Turned>()
@@ -88,6 +90,8 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, (reasons::populate.after(wild::populate).before(elites::raise), reasons::harden.after(elites::raise).before(foe::think)).in_set(SimSystems))
             .add_systems(FixedUpdate, reasons::arm.after(risk::rest).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, reasons::claim.after(spell::resolve).before(loot::leave).in_set(SimSystems))
+            .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
+            .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,
@@ -146,6 +150,8 @@ pub struct Intent {
     pub toss: Option<arms::Own>,
     /// The attack a foe means to make, for those that have several. A hero's weapon decides.
     pub art: Option<arms::Attack>,
+    /// A change of mastery to take: the feat, and 0 to have neither of its two, 1 or 2.
+    pub choose: Option<(u8, u8)>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

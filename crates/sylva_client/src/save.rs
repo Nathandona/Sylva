@@ -6,6 +6,7 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
+    mastery::Mastery,
     ending::Tally,
     Body, Place, Player, SimSystems,
     arms::{Arms, BAGS, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
@@ -61,6 +62,32 @@ fn name_of(seed: Seed) -> Option<Name> {
 
 fn seed_of(name: Name) -> Option<Seed> {
     NAMES.iter().find(|(other, _)| *other == name).map(|(_, seed)| *seed)
+}
+
+/// What was done and chosen of mastery, and how far each feat is.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+struct Feats {
+    done: u16,
+    picks: Vec<u8>,
+    counts: Vec<u8>,
+}
+
+impl Feats {
+    fn of(mastery: &Mastery) -> Self {
+        Self { done: mastery.done, picks: mastery.picks.to_vec(), counts: mastery.counts.to_vec() }
+    }
+
+    fn give(&self) -> Mastery {
+        let mut mastery = Mastery::default();
+        mastery.done = self.done;
+        for (to, from) in mastery.picks.iter_mut().zip(&self.picks) {
+            *to = (*from).min(2);
+        }
+        for (to, from) in mastery.counts.iter_mut().zip(&self.counts) {
+            *to = *from;
+        }
+        mastery
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -245,6 +272,8 @@ struct Save {
     deaths: u32,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     ended: bool,
+    /// What was done and chosen of mastery.
+    feats: Feats,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     order: Vec<(i32, i32)>,
 }
@@ -255,7 +284,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default() }
     }
 }
 
@@ -278,6 +307,11 @@ impl Save {
             },
             ..default()
         }
+    }
+
+    fn mastering(mut self, mastery: Option<&Mastery>) -> Self {
+        self.feats = mastery.map(Feats::of).unwrap_or_default();
+        self
     }
 
     /// From when the world was one clearing.
@@ -511,11 +545,17 @@ pub fn load(
     mut clock: ResMut<Clock>,
     (mut flasks, mut beaten, mut remnants): (Query<(&Player, &mut Flasks)>, ResMut<Beaten>, ResMut<Remnants>),
     mut tally: ResMut<Tally>,
+    mut commands: Commands,
+    players: Query<(Entity, &Player)>,
 ) {
     let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
     let save = read::<Save>(&slot.file).moved();
     save.give(&mut arms, &mut vitals);
     save.lay(&mut regions, &mut luck);
+    let mastery = save.feats.give();
+    if let Some((hero, _)) = players.iter().find(|(_, player)| **player == Player(0)) {
+        commands.entity(hero).insert(mastery.clone());
+    }
     let Some((_, mut flasks)) = flasks.iter_mut().find(|(player, _)| **player == Player(0)) else { return };
     save.resume(&mut flasks, &mut beaten, &mut remnants);
     // The land has risen since some lights were left: none stays inside the rock.
@@ -533,13 +573,13 @@ pub fn load(
         body.at = place.0.home().spawn;
         vitals.return_to(body.at);
     }
-    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants).counting(&tally) });
+    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants).counting(&tally).mastering(Some(&mastery)) });
 }
 
-fn keep(mut slot: ResMut<Slot>, (beaten, remnants, tally): (Res<Beaten>, Res<Remnants>, Res<Tally>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
-    let Some((_, arms, vitals, flasks)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+fn keep(mut slot: ResMut<Slot>, (beaten, remnants, tally): (Res<Beaten>, Res<Remnants>, Res<Tally>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks, Option<&Mastery>)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
+    let Some((_, arms, vitals, flasks, mastery)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let rests_in = place.0.terrain.region(vitals.returns_to().xz());
-    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants).counting(&tally) };
+    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants).counting(&tally).mastering(mastery) };
     // The time alone is written once a minute, and health waits for it or for something gained.
     let health = now.health;
     now.health = slot.last.as_ref().map_or(health, |last| last.health);

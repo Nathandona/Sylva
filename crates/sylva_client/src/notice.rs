@@ -14,6 +14,7 @@ use sylva_sim::ending::{KINDS, TO_OPEN};
 use bevy::prelude::*;
 use std::collections::VecDeque;
 use sylva_sim::{
+    mastery::{Earned, Feat},
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
     finds::{Lantern, Solved},
@@ -45,6 +46,8 @@ pub enum Notice {
     /// What the region was just planted with.
     Grown(Seed),
     Full,
+    /// A feat of mastery was just done.
+    Feat(Feat),
     /// A guardian fell, and the bag now holds this much.
     Bag(usize),
     /// Came to a heart-tree for the first time, and how far from the start it is.
@@ -109,7 +112,13 @@ fn listen(
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
     (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
+    mut earned: MessageReader<Earned>,
 ) {
+    for feat in earned.read() {
+        if players.get(feat.by) == Ok(&Player(0)) {
+            notices.waiting.push_back(Notice::Feat(feat.feat));
+        }
+    }
     for picked in news.read() {
         if !picked.new || players.get(picked.by) != Ok(&Player(0)) {
             continue;
@@ -198,6 +207,10 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
                 _ => String::new(),
             };
             (format!("{} ({})", words::gear(&gear), words::rank(gear.rank).to_lowercase()), format!("Power {}{than}", gear.power), if gear.kind == arms.weapon() { key(Do::Bag, "look at it") } else { Some((None, "It waits at the heart-tree.".into())) })
+        }
+        Notice::Feat(feat) => {
+            picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
+            ("Feat done".into(), format!("{}.", words::feat(feat)), Some((None, "Choose what it changes: pause, then Feats.".into())))
         }
         Notice::Fruit => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
