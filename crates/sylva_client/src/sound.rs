@@ -41,7 +41,7 @@ use sylva_sim::{
     hours::Clock,
     loot::{Chest, Picked},
     magic::{Blast, Burst, Fizzled},
-    region::{Planted, Regions},
+    region::{Gave, Planted, Regions},
     spell::{Dodged, Field, Kind, Reacted, Reaction, Refused, Returned, Spelled},
     wild::{Fell, Reached, Travelled},
 };
@@ -469,7 +469,13 @@ fn finds(
     mut fell: MessageReader<Fell>,
     mut travelled: MessageReader<Travelled>,
     mut solved: MessageReader<Solved>,
+    mut given: MessageReader<Gave>,
 ) {
+    // Smaller than a planting: the land stays as it is.
+    for news in given.read() {
+        ears.here(Snd::Planted, 0.55, 1.25, 3);
+        ears.here(voice_of(news.seed), 0.5, 0.9, 3);
+    }
     for find in picked.read() {
         ears.of(find.by, Snd::Pick, find.at, if find.new { 0.7 } else { 0.4 }, 2);
     }

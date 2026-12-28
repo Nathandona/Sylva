@@ -226,6 +226,14 @@ fn main() {
                 .map(|(scene, kits)| Cell { scene, kits, far: 0, skill: Skill::Usual }).collect::<Vec<_>>();
             fights_in.push(Cell { scene: alone(Dweller::Mantis), kits: guardian_kits(1, &Weapon::HELD), far: 1, skill: Skill::Usual });
             fights_in.push(Cell { scene: Scene::new("wanted", &[Who::Wanted(Dweller::Thistle, Odd::ALL[0])]), kits: both(1, true), far: 1, skill: Skill::Usual });
+            for kind in [Dweller::Lion, Dweller::Moth] {
+                fights_in.push(Cell { scene: alone(kind), kits: guardian_kits(home_of(kind), &Weapon::HELD), far: home_of(kind), skill: Skill::Usual });
+            }
+            fights_in.push(Cell { scene: alone(Dweller::Gardener), kits: guardian_kits(6, &Weapon::HELD), far: 6, skill: Skill::Usual });
+            // Only some of them, by a part of their name.
+            if let Some(only) = args.get(1).filter(|a| !a.starts_with("--")) {
+                fights_in.retain(|cell| only.split(',').any(|part| cell.scene.name == part));
+            }
             for count in 1..=4 {
                 let results = together(&fights_in, fights, threads, count);
                 println!("{count} heroes, {fights} fights each");

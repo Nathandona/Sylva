@@ -120,5 +120,6 @@ news! {
     Dodged(spell::Dodged) by whom, Returned(spell::Returned) by whom, Guarded(shield::Guarded) by whom,
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
+    Gave(region::Gave) by,
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }

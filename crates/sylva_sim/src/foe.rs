@@ -388,7 +388,7 @@ pub fn think(
                 intent.face = Some(ahead);
                 if let Some(attack) = fighter.swing {
                     let calm = if fighter.is_angry(&vitals) { 0.4 } else { 1.0 };
-                    let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm;
+                    let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm * fights.get(me).map_or(1.0, crate::group::Fight::brisk);
                     brain.mood = Mood::Circle(pause);
                     match attack {
                         Attack::Quake => brain.great = QUAKE_REST * calm,

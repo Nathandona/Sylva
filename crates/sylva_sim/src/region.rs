@@ -132,6 +132,14 @@ pub struct Planted {
     pub seed: Seed,
 }
 
+/// A friend gave a seed of their own to a tree that was planted before them.
+#[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Gave {
+    pub by: Entity,
+    pub seed: Seed,
+}
+
 /// Heals whoever stands in it, friend or foe, until it is empty. Then it closes for a while.
 #[derive(Component, Debug)]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -149,7 +157,7 @@ impl Lotus {
     }
 }
 
-pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals, &Player)>, mut news: MessageWriter<Planted>) {
+pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals, &Player)>, mut news: MessageWriter<Planted>, mut given: MessageWriter<Gave>) {
     if !heroes.iter().any(|(_, _, intent, ..)| intent.grow.is_some()) { return; }
     let present: Vec<_> = heroes.iter().map(|(_, body, .., player)| (player.0, body.at)).collect();
     for (by, body, mut intent, mut arms, vitals, player) in &mut heroes {
@@ -161,6 +169,7 @@ pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<
         let key = (site.id.x, site.id.y);
         if regions.may_give(*player, site.id) {
             regions.offers.get_mut(&key).unwrap().insert(player.0, Some(seed));
+            given.write(Gave { by, seed });
             continue;
         }
         if regions.awaits(&arms, site).is_some() {

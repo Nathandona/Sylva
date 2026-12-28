@@ -10,6 +10,7 @@ pub mod bout;
 pub mod canyon;
 pub mod elites;
 pub mod clouds;
+pub mod crowd;
 pub mod ending;
 pub mod fight;
 pub mod finds;
@@ -66,6 +67,7 @@ impl Plugin for SimPlugin {
             .add_message::<shield::Guarded>()
             .add_message::<loot::Picked>()
             .add_message::<region::Planted>()
+            .add_message::<region::Gave>()
             .add_message::<wild::Reached>()
             .add_message::<wild::Fell>()
             .add_message::<wild::Travelled>()
@@ -95,6 +97,7 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, reasons::claim.after(spell::resolve).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
+            .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,

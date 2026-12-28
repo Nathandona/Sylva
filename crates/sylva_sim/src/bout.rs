@@ -8,7 +8,9 @@ use crate::{
     bot::{Danger, Me, Player, Seen, Sight, Skill},
     canyon::Vent,
     fungal::Cloud,
+    gardener::{Hex, Stroke},
     clouds::Tide,
+    crowd::Upheaved,
     elites::Elite,
     fight::{Fighter, Side, Struck, Vitals},
     foe::{Brain, Foe, Mood, foe, strengthen},
@@ -20,6 +22,7 @@ use crate::{
     risk::{FLASK_HEALS, Flasks},
     spell::{Dodged, Reacted, Returned, Spelled, drawn_by},
     shield::Guarded,
+    region::Regions,
     wild::Quiet,
 };
 use bevy_app::{App, FixedUpdate};
@@ -31,7 +34,7 @@ use std::{
     sync::{Mutex, atomic::{AtomicUsize, Ordering}},
     time::Duration,
 };
-use sylva_worldgen::{Dweller, Odd, World};
+use sylva_worldgen::{Dweller, Odd, World, first_tree::{ARENA_AT, ground_at}};
 
 const SEED: i32 = 7;
 const TICK: f32 = 1.0 / 60.0;
@@ -254,17 +257,20 @@ struct Eyes {
     foes: QueryState<FoeParts>,
     heroes: QueryState<HeroParts>,
     shots: QueryState<(Entity, &'static Shot)>,
-    blasts: QueryState<&'static Blast>,
+    blasts: QueryState<&'static Blast, Without<Upheaved>>,
+    ground: QueryState<(Entity, &'static Blast), With<Upheaved>>,
     roots: QueryState<&'static Roots>,
     tides: QueryState<&'static Tide>,
     spokes: QueryState<&'static Spoke>,
     vents: QueryState<&'static Vent>,
     clouds: QueryState<&'static Cloud>,
+    strokes: QueryState<(Entity, &'static Stroke)>,
+    hexes: QueryState<(Entity, &'static Hex)>,
 }
 
 impl Eyes {
     fn new(world: &mut bevy_ecs::world::World, hero: Entity) -> Self {
-        Self { hero, foes: world.query(), heroes: world.query(), shots: world.query(), blasts: world.query(), roots: world.query(), tides: world.query(), spokes: world.query(), vents: world.query(), clouds: world.query() }
+        Self { hero, foes: world.query(), heroes: world.query(), shots: world.query(), blasts: world.query_filtered(), ground: world.query_filtered(), roots: world.query(), tides: world.query(), spokes: world.query(), vents: world.query(), clouds: world.query(), strokes: world.query(), hexes: world.query() }
     }
 
     /// What a person would see on the screen at this moment.
@@ -314,11 +320,32 @@ impl Eyes {
             dangers.push(Danger::Shot { id, at: shot.at, way: shot.way.xz().normalize_or_zero(), speed });
         }
         dangers.extend(self.blasts.iter(world).filter(|blast| blast.warns()).map(|blast| Danger::Burst { at: blast.at, fuse: blast.fuse }));
+        dangers.extend(self.ground.iter(world).map(|(id, blast)| Danger::Ground { id, at: blast.at, fuse: blast.fuse }));
         dangers.extend(self.roots.iter(world).filter(|roots| roots.side == Side::Foes).map(|roots| Danger::Roots { from: roots.from, way: roots.way, reached: roots.reached, length: roots.length }));
         dangers.extend(self.vents.iter(world).filter(|vent| vent.wait < 0.5).map(|vent| Danger::Burst { at: vent.at, fuse: vent.wait + crate::canyon::WARNS }));
         dangers.extend(self.clouds.iter(world).map(|cloud| Danger::Burst { at: cloud.at, fuse: cloud.warns.max(0.0) }));
         dangers.extend(self.tides.iter(world).map(|tide| Danger::Clouds { middle: tide.home, radius: tide.radius() }));
         dangers.extend(self.spokes.iter(world).filter(|spoke| spoke.stands()).map(|spoke| Danger::Wall { home: spoke.home, way: spoke.way(), from: crate::forest::SPOKE.0, to: crate::forest::SPOKE.1 }));
+        // The way out of what covers the hero: the closest of eight that is clear.
+        let here = me.at.xz();
+        let way_out = |covers: &dyn Fn(Vec2) -> bool| {
+            [2.0, 4.0, 7.0].into_iter().flat_map(|far| (0..8).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * far))
+                .find(|step| !covers(here + *step))
+                .map_or(Vec2::X, |step| step.normalize())
+        };
+        for (id, stroke) in self.strokes.iter(world) {
+            let covers = |p: Vec2| stroke.covers(p, 0.5);
+            if (stroke.warning() || stroke.lands()) && covers(here) {
+                let fuse = (stroke.work.times().0 - stroke.age).max(0.0);
+                dangers.push(Danger::Stroke { id, fuse, low: stroke.work.low(), out: way_out(&covers) });
+            }
+        }
+        for (id, hex) in self.hexes.iter(world) {
+            let covers = |p: Vec2| hex.off(p) < hex.radius() + 0.5;
+            if covers(here) {
+                dangers.push(Danger::Stroke { id, fuse: (hex.warns - hex.age).max(0.0), low: false, out: way_out(&covers) });
+            }
+        }
         Sight { me, foes, dangers }
     }
 }
@@ -374,6 +401,19 @@ impl Bench {
             schedule.set_executor(SingleThreadedExecutor::new());
         });
 
+        // The Gardener lives in the last garden, which opens once enough was planted, and comes by
+        // itself to whoever walks in.
+        let keeper = setup.scene.foes.first().is_some_and(|who| who.kind() == Dweller::Gardener);
+        let spawn = if keeper {
+            let mut regions = app.world_mut().resource_mut::<Regions>();
+            for (i, seed) in [Seed::Frost, Seed::Ember, Seed::Gale, Seed::Frost, Seed::Ember].into_iter().enumerate() {
+                regions.plant(sylva_worldgen::RegionId::new(i as i32 + 1, 0), seed);
+            }
+            let place = app.world().resource::<Place>();
+            ground_at(&place.0.terrain, place.0.terrain.last().at(ARENA_AT + 9.0, 0.0))
+        } else {
+            spawn
+        };
         let kit = setup.kit;
         let mut arms = Arms::new(kit.weapon);
         (arms.gear.power, arms.gear.slots) = (kit.power, kit.slots);
@@ -396,7 +436,8 @@ impl Bench {
         let hero = app.world_mut().spawn((Hero(0), arms, Body::new(spawn), Fighter::new(Side::Heroes), vitals, flasks)).id();
 
         let dice = setup.seed.wrapping_mul(2246822519) ^ 0x9e37;
-        for (i, (who, at)) in setup.scene.foes.iter().zip(&places).enumerate() {
+        let spawned = if keeper { &[] } else { &setup.scene.foes[..] };
+        for (i, (who, at)) in spawned.iter().zip(&places).enumerate() {
             let world = app.world_mut();
             let kind = who.kind();
             let id = world.spawn(foe(kind, *at, dice.wrapping_add(i as u32 * 7919))).id();
@@ -577,7 +618,17 @@ impl Bench {
             }
             let fell = after.me.health <= 0.0 && friends.iter().all(|(id, ..)| world.get::<Vitals>(*id).unwrap().is_down());
             sight = after;
-            if standing == 0 {
+            // The Gardener leaves a garden with nobody left in it: only its fall is a victory.
+            let keeper = setup.scene.foes.first().is_some_and(|who| who.kind() == Dweller::Gardener);
+            if keeper {
+                if known.values().any(|(health, ..)| *health <= 0.0) {
+                    won = true;
+                    break;
+                }
+                if !known.is_empty() && eyes.foes.iter(world).next().is_none() {
+                    break;
+                }
+            } else if standing == 0 && !known.is_empty() {
                 won = true;
                 break;
             }

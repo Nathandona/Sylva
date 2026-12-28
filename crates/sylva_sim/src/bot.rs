@@ -123,6 +123,11 @@ pub struct Seen {
 pub enum Danger {
     Shot { id: Entity, at: Vec3, way: Vec2, speed: f32 },
     Burst { at: Vec3, fuse: f32 },
+    /// The ground that rises under a hero: unlike a burst, it is now and then not seen.
+    Ground { id: Entity, at: Vec3, fuse: f32 },
+    /// A stroke or a spell of the Gardener over the hero: how long until it lands, whether a jump
+    /// goes over it, and the way out of it.
+    Stroke { id: Entity, fuse: f32, low: bool, out: Vec2 },
     Roots { from: Vec3, way: Vec2, reached: f32, length: f32 },
     /// The clouds close: stay this close to the middle.
     Clouds { middle: Vec3, radius: f32 },
@@ -480,6 +485,31 @@ impl Player {
                         }
                     }
                     self.shots.insert(id, read);
+                }
+                Danger::Ground { id, at, fuse } => {
+                    let gap = me - at.xz();
+                    // Decided once for each, and now and then not seen.
+                    let seen = (id.to_bits().wrapping_mul(2654435761) % 1000) as f32 >= 1000.0 * self.hands.wrong;
+                    if seen && gap.length() < 2.9 && fuse < 1.2 - self.hands.reacts.0 {
+                        (intent.walk, intent.run) = (gap.normalize_or(Vec2::X), true);
+                        acting = true;
+                        soonest = soonest.min(fuse);
+                    }
+                }
+                Danger::Stroke { id, fuse, low, out } => {
+                    let seen = (id.to_bits().wrapping_mul(2654435761) % 1000) as f32 >= 1000.0 * self.hands.wrong;
+                    if seen && fuse < 1.4 - self.hands.reacts.0 {
+                        soonest = soonest.min(fuse);
+                        if low {
+                            if fuse < 0.25 {
+                                intent.jump = true;
+                                self.jumping = 0.4;
+                            }
+                        } else {
+                            (intent.walk, intent.run) = (out, true);
+                        }
+                        acting = true;
+                    }
                 }
                 Danger::Burst { at, fuse } => {
                     let gap = me - at.xz();

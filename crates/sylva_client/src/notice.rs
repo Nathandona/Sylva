@@ -26,7 +26,7 @@ use sylva_sim::{
     goal::Goal,
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
     reasons::{Quarry, prize},
-    region::{Planted, Regions},
+    region::{Gave, Planted, Regions},
     wear::Piece,
     wild::Reached,
 };
@@ -45,6 +45,8 @@ impl Plugin for NoticePlugin {
 pub enum Notice {
     /// A friend came, or else went.
     Friend(Tag, bool),
+    /// A friend gave a seed of their own to the tree.
+    Gave(Tag, Seed),
     Seed(Seed),
     Gear(Gear),
     Fruit,
@@ -140,7 +142,13 @@ fn listen(
     players: Query<&Player>,
     (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
     mut earned: MessageReader<Earned>,
+    (mut given, names): (MessageReader<Gave>, Query<&sylva_net::Identity>),
 ) {
+    for gave in given.read() {
+        if let Ok(who) = names.get(gave.by) {
+            notices.waiting.push_back(Notice::Gave(Tag::new(&who.name), gave.seed));
+        }
+    }
     for feat in earned.read() {
         if players.get(feat.by) == Ok(&me.0) {
             notices.waiting.push_back(Notice::Feat(feat.feat));
@@ -219,6 +227,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         return line(&words::goal(goal, &Terrain { seed }));
     }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
+        Notice::Gave(tag, seed) => return line(&format!("{} gives {} to the tree.", tag.name(), words::seed(seed).to_lowercase())),
         Notice::Friend(tag, came) => return line(&format!("{} {}", tag.name(), if came { "is here." } else { "has left." })),
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));

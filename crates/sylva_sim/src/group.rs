@@ -26,6 +26,8 @@ const BLOOM: f32 = 6.0;
 const CROWD: f32 = 5.0;
 const ATTENTION: f32 = 8.0;
 const CHANGE: f32 = 2.0;
+/// Metres of attention a big foe takes from whom it has just struck.
+const TURNS_AWAY: f32 = 8.0;
 const RECONSIDER: f32 = 3.0;
 
 pub fn near(at: Vec3, heroes: impl Iterator<Item = Vec3>) -> usize {
@@ -37,15 +39,28 @@ pub struct Fight {
     pub(crate) joined: Vec<Player>,
     count: usize,
     base: f32,
-    extra: Vec<Entity>,
+    pub(crate) extra: Vec<Entity>,
     threat: Vec<(Entity, f32)>,
     pub(crate) target: Option<Entity>,
-    reconsider: f32,
+    pub(crate) reconsider: f32,
+    /// Whom a big foe has just struck, and would rather leave for another.
+    pub(crate) avoid: Option<Entity>,
+    pub(crate) crowd: crate::crowd::Crowd,
 }
 
 impl Fight {
     pub fn includes(&self, player: Player, at: Vec3, here: Vec3) -> bool {
         self.joined.contains(&player) || at.distance(here) <= NEAR
+    }
+
+    /// Friends beyond the first hero.
+    pub(crate) fn friends(&self) -> usize {
+        self.count.saturating_sub(1)
+    }
+
+    /// Share of its usual rest a big foe takes between two blows.
+    pub(crate) fn brisk(&self) -> f32 {
+        if self.crowd.brisk > 0.0 { self.crowd.brisk } else { 1.0 }
     }
 
     pub(crate) fn together(&self) -> bool {
@@ -177,11 +192,13 @@ pub(crate) fn gather(
             let score = |e: Entity, b: &Body| {
                 let attention = fight.threat.iter().find(|(who, _)| *who == e).map_or(0.0, |(_, w)| *w);
                 let others = chosen.iter().filter(|who| **who == e).count();
-                at.distance(b.at) + CROWD * others as f32 - attention + if fight.target == Some(e) { CHANGE } else { 0.0 }
+                let turned = if fight.avoid == Some(e) { TURNS_AWAY } else { 0.0 };
+                at.distance(b.at) + CROWD * others as f32 - attention + turned + if fight.target == Some(e) { CHANGE } else { 0.0 }
             };
             fight.target = heroes.iter().filter(|(_, _, b, v)| valid(b, v))
                 .min_by(|a, b| score(a.0, a.2).total_cmp(&score(b.0, b.2))).map(|h| h.0);
             fight.reconsider = RECONSIDER + (id.to_bits() % 5) as f32 * 0.3;
+            fight.avoid = None;
         }
         chosen.extend(fight.target);
     }
