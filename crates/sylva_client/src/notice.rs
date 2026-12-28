@@ -19,11 +19,13 @@ use sylva_sim::{
     finds::{Lantern, Solved},
     goal::Goal,
     loot::{Chest, Fallen, Gift, Near, Picked, in_reach},
+    reasons::{Quarry, prize},
     region::{Planted, Regions},
     wear::Piece,
     wild::Reached,
 };
-use sylva_worldgen::{Character, Dweller, FindKind, Mat};
+use std::collections::HashSet;
+use sylva_worldgen::{Character, Dweller, FindKind, Mat, RegionId, Terrain};
 
 pub struct NoticePlugin;
 
@@ -59,6 +61,8 @@ pub enum Notice {
     Root(u8, u8, &'static str),
     /// What there is to do next, in one line.
     Goal(Goal),
+    /// Came near the one who is wanted in this region of the world of this seed.
+    Wanted(i32, RegionId),
 }
 
 #[derive(Resource, Default)]
@@ -86,6 +90,8 @@ const UNDER: f32 = 130.0;
 const LASTS: f32 = 7.0;
 /// How high the sign of a board of one line is.
 const SIGN: f32 = 18.0;
+/// How close one comes to the wanted to be told of them, in metres.
+const MET: f32 = 26.0;
 /// Seconds left to look at a region that changes, before the board says what it means.
 const AFTER: f32 = 4.0;
 
@@ -102,6 +108,7 @@ fn listen(
     mut notices: ResMut<Notices>,
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
+    (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
 ) {
     for picked in news.read() {
         if !picked.new || players.get(picked.by) != Ok(&Player(0)) {
@@ -130,6 +137,14 @@ fn listen(
     if solved.read().any(|found| found.kind == FindKind::Waystone) {
         notices.waiting.push_back(Notice::Told);
         notices.waiting.push_back(Notice::Carved((regions.read.len().saturating_sub(1) % words::CARVED.len()) as u8));
+    }
+    if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == Player(0)) {
+        for (quarry, at) in &wanted {
+            let near = at.at.distance(body.at) < MET;
+            if near && met.insert((place.0.terrain.seed, quarry.region)) {
+                notices.waiting.push_back(Notice::Wanted(place.0.terrain.seed, quarry.region));
+            }
+        }
     }
     if let Some(planted) = planted.read().last() {
         *grown = Some((planted.seed, 0.0));
@@ -243,6 +258,14 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
                 _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}, under its keeper.")),
             };
             (title, text, key(Do::Map, "open the map"))
+        }
+        Notice::Wanted(seed, region) => {
+            picture = (9.0, What::Sign(Sign::Wanted, 3.0));
+            let land = Terrain { seed };
+            match land.wanted(region) {
+                Some(it) => (format!("Wanted: {}", it.name), format!("A {} that {}. It leaves {}.", words::dweller(it.kind), words::odd(it.odd), words::prize(prize(&land, region))), None),
+                None => ("Wanted".into(), String::new(), None),
+            }
         }
         // Laid out above.
         Notice::Goal(_) => unreachable!("a board of one line"),
@@ -364,6 +387,7 @@ mod tests {
             all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));
         }
         all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3, 9))));
+        all.extend((0..60).map(|i| Notice::Wanted(7 + i / 8, RegionId::new(1 + i % 8, i / 8))));
         for kind in [Weapon::Staff, Weapon::Daggers] {
             arms.gear.kind = kind;
             for notice in &all {

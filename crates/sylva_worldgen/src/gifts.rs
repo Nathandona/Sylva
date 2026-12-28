@@ -117,13 +117,16 @@ impl Terrain {
         if id == HOME {
             return None;
         }
-        let folk = self.character(id)?.folk();
+        // Never a whirl: it feeds on fire and sweeps shots aside, and a staff alone cannot win.
+        let folk: Vec<Dweller> = self.character(id)?.folk().iter().copied().filter(|kind| *kind != Dweller::Whirl).collect();
         let roll = |salt: i32, among: usize| (hash(id.x, self.seed + 940 + salt, id.y) * among as f32) as usize % among;
-        Some(Wanted {
-            name: format!("{}{}", NAMES[roll(0, NAMES.len())], ENDS[roll(1, ENDS.len())]),
-            kind: folk[roll(2, folk.len())],
-            odd: Odd::ALL[roll(3, Odd::ALL.len())],
-        })
+        let kind = folk[roll(2, folk.len())];
+        let odd = match Odd::ALL[roll(3, Odd::ALL.len())] {
+            // A whirl about them would be too much for a staff: these two fly or burrow already.
+            Odd::Gusty if matches!(kind, Dweller::Crane | Dweller::Lizard) => Odd::Thief,
+            odd => odd,
+        };
+        Some(Wanted { name: format!("{}{}", NAMES[roll(0, NAMES.len())], ENDS[roll(1, ENDS.len())]), kind, odd })
     }
 }
 

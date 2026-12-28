@@ -15,6 +15,7 @@ use crate::{
     loot::first_seeds,
     magic::{Blast, Roots, Shot},
     packs::{Band, Cast, Role, lots},
+    reasons,
     risk::{FLASK_HEALS, Flasks},
     spell::{Dodged, Reacted, Returned, Spelled, drawn_by},
     wild::Quiet,
@@ -28,7 +29,7 @@ use std::{
     sync::{Mutex, atomic::{AtomicUsize, Ordering}},
     time::Duration,
 };
-use sylva_worldgen::{Dweller, World};
+use sylva_worldgen::{Dweller, Odd, World};
 
 const SEED: i32 = 7;
 const TICK: f32 = 1.0 / 60.0;
@@ -45,12 +46,14 @@ pub enum Who {
     Plain(Dweller),
     Elite(Dweller),
     Role(Dweller, Role),
+    /// The wanted of a region, with this rule.
+    Wanted(Dweller, Odd),
 }
 
 impl Who {
     pub fn kind(self) -> Dweller {
         match self {
-            Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) => kind,
+            Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) | Who::Wanted(kind, _) => kind,
         }
     }
 }
@@ -391,6 +394,13 @@ impl Bench {
                 Who::Plain(_) => {}
                 Who::Elite(_) => drop(foe.insert(Elite::of(kind).expect("an elite of this kind"))),
                 Who::Role(_, role) => drop(foe.insert(*role)),
+                Who::Wanted(_, odd) => {
+                    let (rule, role) = reasons::rule(*odd);
+                    foe.insert((Elite::with(rule), reasons::Quarry { region: sylva_worldgen::RegionId::X, odd: *odd }));
+                    if let Some(role) = role {
+                        foe.insert(role);
+                    }
+                }
             }
             if count > 1 {
                 foe.insert(Band(1));

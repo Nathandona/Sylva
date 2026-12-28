@@ -61,13 +61,15 @@ pub struct Fallen {
     pub(crate) waits: f32,
     /// Put down by a hero: it stays, and is nothing new.
     pub dropped: bool,
+    /// Earned for good: it waits until it is taken.
+    pub stays: bool,
     /// Who reached for it. It flies to them.
-    called_by: Option<Entity>,
+    pub(crate) called_by: Option<Entity>,
 }
 
 impl Fallen {
     pub fn new(gift: Gift, at: Vec3) -> Self {
-        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, called_by: None }
+        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, called_by: None }
     }
 }
 
@@ -397,13 +399,14 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
-    foes: Query<(&Foe, &Body, Has<Elite>)>,
+    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>)>,
     heroes: Query<&Arms, With<Player>>,
     fallen: Query<&Fallen>,
 ) {
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body, elite)) = foes.get(hit.victim) else { continue };
-        if *kind == Dweller::Strider {
+        let Ok((Foe(kind), body, elite, wanted)) = foes.get(hit.victim) else { continue };
+        // What the wanted leave is their prize, in `reasons.rs`.
+        if *kind == Dweller::Strider || wanted {
             continue;
         }
         let gift = carried(*kind);
@@ -479,7 +482,7 @@ pub fn pick(
     for (entity, mut fallen) in &mut gifts {
         fallen.age += dt;
         // What a hero put down stays, and so does what a guardian only gives once.
-        if fallen.age > LASTS && !fallen.dropped && fallen.gift != Gift::HeartSeed && fallen.called_by.is_none() {
+        if fallen.age > LASTS && !fallen.dropped && !fallen.stays && fallen.gift != Gift::HeartSeed && fallen.called_by.is_none() {
             commands.entity(entity).despawn();
             continue;
         }

@@ -1,6 +1,7 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    reasons::Prize,
     spell,
     arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Temper, Weapon},
     goal::Goal,
@@ -8,7 +9,7 @@ use sylva_sim::{
     wear::{self, Charm, Piece, Wear},
 };
 use bevy::math::Vec2;
-use sylva_worldgen::{Character, Biome, Mat};
+use sylva_worldgen::{Character, Biome, Dweller, Mat, Odd};
 
 /// What there is to do next, in plain words.
 pub fn goal(goal: Goal) -> String {
@@ -18,6 +19,46 @@ pub fn goal(goal: Goal) -> String {
         Goal::Guardian => "Open the chests nearby, then beat the guardian".into(),
         Goal::Plant => "Plant the heart-seed".into(),
         Goal::Next { biome: land, way } => format!("Go to the next great tree: {}, {}", biome(land), heading(way)),
+    }
+}
+
+/// What an enemy is called.
+pub fn dweller(kind: Dweller) -> &'static str {
+    match kind {
+        Dweller::Hollow => "hollow",
+        Dweller::Thistle => "thistle",
+        Dweller::Boulder => "boulder",
+        Dweller::Crane => "crane",
+        Dweller::Ram => "ram",
+        Dweller::Bell => "bell",
+        Dweller::Scorpion => "scorpion",
+        Dweller::Lizard => "lizard",
+        Dweller::Whirl => "whirl",
+        _ => "creature",
+    }
+}
+
+/// The one rule of someone wanted, after "a thistle that".
+pub fn odd(odd: Odd) -> &'static str {
+    match odd {
+        Odd::Bursts => "bursts in thorns as it dies",
+        Odd::Plated => "is only hurt from behind",
+        Odd::Twins => "folds a double of itself",
+        Odd::Thief => "steals sap with its blows",
+        Odd::Venom => "leaves wounds that bleed",
+        Odd::Gusty => "sweeps your shots aside",
+        Odd::Shield => "holds up a shield",
+        Odd::Caller => "calls others with a horn",
+    }
+}
+
+/// What the wanted of a region leave, after "It leaves".
+pub fn prize(prize: Prize) -> String {
+    match prize {
+        Prize::Wear(it) if it.spot() == wear::Spot::Boots => format!("rare {}", lower(wear(it))),
+        Prize::Wear(it) => format!("a rare {}", lower(wear(it))),
+        Prize::Weapon(Weapon::Daggers) => "rare daggers".into(),
+        Prize::Weapon(_) => "a rare staff".into(),
     }
 }
 

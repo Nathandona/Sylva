@@ -45,6 +45,8 @@ pub struct Regions {
     pub read: HashSet<RegionId>,
     /// Those at whose heart-tree a hero has rested.
     pub rested: HashSet<RegionId>,
+    /// Those whose wanted was beaten.
+    pub hunted: HashSet<RegionId>,
 }
 
 impl Regions {

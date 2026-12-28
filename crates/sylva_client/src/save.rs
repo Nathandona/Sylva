@@ -191,6 +191,9 @@ struct Save {
     /// Regions at whose heart-tree one has rested.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rests: Vec<(i32, i32)>,
+    /// Regions whose wanted was beaten.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    hunted: Vec<(i32, i32)>,
     /// The region the hero returns to.
     rests_in: (i32, i32),
     /// All there was when the world was one clearing.
@@ -233,7 +236,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new() }
     }
 }
 
@@ -282,6 +285,8 @@ impl Save {
         self.read.sort_unstable();
         self.rests = regions.rested.iter().map(pair).collect();
         self.rests.sort_unstable();
+        self.hunted = regions.hunted.iter().map(pair).collect();
+        self.hunted.sort_unstable();
         self.awaited = luck.awaited();
         self.order = regions.in_order().map(|(id, _)| (id.x, id.y)).collect();
         self
@@ -307,6 +312,7 @@ impl Save {
         regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
         regions.read.extend(self.read.iter().map(id));
         regions.rested.extend(self.rests.iter().map(id));
+        regions.hunted.extend(self.hunted.iter().map(id));
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
     }
 

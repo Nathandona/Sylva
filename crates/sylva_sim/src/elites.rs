@@ -52,6 +52,8 @@ pub enum Rule {
     Scorch,
     /// Whirl: shots are swept aside unless it is about to strike.
     Gusty,
+    /// No trick of its own: the wanted who bear a role (`reasons.rs`).
+    Plain,
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -76,7 +78,12 @@ impl Elite {
             Dweller::Whirl => Rule::Gusty,
             _ => return None,
         };
-        Some(Self { rule, spent: false, second: false })
+        Some(Self::with(rule))
+    }
+
+    /// Any rule on any kind, but for `Again` and `Scorch`, which need a charge and a burrow.
+    pub fn with(rule: Rule) -> Self {
+        Self { rule, spent: false, second: false }
     }
 
     pub(crate) fn guards(&self, guard: &mut Guard) {

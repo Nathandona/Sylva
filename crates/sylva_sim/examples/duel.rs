@@ -1,7 +1,7 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `matrix`, `weapons`, `seeds`, `blows`, `hour`, `first`, or
+//! `main` (default), `only <names> <far>`, `matrix`, `weapons`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `log <scene> <skill> <far> <seed> [daggers]`.
 
 use sylva_sim::{
@@ -10,7 +10,7 @@ use sylva_sim::{
     bout::*,
 };
 use std::time::Instant;
-use sylva_worldgen::Dweller;
+use sylva_worldgen::{Dweller, Odd};
 
 const STAFF: Weapon = Weapon::Staff;
 const DAGGERS: Weapon = Weapon::Daggers;
@@ -123,6 +123,21 @@ fn first(fights: u32, threads: usize) {
     table("the first guardian", &scenes, 0, fights, threads);
 }
 
+/// Who may be wanted: every kind a region can hold.
+const WANTED_KINDS: [Dweller; 8] = [Dweller::Hollow, Dweller::Thistle, Dweller::Boulder, Dweller::Crane, Dweller::Bell, Dweller::Ram, Dweller::Scorpion, Dweller::Lizard];
+
+/// Each wanted alone, one region out: every kind with every rule, by the usual player.
+fn wanted(fights: u32, threads: usize, only: Option<&str>) {
+    let scenes: Vec<Scene> = WANTED_KINDS.into_iter().flat_map(|kind| Odd::ALL.map(|odd| Scene::new(format!("{} {}", name(kind), format!("{odd:?}").to_lowercase()), &[Who::Wanted(kind, odd)]))).filter(|scene| only.is_none_or(|part| scene.name.contains(part))).collect();
+    let cells: Vec<Cell> = scenes.iter().map(|scene| Cell { scene: scene.clone(), far: 1, kits: vec![Kit::at(1, STAFF, true), Kit::at(1, DAGGERS, true)], skill: Skill::Usual }).collect();
+    let tallies = measure(&cells, fights, threads);
+    println!("\n== the wanted at distance 1, usual player ({fights} fights each): won %, seconds, health lost %, hardest blow % ==");
+    for (scene, t) in scenes.iter().zip(&tallies) {
+        let hardest = t.blows.values().map(|blows| blows.hardest).fold(0.0, f32::max);
+        println!("{:24} {:4.0} {:4.0} {:4.0} {:4.0}", scene.name, t.win(), t.time(), 100.0 * t.each(t.lost), 100.0 * hardest);
+    }
+}
+
 /// Each seed alone, in a weapon with one slot.
 fn seeds(fights: u32, threads: usize) {
     let foes = [alone(Dweller::Hollow), groups()[2].clone(), alone(Dweller::Stalker), alone(Dweller::Elder)];
@@ -210,6 +225,7 @@ fn main() {
             table(&format!("distance {far}"), &picked, far, fights, threads);
         }
         "seeds" => seeds(fights, threads),
+        "wanted" => wanted(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "blows" => [0, 2].into_iter().for_each(|far| blows(far, fights, threads)),
         "hour" => hours(number("--fights", 100), threads),
         "first" => first(fights, threads),
