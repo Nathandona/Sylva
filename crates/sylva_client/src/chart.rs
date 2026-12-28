@@ -259,7 +259,7 @@ pub fn trees(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, reac
         let known = match regions.planted(id) {
             Some(seed) => Known::Planted(seed),
             None if regions.reached.contains(&id) => Known::Reached,
-            None if heart.distance(at) < TOLD || chart.knows(heart) => Known::Afar,
+            None if heart.distance(at) < TOLD || chart.knows(heart) || regions.tells(id) => Known::Afar,
             None => return None,
         };
         Some((id, heart, known))
@@ -397,8 +397,10 @@ fn survey(mut chart: ResMut<Chart>, place: Res<Place>, regions: Res<Regions>, mu
             chart.places.insert(id, found);
             *task = None;
         }
-    } else if regions.is_changed() || place.is_changed() || regions.reached.len() > chart.places.len() {
-        let Some(id) = regions.reached.iter().chain(&regions.read).find(|id| !chart.places.contains_key(*id)).copied() else { return };
+    } else {
+        // Those that were reached or read, then those around the ones that tell of their neighbours.
+        let around = regions.rested.iter().chain(&regions.read).flat_map(|id| (-1..=1).flat_map(move |x| (-1..=1).map(move |y| *id + RegionId::new(x, y))));
+        let Some(id) = regions.reached.iter().chain(&regions.read).copied().chain(around).find(|id| !chart.places.contains_key(id)) else { return };
         let terrain = place.0.terrain;
         *task = Some(AsyncComputeTaskPool::get().spawn(async move { (id, spots(&Site::new(terrain, id))) }));
     }

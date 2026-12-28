@@ -33,8 +33,8 @@ fn say(
     }
     *said = now;
     // Only the latest one is worth saying.
-    notices.waiting.retain(|notice| !matches!(notice, Notice::Goal(_)));
-    notices.waiting.extend(now.map(|(_, goal)| Notice::Goal(goal)));
+    notices.waiting.retain(|notice| !matches!(notice, Notice::Goal(..)));
+    notices.waiting.extend(now.map(|(world, goal)| Notice::Goal(goal, world)));
 }
 
 /// How far behind a lesson the camera stands, in metres.

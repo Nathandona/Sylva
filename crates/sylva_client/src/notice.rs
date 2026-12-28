@@ -59,8 +59,8 @@ pub enum Notice {
     Carved(u8),
     /// Roots of the First Tree that have broken, kinds of seed planted, and where the tree lies.
     Root(u8, u8, &'static str),
-    /// What there is to do next, in one line.
-    Goal(Goal),
+    /// What there is to do next, in one line, in the world of this seed.
+    Goal(Goal, i32),
     /// Came near the one who is wanted in this region of the world of this seed.
     Wanted(i32, RegionId),
 }
@@ -179,8 +179,8 @@ fn listen(
 fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
     let key = |what: Do, does: &str| Some((Some(what), does.to_string()));
     let picture;
-    if let Notice::Goal(goal) = notice {
-        return line(&words::goal(goal));
+    if let Notice::Goal(goal, seed) = notice {
+        return line(&words::goal(goal, &Terrain { seed }));
     }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
         Notice::Seed(seed) => {
@@ -268,7 +268,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             }
         }
         // Laid out above.
-        Notice::Goal(_) => unreachable!("a board of one line"),
+        Notice::Goal(..) => unreachable!("a board of one line"),
         Notice::Full => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Warn));
             ("No room left".into(), "Drop something from your bag to take this.".into(), key(Do::Bag, "open your bag"))
@@ -376,7 +376,8 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road), Notice::Goal(Goal::Rest), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7) }), Notice::Goal(Goal::Next { biome: Biome::OldForest, way: Vec2::new(-0.7, -0.7) })];
+        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road, 7), Notice::Goal(Goal::Rest, 7), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7), told: None }, 7)];
+        all.extend((0..60).map(|i| Notice::Goal(Goal::Next { biome: Biome::CloudSea, way: Vec2::new(-0.7, -0.7), told: Some((RegionId::new(1 + i % 8, i / 8), true)) }, 7 + i / 8)));
         for kind in [Weapon::Staff, Weapon::Daggers] {
             all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
