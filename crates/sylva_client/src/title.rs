@@ -605,7 +605,7 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             if let Some(reason) = &front.reason {
                 let wide = letters::width(reason) as f32;
                 out.add(COLUMN, y, 0.0, What::Wood(Vec2::new(wide + 2.0 * MARGIN, BUTTON)));
-                out.text(COLUMN - wide / 2.0, y - CAPS / 2.0, 1.0, Mat::Lacquer, reason.clone());
+                out.text(COLUMN - wide / 2.0, y - CAPS / 2.0, 1.0, Mat::SilkDim, reason.clone());
             }
         }
         Page::Journeys => {
