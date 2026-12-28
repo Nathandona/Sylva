@@ -323,6 +323,9 @@ impl Eyes {
     }
 }
 
+/// A foe winding up this close leaves no time to help anyone.
+const THREATENS: f32 = 6.0;
+
 /// One thread's share of the land: laying it out takes longer than a fight.
 pub struct Bench {
     pub heroes: u8,
@@ -461,7 +464,12 @@ impl Bench {
                 let foes: Vec<String> = sight.foes.iter().map(|foe| format!("{:.0}hp {:.1}m {}", foe.health, foe.at.xz().distance(sight.me.at.xz()), foe.swing.map_or(String::new(), |a| format!("{a:?} {:.2}", foe.since)))).collect();
                 log.push(format!("{time:6.2}  me {:.0}hp {:.0}st {:.0}sap {} | {}", sight.me.health, sight.me.stamina, sight.me.sap, sight.me.swing.map_or(String::new(), |a| format!("{a:?}")), foes.join(" | ")));
             }
+            if !friends.is_empty() {
+                let others: Vec<Entity> = friends.iter().map(|(id, ..)| *id).collect();
+                help_up(app.world(), hero, &others, &sight, &mut intent);
+            }
             *app.world_mut().get_mut::<Intent>(hero).expect("the hero stays") = intent;
+            let party: Vec<Entity> = [hero].into_iter().chain(friends.iter().map(|(id, ..)| *id)).collect();
             for (id, bot, eyes, keys) in friends.iter_mut() {
                 let sight = eyes.look(app.world());
                 if sight.me.health > 0.0 {
@@ -473,6 +481,7 @@ impl Bench {
                         keys.roll |= before.roll;
                         keys.cast = keys.cast.or(before.cast);
                     }
+                    help_up(app.world(), *id, &party, &sight, keys);
                     *app.world_mut().get_mut::<Intent>(*id).unwrap() = *keys;
                 }
             }
@@ -584,6 +593,32 @@ impl Bench {
         tally.seconds = if won { time } else { 0.0 };
         tally.end = Some(Carry { health: end.me.health.max(0.0), used, sap: end.me.sap });
         tally
+    }
+}
+
+/// Whoever stands closest to a friend on the ground goes to help, between two blows.
+fn help_up(world: &bevy_ecs::world::World, me: Entity, party: &[Entity], sight: &Sight, keys: &mut Intent) {
+    let at = |who: Entity| world.get::<Body>(who).map_or(Vec3::MAX, |body| body.at);
+    let down = |who: Entity| world.get::<Vitals>(who).is_none_or(Vitals::is_down);
+    let threatened = sight.foes.iter().any(|foe| foe.swing.is_some() && foe.at.distance(sight.me.at) < THREATENS);
+    if down(me) || threatened || keys.roll || keys.jump || keys.drink || sight.me.drinking {
+        return;
+    }
+    for &friend in party.iter().filter(|who| **who != me && down(**who)) {
+        let gap = at(friend) - at(me);
+        let closer = |other: &Entity| *other != me && !down(*other) && at(*other).distance(at(friend)) < gap.length();
+        if party.iter().any(closer) {
+            continue;
+        }
+        (keys.attack, keys.heavy, keys.cast) = (false, false, None);
+        keys.run = false;
+        if gap.length() > crate::risk::HELP_REACH * 0.8 {
+            keys.walk = gap.xz().normalize_or_zero();
+        } else {
+            keys.walk = Vec2::ZERO;
+            keys.reach_out = true;
+        }
+        return;
     }
 }
 
