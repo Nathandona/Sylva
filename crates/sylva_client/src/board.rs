@@ -138,6 +138,9 @@ pub enum What {
     /// A small drawing around its middle, a voxel a point: all in one colour, or each letter in
     /// its own, see `row::paint`.
     Art(&'static [&'static str], Option<Mat>),
+    /// A drawing made as the board is laid out, around its middle: how many points each voxel is,
+    /// one colour or each letter its own, and how dark or light.
+    Grain(Vec<String>, f32, Option<Mat>, Shade),
 }
 
 impl What {
@@ -517,6 +520,14 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 cut!(format!("{mat:?} {text}"), || letters::line(text, *mat))
             }
             What::Art(art, mat) => cut!(format!("art {mat:?} {}", art.concat()), || crate::row::sketch(art, *mat)),
+            What::Grain(rows, each, mat, shade) => {
+                // Flat, so that it never reaches over what hangs before it.
+                place.scale = Vec3::new(*each, *each, 0.1);
+                flat(format!("grain {mat:?} {shade} {}", rows.join("/")), &|| {
+                    let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+                    crate::row::darkened(mesh_of(&crate::row::sketch(&rows, *mat)), *shade)
+                })
+            }
             What::Slab(size, mat) => {
                 place.scale = size.extend(1.0);
                 chips.of(*mat)
@@ -682,6 +693,7 @@ pub fn assert_spaced<A>(sheet: &Sheet<A>, about: &str) {
                 texts.push((part, words));
             }
             What::Slab(size, _) | What::Card(size, ..) | What::Cell(size, ..) => held(rect(*at, *size), what),
+            What::Grain(rows, each, ..) => held(rect(*at, Vec2::new(rows.first().map_or(0, String::len) as f32, rows.len() as f32) * *each), &"a drawing"),
             _ => {}
         }
     }

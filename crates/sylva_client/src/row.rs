@@ -355,7 +355,7 @@ pub fn sketch(art: &[&str], mat: Option<Mat>) -> Assembly {
 }
 
 /// The same shape, its colours this much darker.
-fn darkened(mut mesh: Mesh, share: f32) -> Mesh {
+pub(crate) fn darkened(mut mesh: Mesh, share: f32) -> Mesh {
     if let Some(VertexAttributeValues::Float32x2(surface)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
         for [_, open] in surface {
             *open = ((0.72 + 0.28 * *open) * share - 0.72) / 0.28;

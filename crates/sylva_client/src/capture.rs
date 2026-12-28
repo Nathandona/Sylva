@@ -415,8 +415,9 @@ fn skillful(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&m
             *skills = Skills::default();
             continue;
         }
-        (skills.away[Seed::Bloom as usize], skills.away[Seed::Ember as usize], skills.away[Seed::Frost as usize]) = (15, 12, 3);
-        skills.taken = [Skill::DeepRoots, Skill::KindHands, Skill::Overflow, Skill::SwarmOfPetals, Skill::WhiteHeat, Skill::WideFire, Skill::Chain, Skill::TrailOfCinders].iter().fold(0, |all, skill| all | skill.bit());
+        (skills.away[Seed::Bloom as usize], skills.away[Seed::Ember as usize], skills.away[Seed::Frost as usize]) = (23, 12, 6);
+        skills.away[Seed::Thorn as usize] = 3;
+        skills.taken = [Skill::DeepRoots, Skill::WidePetals, Skill::KindHands, Skill::Overflow, Skill::SharedSap, Skill::SwarmOfPetals, Skill::SleepingFlower, Skill::SecondSpring, Skill::WhiteHeat, Skill::WideFire, Skill::Chain, Skill::TrailOfCinders, Skill::LongWinter, Skill::WideWinter, Skill::ColdSkin].iter().fold(0, |all, skill| all | skill.bit());
         skills.keys = [Some(Spell::Bloom), Some(Spell::Swarm), Some(Spell::Cinders)];
     }
     match name {

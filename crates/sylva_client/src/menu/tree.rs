@@ -39,22 +39,35 @@ const TOLD: (f32, f32) = (WIDE / 2.0 - TOLD_WIDE + MARGIN, WIDE / 2.0 - MARGIN);
 const COLUMN: f32 = (TREE.1 - TREE.0) / 5.0;
 
 // The heights of a branch, from its name down to where it joins the trunk.
-const NAME_Y: f32 = 139.0;
-const COUNT_Y: f32 = 127.0;
-const LAST_Y: f32 = 101.0;
-const SPELL_Y: f32 = 70.0;
-const CHANGE_Y: f32 = 41.0;
-const BOOST_Y: f32 = 16.0;
-const ROOT_Y: f32 = -24.0;
+const NAME_Y: f32 = 141.0;
+const COUNT_Y: f32 = 129.0;
+const LAST_Y: f32 = 105.0;
+const SPELL_Y: f32 = 66.0;
+const CHANGE_Y: f32 = 32.0;
+const BOOST_Y: f32 = 2.0;
+const ROOT_Y: f32 = -36.0;
 const KEYS_Y: f32 = FOOT + KEY.y / 2.0;
 
-const SMALL: Vec2 = Vec2::new(20.0, 20.0);
-const LARGE: Vec2 = Vec2::new(44.0, 24.0);
-const ROOT: Vec2 = Vec2::new(40.0, 30.0);
+const SMALL: Vec2 = Vec2::new(22.0, 22.0);
+const SPELL: Vec2 = Vec2::new(38.0, 26.0);
+/// The last powers are the largest of all.
+const LAST: Vec2 = Vec2::new(48.0, 36.0);
+const ROOT: Vec2 = Vec2::new(36.0, 32.0);
 const KEY: Vec2 = Vec2::new(58.0, 30.0);
 
-/// How far each half of a row stands from the stem.
-const STEM: f32 = 2.0;
+/// How much higher or lower each branch stands, from left to right: the crown is round, and the
+/// outer names keep clear of the title and of the way back.
+const LIFT: [f32; 5] = [-10.0, 0.0, 8.0, 0.0, -10.0];
+
+/// How much of a row is left free in its middle, where the stem is seen.
+const STEM: f32 = 12.0;
+/// The outer knots of a small row sit this much higher, out on their twigs.
+const RISE: f32 = 3.0;
+
+/// The blocks the tree is built of, in points, and the heights between which it grows.
+const BLOCK: f32 = 3.0;
+const EARTH: f32 = KEYS_Y + KEY.y / 2.0 + GAP;
+const CROWN: f32 = LAST_Y + LAST.y / 2.0 + BLOCK;
 
 /// The colour of a branch.
 fn sap(seed: Seed) -> Mat {
@@ -78,99 +91,239 @@ fn order(seen: &Seen) -> [Seed; 5] {
     out
 }
 
-/// Where each knot of a branch stands, around the middle of its column.
-fn place(skill: Skill, x: f32) -> (Vec2, Vec2) {
+/// Where each knot of a branch stands, around its `column`: the middle of it, and its lift.
+fn place(skill: Skill, column: Vec2) -> (Vec2, Vec2) {
     let row = skill.row();
-    let nth = Skill::of(skill.branch()).filter(|other| other.row() == row).position(|other| other == skill).unwrap_or(0) as f32;
-    // The two halves of a row stand apart, so that the stem is seen between them.
-    let beside = |size: Vec2, count: f32, y: f32| {
-        let apart = if nth < count / 2.0 { -STEM } else { STEM };
-        (Vec2::new((x + (nth - (count - 1.0) / 2.0) * (size.x + 3.0) + apart).round(), y), size)
+    let nth = Skill::of(skill.branch()).filter(|other| other.row() == row).position(|other| other == skill).unwrap_or(0);
+    let (size, y, count) = match row {
+        Row::Boost => (SMALL, BOOST_Y, 4),
+        Row::Change => (SMALL, CHANGE_Y, 4),
+        Row::Spell => (SPELL, SPELL_Y, 2),
+        Row::Last => (LAST, LAST_Y, 2),
     };
-    match row {
-        Row::Boost => beside(SMALL, 4.0, BOOST_Y),
-        Row::Change => beside(SMALL, 4.0, CHANGE_Y),
-        Row::Spell => beside(LARGE, 2.0, SPELL_Y),
-        Row::Last => beside(LARGE, 2.0, LAST_Y),
-    }
+    // From the stem outwards, on either side.
+    let (side, out) = if nth < count / 2 { (-1.0, count / 2 - 1 - nth) } else { (1.0, nth - count / 2) };
+    let beside = STEM / 2.0 + size.x / 2.0 + out as f32 * (size.x + 2.0);
+    (Vec2::new((column.x + side * beside).round(), column.y + y + out as f32 * RISE), size)
 }
 
-/// A drawing on a knot.
-fn drawn(out: &mut Sheet<Act>, at: Vec2, skill: Skill, dim: bool) {
-    let mat = match () {
-        _ if dim => Some(Mat::SilkDim),
-        // A spell keeps its colours once it is known.
-        _ if skill.teaches().is_some() => None,
-        _ => Some(Mat::Silk),
-    };
-    out.add(at.x, at.y, 9.0, What::Art(icons::knot(skill), mat));
+/// A drawing made larger than its voxels.
+fn grain(out: &mut Sheet<Act>, at: Vec2, z: f32, art: &[&str], each: f32, mat: Option<Mat>, shade: Shade) {
+    out.add(at.x, at.y, z, What::Grain(art.iter().map(|row| row.to_string()).collect(), each, mat, shade));
 }
 
-fn knot(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen, skill: Skill, x: f32) {
-    let (at, size) = place(skill, x);
+fn knot(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen, skill: Skill, column: Vec2) {
+    let (at, size) = place(skill, column);
     let seed = skill.branch();
     let taken = seen.skills.has(skill);
     let may = seen.skills.may_take(skill, seen.points[seed as usize]).is_ok();
-    let picked = skill.teaches().is_some() && menu.spell == skill.teaches();
-    // What is taken is lit in the colour of its branch, what can be is raised, the rest lies flat.
+    let spell = skill.teaches();
+    let picked = spell.is_some() && menu.spell == spell;
+    // What is taken is bright in the colour of its branch, what can be is raised, the rest lies flat.
     let (mat, shade): (Mat, Shade) = match () {
         _ if picked => (Mat::Gold, 0.5),
-        _ if taken => (sap(seed), 0.42),
-        _ if may => (Mat::LacquerLit, 1.5),
-        _ => (Mat::LacquerLit, 0.7),
+        // A spell keeps its own colours, on a darker ground of its branch.
+        _ if taken && spell.is_some() => (sap(seed), 0.36),
+        _ if taken => (sap(seed), 1.0),
+        _ if may => (Mat::LacquerLit, 3.2),
+        _ => (Mat::LacquerLit, 0.6),
     };
     out.add(at.x, at.y, 6.3, if taken || may { What::Cell(size, mat, shade) } else { What::Card(size, mat, shade) });
-    drawn(out, at, skill, !taken && !may);
+    let each = match skill.row() {
+        Row::Boost | Row::Change => 1.5,
+        Row::Spell => 1.5,
+        Row::Last => 2.0,
+    };
+    let (colour, light) = match () {
+        _ if spell.is_some() => (None, if taken || may { 1.0 } else { 0.4 }),
+        _ if taken => (Some(Mat::Ink), 1.0),
+        _ if may => (Some(sap(seed)), 1.0),
+        _ => (Some(sap(seed)), 0.42),
+    };
+    grain(out, at + Vec2::Y, 9.0, icons::knot(skill), each, colour, light);
     out.buttons.push((at, size, Act::Knot(skill)));
 }
 
 /// The spell a seed has from the start, at the foot of its branch.
-fn root(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen, seed: Seed, x: f32) {
-    let at = Vec2::new(x.round(), ROOT_Y);
+fn root(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen, seed: Seed, column: Vec2) {
+    let at = Vec2::new(column.x.round(), column.y + ROOT_Y);
     let found = seen.arms.found.has(seed);
     let picked = menu.spell == Some(Spell::of(seed));
     let (mat, shade) = match () {
         _ if picked => (Mat::Gold, 0.5),
-        _ if found => (Mat::LacquerLit, PLAIN),
+        _ if found => (sap(seed), 0.36),
         _ => (Mat::LacquerLit, 0.45),
     };
     out.add(at.x, at.y, 6.3, if found { What::Cell(ROOT, mat, shade) } else { What::Card(ROOT, mat, shade) });
-    out.add(at.x, at.y + 1.0, 13.0, if found { What::Kept(seed, 22.0) } else { What::Shade(seed, 22.0) });
+    out.add(at.x, at.y + 1.0, 13.0, if found { What::Kept(seed, 24.0) } else { What::Shade(seed, 24.0) });
     out.buttons.push((at, ROOT, Act::Root(seed)));
 }
 
 /// The wood that holds it all: a trunk, a limb to each branch and a stem up to its last knots,
-/// which takes the colour of the branch as far as it was climbed.
-fn wood(out: &mut Sheet<Act>, seen: &Seen, branches: [Seed; 5], column: impl Fn(usize) -> f32) {
-    let mut slab = |from: Vec2, to: Vec2, z: f32, mat: Mat| {
-        let size = (to - from).abs();
-        let middle = (from + to) / 2.0;
-        out.add(middle.x, middle.y, z, What::Slab(size, mat));
-    };
-    let trunk = column(2);
-    let low = ROOT_Y - ROOT.y / 2.0;
-    let base = KEYS_Y + KEY.y / 2.0 + BETWEEN;
+/// thicker the more is spent in it.
+fn wood(out: &mut Sheet<Act>, seen: &Seen, branches: [Seed; 5], column: impl Fn(usize) -> Vec2) {
+    let mut wood = Canvas::new();
+    let trunk = column(2).x.round();
+    let fork = ROOT_Y - 42.0;
+    let spent: u16 = Seed::ALL.iter().map(|seed| seen.skills.spent(*seed)).sum();
+    let girth = |seed: Seed| 5.0 + seen.skills.spent(seed).min(23) as f32 * 0.85;
+    let thick = 30.0 + spent.min(60) as f32 * 0.3;
     for (i, seed) in branches.into_iter().enumerate() {
-        let x = column(i).round();
-        // The outer limbs leave the trunk lower, as limbs do.
-        let joins = low - 6.0 - 6.0 * i.abs_diff(2) as f32;
+        let Vec2 { x, y: lift } = column(i).round();
+        let wide = girth(seed);
         if i != 2 {
-            slab(Vec2::new(x - 2.0, joins), Vec2::new(x + 2.0, low), 6.05, Mat::Bark);
-            let inward = if i < 2 { -2.0 } else { 2.0 };
-            slab(Vec2::new(x + inward, joins - 2.0), Vec2::new(trunk, joins + 2.0), 6.05, Mat::Bark);
+            // The outer limbs leave the trunk lower, as limbs do.
+            let joins = Vec2::new(trunk, fork - 14.0 * (i.abs_diff(2) - 1) as f32);
+            wood.limb([joins, Vec2::new(x, joins.y), Vec2::new(x, lift + ROOT_Y)], (wide + 6.0, wide + 2.0));
         }
         if Skill::of(seed).next().is_none() {
+            // A young shoot: nothing grows on it yet.
+            let at = |right: f32, y: f32| Vec2::new(x + right, lift + y);
+            wood.limb([at(0.0, ROOT_Y), at(-6.0, 2.0), at(4.0, CHANGE_Y)], (9.0, 4.0));
+            wood.limb([at(-1.0, -2.0), at(-12.0, 2.0), at(-18.0, 18.0)], (5.0, 3.0));
+            wood.limb([at(0.0, 10.0), at(10.0, 12.0), at(16.0, 28.0)], (4.0, 3.0));
             continue;
         }
-        let top = ROOT_Y + ROOT.y / 2.0;
-        slab(Vec2::new(x - 1.5, top), Vec2::new(x + 1.5, LAST_Y), 6.05, Mat::Bark);
-        let climbed = Skill::of(seed).filter(|skill| seen.skills.has(*skill)).map(|skill| place(skill, x).0.y).fold(None, |most: Option<f32>, y| Some(most.map_or(y, |most| most.max(y))));
-        if let Some(climbed) = climbed {
-            slab(Vec2::new(x - 1.5, top), Vec2::new(x + 1.5, climbed), 6.1, sap(seed));
+        wood.limb([Vec2::new(x, lift + ROOT_Y), Vec2::new(x, lift + SPELL_Y), Vec2::new(x, lift + LAST_Y)], (wide + 2.0, (wide - 4.0).max(5.0)));
+        // A twig from the stem to each side of every row.
+        for skill in Skill::of(seed) {
+            let (at, _) = place(skill, column(i));
+            let drop = if skill.teaches().is_some() || skill.row() == Row::Last { 20.0 } else { 14.0 };
+            let from = Vec2::new(x, at.y - drop);
+            wood.limb([from, Vec2::new((x + at.x) / 2.0, from.y + 2.0), at - Vec2::Y * 6.0], (wide * 0.5, 3.0));
         }
     }
-    slab(Vec2::new(trunk - 6.0, base + 4.0), Vec2::new(trunk + 6.0, low), 6.1, Mat::Bark);
-    slab(Vec2::new(trunk - 15.0, base), Vec2::new(trunk + 15.0, base + 4.0), 6.15, Mat::BarkDark);
+    wood.limb([Vec2::new(trunk, EARTH), Vec2::new(trunk, fork), Vec2::new(trunk, column(2).y + ROOT_Y)], (thick, girth(branches[2]) + 6.0));
+    // Roots that hold the earth.
+    for side in [-1.0, 1.0] {
+        let low = EARTH + BLOCK;
+        wood.limb([Vec2::new(trunk, EARTH + 20.0), Vec2::new(trunk + side * thick * 0.6, low + 2.0), Vec2::new(trunk + side * (thick + 14.0), low)], (12.0, 4.0));
+        wood.limb([Vec2::new(trunk, EARTH + 12.0), Vec2::new(trunk + side * thick * 1.2, low), Vec2::new(trunk + side * (thick + 46.0), EARTH + 1.0)], (7.0, 3.0));
+    }
+    wood.hang(out, 5.0);
+}
+
+/// The foliage that has grown where knots are taken, in the colour of each seed: it shows from
+/// behind them, with a few blossoms.
+fn leaves(out: &mut Sheet<Act>, seen: &Seen, branches: [Seed; 5], column: impl Fn(usize) -> Vec2) {
+    for (i, seed) in branches.into_iter().enumerate() {
+        let mut crown = Canvas::new();
+        for skill in Skill::of(seed).filter(|skill| seen.skills.has(*skill)) {
+            let (at, size) = place(skill, column(i));
+            let half = size / 2.0;
+            // A puff at each corner and one on each long side, none quite like the next.
+            let around = [(-1.0, -1.0), (1.0, -1.0), (0.0, -1.0), (-1.0, 0.1), (1.0, -0.1), (-1.0, 1.0), (1.0, 1.0), (0.2, 1.0)];
+            for (n, (right, up)) in around.into_iter().enumerate() {
+                let puff = 6.0 + ((skill as usize * 7 + n * 5) % 4) as f32 * 1.5;
+                crown.puff(at + half * Vec2::new(right, up), puff);
+            }
+        }
+        crown.tones(out, 5.5, [(b'b', Mat::Silk, 1.0), (b'h', sap(seed), 0.78), (b'l', sap(seed), 0.5), (b'd', sap(seed), 0.28)]);
+    }
+}
+
+/// The blocks of the pane of the tree, each empty or with a letter for its tone.
+struct Canvas {
+    cells: Vec<u8>,
+    wide: i32,
+    high: i32,
+}
+
+impl Canvas {
+    fn new() -> Self {
+        let (wide, high) = (((TREE.1 - TREE.0) / BLOCK) as i32, ((CROWN - EARTH) / BLOCK) as i32);
+        Self { cells: vec![b'.'; (wide * high) as usize], wide, high }
+    }
+
+    /// The block a point of the board falls in, from the left and from the foot.
+    fn cell(at: Vec2) -> IVec2 {
+        ((at - Vec2::new(TREE.0, EARTH)) / BLOCK).floor().as_ivec2()
+    }
+
+    fn get(&self, at: IVec2) -> u8 {
+        let inside = (0..self.wide).contains(&at.x) && (0..self.high).contains(&at.y);
+        if inside { self.cells[(at.y * self.wide + at.x) as usize] } else { b'.' }
+    }
+
+    fn set(&mut self, at: IVec2, tone: u8) {
+        if (0..self.wide).contains(&at.x) && (0..self.high).contains(&at.y) {
+            self.cells[(at.y * self.wide + at.x) as usize] = tone;
+        }
+    }
+
+    /// A limb along a curve, as wide in points at its start and at its end.
+    fn limb(&mut self, [from, bend, to]: [Vec2; 3], wide: (f32, f32)) {
+        let steps = (from.distance(bend) + bend.distance(to)).ceil() as i32;
+        for i in 0..=steps {
+            let t = i as f32 / steps.max(1) as f32;
+            let at = from.lerp(bend, t).lerp(bend.lerp(to, t), t);
+            let half = (wide.0 + (wide.1 - wide.0) * t) / 2.0;
+            let (low, high) = (Self::cell(at - Vec2::splat(half - BLOCK / 2.0)), Self::cell(at + Vec2::splat(half - BLOCK / 2.0)));
+            for y in low.y..=high.y {
+                for x in low.x..=high.x {
+                    self.set(IVec2::new(x, y), b'w');
+                }
+            }
+        }
+    }
+
+    /// A round tuft of leaves: light where it looks up, dark underneath, a blossom here and there.
+    fn puff(&mut self, at: Vec2, half: f32) {
+        let (low, high) = (Self::cell(at - Vec2::splat(half)), Self::cell(at + Vec2::splat(half)));
+        for y in low.y..=high.y {
+            for x in low.x..=high.x {
+                let middle = Vec2::new(TREE.0, EARTH) + (Vec2::new(x as f32, y as f32) + 0.5) * BLOCK;
+                let from = (middle - at) / half;
+                let ragged = (x * 13 + y * 29 + x * y * 7).rem_euclid(11) as f32 / 11.0;
+                if from.length_squared() > 0.7 + ragged * 0.6 {
+                    continue;
+                }
+                let tone = match from.y - from.x * 0.6 {
+                    _ if (x * 5 + y * 11 + x * y).rem_euclid(23) == 0 => b'b',
+                    up if up > 0.45 => b'h',
+                    up if up < -0.45 => b'd',
+                    _ => b'l',
+                };
+                self.set(IVec2::new(x, y), tone);
+            }
+        }
+    }
+
+    /// One drawing for each tone that is used.
+    fn tones<const N: usize>(&self, out: &mut Sheet<Act>, z: f32, tones: [(u8, Mat, Shade); N]) {
+        let middle = Vec2::new(TREE.0, EARTH) + Vec2::new(self.wide as f32, self.high as f32) * BLOCK / 2.0;
+        for (tone, mat, shade) in tones {
+            if !self.cells.contains(&tone) {
+                continue;
+            }
+            let rows = (0..self.high).rev().map(|y| (0..self.wide).map(|x| if self.get(IVec2::new(x, y)) == tone { '#' } else { '.' }).collect()).collect();
+            out.add(middle.x, middle.y, z, What::Grain(rows, BLOCK, Some(mat), shade));
+        }
+    }
+
+    /// The wood, lit from above and from the left, with the furrows of its bark.
+    fn hang(&self, out: &mut Sheet<Act>, z: f32) {
+        let mut lit = Self::new();
+        for y in 0..self.high {
+            for x in 0..self.wide {
+                let at = IVec2::new(x, y);
+                if self.get(at) == b'.' {
+                    continue;
+                }
+                let bare = |x: i32, y: i32| self.get(at + IVec2::new(x, y)) == b'.';
+                let furrow = (x * 7 + (y + x * 5) / 3 * 11).rem_euclid(9) == 0;
+                let tone = match () {
+                    _ if bare(1, 0) && (bare(0, -1) || bare(2, 0)) => b'3',
+                    _ if bare(1, 0) => b'2',
+                    _ if bare(-1, 0) || bare(0, 1) => b'0',
+                    _ if bare(2, 0) || bare(0, -1) || furrow => b'2',
+                    _ => b'1',
+                };
+                lit.set(at, tone);
+            }
+        }
+        lit.tones(out, z, [(b'0', Mat::Bark, 1.15), (b'1', Mat::Bark, 0.82), (b'2', Mat::BarkDark, 1.0), (b'3', Mat::BarkDark, 0.6)]);
+    }
 }
 
 /// The three keys, under the trunk.
@@ -293,12 +446,11 @@ pub(super) fn lay(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen) {
     action(out, TREE.1, HIGH, 50.0, "Back", Act::Go(menu.from));
 
     let branches = order(seen);
-    let column = |i: usize| TREE.0 + COLUMN * (i as f32 + 0.5);
+    let column = |i: usize| Vec2::new(TREE.0 + COLUMN * (i as f32 + 0.5), LIFT[i]);
     wood(out, seen, branches, column);
     for (i, seed) in branches.into_iter().enumerate() {
-        let x = column(i);
-        // The outer names keep clear of the title and of the way back.
-        out.centred(x, NAME_Y, 1.0, Mat::Silk, words::seed(seed));
+        let at = column(i);
+        out.centred(at.x, at.y + NAME_Y, 1.0, sap(seed), words::seed(seed));
         if Skill::of(seed).next().is_some() {
             let free = seen.points[seed as usize].saturating_sub(seen.skills.spent(seed));
             let (mat, says) = match seen.skills.spent(seed) {
@@ -306,14 +458,15 @@ pub(super) fn lay(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen) {
                 0 => (Mat::SilkDim, "no points".to_string()),
                 spent => (Mat::SilkDim, format!("{spent} spent")),
             };
-            out.centred(x, COUNT_Y, 1.0, mat, says);
+            out.centred(at.x, at.y + COUNT_Y, 1.0, mat, says);
         }
-        root(out, menu, seen, seed, x);
+        root(out, menu, seen, seed, at);
         for skill in Skill::of(seed) {
-            knot(out, menu, seen, skill, x);
+            knot(out, menu, seen, skill, at);
         }
     }
-    keys(out, menu, seen, column(2));
+    leaves(out, seen, branches, column);
+    keys(out, menu, seen, column(2).x);
 
     let focused = out.buttons.get(menu.focus).map(|(.., act)| *act);
     let about = match focused {
@@ -392,7 +545,7 @@ mod tests {
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
         let (settings, labels) = (Settings::default(), Labels::default());
         let mut skills = Skills { keys: [Some(Spell::Swarm), Some(Spell::Ember), Some(Spell::Meteor)], ..default() };
-        for skill in Skill::of(Seed::Bloom).filter(|skill| *skill != Skill::BloodLotus) {
+        for skill in Seed::ALL.into_iter().flat_map(Skill::of).filter(|skill| *skill != Skill::BloodLotus) {
             skills.taken |= skill.bit();
         }
         for weapon in sylva_sim::arms::Weapon::HELD {
