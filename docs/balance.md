@@ -64,6 +64,10 @@ The first hour (60 each), before and after: a new player fell 0.0 then 9.9 times
 - **Past the first region ordinary enemies fall in 4 to 5 s** and the stalker becomes easy: three seeds in one weapon nearly double what it deals (thorns split in three on a large body, ember adds nearly half).
 - **The staff takes longer than daggers**: a mean of 35 s against 22 at the start, 23 against 18 two regions out (wins 94 and 99%). The gap was there before. It may be the bot: it keeps 6 m with the staff and never leaves the back of an enemy with daggers.
 
+## The Wanted (`wanted`, distance 1, usual player, 40 fights)
+
+Fights last 36 to 50 s for most (26 to 69), and no blow takes more than 40%. The target of 60 to 90% won is reached by thistles and lizards, and by few others: most are won 95 to 100%, for the same reason as the guardians below. A whirl is never wanted (a staff with Ember and Frost almost never beat it), nor is a gusty crane or lizard.
+
 ## What to trust
 
 Solid: how long fights last within about a third, that no blow takes more than 40% (read from the rules), the order of what is dangerous, that guardians used to die in 12 s, what flasks and group sizes allow.
