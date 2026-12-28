@@ -159,12 +159,18 @@ fn mark(rule: Rule) -> Assembly {
             }).collect();
             balls(&places, Mat::Gale, Mat::Flower)
         }
+        // Motes that have already left it.
+        Rule::Drifts => balls(&[(Vec3::new(-13.0, 4.0, 2.0), 2.2), (Vec3::new(12.0, 9.0, -3.0), 2.6), (Vec3::new(3.0, 12.0, 9.0), 1.8), (Vec3::new(-6.0, 14.0, -8.0), 1.5)], Mat::Flame, Mat::Ember),
+        // A row of thorns along the lip.
+        Rule::Spites => spikes(&row(5, 6.0, 9, -0.9), Mat::Ember, Mat::Flame),
+        // A second, smaller handful of lights.
+        Rule::Echoes => balls(&[(Vec3::new(-10.0, 4.0, 4.0), 2.4), (Vec3::new(10.0, 2.0, 4.0), 2.4), (Vec3::new(0.0, 10.0, 6.0), 3.0)], Mat::Flame, Mat::Ember),
     }
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let roles = [(Worn::Role(Role::Shield), shield()), (Worn::Role(Role::Mender), staff()), (Worn::Role(Role::Caller), horn())];
-    let rules = [Rule::Bursts, Rule::Plated, Rule::Twins, Rule::Again, Rule::Thief, Rule::Venom, Rule::Scorch, Rule::Gusty];
+    let rules = [Rule::Bursts, Rule::Plated, Rule::Twins, Rule::Again, Rule::Thief, Rule::Venom, Rule::Scorch, Rule::Gusty, Rule::Drifts, Rule::Spites, Rule::Echoes];
     let shapes = roles.into_iter().chain(rules.map(|rule| (Worn::Elite(rule), mark(rule))));
     commands.insert_resource(Shapes(shapes.map(|(worn, shape)| (worn, meshes.add(mesh_of(&shape)))).collect()));
 }
@@ -181,6 +187,9 @@ fn build(kind: Dweller) -> (f32, f32, f32) {
         Dweller::Scorpion => (0.95, 1.15, 0.45),
         Dweller::Lizard => (0.8, 1.05, 0.35),
         Dweller::Whirl => (1.9, 0.75, 0.35),
+        Dweller::Puffball => (1.1, 0.7, 0.4),
+        Dweller::Shellcap => (1.7, 0.85, 0.45),
+        Dweller::Glimmer => (1.7, 0.6, 0.3),
         _ => (1.6, 0.8, 0.4),
     }
 }
@@ -333,11 +342,11 @@ fn clangs(mut commands: Commands, chips: Res<Chips>, ink: Res<Ink>, foes: Query<
 fn lesson(answer: Answer) -> Option<(&'static str, &'static str)> {
     Some(match answer {
         Answer::None => return None,
-        Answer::Tinder => ("Folded paper", "Fire catches a crane quickly, and burns it harder."),
+        Answer::Tinder => ("Dry as tinder", "Fire catches this one quickly, and burns it harder."),
         Answer::Briar => ("Its own kind", "Brambles do not catch a thistle."),
         Answer::Heavy => ("Too heavy", "No whirlwind moves a boulder."),
         Answer::Hothead => ("Hot blood", "A ram breaks out of ice in half the time."),
-        Answer::Cold => ("Cold blood", "Ice holds a lizard much longer."),
+        Answer::Cold => ("Cold blood", "Ice holds this one much longer."),
         Answer::Fed => ("Fed by fire", "Fire does not hurt a whirl, it feeds its brazier."),
         Answer::Bell => ("Rung apart", "The ringing of a bell blows whirlwinds away."),
     })

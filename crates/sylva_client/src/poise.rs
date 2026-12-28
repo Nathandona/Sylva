@@ -182,6 +182,10 @@ fn knees(kind: Dweller) -> (f32, f32) {
         Dweller::Stalker => (0.65, 0.5),
         Dweller::Lion => (0.62, 0.34),
         Dweller::Mantis => (0.7, 0.42),
+        Dweller::Moth => (1.2, 0.35),
+        Dweller::Puffball => (0.2, 0.35),
+        Dweller::Shellcap => (0.3, 0.45),
+        Dweller::Glimmer => (0.6, 0.45),
         Dweller::Strider => (1.5, 0.3),
         Dweller::Gardener => (0.9, 0.3),
         // Those who hang in the air come down.

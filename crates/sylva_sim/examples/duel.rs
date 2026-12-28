@@ -28,7 +28,7 @@ fn guardian_kits(far: u32, weapons: &[Weapon]) -> Vec<Kit> {
 fn home_of(kind: Dweller) -> u32 {
     match kind {
         Dweller::Elder => 0,
-        Dweller::Mantis => 1,
+        Dweller::Mantis | Dweller::Moth => 1,
         _ => 2,
     }
 }

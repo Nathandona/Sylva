@@ -45,6 +45,7 @@ mod meshing;
 mod mist;
 mod mixer;
 mod monkey;
+mod mushroomfolk;
 mod music;
 mod notice;
 mod poise;
@@ -172,7 +173,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, fauna::FaunaPlugin, mist::MistPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),

@@ -52,6 +52,12 @@ pub enum Rule {
     Scorch,
     /// Whirl: shots are swept aside unless it is about to strike.
     Gusty,
+    /// Puffball: its clouds drift after their prey.
+    Drifts,
+    /// Shellcap: snaps back at whoever strikes its shut cap.
+    Spites,
+    /// Glimmer: after each blow, a light bursts where its prey stood.
+    Echoes,
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -74,6 +80,9 @@ impl Elite {
             Dweller::Scorpion => Rule::Venom,
             Dweller::Lizard => Rule::Scorch,
             Dweller::Whirl => Rule::Gusty,
+            Dweller::Puffball => Rule::Drifts,
+            Dweller::Shellcap => Rule::Spites,
+            Dweller::Glimmer => Rule::Echoes,
             _ => return None,
         };
         Some(Self { rule, spent: false, second: false })
@@ -89,7 +98,7 @@ impl Elite {
 pub fn raise(mut new: Query<(&Elite, &mut Fighter, &mut Vitals, &mut Arms, &mut Gait), Added<Elite>>) {
     for (elite, mut fighter, mut vitals, mut arms, mut gait) in &mut new {
         fighter.tough = true;
-        let hardy = if elite.rule == Rule::Plated { PLATED_HARDY } else { HARDY };
+        let hardy = if matches!(elite.rule, Rule::Plated | Rule::Spites) { PLATED_HARDY } else { HARDY };
         *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * hardy).round(), RETURNS);
         arms.gear.power += FIERCE;
         gait.radius *= LARGE;
@@ -175,7 +184,7 @@ mod tests {
     #[test]
     fn every_ordinary_enemy_of_the_day_has_an_elite_with_its_own_rule() {
         use Dweller::*;
-        let rules: Vec<Rule> = [Thistle, Boulder, Crane, Ram, Bell, Scorpion, Lizard, Whirl].map(|kind| Elite::of(kind).unwrap().rule).into();
+        let rules: Vec<Rule> = [Thistle, Boulder, Crane, Ram, Bell, Scorpion, Lizard, Whirl, Puffball, Shellcap, Glimmer].map(|kind| Elite::of(kind).unwrap().rule).into();
         assert!(rules.iter().enumerate().all(|(i, rule)| !rules[..i].contains(rule)));
         assert!(Elite::of(Elder).is_none() && Elite::of(Stalker).is_none());
     }

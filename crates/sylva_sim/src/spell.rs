@@ -256,7 +256,7 @@ pub struct Field {
 }
 
 impl Field {
-    fn new(kind: Kind, by: Entity, at: Vec3, lasts: f32, power: f32) -> Self {
+    pub(crate) fn new(kind: Kind, by: Entity, at: Vec3, lasts: f32, power: f32) -> Self {
         Self { kind, by, at, way: Vec2::X, half: 0.0, age: 0.0, lasts, burning: false, power, left: 0.0 }
     }
 

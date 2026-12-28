@@ -46,6 +46,14 @@ pub enum Dweller {
     Gardener,
     /// Comes out only at night, on long legs, with a lantern under it.
     Strider,
+    /// Of the mushroom hollow: a fungus that swells and bursts in spores, and throws pods of them.
+    Puffball,
+    /// A walking cap, shut like a shield until it strikes.
+    Shellcap,
+    /// Drifting lights that are no lantern: whoever comes to look is struck.
+    Glimmer,
+    /// The moth queen. Guards the heart-trees of the hollow, and puts its light out when wounded.
+    Moth,
 }
 
 /// A heart-tree and what belongs to it.
@@ -107,7 +115,7 @@ pub(crate) const GROVE: f32 = 105.0;
 
 impl Dweller {
     pub fn guards(self) -> bool {
-        matches!(self, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener)
+        matches!(self, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Moth | Dweller::Gardener)
     }
 
     /// Rare, dangerous, and worth it.
@@ -123,7 +131,7 @@ impl Biome {
             Biome::OldForest => &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder],
             Biome::CloudSea => &[Dweller::Crane, Dweller::Crane, Dweller::Bell, Dweller::Ram],
             Biome::RedCanyon => &[Dweller::Scorpion, Dweller::Scorpion, Dweller::Lizard, Dweller::Whirl],
-            Biome::Hollow => &[Dweller::Hollow, Dweller::Thistle],
+            Biome::Hollow => &[Dweller::Puffball, Dweller::Shellcap, Dweller::Shellcap, Dweller::Glimmer],
         }
     }
 
@@ -136,7 +144,7 @@ impl Biome {
             Biome::OldForest => Dweller::Elder,
             Biome::CloudSea => Dweller::Lion,
             Biome::RedCanyon => Dweller::Mantis,
-            Biome::Hollow => Dweller::Elder,
+            Biome::Hollow => Dweller::Moth,
         }
     }
 }

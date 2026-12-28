@@ -65,7 +65,7 @@ impl Character {
 
     /// Who is met there, as often as written: only the kinds of its biome, in other shares.
     pub fn folk(self) -> &'static [Dweller] {
-        use Dweller::{Bell as E, Boulder as B, Crane as C, Hollow as H, Lizard as L, Ram as R, Scorpion as S, Thistle as T, Whirl as W};
+        use Dweller::{Bell as E, Boulder as B, Crane as C, Hollow as H, Glimmer as G, Lizard as L, Puffball as P, Ram as R, Shellcap as M, Scorpion as S, Thistle as T, Whirl as W};
         match self {
             OldWood => &[H, H, T, B],
             BambooValley => &[H, T, T, T],
@@ -82,9 +82,9 @@ impl Character {
             SaltFlats => &[L, L, S, W],
             Pillars => &[W, W, S, L],
             Oasis => &[S, S, S, L],
-            Caps => &[H, H, T, B],
-            Pools => &[T, H, H, T],
-            Coral => &[B, H, T, T],
+            Caps => &[M, M, P, G],
+            Pools => &[G, P, G, M],
+            Coral => &[P, M, P, G],
         }
     }
 }

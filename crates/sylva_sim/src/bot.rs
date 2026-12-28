@@ -208,6 +208,7 @@ impl Player {
                 // Long or narrow: stepping aside is enough.
                 Attack::Tumble | Attack::Butt => Reply::Step,
                 Attack::Quake | Attack::Upheaval | Attack::Scour => Reply::Step,
+                Attack::Puff | Attack::Stamp | Attack::Dazzle => Reply::Step,
                 _ => Reply::Roll,
             },
         };

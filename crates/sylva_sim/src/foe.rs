@@ -5,7 +5,7 @@ use crate::{
     answers,
     arms::{Arms, Attack, Weapon},
     canyon, clouds,
-    forest,
+    forest, fungal,
     fight::{Fighter, POUNCE, Side, Struck, Vitals},
 };
 use bevy_ecs::prelude::*;
@@ -67,6 +67,11 @@ fn ways(kind: Dweller) -> Ways {
         // Has no brain of this kind: `gardener.rs` thinks for it.
         Dweller::Gardener => Ways { notices: 0.0, strikes: (0.0, 3.4), keeps: 3.4, waits: (1.0, 1.0), strolls: false, answers: false, leaps: false, learns: 0 },
         Dweller::Mantis => Ways { notices: 9.5, strikes: (0.0, 3.6), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
+        Dweller::Puffball => Ways { notices: 10.0, strikes: (0.0, 2.6), keeps: 4.6, waits: (0.8, 1.0), strolls: true, answers: true, leaps: true, learns: 3 },
+        Dweller::Shellcap => Ways { notices: 7.5, strikes: (0.0, 2.2), keeps: 2.8, waits: (0.8, 1.0), strolls: true, answers: true, leaps: false, learns: 6 },
+        // Waits to be come to: nothing gives it away from afar.
+        Dweller::Glimmer => Ways { notices: 5.0, strikes: (0.0, 4.2), keeps: 4.0, waits: (0.8, 1.0), strolls: false, answers: false, leaps: true, learns: 4 },
+        Dweller::Moth => Ways { notices: 9.5, strikes: (0.0, 3.6), keeps: 4.4, waits: (0.5, 0.6), strolls: false, answers: false, leaps: false, learns: 10 },
         Dweller::Strider => Ways { notices: 13.0, strikes: (0.0, 8.0), keeps: 5.0, waits: (0.7, 0.8), strolls: true, answers: false, leaps: false, learns: 6 },
     }
 }
@@ -142,6 +147,10 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Mantis => (Weapon::Scythes, 2600.0, 180.0),
         // Its own numbers are in `gardener.rs`.
         Dweller::Gardener => (Weapon::Claws, crate::gardener::HEALTH, f32::INFINITY),
+        Dweller::Puffball => (Weapon::Spores, 90.0, 25.0),
+        Dweller::Shellcap => (Weapon::Shell, 90.0, 25.0),
+        Dweller::Glimmer => (Weapon::Lure, 85.0, 25.0),
+        Dweller::Moth => (Weapon::Wings, 2500.0, 180.0),
         Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),
     }
 }
@@ -201,6 +210,10 @@ pub fn foe(kind: Dweller, home: Vec3, dice: u32) -> impl Bundle {
         Dweller::Whirl => Gait { walk: 2.2, run: 4.2, turn: 8.0, radius: 0.45 },
         Dweller::Mantis => Gait { walk: 2.5, run: 5.4, turn: 4.2, radius: 1.0 },
         Dweller::Gardener => Gait { walk: 2.9, run: 5.0, turn: 5.0, radius: 0.75 },
+        Dweller::Puffball => Gait { walk: 2.0, run: 4.0, turn: 6.0, radius: 0.55 },
+        Dweller::Shellcap => Gait { walk: 1.8, run: 3.8, turn: 3.6, radius: 0.65 },
+        Dweller::Glimmer => Gait { walk: 2.0, run: 4.6, turn: 7.0, radius: 0.45 },
+        Dweller::Moth => Gait { walk: 2.6, run: 5.4, turn: 4.4, radius: 1.0 },
         Dweller::Strider => Gait { walk: 2.4, run: 5.4, turn: 5.0, radius: 0.6 },
     };
     let (weapon, health, returns) = nature(kind);
@@ -377,7 +390,7 @@ pub fn think(
                             }
                         }
                         _ => {
-                            brain.great = canyon::rests(attack).or_else(|| forest::rests(attack)).map_or(brain.great, |rest| rest * calm);
+                            brain.great = canyon::rests(attack).or_else(|| fungal::rests(attack)).or_else(|| forest::rests(attack)).map_or(brain.great, |rest| rest * calm);
                             if let Some(second) = forest::follows(attack) {
                                 (intent.attack, intent.art) = (true, Some(second));
                             }
@@ -405,6 +418,9 @@ pub fn think(
                 } else if let Some(attack) = canyon::opens(*kind, far, fighter.is_angry(&vitals), brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
                     (intent.attack, intent.art) = (true, Some(attack));
                     turns.extend(hero.map(|hero| (hero, 0.0)));
+                } else if let Some(attack) = fungal::opens(*kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+                    (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
+                    turns.extend(hero.map(|hero| (hero, 0.0)));
                 } else if far > ways.strikes.1 {
                     intent.walk = (ahead + apart).normalize_or_zero();
                     intent.run = far > ways.strikes.1 + 1.9;
@@ -421,6 +437,7 @@ pub fn think(
                     intent.attack = true;
                     let met = std::mem::replace(&mut brain.met, true);
                     intent.art = canyon::picks(*kind, far, || brain.roll())
+                        .or_else(|| fungal::picks(*kind, far, || brain.roll()))
                         .or_else(|| forest::picks(*kind, far, angry, met, || brain.roll()))
                         .or_else(|| clouds::picks(*kind, far, angry, met, || brain.roll()));
                     turns.extend(hero.map(|hero| (hero, 0.0)));

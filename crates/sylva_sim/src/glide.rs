@@ -8,7 +8,7 @@ use crate::{
 };
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use std::f32::consts::{PI, TAU};
-use sylva_worldgen::World;
+use sylva_worldgen::{Biome, World};
 
 /// How high above the floor a jump pressed in the air opens the glider, in metres.
 pub const OPEN_HIGH: f32 = 0.8;
@@ -377,7 +377,8 @@ pub fn cliff(world: &World) -> (Vec3, Vec2) {
         let wall = h(1.2) - foot > 3.5 && h(1.2) - foot < 8.0 && (h(2.5) - h(1.2)).abs() < 1.0 && (h(4.0) - h(1.2)).abs() < 1.5;
         let side = way.perp();
         let wide = [-1.0, 1.0].into_iter().all(|s| (land.surface(p.x + way.x * 1.2 + side.x * s, p.y + way.y * 1.2 + side.y * s) - h(1.2)).abs() < 1.0);
-        if foot > 0.5 && flat && wall && wide && !(-2..=4).any(|k| world.blocked(p + way * k as f32, 1.0)) {
+        // The great caps of the hollow only grow once the world is followed: they would be in the way.
+        if foot > 0.5 && flat && wall && wide && land.biome(land.region(p)) != Biome::Hollow && !(-2..=4).any(|k| world.blocked(p + way * k as f32, 1.0)) {
             return (Vec3::new(p.x, foot, p.y), way);
         }
     }

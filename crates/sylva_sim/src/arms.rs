@@ -4,7 +4,7 @@
 //! Seeds act where a blow lands or takes shape, so they work with every weapon.
 
 use crate::{
-    clouds, forest,
+    clouds, forest, fungal,
     wear::{Outfit, Piece, Spot, Wear},
 };
 use bevy_ecs::prelude::*;
@@ -36,6 +36,11 @@ pub enum Weapon {
     Jaws,
     Brazier,
     Scythes,
+    /// Those of the mushroom hollow: the puffball's, the shellcap's, the glimmer's and the moth's.
+    Spores,
+    Shell,
+    Lure,
+    Wings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -408,6 +413,18 @@ pub enum Attack {
     Stoop,
     Shards,
     Upheaval,
+    /// Those of the mushroom hollow: see `fungal.rs`. `Spores` is the bite of a cloud.
+    Puff,
+    Lob,
+    Spores,
+    Clamp,
+    Stamp,
+    Dazzle,
+    Tendril,
+    Buffet,
+    Swoop,
+    Scales,
+    Downpour,
     /// The second attacks of those of the forest, and what the elder does once angry: see
     /// `forest.rs`. `Wake` is the change itself, of the elder and of the lion.
     Reap,
@@ -504,6 +521,14 @@ impl Weapon {
             (Weapon::Brazier, true) => Attack::Scour,
             (Weapon::Scythes, false) => Attack::Scythe,
             (Weapon::Scythes, true) => Attack::Stoop,
+            (Weapon::Spores, false) => Attack::Puff,
+            (Weapon::Spores, true) => Attack::Lob,
+            (Weapon::Shell, false) => Attack::Clamp,
+            (Weapon::Shell, true) => Attack::Stamp,
+            (Weapon::Lure, false) => Attack::Dazzle,
+            (Weapon::Lure, true) => Attack::Tendril,
+            (Weapon::Wings, false) => Attack::Buffet,
+            (Weapon::Wings, true) => Attack::Swoop,
             (Weapon::Daggers, true) => Attack::Dash,
             (Weapon::Daggers, false) => [Attack::Slash, Attack::BackSlash, Attack::CrossCut][step as usize % 3],
             (Weapon::Staff, true) => Attack::Roots,
@@ -520,6 +545,7 @@ impl Attack {
         match self {
             Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake => forest::blow(self),
             Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat => clouds::blow(self),
+            Attack::Puff | Attack::Lob | Attack::Spores | Attack::Clamp | Attack::Stamp | Attack::Dazzle | Attack::Tendril | Attack::Buffet | Attack::Swoop | Attack::Scales | Attack::Downpour => fungal::blow(self),
             Attack::Bolt => &Blow {
                 windup: 0.15, strike: 0.08, recover: 0.24, shape: Shape::Shot { range: RANGE, speed: 17.0 }, damage: 7.0,
                 shove: 1.2, lunge: 0.0, glide: 0.6, stamina: 7.0, freeze: 0.03, staggers: false, breaks: false, charge: 0.0,
@@ -665,7 +691,7 @@ impl Attack {
 
     /// The strike is a leap, over or under the ground.
     pub fn leaps(self) -> bool {
-        matches!(self, Attack::Pounce | Attack::Burrow | Attack::Stoop)
+        matches!(self, Attack::Pounce | Attack::Burrow | Attack::Stoop | Attack::Swoop)
     }
 
     pub fn is_dagger(self) -> bool {

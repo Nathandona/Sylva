@@ -65,6 +65,7 @@ fn cast(view: &str) -> Vec<(Dweller, f32, f32, Option<Role>, bool)> {
     match view {
         "90-elites" => vec![elite(Thistle, -4.2, -4.0), elite(Boulder, -1.4, -3.6), elite(Ram, 1.6, -3.8), elite(Scorpion, 4.4, -4.2)],
         "91-elites" => vec![elite(Crane, -4.2, -4.0), elite(Bell, -1.4, -3.8), elite(Lizard, 1.5, -3.6), elite(Whirl, 4.2, -4.0)],
+        "m-elites" => vec![elite(Puffball, -3.2, -4.0), elite(Shellcap, 0.2, -4.2), elite(Glimmer, 3.4, -4.0)],
         "92-roles" => vec![(Hollow, -3.6, -4.0, Some(Role::Shield), false), (Thistle, -1.7, -4.2, Some(Role::Mender), false), (Hollow, 2.2, -4.0, Some(Role::Caller), false)],
         "93-strider-night" => vec![(Strider, 1.2, -6.0, None, false)],
         "94-fallen" => vec![(Stalker, -5.0, -5.5, None, false), (Elder, -1.6, -8.0, None, false), (Lion, 2.6, -6.5, None, false), (Mantis, 6.5, -8.0, None, false)],

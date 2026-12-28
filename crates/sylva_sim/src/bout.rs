@@ -7,6 +7,7 @@ use crate::{
     arms::{Arms, Attack, Seed, Weapon},
     bot::{Danger, Me, Player, Seen, Sight, Skill},
     canyon::Vent,
+    fungal::Cloud,
     clouds::Tide,
     elites::Elite,
     fight::{Fighter, Side, Struck, Vitals},
@@ -72,10 +73,11 @@ impl Scene {
 }
 
 /// The guardians that are measured. The Gardener will be one more line here.
-pub const GUARDIANS: [Dweller; 3] = [Dweller::Elder, Dweller::Lion, Dweller::Mantis];
-pub const ORDINARY: [Dweller; 10] = [
+pub const GUARDIANS: [Dweller; 4] = [Dweller::Elder, Dweller::Lion, Dweller::Mantis, Dweller::Moth];
+pub const ORDINARY: [Dweller; 13] = [
     Dweller::Hollow, Dweller::Thistle, Dweller::Boulder, Dweller::Crane, Dweller::Bell, Dweller::Ram,
     Dweller::Scorpion, Dweller::Lizard, Dweller::Whirl, Dweller::Stalker,
+    Dweller::Puffball, Dweller::Shellcap, Dweller::Glimmer,
 ];
 
 pub fn name(kind: Dweller) -> String {
@@ -251,11 +253,12 @@ struct Eyes {
     tides: QueryState<&'static Tide>,
     spokes: QueryState<&'static Spoke>,
     vents: QueryState<&'static Vent>,
+    clouds: QueryState<&'static Cloud>,
 }
 
 impl Eyes {
     fn new(world: &mut bevy_ecs::world::World, hero: Entity) -> Self {
-        Self { hero, foes: world.query(), heroes: world.query(), shots: world.query(), blasts: world.query(), roots: world.query(), tides: world.query(), spokes: world.query(), vents: world.query() }
+        Self { hero, foes: world.query(), heroes: world.query(), shots: world.query(), blasts: world.query(), roots: world.query(), tides: world.query(), spokes: world.query(), vents: world.query(), clouds: world.query() }
     }
 
     /// What a person would see on the screen at this moment.
@@ -307,6 +310,7 @@ impl Eyes {
         dangers.extend(self.blasts.iter(world).filter(|blast| blast.warns()).map(|blast| Danger::Burst { at: blast.at, fuse: blast.fuse }));
         dangers.extend(self.roots.iter(world).filter(|roots| roots.side == Side::Foes).map(|roots| Danger::Roots { from: roots.from, way: roots.way, reached: roots.reached, length: roots.length }));
         dangers.extend(self.vents.iter(world).filter(|vent| vent.wait < 0.5).map(|vent| Danger::Burst { at: vent.at, fuse: vent.wait + crate::canyon::WARNS }));
+        dangers.extend(self.clouds.iter(world).map(|cloud| Danger::Burst { at: cloud.at, fuse: cloud.warns.max(0.0) }));
         dangers.extend(self.tides.iter(world).map(|tide| Danger::Clouds { middle: tide.home, radius: tide.radius() }));
         dangers.extend(self.spokes.iter(world).filter(|spoke| spoke.stands()).map(|spoke| Danger::Wall { home: spoke.home, way: spoke.way(), from: crate::forest::SPOKE.0, to: crate::forest::SPOKE.1 }));
         Sight { me, foes, dangers }

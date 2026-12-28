@@ -386,11 +386,14 @@ fn carried(kind: Dweller) -> Gift {
         Dweller::Scorpion => Gift::Seed(Seed::Thorn),
         Dweller::Lizard => Gift::Seed(Seed::Ember),
         Dweller::Whirl => Gift::Seed(Seed::Gale),
+        Dweller::Puffball => Gift::Seed(Seed::Gale),
+        Dweller::Shellcap => Gift::Seed(Seed::Thorn),
+        Dweller::Glimmer => Gift::Seed(Seed::Bloom),
         Dweller::Thistle => Gift::Seed(Seed::Thorn),
         Dweller::Boulder => Gift::Seed(Seed::Frost),
         Dweller::Crane | Dweller::Bell => Gift::Seed(Seed::Gale),
         Dweller::Ram => Gift::Seed(Seed::Frost),
-        Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener => Gift::HeartFruit,
+        Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Moth | Dweller::Gardener => Gift::HeartFruit,
         // Never asked: what it leaves is in `night.rs`.
         Dweller::Strider => Gift::HeartFruit,
     }

@@ -9,7 +9,9 @@ use crate::{
     meshing::mesh_of,
     shatter::Crumbs,
 };
+use crate::mushroomfolk::{glimmer, glimmer_pose, moth, moth_pose, puffball, puffball_pose, shellcap, shellcap_pose};
 use bevy::prelude::*;
+use sylva_sim::foe::{Brain, Mood};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, SimSystems,
@@ -68,6 +70,8 @@ struct Drawn {
     /// How far under the ground, from 0 to 1.
     sunk: f32,
     angry: f32,
+    /// Whether a glimmer still passes for lights, eased from 0 to 1.
+    lurks: f32,
 }
 
 #[derive(Resource)]
@@ -305,7 +309,7 @@ fn lion() -> Vec<(Limb, Assembly)> {
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let all = [(Dweller::Crane, crane()), (Dweller::Ram, ram()), (Dweller::Bell, bell()), (Dweller::Lion, lion()), (Dweller::Scorpion, scorpion()), (Dweller::Lizard, lizard()), (Dweller::Whirl, whirl()), (Dweller::Mantis, mantis())];
+    let all = [(Dweller::Crane, crane()), (Dweller::Ram, ram()), (Dweller::Bell, bell()), (Dweller::Lion, lion()), (Dweller::Scorpion, scorpion()), (Dweller::Lizard, lizard()), (Dweller::Whirl, whirl()), (Dweller::Mantis, mantis()), (Dweller::Puffball, puffball()), (Dweller::Shellcap, shellcap()), (Dweller::Glimmer, glimmer()), (Dweller::Moth, moth())];
     let ready = all.into_iter().flat_map(|(kind, limbs)| limbs.into_iter().map(move |(limb, shape)| (kind, limb, shape)));
     commands.insert_resource(Shapes(ready.map(|(kind, limb, shape)| (kind, limb, meshes.add(mesh_of(&shape)), Crumbs::of(&shape))).collect()));
 }
@@ -319,7 +323,7 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Foe, &Body), Added<Foe>>, 
         commands
             .entity(entity)
             .insert((
-                Drawn { kind: *kind, height: body.at.y, pace: 0.0, stride: 0.0, drive: 0.0, heat: 0.0, aloft: 0.0, sunk: 0.0, angry: 0.0 },
+                Drawn { kind: *kind, height: body.at.y, pace: 0.0, stride: 0.0, drive: 0.0, heat: 0.0, aloft: 0.0, sunk: 0.0, angry: 0.0, lurks: 1.0 },
                 Transform::from_translation(body.at),
                 Visibility::default(),
             ))
@@ -345,6 +349,8 @@ pub(crate) struct Pose {
     pub attack: Option<Attack>,
     /// How long ago anger came on, eased from 0 to 1.
     pub angry: f32,
+    /// Before it is found out, for one that hides, eased from 0 to 1.
+    pub lurks: f32,
     /// How far through the windup and through the strike, 0 to 1.
     pub ready: f32,
     pub swung: f32,
@@ -355,12 +361,12 @@ pub(crate) struct Pose {
 fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut foes: Query<(&Body, &Fighter, &Vitals, &mut Drawn, &mut Transform, &Children)>,
+    mut foes: Query<(&Body, &Fighter, &Vitals, &mut Drawn, &mut Transform, &Children, Option<&Brain>)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Drawn>>,
 ) {
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, fighter, vitals, mut drawn, mut root, children) in &mut foes {
+    for (body, fighter, vitals, mut drawn, mut root, children, brain) in &mut foes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - drawn.height;
         drawn.height += gap * if gap.abs() < 1.0 { ease(16.0) } else { 1.0 };
@@ -395,6 +401,9 @@ fn animate(
         drawn.sunk += (under - drawn.sunk) * ease(if under > 0.0 { 9.0 } else { 30.0 });
         let angry = if fighter.is_angry(vitals) && !vitals.is_down() { 1.0 } else { 0.0 };
         drawn.angry += (angry - drawn.angry) * ease(3.0);
+        // One that was never met shows nothing but its lights, until it moves.
+        let lurks = if brain.is_some_and(|brain| brain.mood == Mood::Rest) && vitals.health >= vitals.health_most && fighter.swing.is_none() { 1.0 } else { 0.0 };
+        drawn.lurks += (lurks - drawn.lurks) * ease(9.0);
         let (sin, cos) = drawn.stride.sin_cos();
         let (ready, swung, after) = fighter.swing.map_or((0.0, 0.0, 0.0), |attack| {
             let blow = attack.blow();
@@ -415,6 +424,7 @@ fn animate(
             flinch: ramp(0.0, FLINCH * 0.8, fighter.flinch),
             attack: fighter.swing,
             angry: drawn.angry,
+            lurks: drawn.lurks,
         };
         root.translation = at.with_y(drawn.height + drawn.aloft - drawn.sunk * DEEP);
         // A low sweep winds back, then goes all the way round.
@@ -426,6 +436,7 @@ fn animate(
         root.scale = Vec3::splat(match drawn.kind {
             Dweller::Lion => 1.3,
             Dweller::Mantis => 1.25,
+            Dweller::Moth => 1.3,
             Dweller::Scorpion => 1.15,
             _ => 1.0,
         }) * Vec3::new(1.0 + pose.flinch * 0.12, 1.0 - pose.flinch * 0.12, 1.0 + pose.flinch * 0.12);
@@ -439,6 +450,10 @@ fn animate(
                 Dweller::Lizard => lizard_pose(*limb, &pose),
                 Dweller::Whirl => whirl_pose(*limb, &pose),
                 Dweller::Mantis => mantis_pose(*limb, &pose),
+                Dweller::Puffball => puffball_pose(*limb, &pose),
+                Dweller::Shellcap => shellcap_pose(*limb, &pose),
+                Dweller::Glimmer => glimmer_pose(*limb, &pose),
+                Dweller::Moth => moth_pose(*limb, &pose),
                 _ => lion_pose(*limb, &pose),
             };
         }

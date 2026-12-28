@@ -32,11 +32,11 @@ pub enum Answer {
 
 pub fn of(kind: Dweller) -> Answer {
     match kind {
-        Dweller::Crane => Answer::Tinder,
+        Dweller::Crane | Dweller::Glimmer => Answer::Tinder,
         Dweller::Thistle => Answer::Briar,
         Dweller::Boulder => Answer::Heavy,
         Dweller::Ram => Answer::Hothead,
-        Dweller::Lizard => Answer::Cold,
+        Dweller::Lizard | Dweller::Shellcap => Answer::Cold,
         Dweller::Whirl => Answer::Fed,
         Dweller::Bell => Answer::Bell,
         _ => Answer::None,

@@ -119,7 +119,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
     let around: Vec<f32> = (0..QUAKE_LINES).map(|i| (i as f32 - 0.5) * TAU / QUAKE_LINES as f32).collect();
     let (angles, share) = match attack {
         Attack::Quake | Attack::Upheaval => (&around[..], 1.0),
-        Attack::Roar | Attack::Shards => (&ROAR[..], 1.0),
+        Attack::Roar | Attack::Shards | Attack::Scales => (&ROAR[..], 1.0),
         Attack::Coals => (&COALS[..], 1.0),
         _ => (angles, share),
     };
@@ -132,7 +132,7 @@ pub fn cast(commands: &mut Commands, by: Entity, body: &Body, fighter: &Fighter,
         match blow.shape {
             Shape::Arc { .. } => {}
             Shape::Shot { range, .. } => {
-                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Twin | Attack::Respit | Attack::Gust | Attack::Roar | Attack::WindCut | Attack::Coals | Attack::Shards) { 0.9 } else { 1.5 };
+                let at = body.at + Vec3::new(forward.x, 0.0, forward.y) * 1.1 + Vec3::Y * if matches!(attack, Attack::Spit | Attack::Twin | Attack::Respit | Attack::Gust | Attack::Roar | Attack::WindCut | Attack::Coals | Attack::Shards | Attack::Scales) { 0.9 } else { 1.5 };
                 commands.spawn(Shot {
                     by,
                     side: fighter.side,
@@ -314,7 +314,7 @@ pub fn fly(
         let wide = match shot.attack {
             Attack::GreatBolt => 0.35,
             Attack::Gust | Attack::Roar | Attack::WindCut => 0.55,
-            Attack::Coals | Attack::Shards => 0.4,
+            Attack::Coals | Attack::Shards | Attack::Scales => 0.4,
             _ => 0.2,
         };
         let (mut healed, mut reaped) = (0.0, 0.0);

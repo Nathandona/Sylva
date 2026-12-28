@@ -603,6 +603,10 @@ pub fn above(kind: Dweller) -> (f32, f32) {
         Dweller::Lizard => (1.5, 1.0),
         Dweller::Whirl => (2.6, 1.0),
         Dweller::Mantis => (4.3, 2.2),
+        Dweller::Puffball => (1.6, 1.0),
+        Dweller::Shellcap => (2.3, 1.0),
+        Dweller::Glimmer => (2.6, 1.0),
+        Dweller::Moth => (4.2, 2.2),
         Dweller::Gardener => (3.6, 2.4),
         Dweller::Strider => (4.4, 1.5),
     }

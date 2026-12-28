@@ -899,7 +899,7 @@ pub fn strike(
         let Ok(arms) = arms.get(by) else { continue };
         let seeds = arms.seeds;
         // Spells are let go by `spell::cast`.
-        if attack == Attack::Spell || attack == Attack::Wake {
+        if matches!(attack, Attack::Spell | Attack::Wake | Attack::Lob | Attack::Downpour) {
             continue;
         }
         if let Shape::Arc { reach, half } = attack.blow().shape {

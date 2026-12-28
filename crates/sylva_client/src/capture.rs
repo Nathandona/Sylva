@@ -108,7 +108,7 @@ const CANYON: &[View] = &[
 
 /// Views in which the guardian fights for real, to show what it does to its ground.
 fn fights(view: &str) -> bool {
-    matches!(view, "79-vents" | "89-roots" | "29-cloud-lion")
+    matches!(view, "79-vents" | "89-roots" | "29-cloud-lion" | "m-lure" | "m-spores" | "m-guardian-dark")
 }
 
 /// Where a view of the canyon stands, and which way it looks.
@@ -1045,6 +1045,13 @@ fn run(
         "79-vents" => Some((Dweller::Mantis, Vec2::new(-1.0, -5.0))),
         "89-roots" => Some((Dweller::Elder, Vec2::new(-1.0, -5.0))),
         "29-cloud-lion" => Some((Dweller::Lion, Vec2::new(-1.0, -5.0))),
+        "m-puffball" => Some((Dweller::Puffball, Vec2::new(0.6, -3.0))),
+        "m-shellcap" => Some((Dweller::Shellcap, Vec2::new(0.6, -3.0))),
+        "m-glimmer" => Some((Dweller::Glimmer, Vec2::new(0.6, -3.0))),
+        "m-lure" => Some((Dweller::Glimmer, Vec2::new(3.2, -5.5))),
+        "m-spores" => Some((Dweller::Puffball, Vec2::new(1.0, -6.0))),
+        "m-guardian" => Some((Dweller::Moth, Vec2::new(0.8, -5.0))),
+        "m-guardian-dark" => Some((Dweller::Moth, Vec2::new(0.8, -5.0))),
         _ => None,
     };
     // Not at once: those of the region are only just there, and are still being dressed.
@@ -1066,7 +1073,7 @@ fn run(
     }
     if frame == 1 {
         let ground = |at: Vec2| place.0.terrain.surface(at.x, at.y);
-        if matches!(view.name, "90-elites" | "91-elites" | "92-roles" | "93-strider-night" | "94-fallen") {
+        if matches!(view.name, "90-elites" | "91-elites" | "m-elites" | "92-roles" | "93-strider-night" | "94-fallen") {
             foes.iter().for_each(|(entity, ..)| commands.entity(entity).despawn());
             crate::lineup::stage(view.name, &mut commands, body.at, ground);
         }
