@@ -2,7 +2,7 @@
 //! as it was done. Whoever does not care is left alone after a while.
 
 use crate::{
-    board::{BETWEEN, CAPS, Carved, Fade, MARGIN, Sheet, What, hang, hung, key_wide, view_of},
+    board::{BETWEEN, CAPS, Carved, Fade, HIGH, MARGIN, Sheet, What, fine, hang, hung_by, key_wide, view_of},
     effects::Chips,
     row::clear_of,
     letters,
@@ -227,10 +227,13 @@ fn show(
     let up = of_use && playing && allowed && (board.sheet.is_none() || board.step == step);
 
     // Just above the row at the foot of the view, and under the hero.
-    let low = clear_of(windows.single().ok().map(|window| window.physical_height() as f32));
+    let pixels = windows.single().ok().map(|window| window.physical_height() as f32);
+    let unit = fine(pixels);
+    let at = Vec2::new(0.0, ((clear_of(pixels) - HIGH / 2.0) / unit).round() + TALL / 2.0);
     if let Some(tip) = tip.filter(|_| up) {
         let (mut new, wide) = sheet(tip, &settings, &labels);
-        new.from_middle = Vec2::new(0.0, low + TALL / 2.0 - 180.0);
+        new.unit = unit;
+        new.from_middle = at;
         // Also when a key turns out to have another name on this keyboard.
         if board.sheet.as_ref() != Some(&new) {
             hang(&mut commands, *root, &new, None, &mut carved, &mut meshes, &chips, &board.ink);
@@ -286,7 +289,7 @@ fn show(
     if !up && board.fade.shown == 0.0 && board.sheet.take().is_some() {
         commands.entity(*root).despawn_related::<Children>();
     }
-    **drawn = hung(view_of(&projection), Vec2::new(0.0, low + TALL / 2.0 - 180.0), board.wide + 20.0);
+    **drawn = hung_by(view_of(&projection), at, board.wide + 2.0 * MARGIN, unit);
     drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
 }
 

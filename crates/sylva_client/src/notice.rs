@@ -1,19 +1,24 @@
 //! A small board that says what was just picked up, and what it is good for.
 
 use crate::{
+    bossbar,
     chart::Sign,
-    board::{BETWEEN, CAPS, Carved, Fade, KEY, LINE, MARGIN, Sheet, What, key_wide, hang, hung, view_of},
+    board::{BETWEEN, CAPS, Carved, Fade, HIGH, KEY, LINE, MARGIN, ROW, Sheet, What, fine, hang, hung_by, key_wide, view_of},
     effects::Chips,
     letters,
     look::HudMaterial,
     menu::Menu,
+    relief,
     settings::{Do, Labels, Settings},
+    titles::Face,
     words,
 };
 use sylva_sim::ending::{KINDS, TO_OPEN};
 use bevy::prelude::*;
 use std::collections::VecDeque;
 use sylva_sim::{
+    fight::Vitals,
+    gardener::Gardener,
     mastery::{Earned, Feat},
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
@@ -77,22 +82,21 @@ pub struct Notices {
 
 #[derive(Component, Default)]
 struct Hung {
-    now: Option<Notice>,
     age: f32,
-    high: f32,
+    size: Vec2,
+    sheet: Option<Sheet<()>>,
     fade: Fade,
     ink: Handle<HudMaterial>,
 }
 
-const WIDE: f32 = 306.0;
+/// Wrap prose before it stretches across the sky.
+const COLUMN: f32 = 244.0;
 /// How wide the picture of the thing is, and the least a notice is high.
 const PICTURE: f32 = 32.0;
 const LEAST: f32 = 56.0;
-/// From the middle of the view to its top edge: under the compass and the name it shows.
-const UNDER: f32 = 130.0;
 const LASTS: f32 = 7.0;
 /// How high the sign of a board of one line is.
-const SIGN: f32 = 18.0;
+const SIGN: f32 = 26.0;
 /// How close one comes to the wanted to be told of them, in metres.
 const MET: f32 = 26.0;
 /// Seconds left to look at a region that changes, before the board says what it means.
@@ -184,8 +188,8 @@ fn listen(
 }
 
 /// The board is as high as what it says: the thing at the left, its name, what it does, and the
-/// key that does something about it. Also says how high.
-fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, f32) {
+/// key that does something about it. Also says how much room it takes.
+fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, Vec2) {
     let key = |what: Do, does: &str| Some((Some(what), does.to_string()));
     let picture;
     if let Notice::Goal(goal, seed) = notice {
@@ -234,7 +238,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too. Rest here for a weapon of this ground.", words::deeper(seed, arms.seeds.trees(seed))), None)
         }
         Notice::Reached(character, far) => {
-            picture = (9.0, What::Sign(Sign::Tree, 3.0));
+            picture = (9.0, What::Sign(Sign::Tree, 2.0));
             let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
             // The biome in small, under a name of its own.
             let land = character.map(|character| words::biome(character.biome())).filter(|name| *name != words::land(character));
@@ -263,7 +267,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             ("Carved on the stone".into(), words::CARVED[line as usize].into(), None)
         }
         Notice::Root(broken, kinds, bearing) => {
-            picture = (9.0, What::Sign(Sign::Tree, 3.0));
+            picture = (9.0, What::Sign(Sign::Tree, 2.0));
             let (to_open, needed) = (TO_OPEN as u8, KINDS as u8);
             let (title, text) = match () {
                 _ if broken < to_open => (format!("A root breaks, {broken} of {to_open}"), format!("Far to the {bearing}, one of the roots that close the First Tree has died back.")),
@@ -287,49 +291,89 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             ("No room left".into(), "Drop something from your bag to take this.".into(), key(Do::Bag, "open your bag"))
         }
     };
-    let column = WIDE - 2.0 * MARGIN - PICTURE - BETWEEN;
-    let lines = letters::wrap(&text, column as i32);
-    // Beside the name when there is room for both, so that the board stays low.
-    let beside = help.as_ref().and_then(|(what, says)| {
-        let long = letters::width(says) as f32 + what.map_or(0.0, |what| key_wide(&labels.of(settings.key(what))) + BETWEEN);
-        (long + 2.0 * BETWEEN + letters::width(&title) as f32 <= column).then_some(WIDE / 2.0 - MARGIN - long)
+    let names = Face::Head.wrap(&title, COLUMN as i32);
+    let name = names.iter().map(|line| Face::Head.width(line)).max().unwrap_or(0) as f32;
+    let lines = balanced(&text);
+    let help = help.map(|(what, says)| {
+        let label = what.map(|what| labels.of(settings.key(what)));
+        let long = letters::width(&says) as f32 + label.as_ref().map_or(0.0, |key| key_wide(key) + BETWEEN);
+        (label, says, long)
     });
-    let foot = if help.is_some() && beside.is_none() { BETWEEN + KEY } else { 0.0 };
-    // A key is taller than the letters beside it.
-    let lower = if beside.is_some() { (KEY - CAPS) / 2.0 } else { 0.0 };
-    let high = (2.0 * MARGIN + CAPS + lower * 1.5 + 14.0 + (lines.len() as f32 - 1.0) * LINE + foot).max(LEAST);
+    // Keep the key by the name when they fit on one line.
+    let hint = help.as_ref().map_or(0.0, |(_, _, long)| *long);
+    let beside = help.is_some() && names.len() == 1 && name + 2.0 * BETWEEN + hint <= COLUMN;
+    let column = longest(&lines).max(if beside { name + 2.0 * BETWEEN + hint } else { name.max(hint) });
+    let head = if beside { KEY } else { Face::Head.caps() + ROW * (names.len() - 1) as f32 };
+    let foot = if help.is_some() && !beside { BETWEEN + KEY } else { 0.0 };
+    let body = CAPS + LINE * (lines.len() - 1) as f32;
+    let high = head + BETWEEN + body + foot;
+    let size = Vec2::new(2.0 * MARGIN + PICTURE + BETWEEN + column, (2.0 * MARGIN + high).max(LEAST));
     let mut out = Sheet::default();
-    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, high)));
+    out.add(0.0, 0.0, 0.0, What::Wood(size));
     let (z, what) = picture;
-    out.add(MARGIN - WIDE / 2.0 + PICTURE / 2.0, 0.0, z, what);
-    let x = MARGIN - WIDE / 2.0 + PICTURE + BETWEEN;
-    let top = high / 2.0 - MARGIN - CAPS - lower;
-    out.text(x, top, 1.0, Mat::Silk, title);
-    let mut y = top - 14.0 - lower / 2.0;
+    let left = MARGIN - size.x / 2.0;
+    out.add(left + PICTURE / 2.0, 0.0, z, what);
+    let x = left + PICTURE + BETWEEN;
+    let top = high / 2.0;
+    let mut y = top - Face::Head.caps();
+    if beside {
+        y -= ((KEY - Face::Head.caps()) / 2.0).round();
+    }
+    for name in names {
+        out.carve(x, y, Face::Head, Mat::Silk, name);
+        y -= ROW;
+    }
+    y = top - head - BETWEEN - CAPS;
     for line in lines {
         out.text(x, y, 1.0, Mat::Silk, line);
         y -= LINE;
     }
-    if let Some((what, says)) = help {
-        let (x, middle) = beside.map_or((x, y + LINE - BETWEEN - KEY / 2.0), |x| (x, top + CAPS / 2.0));
-        let after = what.map_or(0.0, |what| out.keycap(x, middle, &labels.of(settings.key(what))) + BETWEEN);
+    if let Some((label, says, long)) = help {
+        let (x, middle) = if beside { (x + column - long, top - KEY / 2.0) } else { (x, -top + KEY / 2.0) };
+        let after = label.map_or(0.0, |key| out.keycap(x, middle, &key) + BETWEEN);
         out.text(x + after, middle - CAPS / 2.0, 1.0, Mat::SilkDim, says);
     }
-    (out, high)
+    (out, size)
+}
+
+/// Find the narrowest column that keeps the same number of lines, so a last word
+/// need not stand alone. This runs once when a notice arrives.
+fn balanced(text: &str) -> Vec<String> {
+    let mut lines = letters::wrap(text, COLUMN as i32);
+    if lines.len() > 1 {
+        let (mut low, mut high) = (0, COLUMN as i32);
+        while high - low > 1 {
+            let mid = (low + high) / 2;
+            let trial = letters::wrap(text, mid);
+            if trial.len() == lines.len() {
+                high = mid;
+                lines = trial;
+            } else {
+                low = mid;
+            }
+        }
+    }
+    lines
+}
+
+fn longest(lines: &[String]) -> f32 {
+    lines.iter().map(|line| letters::width(line)).max().unwrap_or(0) as f32
 }
 
 /// A low board with a sign and a few words: what there is to do next.
-fn line(says: &str) -> (Sheet<()>, f32) {
-    let lines = letters::wrap(says, (WIDE - 2.0 * MARGIN - PICTURE - BETWEEN) as i32);
-    let high = 2.0 * MARGIN + SIGN.max(CAPS + (lines.len() as f32 - 1.0) * LINE);
+fn line(says: &str) -> (Sheet<()>, Vec2) {
+    let lines = balanced(says);
+    let high = SIGN.max(CAPS + (lines.len() - 1) as f32 * LINE);
+    let size = Vec2::new(SIGN + BETWEEN + longest(&lines), high) + 2.0 * MARGIN;
     let mut out = Sheet::default();
-    out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, high)));
-    out.add(MARGIN - WIDE / 2.0 + PICTURE / 2.0, 0.0, 9.0, What::Sign(Sign::Tree, 2.0));
-    let top = (lines.len() as f32 - 1.0) * LINE / 2.0 - CAPS / 2.0;
+    out.add(0.0, 0.0, 0.0, What::Wood(size));
+    let left = MARGIN - size.x / 2.0;
+    out.add(left + SIGN / 2.0, 0.0, 9.0, What::Sign(Sign::Tree, 2.0));
+    let top = (lines.len() - 1) as f32 * LINE / 2.0 - CAPS / 2.0;
     for (i, says) in lines.into_iter().enumerate() {
-        out.text(MARGIN - WIDE / 2.0 + PICTURE + BETWEEN, top - i as f32 * LINE, 1.0, Mat::Silk, says);
+        out.text(left + SIGN + BETWEEN, top - i as f32 * LINE, 1.0, Mat::Silk, says);
     }
-    (out, high)
+    (out, size)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -340,6 +384,8 @@ fn show(
     settings: Res<Settings>,
     labels: Res<Labels>,
     heroes: Query<(&Player, &Arms)>,
+    windows: Query<&Window>,
+    keepers: Query<(&Gardener, &Vitals)>,
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(Entity, &mut Hung, &mut Transform)>,
     mut notices: ResMut<Notices>,
@@ -350,34 +396,53 @@ fn show(
 ) {
     let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
     let (root, board, drawn) = &mut *board;
+    let board: &mut Hung = board;
     let dt = time.delta_secs().min(0.05);
     if !menu.is_open() {
         board.age += dt;
     }
     // Others are waiting: each one stays long enough to be read.
     let lasts = if notices.waiting.is_empty() { LASTS } else { 4.5 };
-    let up = board.now.is_some() && board.age < lasts && !menu.is_open();
+    let up = board.sheet.is_some() && board.age < lasts && !menu.is_open();
     board.fade.go(up, settings.lively, dt);
     board.fade.paint(&board.ink, &mut huds);
     if !up && board.fade.shown == 0.0 && !menu.is_open() {
-        if board.now.take().is_some() {
+        if board.sheet.take().is_some() {
             commands.entity(*root).despawn_related::<Children>();
         }
         if let Some(notice) = notices.waiting.pop_front() {
-            let (mut sheet, high) = sheet(notice, arms, &settings, &labels);
-            sheet.from_middle = Vec2::new(0.0, UNDER - high / 2.0);
-            board.high = high;
-            hang(&mut commands, *root, &sheet, None, &mut carved, &mut meshes, &chips, &board.ink);
-            (board.now, board.age) = (Some(notice), 0.0);
+            let (new, size) = sheet(notice, arms, &settings, &labels);
+            board.size = size;
+            board.sheet = Some(new);
+            board.age = 0.0;
         }
     }
-    notices.up = board.now.is_some();
-    let y = UNDER - board.high / 2.0;
-    **drawn = hung(view_of(&projection), Vec2::new(0.0, y), WIDE + 20.0);
-    drawn.scale *= board.fade.size();
-    if board.now.is_none() {
+    notices.up = board.sheet.is_some();
+    let Some(sheet) = &mut board.sheet else {
         drawn.scale = Vec3::ZERO;
+        return;
+    };
+    let view = view_of(&projection);
+    let unit = fine(windows.single().ok().map(|window| window.physical_height() as f32));
+    // Hang from the top edge, below the Gardener's name while its bar is up.
+    let under = if keepers.iter().any(|(keeper, vitals)| bossbar::shown(keeper, vitals)) { bossbar::depth(view) } else { 0.0 };
+    let top = ((0.5 - under) * HIGH / unit).floor() - MARGIN;
+    // Only a narrow view needs to give up the centre to clear the map.
+    let room = (HIGH * view.x / view.y / unit - board.size.x) / 2.0 - MARGIN;
+    let shift = (relief::CORNER - room).max(0.0).ceil();
+    let at = if shift <= room {
+        Vec2::new(-shift, top - board.size.y / 2.0)
+    } else {
+        // In portrait there may only be room below the map and its two lines.
+        Vec2::new(0.0, (HIGH / (2.0 * unit)).floor() - relief::CORNER - 2.0 * ROW - board.size.y / 2.0)
+    };
+    if sheet.unit != unit || sheet.from_middle != at {
+        sheet.unit = unit;
+        sheet.from_middle = at;
+        hang(&mut commands, *root, sheet, None, &mut carved, &mut meshes, &chips, &board.ink);
     }
+    **drawn = hung_by(view, at, board.size.x + 2.0 * MARGIN, unit);
+    drawn.scale *= board.fade.size();
 }
 
 #[cfg(test)]
@@ -385,6 +450,19 @@ mod tests {
     use super::*;
     use sylva_sim::arms::{Knack, Weapon};
     use sylva_worldgen::Biome;
+
+    #[test]
+    fn the_last_word_of_a_notice_has_company() {
+        let lines = balanced("This land is free of its guardian. Your bag now has 30 places.");
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].contains("30 places."));
+    }
+
+    #[test]
+    fn short_goals_leave_the_sky_open() {
+        let (_, size) = line("Rest here.");
+        assert_eq!(size.x, 2.0 * MARGIN + SIGN + BETWEEN + letters::width("Rest here.") as f32);
+    }
 
     #[test]
     fn every_notice_fits() {
@@ -405,10 +483,10 @@ mod tests {
         for kind in Weapon::HELD {
             arms.gear.kind = kind;
             for notice in &all {
-                let (sheet, high) = sheet(*notice, &arms, &Settings::default(), &Labels::default());
+                let (sheet, size) = sheet(*notice, &arms, &Settings::default(), &Labels::default());
                 crate::board::assert_spaced(&sheet, &format!("{notice:?}"));
                 // Clear of the hero, who stands in the lower half.
-                assert!(UNDER - high > 0.0, "{notice:?}: {high}");
+                assert!(size.y + MARGIN < HIGH / 2.0, "{notice:?}: {size}");
             }
         }
     }

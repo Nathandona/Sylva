@@ -37,6 +37,11 @@ const COMES: f32 = INTRO * 0.6;
 const UNDER: f32 = 5.0;
 const TALL: f32 = (HIGH + THIN + 4 + PLATE.y) as f32;
 
+/// Fraction of the view occupied by the bar and its name.
+pub(crate) fn depth(view: Vec2) -> f32 {
+    (UNDER + TALL) * VOXEL / (2.0 * view.y * AWAY)
+}
+
 /// Whether the bar of this keeper is in the view.
 pub(crate) fn shown(keeper: &Gardener, vitals: &Vitals) -> bool {
     keeper.awake > COMES && !vitals.is_down()
