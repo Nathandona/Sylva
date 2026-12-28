@@ -7,6 +7,7 @@ use sylva_sim::{
     Player, SimSystems,
     arms::{Arms, Attack, Seed, Seeds},
     fight::{Fighter, Side, Struck},
+    shield::{Guarded, Stopped},
     foe::Foe,
     magic::Burst,
     wild::Fell,
@@ -143,8 +144,38 @@ fn burst(
     ink: Res<Ink>,
     mut orbit: ResMut<Orbit>,
     mut count: Local<i32>,
+    mut guarded: MessageReader<Guarded>,
 ) {
+    // Sparks off the shield: a few for a block, a burst for a parry, splinters for a guard that gives.
+    for stop in guarded.read() {
+        let Ok((_, player, _)) = fighters.get(stop.by) else { continue };
+        let (amount, shake, mats) = match stop.how {
+            Stopped::Block => (7, 0.3, [Mat::Cinnabar, Mat::Ochre, Mat::BarkDark]),
+            Stopped::Parry => (26, 0.55, [Mat::Flower, Mat::Ochre, Mat::Flame]),
+            Stopped::Broke => (18, 1.0, [Mat::Cinnabar, Mat::BarkDark, Mat::Ink]),
+        };
+        if player == Some(&Player(0)) {
+            orbit.shake = orbit.shake.max(shake);
+        }
+        for i in 0..amount {
+            *count = (*count + 1) % 100_000;
+            let dice = |salt: i32| hash(*count, salt, 93) - 0.5;
+            let speed = Vec3::new(dice(1), dice(2) + 0.25, dice(3)).normalize_or_zero() * if stop.how == Stopped::Parry { 7.0 } else { 4.0 };
+            let size = Vec3::splat(0.04 + (dice(4) + 0.5) * 0.04);
+            commands.spawn((
+                Chip { speed, weight: 9.0, age: 0.0, life: 0.25 + (dice(5) + 0.5) * 0.25, size, floor: stop.at.y - 1.05 },
+                chips.of(mats[i % mats.len()]),
+                MeshMaterial3d(ink.0.clone()),
+                Transform::from_translation(stop.at).with_scale(size),
+                NotShadowCaster,
+            ));
+        }
+    }
     for hit in news.read() {
+        // Stopped by a shield: already shown above.
+        if hit.attack == Attack::Warded {
+            continue;
+        }
         let Ok((victim, wounded, kind)) = fighters.get(hit.victim) else { continue };
         let struck_by_me = fighters.get(hit.by).is_ok_and(|(_, player, _)| player == Some(&Player(0)));
         let strong = hit.attack.blow().breaks || hit.deadly;

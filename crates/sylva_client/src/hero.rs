@@ -1,16 +1,17 @@
 //! The wanderer: how the simulated body looks and moves on screen.
 
 use crate::camera::Orbit;
-use crate::{cloth, effects::Edge, flask, glider, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, staff, thigh, torso}};
+use crate::{cloth, effects::Edge, flask, glider, look::Ink, meshing::mesh_of, shatter::Crumbs, clothes, wanderer::{SHIN, THIGH, UNIT, arm, head, dagger, scarf, shield, staff, sword, thigh, torso}};
 use bevy::{math::Affine3A, prelude::*};
 use sylva_worldgen::Assembly;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Player, SimSystems,
-    arms::{Arms, Attack, Gear, Weapon},
+    arms::{Arms, Attack, Gear, Seed, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
     glide::{STRIDE, stride_pace},
     movement::ROLL_TIME,
+    shield::{Guarded, Stopped},
     risk::Flasks,
     spell::{Flies, Flight},
     wear::{Outfit, Spot},
@@ -77,6 +78,12 @@ pub struct Hero {
     glides: f32,
     pub pitch: f32,
     roll_in_air: f32,
+    /// 1 with the sword and shield in the hands, 0 with them on the back.
+    pub drawn: f32,
+    /// Whether there is a shield at all, for the cloak under it.
+    pub slung: bool,
+    /// The push back of the shield when something meets it, or forward when it parries.
+    jolt: f32,
     /// How much of a climb this is, and where hands and feet are in their turn.
     climbs: f32,
     hands: f32,
@@ -121,9 +128,26 @@ impl Stance {
 
     /// Gathering a spell, then letting it go. The staff is raised high and thrust forward. The
     /// daggers are drawn wide apart behind, then thrown together in front.
-    fn casting(weapon: Weapon) -> [Self; 2] {
+    fn casting(weapon: Weapon, seed: Seed) -> [Self; 2] {
         let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low, ..default() };
-        if weapon == Weapon::Daggers {
+        if weapon == Weapon::Sword {
+            let ready = stance([9.0, 24.0, 3.0], -0.6, 1.8, -0.4, 0.15, 0.2).with_left([-7.0, 25.0, -4.0], 0.2, 0.7);
+            let through = match seed {
+                // The rim of the shield struck on the ground, ice running out of it.
+                Seed::Frost => stance([10.0, 13.0, 3.0], -1.4, 0.0, 0.3, -0.45, 0.9).with_left([-2.0, 8.0, -9.0], 0.0, -0.5),
+                // Sword point and shield rim driven down together.
+                Seed::Thorn => stance([3.0, 14.0, -9.0], 0.2, -1.4, 0.2, -0.4, 0.8).with_left([-5.0, 11.0, -8.0], 0.3, -0.4),
+                // The shield raised to the sky.
+                Seed::Bloom => stance([9.0, 12.0, -1.0], -0.5, -0.6, 0.1, 0.12, 0.15).with_left([-3.0, 28.0, -3.0], 0.0, 1.25),
+                Seed::Ember => return Self::of(Attack::Bash),
+                // All the way round with the blade.
+                Seed::Gale => return [
+                    stance([13.0, 19.0, 4.0], -2.8, 0.1, -1.1, 0.05, 0.4).with_left([-8.0, 17.0, -5.0], 0.2, 0.0),
+                    stance([-6.0, 17.0, -7.0], 3.0, 0.0, 1.2, -0.2, 0.6).with_left([-12.0, 15.0, 3.0], 1.9, 0.0),
+                ],
+            };
+            [ready, through]
+        } else if weapon == Weapon::Daggers {
             [
                 stance([14.0, 23.0, 6.0], -2.2, 1.0, 0.0, 0.22, 0.45).with_left([-14.0, 23.0, 6.0], 2.2, 1.0),
                 stance([3.0, 17.0, -10.0], 0.25, 0.1, 0.0, -0.34, 0.6).with_left([-3.0, 17.0, -10.0], -0.25, 0.1),
@@ -141,6 +165,8 @@ impl Stance {
     fn flying(flight: &Flight) -> Self {
         let stance = |hand: [f32; 3], around, up, lean, low| Self { hand: hand.into(), around, up, lean, low, ..default() };
         match flight.kind {
+            // Head down behind the shield.
+            Flies::Charge => stance([11.0, 13.0, 5.0], -2.5, 0.1, -0.55, 0.6).with_left([-1.0, 16.0, -9.0], 0.0, 0.0),
             Flies::Back => stance([10.0, 17.0, -8.0], -0.7, -0.15, 0.3, 0.3).with_left([-10.0, 17.0, -8.0], 0.7, -0.15),
             Flies::Forth => Self::of(Attack::Dash)[1],
             Flies::Dive if flight.age < RISES => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),
@@ -167,6 +193,11 @@ impl Stance {
         }
     }
 
+    /// Behind the shield: it covers the body, the sword waits at the hip to answer.
+    fn guard() -> Self {
+        Self { hand: Vec3::new(9.0, 12.0, 1.0), around: -0.35, up: 0.25, twist: -0.15, lean: -0.12, low: 0.4, left: Vec3::new(-1.0, 16.5, -8.0), left_around: 0.0, left_up: 0.05 }
+    }
+
     /// Drawn back, then at the end of the blow.
     fn of(attack: Attack) -> [Self; 2] {
         let stance = |hand: [f32; 3], around, up, twist, lean, low| Self { hand: hand.into(), around, up, twist, lean, low, ..default() };
@@ -186,7 +217,7 @@ impl Stance {
                 stance([3.0, 16.0, -10.0], 0.05, 0.2, 0.45, -0.34, 0.6),
             ],
             Attack::Push | Attack::Blast | Attack::Claw | Attack::Tumble | Attack::GreatClaw | Attack::Rake | Attack::Pounce | Attack::Dart | Attack::Butt | Attack::Pincer | Attack::Sting | Attack::Snap | Attack::Burrow | Attack::Scour | Attack::Scythe | Attack::Backswing | Attack::Stoop
-            | Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake | Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat | Attack::Hex
+            | Attack::Reap | Attack::Fell | Attack::Twin | Attack::Respit | Attack::Bristle | Attack::Stomp | Attack::Maul | Attack::Lash | Attack::Crush | Attack::Wake | Attack::Peck | Attack::Redart | Attack::Wingsweep | Attack::Trample | Attack::Toll | Attack::Halo | Attack::Swat | Attack::Hex | Attack::Warded
             | Attack::Puff | Attack::Lob | Attack::Spores | Attack::Clamp | Attack::Stamp | Attack::Dazzle | Attack::Tendril | Attack::Buffet | Attack::Swoop | Attack::Scales | Attack::Downpour => [
                 stance([12.0, 18.0, 5.0], -2.1, 0.35, -0.75, 0.02, 0.25),
                 stance([-3.0, 14.0, -9.0], 1.6, -0.12, 0.7, -0.22, 0.45),
@@ -202,6 +233,31 @@ impl Stance {
                 stance([-3.0, 16.0, -10.0], 1.3, -0.1, 0.8, -0.24, 0.5).with_left([-13.0, 13.0, 5.0], 2.3, -0.1),
             ],
             Attack::BackSlash => Self::of(Attack::Slash).map(Self::mirrored),
+            // The sword goes level from one side to the other, the shield pulled out of its way.
+            Attack::Cut => [
+                stance([12.0, 19.0, 3.0], -2.2, 0.35, -0.7, 0.04, 0.3).with_left([-5.0, 15.0, -8.0], -0.1, 0.0),
+                stance([-3.0, 15.0, -10.0], 1.5, -0.1, 0.75, -0.24, 0.5).with_left([-10.0, 14.0, -3.0], 0.9, 0.0),
+            ],
+            // And back.
+            Attack::BackCut => [
+                stance([-3.0, 18.0, -8.0], 2.1, 0.3, 0.75, 0.0, 0.35).with_left([-10.0, 14.0, -3.0], 0.9, 0.0),
+                stance([12.0, 16.0, -6.0], -1.4, 0.0, -0.6, -0.2, 0.5).with_left([-5.0, 15.0, -8.0], -0.1, 0.0),
+            ],
+            // High over the hat's shoulder, then down with the whole body.
+            Attack::Cleave => [
+                stance([10.0, 27.0, 3.0], -0.35, 2.2, -0.4, 0.22, 0.25).with_left([-6.0, 18.0, -7.0], 0.1, 0.2),
+                stance([3.0, 12.0, -10.0], 0.1, -0.55, 0.4, -0.46, 0.75).with_left([-10.0, 13.0, 0.0], 1.2, 0.0),
+            ],
+            // Coiled behind the shield, then the point straight out.
+            Attack::Riposte => [
+                stance([11.0, 16.0, 6.0], 0.0, 0.05, -0.9, 0.1, 0.45).with_left([-2.0, 17.0, -8.0], 0.0, 0.0),
+                stance([3.0, 17.0, -13.0], 0.02, 0.02, 0.65, -0.36, 0.7).with_left([-10.0, 14.0, -1.0], 1.0, 0.0),
+            ],
+            // The shield drawn in, then thrown out with the shoulder behind it.
+            Attack::Bash => [
+                stance([10.0, 14.0, 2.0], -0.9, 0.2, 0.55, 0.12, 0.45).with_left([-5.0, 15.0, -3.0], 0.35, 0.0),
+                stance([11.0, 13.0, 5.0], -2.0, 0.0, -0.6, -0.38, 0.6).with_left([0.0, 17.0, -12.0], -0.1, 0.0),
+            ],
             // Both raised wide, then crossed all the way down.
             Attack::CrossCut => [
                 stance([13.0, 27.0, 2.0], -0.7, 1.7, 0.0, 0.2, 0.2).with_left([-13.0, 27.0, 2.0], 0.7, 1.7),
@@ -232,6 +288,8 @@ pub enum Limb {
     LeftBlade,
     /// Only there while drinking.
     Gourd,
+    /// The knight's.
+    Shield,
 }
 
 pub fn spawn(
@@ -260,13 +318,14 @@ pub fn spawn(
         (Limb::RightBlade, dagger(&Gear::worn(Weapon::Daggers))),
         (Limb::LeftBlade, dagger(&Gear::worn(Weapon::Daggers))),
         (Limb::Gourd, flask::gourd(true, UNIT * 0.6)),
+        (Limb::Shield, shield(&Gear::worn(Weapon::Sword))),
     ];
     commands
         .spawn((
             crate::journey::Bound,
             Player(0),
             Body { yaw, ..Body::new(at) },
-            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
+            Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, drawn: 0.0, slung: false, jolt: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
             Arms::hero(),
             Fighter::new(Side::Heroes),
             Vitals::hero(at),
@@ -299,12 +358,25 @@ fn rearm(
             continue;
         }
         hero.holds = Some(arms.gear);
-        let shape = if arms.weapon() == Weapon::Daggers { dagger(&arms.gear) } else { staff(&arms.gear) };
+        let shape = match arms.weapon() {
+            Weapon::Daggers => dagger(&arms.gear),
+            Weapon::Sword => sword(&arms.gear),
+            _ => staff(&arms.gear),
+        };
         let (new, crumbs) = (meshes.add(mesh_of(&shape)), Crumbs::of(&shape));
+        let knight = (arms.weapon() == Weapon::Sword).then(|| {
+            let shape = shield(&arms.gear);
+            (meshes.add(mesh_of(&shape)), Crumbs::of(&shape))
+        });
         for child in children.iter() {
             let Ok((limb, mut mesh, mut pieces)) = limbs.get_mut(child) else { continue };
+            if matches!(limb, Limb::Shield) && let Some((new, crumbs)) = &knight {
+                (mesh.0, *pieces) = (new.clone(), crumbs.clone());
+                continue;
+            }
             let held = match limb {
-                Limb::Staff => arms.weapon() == Weapon::Staff,
+                // The sword takes the place of the staff in the right hand.
+                Limb::Staff => arms.weapon() != Weapon::Daggers,
                 Limb::RightBlade | Limb::LeftBlade => arms.weapon() == Weapon::Daggers,
                 _ => false,
             };
@@ -352,6 +424,7 @@ pub struct Pose {
     /// Right, then left.
     pub blades: [Transform; 2],
     pub gourd: Transform,
+    pub shield: Transform,
 }
 
 /// What the pose depends on, all worked out from the simulated body.
@@ -374,6 +447,9 @@ struct Motion {
     armed: f32,
     /// 1 with daggers in hand.
     pair: f32,
+    /// 1 for a sword and shield, and 1 once they are in the hands.
+    knight: f32,
+    drawn: f32,
     /// 1 when just wounded.
     flinch: f32,
     /// 1 with the gourd at the mouth.
@@ -392,6 +468,8 @@ const SHOULDERS: f32 = 19.4;
 const NECK: f32 = 20.6;
 /// From the hand to the tip of a dagger.
 const DAGGER: f32 = 9.5;
+/// From the hand to the tip of the sword.
+const SWORD: f32 = 18.0;
 
 fn pose(m: &Motion) -> Pose {
     let mix = |walk: f32, run: f32| walk + (run - walk) * m.running;
@@ -478,7 +556,11 @@ fn pose(m: &Motion) -> Pose {
             + Vec3::new((up * 0.1 + top * 0.35 + down * 0.7) * side, top * 0.3 + down * 0.5, sin * -side * mix(0.32, 0.72) * step - breath * 0.015);
         upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, reach.normalize())
     };
-    let right = joint(shoulder, right.slerp(loose(1.0), m.pair).slerp(swung, m.armed));
+    let knight = m.knight > 0.5;
+    // The sword is held low and a little out, the point ahead.
+    let ready = upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, Vec3::new(0.55, -0.75, -0.28 + sin * 0.2 * step).normalize());
+    let right = if knight { loose(1.0).slerp(ready, m.drawn) } else { right.slerp(loose(1.0), m.pair) };
+    let right = joint(shoulder, right.slerp(swung, m.armed));
     let hand = right.transform_point(Vec3::new(0.0, -9.0, 0.0));
     let upright = Quat::from_rotation_z(-0.1) * Quat::from_rotation_x(-0.08 + sin * 0.14 * step) * Quat::from_rotation_y(-0.6);
     let carried = Quat::from_rotation_z(-0.12) * Quat::from_rotation_x(-1.2 + sin * 0.12 * step);
@@ -499,6 +581,11 @@ fn pose(m: &Motion) -> Pose {
     let left = if m.pair > 0.5 {
         let cutting = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.left - shoulder).normalize_or(Vec3::NEG_Y));
         loose(-1.0).slerp(cutting, m.armed)
+    } else if knight {
+        // The shield arm is bent before the side, and goes where a blow or a guard takes it.
+        let bearing = upper.rotation * Quat::from_rotation_arc(Vec3::NEG_Y, Vec3::new(-0.3, -0.72, -0.62 + sin * -0.12 * step).normalize());
+        let towards = Quat::from_rotation_arc(Vec3::NEG_Y, (m.stance.left - shoulder).normalize_or(Vec3::NEG_Y));
+        loose(-1.0).slerp(bearing, m.drawn).slerp(towards, m.armed)
     } else {
         free.slerp(holding, m.armed * 0.9)
     };
@@ -511,7 +598,26 @@ fn pose(m: &Motion) -> Pose {
     // The head stays level while the body moves under it.
     // Thrown back to drink.
     let look = tilt.slerp(Quat::IDENTITY, 0.6) * Quat::from_rotation_x(lean * 0.25 - m.tuck * 0.75 + m.drink * 0.3);
+    // Sword and shield: on the back, or in the hands, or on their way over the shoulders.
+    let moved = ramp(0.0, 1.0, m.drawn);
+    let over = (moved * PI).sin();
+    let (staff_at, staff_turn) = if knight {
+        let slung = upper.rotation * Quat::from_rotation_z(2.5) * Quat::from_rotation_y(PI / 2.0);
+        let trails = point(-0.25, -0.45 + sin * 0.12 * step).slerp(point(-0.85, -0.7 + sin * 0.2), running);
+        let in_hand = trails.slerp(across, m.tuck).slerp(aimed, m.armed);
+        (above(5.5, 20.0, 8.6).lerp(hand, moved) + Vec3::new(3.0, 4.0, 0.0) * over, slung.slerp(in_hand, moved))
+    } else {
+        (hand, held)
+    };
+    let facing = upper.rotation
+        * Quat::from_rotation_y(0.55 + (m.stance.left_around - 0.55) * m.armed)
+        * Quat::from_rotation_x(m.stance.left_up * m.armed);
+    let slung = above(0.0, 14.2, 7.0);
+    let borne = left_hand + facing * Vec3::new(0.0, 0.5, -1.2);
+    let shield = joint(slung.lerp(borne, moved) + Vec3::new(-7.0, 1.0, 0.0) * over, (upper.rotation * Quat::from_rotation_y(PI)).slerp(facing, moved))
+        .with_scale(Vec3::splat(m.knight));
     Pose {
+        shield,
         torso: joint(above(0.0, HIPS, 0.0), upper.rotation).with_scale(Vec3::new(1.0, curl, 1.0 + m.tuck * 0.15)),
         thighs,
         shins,
@@ -519,7 +625,7 @@ fn pose(m: &Motion) -> Pose {
         cloak: joint(above(0.0, SHOULDERS + 0.8, 0.0), upper.rotation)
             .with_scale(Vec3::new(1.0, 1.0 - m.tuck * 0.4, 1.0)),
         head: joint(above(0.0, NECK + breath * 0.1 - m.tuck * 1.5, -0.3 - m.tuck * 2.5), look).with_scale(Vec3::splat(1.0 - m.tuck * 0.2)),
-        staff: joint(hand, held).with_scale(Vec3::splat(1.0 - ramp(0.0, 0.6, m.pair))),
+        staff: joint(staff_at, staff_turn).with_scale(Vec3::splat(1.0 - ramp(0.0, 0.6, m.pair))),
         blades: [
             joint(hand, blade(1.0).slerp(aimed, m.armed)).with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair))),
             joint(left_hand, blade(-1.0).slerp(point(m.stance.left_around, m.stance.left_up), m.armed)).with_scale(Vec3::splat(ramp(0.4, 1.0, m.pair) * (1.0 - m.drink))),
@@ -536,9 +642,10 @@ pub const STANDS: f32 = 2.6;
 /// the boards to show. A metre of it is `1.0 / STANDS`.
 pub fn figure(gear: &Gear, outfit: &Outfit) -> Assembly {
     let daggers = gear.kind == Weapon::Daggers;
+    let knight = (gear.kind == Weapon::Sword) as i32 as f32;
     let pose = pose(&Motion {
         time: 0.0, stride: 0.0, moving: 0.0, running: 0.0, bank: 0.0, air: 0.0, rising: 0.0, crouch: 0.0, tuck: 0.0, way: Vec2::Y,
-        stance: Stance::default(), armed: 0.0, pair: if daggers { 1.0 } else { 0.0 }, flinch: 0.0, drink: 0.0, strides: 0.0,
+        stance: Stance::default(), armed: 0.0, pair: if daggers { 1.0 } else { 0.0 }, knight, drawn: knight, flinch: 0.0, drink: 0.0, strides: 0.0,
     });
     let [hat, cloak, boots] = Spot::ALL.map(|spot| outfit.at(spot));
     let mut limbs = vec![
@@ -555,6 +662,9 @@ pub fn figure(gear: &Gear, outfit: &Outfit) -> Assembly {
     ];
     if daggers {
         limbs.extend(pose.blades.map(|at| (dagger(gear), at)));
+    } else if knight > 0.0 {
+        limbs.push((sword(gear), pose.staff));
+        limbs.push((shield(gear), pose.shield));
     } else {
         limbs.push((staff(gear), pose.staff));
     }
@@ -574,7 +684,9 @@ fn lowest(pose: &Pose, turn: Quat) -> f32 {
     let back = [(0.0, -3.5), (0.0, 3.5), (11.0, -3.0), (11.0, 3.0)]
         .map(|(y, z)| pose.torso.transform_point(Vec3::new(0.0, y, z)));
     let hat = [(6.0, -9.0), (6.0, 9.0), (10.0, 0.0)].map(|(y, z)| pose.head.transform_point(Vec3::new(0.0, y, z)));
-    feet.chain(back).chain(hat).map(|p| (turn * p).y).fold(f32::MAX, f32::min)
+    // A shield on the back is what touches the ground first.
+    let slung = [-5.0, 0.0, 5.0].map(|y| pose.shield.transform_point(Vec3::new(0.0, y, 2.0) * pose.shield.scale.x.min(1.0)));
+    feet.chain(back).chain(hat).chain(slung).map(|p| (turn * p).y).fold(f32::MAX, f32::min)
 }
 
 pub fn ramp(from: f32, to: f32, x: f32) -> f32 {
@@ -592,6 +704,8 @@ fn turned_over(t: f32) -> f32 {
 
 /// A dive goes up this long, then comes down. In seconds.
 const RISES: f32 = 0.34;
+/// Seconds without a blow before sword and shield go back on the back.
+const SHEATHES: f32 = 4.0;
 /// How high a leap back hops, for the eyes only, in metres.
 const HOPS: f32 = 0.75;
 const HOP_LASTS: f32 = 0.35;
@@ -603,13 +717,20 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, weapon: Weapon, ease: f32) {
         hero.armed = 1.0;
         return;
     }
+    if fighter.swing.is_none() && fighter.shield.up {
+        let up = (ease * 2.5).min(1.0);
+        hero.stance = hero.stance.lerp(Stance::guard(), up);
+        hero.armed += (1.0 - hero.armed) * up;
+        hero.since = f32::MAX;
+        return;
+    }
     let Some(attack) = fighter.swing else {
         hero.armed -= hero.armed * ease;
         hero.since = f32::MAX;
         return;
     };
     let casting = attack == Attack::Spell;
-    let [ready, through] = if casting { Stance::casting(weapon) } else { Stance::of(attack) };
+    let [ready, through] = if casting { Stance::casting(weapon, fighter.casting.unwrap_or(Seed::Frost)) } else { Stance::of(attack) };
     if fighter.since < hero.since {
         let stance = if hero.armed < 0.15 { ready } else { hero.stance };
         hero.came_from = (stance, hero.armed);
@@ -638,12 +759,14 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, weapon: Weapon, ease: f32) {
 pub fn animate(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut heroes: Query<(&Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Arms, &Children, &Flasks)>,
+    mut heroes: Query<(Entity, &Body, &mut Hero, &mut Transform, &mut Edge, &Fighter, &Vitals, &Arms, &Children, &Flasks)>,
     mut limbs: Query<(&Limb, &mut Transform), Without<Hero>>,
+    mut guarded: MessageReader<Guarded>,
 ) {
+    let stops: Vec<Guarded> = guarded.read().copied().collect();
     let dt = time.delta_secs();
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    for (body, mut hero, mut root, mut edge, fighter, vitals, arms, children, flasks) in &mut heroes {
+    for (who, body, mut hero, mut root, mut edge, fighter, vitals, arms, children, flasks) in &mut heroes {
         let at = body.before.lerp(body.at, fixed.overstep_fraction());
         let gap = at.y - hero.feet.y;
         // Voxel steps are smoothed, so they shake neither the hero nor the camera.
@@ -703,6 +826,17 @@ pub fn animate(
         let pair = (arms.weapon() == Weapon::Daggers) as i32 as f32;
         hero.pair += (pair - hero.pair).clamp(-dt * 3.2, dt * 3.2);
         take_stance(&mut hero, fighter, arms.weapon(), ease(9.0));
+        // In hand during a fight and a little after, on the back to cross the world, roll or drink.
+        let knight = arms.weapon() == Weapon::Sword;
+        hero.slung = knight;
+        let busy = body.climbing.is_some() || body.gliding || body.mantle > 0.0 || flasks.drinking.is_some() || body.roll > 0.0;
+        let fights = fighter.shield.up || fighter.swing.is_some() || fighter.flight.is_some() || body.quiet < SHEATHES;
+        let drawn = if knight && fights && !busy { 1.0 } else { 0.0 };
+        hero.drawn += (drawn - hero.drawn).clamp(-dt * 4.0, dt * 6.0);
+        for stop in stops.iter().filter(|stop| stop.by == who) {
+            hero.jolt = if stop.how == Stopped::Parry { 1.0 } else { -0.7 };
+        }
+        hero.jolt *= (-10.0 * dt).exp();
         hero.drink += (flasks.drinking.is_some() as i32 as f32 - hero.drink) * ease(14.0);
         // Holding a charge back takes the whole body.
         let strain = if fighter.winding_up() { fighter.charge } else { 0.0 };
@@ -721,9 +855,11 @@ pub fn animate(
             crouch: hero.crouch,
             tuck,
             way,
-            stance: Stance { low: hero.stance.low + strain * 0.35, around: hero.stance.around + tremble, up: hero.stance.up + tremble * 0.6, ..hero.stance },
+            stance: Stance { left: hero.stance.left + Vec3::new(0.0, 0.3, -3.5) * hero.jolt, low: hero.stance.low + strain * 0.35, around: hero.stance.around + tremble, up: hero.stance.up + tremble * 0.6, ..hero.stance },
             armed: hero.armed,
             pair: hero.pair,
+            knight: knight as i32 as f32,
+            drawn: hero.drawn,
             flinch: ramp(0.0, FLINCH * 0.7, fighter.flinch).max(beaten),
             drink: hero.drink,
             strides: hero.strides,
@@ -768,6 +904,8 @@ pub fn animate(
             (edge.at, edge.inner) = (along(right, DAGGER), along(right, 2.5));
             edge.second = Some((along(left, DAGGER), along(left, 2.5), cuts && fighter.swing != Some(Attack::Slash)));
             edge.cuts = cuts && fighter.swing != Some(Attack::BackSlash);
+        } else if knight {
+            (edge.at, edge.inner, edge.cuts) = (along(&pose.staff, SWORD), along(&pose.staff, 7.0), cuts && fighter.swing != Some(Attack::Bash));
         } else {
             (edge.at, edge.inner, edge.cuts) = (along(&pose.staff, 20.0), along(&pose.staff, 14.0), cuts);
         }
@@ -788,6 +926,7 @@ pub fn animate(
                 Limb::RightBlade => pose.blades[0],
                 Limb::LeftBlade => pose.blades[1],
                 Limb::Gourd => pose.gourd,
+                Limb::Shield => pose.shield,
             };
             drawn.translation *= UNIT;
         }

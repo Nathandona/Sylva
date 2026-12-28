@@ -39,6 +39,9 @@ sounds! {
     // The ten spells: each seed with the staff, then with daggers, and the wind of a dive.
     StaffFrost: 1, StaffThorn: 1, StaffBloom: 1, StaffEmber: 1, StaffGale: 1,
     BladeFrost: 1, BladeThorn: 1, BladeBloom: 1, BladeEmber: 1, BladeGale: 1, DiveLand: 1,
+    // The knight: the five spells of the shield, a blow that meets it, one turned back at the
+    // last moment, and a guard that gives way.
+    KnightFrost: 1, KnightThorn: 1, KnightBloom: 1, KnightEmber: 1, KnightGale: 1, Block: 2, Parry: 1, GuardBreak: 1,
     // Those of the red canyon: the late sting, the ground that breaks, the whirl, pincers and jaws.
     Rattle: 1, Rumble: 1, Whirl: 1, Clack: 1,
     // The title screen, the way in and out of a world, and a hero who falls and comes back.
@@ -800,6 +803,80 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             let mut w = wave(1.0);
             w.tone(140.0, 48.0, 0.05, env(0.0, 0.004, 0.14), 1.1);
             w.hiss(Pass::Band, 2800.0, 350.0, 0.3, env(0.0, 0.02, 0.22), 1.2);
+            w
+        }
+        // The rim of the shield struck on the ground, and ice running out from it.
+        Snd::KnightFrost => {
+            let mut w = wave(1.2);
+            w.modes(175.0, &BELL, env(0.0, 0.003, 0.12));
+            w.tone(120.0, 50.0, 0.05, env(0.0, 0.003, 0.1), 1.0);
+            for i in 0..12 {
+                w.modes(1500.0 + i as f32 * 210.0, &CHIME, env(0.05 + i as f32 * 0.022, 0.001, 0.04));
+            }
+            w.crackle(150.0, 3000.0, 6500.0, env(0.05, 0.1, 0.15), 0.5);
+            w
+        }
+        // Brambles that spring up all round: snaps on every side at once.
+        Snd::KnightThorn => {
+            let mut w = wave(1.0);
+            w.tone(100.0, 55.0, 0.08, env(0.0, 0.004, 0.14), 0.9);
+            for i in 0..10 {
+                w.modes(vary(240.0 + (i * 3 % 10) as f32 * 95.0), &WOOD, env(i as f32 * 0.018, 0.001, 0.028));
+            }
+            w.crackle(120.0, 350.0, 1500.0, env(0.02, 0.05, 0.25), 1.0);
+            w
+        }
+        // A lotus on bronze: the shield rings and the ring opens into a chord.
+        Snd::KnightBloom => {
+            let mut w = wave(2.2);
+            w.modes(hertz(57.0), &BELL, env(0.0, 0.004, 0.4));
+            for (i, note) in [69.0, 73.0, 76.0].into_iter().enumerate() {
+                w.modes(hertz(note), &CHIME, env(0.1 + i as f32 * 0.12, 0.06, 0.4));
+            }
+            w
+        }
+        // The charge: a roar that grows, with the tramp of feet under it.
+        Snd::KnightEmber => {
+            let mut w = wave(1.0);
+            w.hiss(Pass::Low, 250.0, 1600.0, 0.6, env(0.0, 0.25, 0.2), 1.3);
+            w.crackle(160.0, 900.0, 4000.0, env(0.02, 0.2, 0.25), 0.8);
+            for i in 0..4 {
+                w.tone(110.0, 55.0, 0.03, env(i as f32 * 0.1, 0.003, 0.04), 0.7);
+            }
+            w
+        }
+        // One long blade of wind that goes all the way round.
+        Snd::KnightGale => {
+            let mut w = wave(1.1);
+            w.hiss(Pass::Band, 350.0, 3000.0, 0.18, env(0.0, 0.14, 0.14), 1.2);
+            w.hiss(Pass::Band, 2600.0, 600.0, 0.2, env(0.18, 0.08, 0.2), 0.7);
+            w.tone(90.0, 60.0, 0.1, env(0.1, 0.02, 0.15), 0.6);
+            w
+        }
+        // A blow on lacquer and wood: dull and short.
+        Snd::Block => {
+            let mut w = wave(0.35);
+            w.tone(vary(150.0), 70.0, 0.02, env(0.0, 0.002, 0.05), 0.9);
+            w.modes(vary(300.0), &WOOD, env(0.0, 0.001, 0.035));
+            w.modes(vary(620.0), &STRUCK_STONE, env(0.0, 0.001, 0.02));
+            w.hiss(Pass::Band, 1400.0, 600.0, 0.5, env(0.0, 0.001, 0.015), 0.6);
+            w
+        }
+        // Turned back: the boss of the shield rings high and clear.
+        Snd::Parry => {
+            let mut w = wave(1.2);
+            w.modes(hertz(81.0), &BELL, env(0.0, 0.001, 0.22));
+            w.modes(hertz(93.0), &CHIME, env(0.01, 0.001, 0.25));
+            w.tone(180.0, 80.0, 0.03, env(0.0, 0.002, 0.07), 0.8);
+            w.hiss(Pass::High, 4000.0, 6500.0, 0.6, env(0.0, 0.002, 0.04), 0.4);
+            w
+        }
+        // The arm gives: a knock that sags and splinters.
+        Snd::GuardBreak => {
+            let mut w = wave(0.7);
+            w.modes(210.0, &WOOD, env(0.0, 0.001, 0.08));
+            w.tone(260.0, 60.0, 0.15, env(0.02, 0.004, 0.16), 0.9);
+            w.crackle(150.0, 500.0, 2500.0, env(0.01, 0.01, 0.12), 0.8);
             w
         }
         // A dry rattle that quickens: the sting is coming, and comes late.

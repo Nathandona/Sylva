@@ -39,6 +39,16 @@ pub fn tell(attack: Attack) -> Option<Tell> {
     }
 }
 
+/// Whether a shield can stop it. What comes from below, from above or from all around, and the
+/// charges of the heaviest, still ask for a roll or a jump.
+pub fn blockable(attack: Attack) -> bool {
+    use Attack::*;
+    !matches!(
+        attack,
+        Reap | Bristle | Stomp | Wingsweep | Lash | Swat | Toll | Halo | Crush | Maul | Trample | Tumble | Butt | Pounce | Burrow | Stoop | Swoop | Quake | Upheaval | Scour | Downpour | Lob | Spores | Blast | Hex | Wake
+    )
+}
+
 /// How high the feet must be above the ground for a low sweep to pass under them, in metres. A tap
 /// of the jump key is above it for a quarter of a second, a held one for half a second.
 pub const CLEARS: f32 = 0.35;

@@ -101,7 +101,7 @@ impl Guard {
     /// Whether a weapon blow that goes `towards` someone looking `forward` is stopped. `open` is a
     /// moment in which nothing holds, and `winding` a windup of the victim.
     pub(crate) fn stops(&mut self, attack: Attack, towards: Vec2, forward: Vec2, open: bool, winding: bool) -> bool {
-        let heavy = matches!(attack, Attack::Roots | Attack::Dash);
+        let heavy = attack.is_heavy();
         let front = forward.dot(towards) < FRONT;
         if heavy && self.shield {
             (self.shield, self.broke) = (false, true);

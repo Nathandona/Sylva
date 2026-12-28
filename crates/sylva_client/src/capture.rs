@@ -395,7 +395,7 @@ fn wall_of(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals", "glide", "glidebank", "glideopen", "climb", "stride"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals", "glide", "glidebank", "glideopen", "climb", "stride", "sword-stand", "sword-ready", "sword-walk", "sword-run", "sword-cuts", "sword-guard", "sword-parry", "sword-riposte", "sword-bash", "sword-roll", "sword-climb", "sword-glide", "knight-frost", "knight-thorn", "knight-bloom", "knight-ember", "knight-gale"];
 /// The new blows of the forest and of the clouds, told to whoever makes them like those of the canyon.
 const BLOWS: [(Attack, Dweller, f32); 15] = [
     (Attack::Reap, Dweller::Hollow, 2.4),
@@ -446,6 +446,10 @@ fn act(
         return;
     };
     let (body, intent, vitals, arms) = &mut *hero;
+    // The acts of the knight are those of anyone, with a sword and shield.
+    let knight = name.starts_with("sword-") || name.starts_with("knight-");
+    let whole = *name;
+    let name = &name.strip_prefix("sword-").unwrap_or(name);
     // The first one also waits for shaders to compile.
     let ready = if capture.view == 0 { 240 } else { 30 };
     if frame < ready {
@@ -486,8 +490,8 @@ fn act(
         let daggers = matches!(*name, "blades" | "bladerun" | "cuts" | "dash" | "leap" | "emberdash" | "rareblades") || name.starts_with("knife-");
         let rare = name.starts_with("rare");
         let gear = |kind| if rare { Gear { kind, rank: Rank::Rare, power: 18, slots: 3, knack: Some(Knack::Winter), temper: None } } else { Gear { slots: 3, ..Gear::worn(kind) } };
-        (arms.gear, arms.bag) = if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
-        let gap = if let Some(gap) = crate::lineup::gap(name) { gap } else if let Some((.., gap)) = canyon { gap } else if matches!(*name, "roar" | "paw" | "pod") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else { 1.9 };
+        (arms.gear, arms.bag) = if knight { (gear(Weapon::Sword), vec![gear(Weapon::Staff)]) } else if daggers { (gear(Weapon::Daggers), vec![gear(Weapon::Staff)]) } else { (gear(Weapon::Staff), vec![gear(Weapon::Daggers)]) };
+        let gap = if let Some(gap) = crate::lineup::gap(name) { gap } else if let Some((.., gap)) = canyon { gap } else if matches!(*name, "roar" | "paw" | "pod") { 3.4 } else if magic || matches!(*name, "spit" | "tumble" | "dart" | "butt" | "gust") { 4.5 } else if *name == "gift" { 2.8 } else if matches!(*name, "guard" | "parry" | "riposte" | "bash") { 1.6 } else { 1.9 };
         if frame == 0 {
             foes.iter().for_each(|(foe, _)| commands.entity(foe).despawn());
             let home = on_ground(start - Vec3::Z * gap);
@@ -496,7 +500,10 @@ fn act(
             }
             crate::lineup::enter(name, &mut commands, home);
             match *name {
-                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" | "cast-frost" | "cast-thorn" | "cast-bloom" | "cast-ember" | "cast-gale" | "knife-frost" | "knife-thorn" | "knife-bloom" | "knife-ember" | "knife-gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "combo" | "heavy" | "kill" | "push" | "frost" | "thorn" | "bloom" | "cuts" | "dash" | "ember" | "emberdash" | "gale" | "cast-frost" | "cast-thorn" | "cast-bloom" | "cast-ember" | "cast-gale" | "knife-frost" | "knife-thorn" | "knife-bloom" | "knife-ember" | "knife-gale" | "knight-frost" | "knight-thorn" | "knight-bloom" | "knight-ember" | "knight-gale" => drop(commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>()),
+                "guard" | "parry" | "riposte" | "bash" => {
+                    commands.spawn(foe(Dweller::Hollow, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
+                }
                 "claw" | "aside" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps" => {
                     let kind = match *name {
                         "claw" | "aside" => Dweller::Hollow,
@@ -527,7 +534,7 @@ fn act(
                 "heart" => drop(commands.spawn(Fallen::new(Gift::HeartSeed, on_ground(start - Vec3::Z * 1.6)))),
                 "gear" => {
                     for (i, rank) in [Rank::Worn, Rank::Fine, Rank::Rare].into_iter().enumerate() {
-                        for (row, kind) in [Weapon::Daggers, Weapon::Staff].into_iter().enumerate() {
+                        for (row, kind) in Weapon::HELD.into_iter().enumerate() {
                             let gift = Gift::Gear(Gear { kind, rank, power: 12, slots: 1, knack: (rank == Rank::Rare).then_some(Knack::Reaper), temper: None });
                             commands.spawn(Fallen::new(gift, on_ground(start + Vec3::new(i as f32 * 1.1 - 1.1, 0.0, -1.7 - row as f32 * 1.6))));
                         }
@@ -557,7 +564,7 @@ fn act(
             _ => {}
         }
     }
-    intent.walk = if matches!(*name, "stand" | "pod" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" | "clothes" | "drink") { Vec2::ZERO } else { Vec2::NEG_Y };
+    intent.walk = if matches!(*name, "stand" | "pod" | "seeds" | "blades" | "cuts" | "dash" | "leap" | "swap" | "emberdash" | "gear" | "rare" | "rareblades" | "menu" | "chest" | "drop" | "heart" | "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" | "clothes" | "drink" | "guard" | "parry" | "riposte" | "bash") { Vec2::ZERO } else { Vec2::NEG_Y };
     if matches!(*name, "combo" | "heavy" | "claw" | "death" | "kill" | "push" | "frost" | "thorn" | "bloom" | "ember" | "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "gale" | "dart" | "butt" | "gust" | "paw" | "roar" | "leaps") {
         intent.walk = Vec2::ZERO;
     }
@@ -649,6 +656,22 @@ fn act(
     // Charged for the leap, not for the dash, which goes on with cuts in the back.
     intent.heavy |= matches!(*name, "dash" | "leap" | "emberdash") && since == warm;
     intent.heavy_held |= *name == "leap" && since < warm + 50;
+    // Drawn and walking: as in a fight.
+    if *name == "ready" {
+        body.quiet = 0.0;
+    }
+    if matches!(*name, "guard" | "parry" | "riposte" | "bash") {
+        body.quiet = 0.0;
+        // The hollow's claw lands some 46 ticks after it is asked for.
+        if *name != "guard" && since == warm {
+            for (foe, _) in &foes {
+                commands.entity(foe).insert(Intent { face: Some(Vec2::Y), attack: true, ..default() });
+            }
+        }
+        let raised = if matches!(*name, "parry" | "riposte") { warm + 40 } else { warm };
+        intent.heavy |= since == raised;
+        intent.heavy_held = since >= raised && since < if *name == "guard" { warm + 80 } else if *name == "parry" { warm + 100 } else if *name == "bash" { warm + 72 } else { warm + 58 };
+    }
     intent.attack |= *name == "dash" && since > warm + 20 && since % 10 == 0 && since < warm + 60;
     intent.attack |= *name == "cuts" && since >= warm && since % 8 == 0 && since < warm + 40;
     intent.attack |= *name == "combo" && since >= warm && since % 12 == 0 && since < warm + 50;
@@ -727,12 +750,12 @@ fn act(
     };
     if since >= warm && (since - warm) % every == 0 {
         let shot = (since - warm) / every;
-        if shot == match *name { _ if crate::lineup::is_act(name) => 20, "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "drink" => 14, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ if told(name).is_some() => 22, "climb" => 16, _ => 10 } {
+        if shot == match *name { _ if crate::lineup::is_act(name) => 20, "roll" | "claw" => 14, "spit" | "tumble" | "greatclaw" | "quake" | "pounce" | "rake" | "gift" | "leaps" | "roar" | "fall" | "pod" => 24, "pincer" | "sting" | "snap" | "coals" | "scour" | "scythe" | "burrow" | "stoop" | "shards" | "upheaval" => 22, "heavy" | "frost" | "thorn" | "bloom" | "ember" => 16, "menu" => 56, "plantfrost" | "plantthorn" | "plantbloom" | "plantember" | "plantgale" => 24, "chest" => 24, "drink" => 14, "combo" | "death" | "kill" | "cuts" | "dash" | "emberdash" => 24, _ if spell.is_some() => 20, _ if told(name).is_some() => 22, "climb" => 16, "guard" => 14, "parry" | "riposte" | "bash" => 30, _ => 10 } {
             capture.view += 1;
             capture.frame = 0;
             return;
         }
-        let path = capture.folder.join(format!("{name}-{angle}-{shot:02}.png"));
+        let path = capture.folder.join(format!("{whole}-{angle}-{shot:02}.png"));
         commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
     }
 }

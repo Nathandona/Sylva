@@ -4,9 +4,10 @@
 use crate::{
     Gait, Place,
     answers::{Answer, RINGS_AWAY},
-    arms::{Arms, Attack, Seed, Seeds, Weapon},
+    arms::{Arms, Attack, Seed, Seeds, Shape, Weapon},
     fight::{Everyone, FLINCH, Fighter, Side, Struck, Vitals},
     magic::{Burst, Shot},
+    shield::{Guarded, Stopped},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -88,6 +89,31 @@ const DIVE_HURTS: f32 = 70.0;
 const GUST_HURTS: f32 = 20.0;
 pub const GUST: f32 = 2.5;
 const BLOWN: f32 = 16.0;
+/// Sword and shield. Frost: how far the fan of ice reaches, and half its angle.
+pub const FAN: f32 = 5.5;
+pub const FAN_HALF: f32 = 0.85;
+/// Thorn: how far out the ring of brambles stands, and how many lengths close it.
+pub const RING: f32 = 2.6;
+const LINKS: usize = 6;
+/// Bloom: how long the lotus stays on the shield, and what each blow it stops gives back.
+pub const WARD: f32 = 7.0;
+pub const WARD_HEALS: f32 = 10.0;
+/// Ember: how far the charge goes and how long it takes, how close it catches, what it hurts, and
+/// how strong the burst at its end is, compared to the fire seed of a staff.
+const CHARGE: (f32, f32) = (7.0, 0.35);
+const RUNS_OVER: f32 = 1.3;
+const CHARGE_HURTS: f32 = 30.0;
+const CHARGE_BURSTS: f32 = 0.65;
+/// Gale: how wide the great sweep is, what it hurts, and how fast it throws.
+pub const SWEEP: f32 = 4.2;
+const SWEEP_HURTS: f32 = 35.0;
+const SWEEP_BLOWN: f32 = 19.0;
+/// Seeds of the shield. Thorn: what a blow on it costs the attacker. Bloom: what a parry gives back.
+/// Gale: how hard it throws the attacker back. How close they must be.
+const PRICKS: f32 = 9.0;
+const PARRY_BLOOMS: f32 = 22.0;
+const PARRY_THROWS: f32 = 13.0;
+const AT_ARMS: f32 = 5.0;
 /// The short stop of whom a reaction happens to, longer than that of a blow.
 const REACT_FREEZE: f32 = 0.11;
 /// How long what only shows stays.
@@ -115,11 +141,16 @@ pub fn cost(seed: Seed) -> f32 {
     }
 }
 
+/// Whether an attack flies, so that whoever let it go is out of reach.
+pub(crate) fn is_shot(attack: Attack) -> bool {
+    matches!(attack.blow().shape, Shape::Shot { .. })
+}
+
 /// The sap that a hit of this attack draws. Blasts, gusts and spells give none by themselves.
 pub(crate) fn drawn_by(attack: Attack) -> f32 {
     match attack {
-        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut => LIGHT_SAP,
-        Attack::Roots | Attack::Dash => HEAVY_SAP,
+        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Cut | Attack::BackCut | Attack::Cleave => LIGHT_SAP,
+        Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash => HEAVY_SAP,
         _ => 0.0,
     }
 }
@@ -219,6 +250,8 @@ pub enum Flies {
     Forth,
     /// Up, then down onto the target.
     Dive,
+    /// Behind the shield, and fire along the way.
+    Charge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,8 +266,10 @@ pub enum Kind {
     /// Hot ground where a fire seed burst.
     Embers,
     Whirlwind,
-    /// The wind of a dive.
+    /// The wind of a dive, or of the great sweep of a shield.
     Gust,
+    /// Ice that runs out from a shield struck on the ground, `way` wide of `FAN_HALF`.
+    Fan,
 }
 
 /// What a spell left in the world.
@@ -421,6 +456,46 @@ fn freeze(victim: Entity, everyone: &mut Everyone) {
     }
 }
 
+/// What the seeds of a shield do to the one it stopped, and for its bearer.
+pub(crate) fn warded_off(stop: &Guarded, seeds: Seeds, might: f32, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
+    let parried = stop.how == Stopped::Parry;
+    let (hero, towards) = match everyone.get(stop.by) {
+        Ok((_, body, _, _, _)) => (body.at, everyone.get(stop.whom).map_or(body.forward(), |(_, foe, ..)| (foe.at - body.at).xz().normalize_or(body.forward()))),
+        Err(_) => return,
+    };
+    let near = everyone.get(stop.whom).is_ok_and(|(_, foe, ..)| foe.at.distance(hero) < AT_ARMS);
+    if parried && seeds.has(Seed::Bloom)
+        && let Ok((.., mut vitals)) = everyone.get_mut(stop.by)
+    {
+        vitals.win_back(PARRY_BLOOMS * seeds.depth(Seed::Bloom));
+    }
+    if !near {
+        return;
+    }
+    if seeds.has(Seed::Thorn) {
+        Harm::new(stop.by, Seed::Thorn, PRICKS * might * seeds.depth(Seed::Thorn)).land(stop.whom, everyone, news);
+        if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(stop.whom) {
+            let marks = &mut fighter.marks;
+            (marks.bleeding, marks.gash, marks.cut_by) = (GASHED, GASH * might, Some(stop.by));
+        }
+    }
+    if seeds.has(Seed::Gale)
+        && let Ok((_, mut body, _, mut fighter, _)) = everyone.get_mut(stop.whom)
+        && !fighter.tough
+    {
+        body.shove = towards * PARRY_THROWS * if parried { 1.0 } else { 0.5 };
+        fighter.marks.throw(stop.by);
+    }
+    if parried && seeds.has(Seed::Frost) {
+        freeze(stop.whom, everyone);
+    }
+}
+
+/// Fire that a charged blow of the sword leaves before its bearer.
+pub(crate) fn leaves_fire(commands: &mut Commands, by: Entity, at: Vec3) {
+    commands.spawn(Field::new(Kind::Embers, by, at, HOT, 1.0));
+}
+
 /// Holds whom a reaction happens to still for a moment, so that it is felt. Never the whole fight.
 fn jolt(victim: Entity, everyone: &mut Everyone) {
     if let Ok((_, mut body, ..)) = everyone.get_mut(victim) {
@@ -488,7 +563,8 @@ pub fn cast(
             continue;
         }
         vitals.sap -= cost(seed);
-        spelled.write(Spelled { by, seed, weapon, at: if weapon == Weapon::Daggers && seed != Seed::Gale { from } else { at } });
+        let at_hand = weapon == Weapon::Daggers && seed != Seed::Gale || weapon == Weapon::Sword;
+        spelled.write(Spelled { by, seed, weapon, at: if at_hand { from } else { at } });
 
         let flight = |kind, left, to| Flight { kind, age: 0.0, left, from, to, target: target.map(|(target, _)| target), power };
         let mut leaves = None;
@@ -507,6 +583,42 @@ pub fn cast(
                 }
             }
             (Weapon::Daggers, Seed::Gale) => leaves = Some(flight(Flies::Dive, ALOFT, at)),
+            (Weapon::Sword, Seed::Frost) => {
+                for (foe, there) in within(&foes(&everyone, &gaits), from, FAN) {
+                    if (there - from).xz().angle_to(ahead).abs() < FAN_HALF {
+                        Harm::new(by, Seed::Frost, PRISON_HURTS * power).land(foe, &mut everyone, &mut news);
+                        freeze(foe, &mut everyone);
+                    }
+                }
+                commands.spawn(Field { way: ahead, ..Field::new(Kind::Fan, by, from, SHOWS * 2.0, power) });
+            }
+            (Weapon::Sword, Seed::Thorn) => {
+                let post = |i: usize| {
+                    let turn = Vec2::from_angle(i as f32 / LINKS as f32 * std::f32::consts::TAU) * RING;
+                    from + Vec3::new(turn.x, 0.0, turn.y)
+                };
+                for i in 0..LINKS {
+                    commands.spawn(Field::brambles(by, post(i), post(i + 1), power));
+                }
+            }
+            (Weapon::Sword, Seed::Bloom) => {
+                if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
+                    fighter.shield.ward = WARD;
+                }
+            }
+            (Weapon::Sword, Seed::Ember) => leaves = Some(flight(Flies::Charge, CHARGE.1, from)),
+            (Weapon::Sword, Seed::Gale) => {
+                for (foe, there) in within(&foes(&everyone, &gaits), from, SWEEP) {
+                    let towards = (there - from).xz().normalize_or(forward);
+                    Harm { towards, shove: SWEEP_BLOWN, ..Harm::new(by, Seed::Gale, SWEEP_HURTS * power) }.land(foe, &mut everyone, &mut news);
+                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
+                        && !fighter.tough
+                    {
+                        fighter.marks.throw(by);
+                    }
+                }
+                commands.spawn(Field { half: SWEEP, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
+            }
             (_, Seed::Frost) => prison(&mut commands, by, at, power, &mut everyone, &gaits, &mut news),
             (_, Seed::Thorn) => {
                 let across = Vec2::new(gap.x, gap.y).normalize_or(forward).perp() * WALL;
@@ -545,6 +657,7 @@ pub fn cast(
             _ if over => Vec2::ZERO,
             Flies::Back => -body.forward() * BACK.0 / BACK.1,
             Flies::Forth => body.forward() * FORTH.0 / FORTH.1,
+            Flies::Charge => body.forward() * CHARGE.0 / CHARGE.1,
             Flies::Dive => ((flight.to - body.at).xz() / flight.left.max(dt)).clamp_length_max(DIVES),
         });
         fighter.flight = (!over).then_some(flight);
@@ -555,6 +668,22 @@ pub fn cast(
     for (by, flight, at, forward) in lands {
         match flight.kind {
             Flies::Back => {}
+            Flies::Charge => {
+                // All who stood in the way, then the fire where it ends.
+                let line = (at - flight.from).xz();
+                let (way, length) = (line.normalize_or(forward), line.length());
+                for (foe, there) in within(&foes(&everyone, &gaits), (at + flight.from) / 2.0, length / 2.0 + RUNS_OVER) {
+                    let gap = (there - flight.from).xz();
+                    if (gap - way * gap.dot(way).clamp(0.0, length)).length() < RUNS_OVER {
+                        Harm { towards: way, shove: 8.0, ..Harm::new(by, Seed::Ember, CHARGE_HURTS * flight.power) }.land(foe, &mut everyone, &mut news);
+                    }
+                }
+                for share in [0.3, 0.65] {
+                    commands.spawn(Field::new(Kind::Embers, by, flight.from.lerp(at, share), HOT, 1.0));
+                }
+                let end = at + Vec3::new(way.x, 0.0, way.y) * 1.2;
+                commands.spawn(Field::new(Kind::FireSeed, by, end, 0.0, flight.power * CHARGE_BURSTS));
+            }
             Flies::Forth => drop(commands.spawn(Field::brambles(by, flight.from, at, flight.power))),
             Flies::Dive => {
                 for (foe, there) in within(&foes(&everyone, &gaits), at, GUST) {

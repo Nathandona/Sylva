@@ -353,6 +353,93 @@ pub fn dagger(gear: &Gear) -> Assembly {
     out
 }
 
+/// Voxels from the grip of the sword to its tip, and its hand.
+const SWORD_HAND: f32 = 5.0;
+const SWORD_TIP: i32 = 32;
+
+/// A jian: straight and double-edged, with a pale ridge, a winged guard and a tassel at the
+/// pommel. Held at its origin, it points up and its edge looks ahead, like a dagger. A worn one is
+/// dull, chipped and has no tassel, and a rare one carries its light along the ridge.
+pub fn sword(gear: &Gear) -> Assembly {
+    let (worn, rare) = (gear.rank == Rank::Worn, gear.rank == Rank::Rare);
+    let light = heart(gear);
+    let guard = 9;
+    let blade = solid(3, SWORD_TIP + 1, 7, |p| {
+        let (x, y, z) = (p.x - 1, p.y, p.z - 3);
+        if y < 2 {
+            return (x.abs() + z.abs() <= 1).then_some(if worn { Mat::Bark } else { Mat::Ochre });
+        }
+        if y < guard {
+            let cord = if worn { [Mat::BarkDark, Mat::Earth] } else { [Mat::CinnabarDark, Mat::Cinnabar] };
+            return (x == 0 && z.abs() <= 1).then_some(cord[(y % 3 != 0) as usize]);
+        }
+        if y < guard + 2 {
+            // The guard spreads and turns down at its ends.
+            let wide = if y == guard { 3 } else { 2 };
+            let mat = if worn { Mat::Bark } else if z.abs() == wide && rare { light } else { Mat::Ochre };
+            return (z.abs() <= wide).then_some(mat);
+        }
+        let left = SWORD_TIP - y;
+        let half = if left < 3 { left.max(0) / 2 } else { 1 } + (left > 18) as i32;
+        let chipped = worn && z > 0 && matches!(y, 17 | 23);
+        if x != 0 || z.abs() > half || chipped {
+            return None;
+        }
+        Some(match () {
+            _ if z == 0 => if worn { Mat::RockDark } else if rare { light } else { Mat::LeafMid },
+            _ if worn => Mat::Rock,
+            _ => Mat::Flower,
+        })
+    });
+    let mut out = Assembly::default();
+    out.push(part(blade, [1.5, SWORD_HAND, 3.5], [0.0; 3], Quat::IDENTITY));
+    if !worn {
+        // A tassel that hangs beside the grip.
+        let tassel = solid(1, 7, 3, |p| {
+            let mat = if p.y > 4 { Mat::Ochre } else { Mat::Cinnabar };
+            (p.z == 1 || p.y < 3).then_some(mat)
+        });
+        out.push(part(tassel, [0.5, 6.5, 1.5], [0.0, -SWORD_HAND / 1.5, 1.3], Quat::from_rotation_x(0.35)));
+    }
+    out
+}
+
+/// A round shield of lacquered wood, its face domed, with a rim, a ring and a boss. Held at its
+/// back, it looks towards -z. A worn one is bare wood with a crack, and a rare one has its light
+/// in the ring and the boss.
+pub fn shield(gear: &Gear) -> Assembly {
+    let (worn, rare) = (gear.rank == Rank::Worn, gear.rank == Rank::Rare);
+    let light = heart(gear);
+    let disc = solid(19, 19, 4, |p| {
+        let (x, y) = (p.x as f32 - 9.0, p.y as f32 - 9.0);
+        let far = x.hypot(y);
+        // Layers from the face to the back: the boss, the dome, the face and its rim, the wood.
+        let reaches = [2.4, 5.6, 9.3, 8.6][p.z as usize];
+        if far > reaches {
+            return None;
+        }
+        if worn {
+            let crack = (p.x + p.y / 3 == 11) && y < 2.0;
+            return Some(match () {
+                _ if far > 7.8 => Mat::BarkDark,
+                _ if crack => Mat::Ink,
+                _ if far < 2.4 => Mat::RockDark,
+                _ => if p.x % 4 == 0 { Mat::Earth } else { Mat::Bark },
+            });
+        }
+        Some(match () {
+            _ if p.z == 3 => Mat::BarkDark,
+            _ if far > 7.9 => Mat::Ochre,
+            _ if p.z == 0 => if rare { light } else { Mat::Ochre },
+            _ if (3.9..5.0).contains(&far) => if rare { light } else { Mat::Path },
+            _ => if y < -x * 0.35 { Mat::CinnabarDark } else { Mat::Cinnabar },
+        })
+    });
+    let mut out = Assembly::default();
+    out.push(part(disc, [9.5, 9.5, 4.0], [0.0; 3], Quat::IDENTITY));
+    out
+}
+
 /// A weapon by itself, around its middle: a staff upright, or both daggers crossed, points down.
 pub fn shown(gear: &Gear) -> Assembly {
     let mut out = Assembly::default();
@@ -367,6 +454,11 @@ pub fn shown(gear: &Gear) -> Assembly {
             let turn = Quat::from_rotation_z(std::f32::consts::PI + side * 0.5) * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
             put(dagger(gear), Transform::from_xyz(side * 0.2, 0.18, side * 0.06).with_rotation(turn).with_scale(Vec3::splat(1.25)));
         }
+    } else if gear.kind == Weapon::Sword {
+        // The sword stands behind the shield, hilt up and to the right.
+        let turn = Quat::from_rotation_z(2.5) * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        put(sword(gear), Transform::from_xyz(0.26, 0.34, 0.05).with_rotation(turn).with_scale(Vec3::splat(1.05)));
+        put(shield(gear), Transform::from_xyz(-0.04, -0.08, 0.0).with_scale(Vec3::splat(0.95)));
     } else {
         put(staff(gear), Transform::from_xyz(-0.05, -0.45, 0.0));
     }

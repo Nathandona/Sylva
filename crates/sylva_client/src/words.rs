@@ -70,6 +70,7 @@ pub fn prize(prize: Prize) -> String {
         Prize::Wear(it) if it.spot() == wear::Spot::Boots => format!("rare {}", lower(wear(it))),
         Prize::Wear(it) => format!("a rare {}", lower(wear(it))),
         Prize::Weapon(Weapon::Daggers) => "rare daggers".into(),
+        Prize::Weapon(Weapon::Sword) => "a rare sword".into(),
         Prize::Weapon(_) => "a rare staff".into(),
     }
 }
@@ -145,6 +146,11 @@ pub fn seed(seed: Seed) -> &'static str {
 
 pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
     match (seed, weapon) {
+        (Seed::Frost, Weapon::Sword) => "Your parries freeze the attacker.",
+        (Seed::Thorn, Weapon::Sword) => "Your shield pricks, and your heavy blows cause bleeding.",
+        (Seed::Bloom, Weapon::Sword) => "Your parries win back health you just lost.",
+        (Seed::Ember, Weapon::Sword) => "Your third cut explodes, and your riposte and bash leave fire.",
+        (Seed::Gale, Weapon::Sword) => "Your blows and your shield throw enemies back.",
         (Seed::Frost, Weapon::Daggers) => "Your dash leaves ice that holds the enemies you cross.",
         (Seed::Frost, _) => "Bolts slow enemies, and roots hold them in place.",
         (Seed::Thorn, Weapon::Daggers) => "Your cuts make enemies bleed.",
@@ -161,6 +167,11 @@ pub fn effect(seed: Seed, weapon: Weapon) -> &'static str {
 /// What the spell of a seed does with the weapon in hand.
 pub fn spell(seed: Seed, weapon: Weapon) -> &'static str {
     match (seed, weapon) {
+        (Seed::Frost, Weapon::Sword) => "Strike the ground with your shield: ice fans out and freezes. A heavy attack shatters.",
+        (Seed::Thorn, Weapon::Sword) => "A ring of brambles springs up around you. They slow, and make enemies bleed.",
+        (Seed::Bloom, Weapon::Sword) => "A lotus opens on your shield: it covers all sides, and what it stops heals you.",
+        (Seed::Ember, Weapon::Sword) => "Charge behind your shield, through enemies, and leave fire where you stop.",
+        (Seed::Gale, Weapon::Sword) => "One great sweep all around that throws everyone back.",
         (Seed::Frost, Weapon::Daggers) => "Leap back as ice closes around you. A heavy attack shatters the frozen.",
         (Seed::Frost, _) => "Ice closes where you aim. A heavy attack shatters whoever it holds.",
         (Seed::Thorn, Weapon::Daggers) => "Dash and leave brambles behind. They slow, and make enemies bleed.",
@@ -324,7 +335,11 @@ pub fn clue(seed: Seed) -> &'static str {
 }
 
 pub fn kind(weapon: Weapon) -> &'static str {
-    if weapon == Weapon::Daggers { "daggers" } else { "staff" }
+    match weapon {
+        Weapon::Daggers => "daggers",
+        Weapon::Sword => "sword",
+        _ => "staff",
+    }
 }
 
 pub fn gear(gear: &Gear) -> String {
@@ -349,7 +364,7 @@ pub fn knack(knack: Knack) -> &'static str {
     match knack {
         Knack::Winter => "The third hit in a row freezes the enemy.",
         Knack::Reaper => "Hurts much more once an enemy is nearly dead.",
-        Knack::Spring => "Charged attacks fill up twice as fast.",
+        Knack::Spring => "Charged attacks and parries come more easily.",
         Knack::Harvest => "Every enemy you beat gives you health back.",
         Knack::Breath => "Attacks cost half as much stamina.",
         Knack::Rime => "Heavy attacks freeze the enemy where it stands.",
@@ -498,6 +513,11 @@ pub const CARVED: [&str; 6] = [
 /// What the spell of a seed is, in a few words, for the sockets of the bag.
 pub fn spell_short(seed: Seed, weapon: Weapon) -> &'static str {
     match (seed, weapon) {
+        (Seed::Frost, Weapon::Sword) => "Ice fan",
+        (Seed::Thorn, Weapon::Sword) => "Bramble ring",
+        (Seed::Bloom, Weapon::Sword) => "Lotus guard",
+        (Seed::Ember, Weapon::Sword) => "Fire charge",
+        (Seed::Gale, Weapon::Sword) => "Great sweep",
         (Seed::Frost, Weapon::Daggers) => "Ice leap",
         (Seed::Frost, _) => "Closing ice",
         (Seed::Thorn, Weapon::Daggers) => "Bramble dash",

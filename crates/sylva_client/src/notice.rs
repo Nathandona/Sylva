@@ -378,7 +378,7 @@ mod tests {
         let mut arms = Arms::hero();
         let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road, 7), Notice::Goal(Goal::Rest, 7), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7), told: None }, 7)];
         all.extend((0..60).map(|i| Notice::Goal(Goal::Next { biome: Biome::CloudSea, way: Vec2::new(-0.7, -0.7), told: Some((RegionId::new(1 + i % 8, i / 8), true)) }, 7 + i / 8)));
-        for kind in [Weapon::Staff, Weapon::Daggers] {
+        for kind in Weapon::HELD {
             all.extend(Knack::ALL.into_iter().chain(Seed::ALL.map(Knack::grown)).map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
         all.extend(Seed::ALL.map(Notice::Seed));
@@ -389,7 +389,7 @@ mod tests {
         }
         all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3, 9))));
         all.extend((0..60).map(|i| Notice::Wanted(7 + i / 8, RegionId::new(1 + i % 8, i / 8))));
-        for kind in [Weapon::Staff, Weapon::Daggers] {
+        for kind in Weapon::HELD {
             arms.gear.kind = kind;
             for notice in &all {
                 let (sheet, high) = sheet(*notice, &arms, &Settings::default(), &Labels::default());

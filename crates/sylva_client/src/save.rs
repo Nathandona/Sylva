@@ -67,6 +67,7 @@ fn seed_of(name: Name) -> Option<Seed> {
 enum Held {
     Staff,
     Daggers,
+    Sword,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -128,7 +129,11 @@ struct Tool {
 impl Tool {
     fn of(gear: &Gear) -> Self {
         Self {
-            kind: if gear.kind == Weapon::Daggers { Held::Daggers } else { Held::Staff },
+            kind: match gear.kind {
+                Weapon::Daggers => Held::Daggers,
+                Weapon::Sword => Held::Sword,
+                _ => Held::Staff,
+            },
             made: match gear.rank {
                 Rank::Worn => Made::Worn,
                 Rank::Fine => Made::Fine,
@@ -161,7 +166,11 @@ impl Tool {
 }
 
 fn weapon(kind: Held) -> Weapon {
-    if kind == Held::Daggers { Weapon::Daggers } else { Weapon::Staff }
+    match kind {
+        Held::Daggers => Weapon::Daggers,
+        Held::Sword => Weapon::Sword,
+        _ => Weapon::Staff,
+    }
 }
 
 fn is_zero(value: &u8) -> bool {
@@ -382,7 +391,7 @@ impl Save {
             }
         }
         // Everyone has at least a worn one of each.
-        for kind in [Weapon::Staff, Weapon::Daggers] {
+        for kind in Weapon::HELD {
             if arms.gear.kind != kind && arms.bag.iter().all(|gear| gear.kind != kind) {
                 arms.bag.push(Gear::worn(kind));
             }
@@ -615,7 +624,7 @@ mod tests {
         arms.take_off(Spot::Boots);
         let (outfit, folded) = (arms.outfit, arms.folded.clone());
         arms.gear = Gear { kind: Weapon::Daggers, rank: Rank::Rare, power: 17, slots: 3, knack: Some(Knack::Spring), temper: Some((Temper::Keen, 33)) };
-        arms.bag = vec![Gear { power: 12, ..Gear::worn(Weapon::Staff) }];
+        arms.bag = vec![Gear { power: 12, ..Gear::worn(Weapon::Staff) }, Gear::worn(Weapon::Sword)];
         let gear = arms.gear;
         let save = Save::of(&arms, &vitals);
         write(&file, &save).unwrap();
@@ -624,7 +633,7 @@ mod tests {
         read::<Save>(&file).give(&mut arms, &mut vitals);
         assert_eq!(Save::of(&arms, &vitals), save);
         assert_eq!((vitals.health, arms.outfit, arms.folded), (140.0, outfit, folded));
-        assert_eq!((arms.gear, arms.bag[0].power, arms.bag.len()), (gear, 12, 1));
+        assert_eq!((arms.gear, arms.bag[0].power, arms.bag.len()), (gear, 12, 2));
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -641,7 +650,7 @@ mod tests {
         let (mut arms, mut vitals) = hero();
         old.give(&mut arms, &mut vitals);
         assert_eq!(vitals.health, 120.0, "an older file says nothing of health");
-        assert_eq!((vitals.health_most, arms.gear, arms.bag), (120.0, Gear::worn(Weapon::Daggers), vec![Gear::worn(Weapon::Staff)]));
+        assert_eq!((vitals.health_most, arms.gear, arms.bag), (120.0, Gear::worn(Weapon::Daggers), vec![Gear::worn(Weapon::Staff), Gear::worn(Weapon::Sword)]));
         // Worn daggers only have room for the last one.
         assert!(arms.seeds.has(Seed::Bloom) && !arms.seeds.has(Seed::Frost));
         fs::remove_file(&file).unwrap();
@@ -657,7 +666,7 @@ mod tests {
         assert_eq!(vitals.health_most, HEALTH_LIMIT);
         assert!(arms.found.has(Seed::Frost) && !arms.seeds.has(Seed::Thorn));
         assert_eq!(arms.gear.temper, Some((Temper::Swift, Temper::Swift.range().1)));
-        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, arms.room() + 1));
+        assert_eq!((arms.gear.power, arms.gear.slots, arms.bag.len()), (POWER_LIMIT, SLOTS_LIMIT, arms.room() + 2));
         assert!(arms.other().is_some());
     }
 

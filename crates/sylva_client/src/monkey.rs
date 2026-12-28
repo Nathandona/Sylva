@@ -165,7 +165,7 @@ fn press(
     // Casts whatever is in the weapon, now with one kind, now with the other, and other seeds.
     if tick % 500 == 250 {
         arms.gear.slots = 3;
-        arms.gear.kind = if arms.gear.kind == Weapon::Staff { Weapon::Daggers } else { Weapon::Staff };
+        arms.gear.kind = Weapon::HELD[(Weapon::HELD.iter().position(|kind| *kind == arms.gear.kind).unwrap_or(0) + 1) % Weapon::HELD.len()];
         arms.seeds = default();
         for turn in 0..3 {
             let seed = Seed::ALL[(seed as usize + tick as usize / 500 + turn) % 5];

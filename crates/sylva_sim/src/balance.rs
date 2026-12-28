@@ -6,6 +6,7 @@ use crate::{
     Body,
     arms::Attack,
     fight::{Fighter, Side, Struck, Vitals},
+    shield::{self, Guarded, Stopped},
     spell::{Dodged, Reacted, Returned},
 };
 use bevy_ecs::prelude::*;
@@ -56,8 +57,8 @@ impl Balance {
 /// What this blow of a hero is worth.
 fn worth(attack: Attack) -> f32 {
     match attack {
-        Attack::Roots | Attack::Dash => HEAVY,
-        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Spell => LIGHT,
+        Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash => HEAVY,
+        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Cut | Attack::BackCut | Attack::Cleave | Attack::Spell => LIGHT,
         _ => 0.0,
     }
 }
@@ -70,6 +71,7 @@ pub fn weigh(
     mut reacted: MessageReader<Reacted>,
     mut dodged: MessageReader<Dodged>,
     mut returned: MessageReader<Returned>,
+    mut guarded: MessageReader<Guarded>,
 ) {
     let dt = time.delta_secs();
     let mut gains: Vec<(Entity, f32)> = Vec::new();
@@ -77,6 +79,7 @@ pub fn weigh(
     gains.extend(reacted.read().filter_map(|told| Some((told.victim?, REACTION))));
     gains.extend(dodged.read().map(|told| (told.whom, DODGE)));
     gains.extend(returned.read().map(|told| (told.whom, RETURN)));
+    gains.extend(guarded.read().filter(|told| told.how == Stopped::Parry).map(|told| (told.whom, shield::PARRY_BALANCE)));
     for (who, much) in gains {
         if let Ok((mut fighter, ..)) = everyone.get_mut(who)
             && fighter.side == Side::Foes

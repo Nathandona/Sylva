@@ -195,7 +195,7 @@ pub fn adapt(
 /// Where bloom grows, blood feeds the enemies around whoever drew it.
 pub fn mend(regions: Res<Regions>, place: Res<Place>, mut news: MessageReader<Struck>, heroes: Query<(), With<Player>>, mut foes: Query<(&Body, &mut Vitals), With<Foe>>) {
     for hit in news.read() {
-        if !heroes.contains(hit.victim) || !foes.contains(hit.by) || regions.planted(place.0.terrain.region(hit.at.xz())) != Some(Seed::Bloom) {
+        if hit.attack == crate::arms::Attack::Warded || !heroes.contains(hit.victim) || !foes.contains(hit.by) || regions.planted(place.0.terrain.region(hit.at.xz())) != Some(Seed::Bloom) {
             continue;
         }
         for (body, mut vitals) in &mut foes {

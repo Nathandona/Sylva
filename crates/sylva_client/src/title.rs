@@ -535,7 +535,7 @@ fn place_of(card: &Card) -> &'static str {
 
 /// Where the hero is, for how long, and with what.
 fn short(card: &Card) -> String {
-    let weapon = if card.facts.weapon == Weapon::Staff { "staff" } else { "daggers" };
+    let weapon = words::kind(card.facts.weapon);
     let parts = [Some(place_of(card).into()), time_of(card.facts.played), Some(format!("{weapon} {}", card.facts.power))];
     parts.into_iter().flatten().collect::<Vec<String>>().join(", ")
 }

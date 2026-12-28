@@ -5,12 +5,13 @@ use crate::{
     answers::Answer,
     balance::Balance,
     packs::Guard,
-    arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Weapon},
+    arms::{Arms, Attack, Knack, Seed, Seeds, Shape, Temper, Weapon},
     forest,
     gardener,
     magic,
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
+    shield::{self, Meets, Shield},
     numbers::{BREATH, ROLL_COST, force},
     risk::{ALONE, DRINK_PACE, Rally},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
@@ -158,6 +159,8 @@ pub struct Fighter {
     pub answers: Answer,
     /// Times an answer took effect, for the client to tell.
     pub answered: u32,
+    /// The knight's, up or down.
+    pub shield: Shield,
 }
 
 impl Fighter {
@@ -206,6 +209,7 @@ impl Fighter {
             guard: Guard::default(),
             answers: Answer::None,
             answered: 0,
+            shield: Shield::rested(),
         }
     }
 
@@ -493,10 +497,10 @@ impl Wound {
         let share = match self.attack {
             _ if !news.seeds.has(Seed::Ember) => return None,
             Attack::Blast => 0.0,
-            attack if attack.is_dagger() && !attack.ends_chain() => 0.0,
+            attack if (attack.is_dagger() || attack.is_sword()) && !attack.ends_chain() && !attack.is_heavy() => 0.0,
             _ => BLASTS,
         };
-        let kill = if news.deadly && (self.attack.is_dagger() || self.attack == Attack::Blast) { LAST_BLAST } else { 0.0 };
+        let kill = if news.deadly && (self.attack.is_dagger() || self.attack.is_sword() || self.attack == Attack::Blast) { LAST_BLAST } else { 0.0 };
         let damage = self.damage * share + kill;
         (damage > 0.0).then_some(damage * self.seeds.depth(Seed::Ember))
     }
@@ -513,10 +517,22 @@ impl Wound {
             let at = body.at + Vec3::Y * 1.1 - Vec3::new(towards.x, 0.0, towards.y) * (self.girth + 0.3);
             return Struck { by: self.by, victim, at, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
         }
+        // A shield may stop it, or give way.
+        let mut felt = 1.0;
+        if fighter.side == Side::Heroes {
+            match shield::meet(&mut fighter.shield, body, vitals, self.by, self.attack, towards) {
+                Meets::Nothing => {}
+                Meets::Breaks(share) => (felt, fighter.flinch, fighter.swing) = (share, shield::reeling(), None),
+                Meets::Stops => {
+                    fighter.hurt_by = Some(self.by);
+                    return shield::warded(self.by, victim, body, towards);
+                }
+            }
+        }
         let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
         let sunders = if self.knack == Some(Knack::Sunder) && fighter.balance.down > 0.0 { SUNDERS } else { 1.0 };
-        let damage = self.damage * sunders * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 };
+        let damage = self.damage * sunders * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * felt * if behind { FROM_BEHIND } else { 1.0 };
         let fed = self.attack == Attack::Blast && self.seeds.has(Seed::Ember) && fighter.answers.fire() < 0.0;
         let damage = if self.attack == Attack::Blast && self.seeds.has(Seed::Ember) { fighter.burns(damage) } else { damage } * fighter.balance.hurts();
         if fed {
@@ -525,7 +541,8 @@ impl Wound {
         }
         vitals.health = (vitals.health - fighter.marks.suffer(self.by, damage)).max(vitals.floor);
         if self.swing.is_some() {
-            let heavy = matches!(self.attack, Attack::Roots | Attack::Dash);
+            // The knight's last cut also breaks what a spell set up: not every stop earns a heavy one.
+            let heavy = self.attack.is_heavy() || self.attack == Attack::Cleave;
             fighter.marks.struck(self.by, heavy, self.seeds.has(Seed::Ember), from_behind(body, towards));
         }
         // A spell that is not let go yet is lost, whatever the wound.
@@ -540,7 +557,7 @@ impl Wound {
             || fighter.wears.wears(Wear::BarkHat) && fighter.swing.is_some();
         let breaks = blow.breaks && !fighter.tough;
         if deadly || breaks || (blow.staggers && !stands_firm) {
-            fighter.flinch = FLINCH;
+            fighter.flinch = FLINCH.max(if felt < 1.0 { shield::reeling() } else { 0.0 });
             fighter.swing = None;
             fighter.firm = FLINCH + FIRM;
             body.shove = towards * blow.shove * if fighter.tough { 0.2 } else { 1.0 };
@@ -568,7 +585,7 @@ impl Wound {
                 fighter.held = HOLD;
             }
         }
-        if self.knack == Some(Knack::Rime) && matches!(self.attack, Attack::Roots | Attack::Dash) && !fighter.tough {
+        if self.knack == Some(Knack::Rime) && self.attack.is_heavy() && !fighter.tough {
             (fighter.chill, fighter.held) = (CHILL, HOLD);
             body.shove = Vec2::ZERO;
         }
@@ -579,7 +596,7 @@ impl Wound {
             body.shove += towards * THROWS;
         }
         // Claws cut heroes too, where thorns grow.
-        if self.seeds.has(Seed::Thorn) && (self.attack.is_dagger() || fighter.side == Side::Heroes && self.attack.is_swing() && self.attack != Attack::Blast) {
+        if self.seeds.has(Seed::Thorn) && (self.attack.is_dagger() || matches!(self.attack, Attack::Cleave | Attack::Riposte) || fighter.side == Side::Heroes && self.attack.is_swing() && self.attack != Attack::Blast) {
             fighter.cut(Some(self.by), BLEEDING * self.seeds.depth(Seed::Thorn));
         }
         if fighter.side == Side::Heroes {
@@ -613,6 +630,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             continue;
         }
         let (intent, fighter) = (&mut *intent, &mut *fighter);
+        fighter.shield.pass(dt);
+        (fighter.shield.spring, fighter.shield.light) = (arms.gear.knack == Some(Knack::Spring), arms.gear.tempered(Temper::Light));
         for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed, &mut fighter.opening] {
             *timer = (*timer - dt).max(0.0);
         }
@@ -635,11 +654,13 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.wants_roll = false;
             fighter.wants_cast = None;
             fighter.flight = None;
+            fighter.shield = Shield::rested();
             body.driven = Some(Vec2::ZERO);
             continue;
         }
         if vitals.rested > 0.5 {
-            vitals.stamina = (vitals.stamina + BREATH * wears.breath() * dt).min(vitals.stamina_most);
+            let held = if fighter.shield.up { shield::BREATHES } else { 1.0 };
+            vitals.stamina = (vitals.stamina + BREATH * wears.breath() * held * dt).min(vitals.stamina_most);
         }
         // Wounds of enemies close once left in peace. Those of heroes never do, see `risk.rs`.
         if fighter.side == Side::Foes && vitals.calm > 12.0 {
@@ -655,6 +676,21 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         if body.roll == 0.0 && !fighter.dashing() {
             fighter.dodged = false;
         }
+        // The knight's heavy key raises the shield instead of striking.
+        let knight = fighter.side == Side::Heroes && arms.weapon() == Weapon::Sword;
+        if knight {
+            if intent.attack || intent.roll || intent.jump || slot.is_some() || fighter.flinch > 0.0 {
+                fighter.shield.lower();
+                fighter.shield.wanted = 0.0;
+            }
+            if std::mem::take(&mut intent.heavy) {
+                fighter.shield.wanted = EARLY;
+                (fighter.wants_blow, fighter.wants_roll, fighter.wants_cast) = (None, false, None);
+            }
+        } else {
+            fighter.shield.lower();
+            fighter.shield.earned = None;
+        }
         if intent.attack || intent.heavy {
             fighter.wants_cast = None;
             fighter.wants_blow = Some(intent.heavy);
@@ -667,7 +703,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.wants_cast = None;
             fighter.patience = EARLY;
         }
-        let casts = fighter.side == Side::Heroes && matches!(arms.weapon(), Weapon::Staff | Weapon::Daggers);
+        let casts = fighter.side == Side::Heroes && Weapon::HELD.contains(&arms.weapon());
         if let Some(seed) = slot.filter(|_| casts).and_then(|slot| arms.planted().nth(slot as usize)) {
             if vitals.sap < spell::cost(seed) {
                 refused.write(Refused { by: entity, why: Why::Sap });
@@ -722,6 +758,33 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         if fighter.flinch > 0.0 {
             body.driven = Some(Vec2::ZERO);
             continue;
+        }
+        if knight {
+            // Let go: a stop is answered.
+            if fighter.shield.up && !intent.heavy_held && fighter.shield.since >= shield::LEAST {
+                if let Some((attack, whom, _)) = fighter.shield.earned.take().filter(|_| vitals.stamina > TIRED) {
+                    let gap = standing.iter().find(|(foe, ..)| *foe == whom).map(|(_, _, at)| *at - body.at.xz()).filter(|gap| gap.length() < 7.0);
+                    fighter.target = gap.map(|_| whom);
+                    fighter.aim = gap.map_or(body.yaw, heading);
+                    fighter.swings += 1;
+                    vitals.spend(attack.blow().stamina * arms.gear.effort() * wears.effort(true));
+                    fighter.force = force(&wears, &arms.gear, true, attack, fighter.opening > 0.0);
+                    fighter.opening = 0.0;
+                    fighter.begin(attack);
+                    fighter.chain = 0.0;
+                }
+                fighter.shield.lower();
+            }
+            // The guard may cut a swing short before it strikes, or after.
+            let free = fighter.swing.is_none_or(|attack| {
+                let blow = attack.blow();
+                attack != Attack::Spell && (fighter.since < blow.windup * 0.6 || fighter.since > blow.windup + blow.strike)
+            });
+            let asked = fighter.shield.wanted > 0.0 || intent.heavy_held && fighter.swing.is_none();
+            if !fighter.shield.up && asked && free && body.grounded && body.roll == 0.0 && !intent.roll && vitals.stamina > 0.0 {
+                fighter.swing = None;
+                fighter.shield.raise(false);
+            }
         }
         // A press made during a swing waits for its turn, otherwise it is soon forgotten.
         if fighter.patience == 0.0 && !waiting {
@@ -894,6 +957,14 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
                 glide(&body, 14.0)
             }
         });
+        // Behind the shield one walks, and turns to what one looks at.
+        if fighter.shield.up {
+            if let Some(face) = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk)) {
+                body.yaw = turn_towards(body.yaw, heading(face), 11.0 * dt);
+            }
+            let wanted = intent.walk.clamp_length_max(1.0) * WALK * shield::WALKS * body.pace;
+            body.driven = Some(wanted + (body.velocity.xz() - wanted) * (-14.0 * dt).exp());
+        }
     }
 }
 
@@ -927,6 +998,11 @@ pub fn strike(
         }
         if attack == Attack::Dash && !fighter.released && seeds.has(Seed::Frost) {
             magic::freeze_path(&mut commands, by, fighter.side, seeds, fighter.dash_from, body.forward(), fighter.dash);
+        }
+        if matches!(attack, Attack::Riposte | Attack::Bash) && !fighter.released && seeds.has(Seed::Ember) {
+            let ahead = body.at + Vec3::new(body.forward().x, 0.0, body.forward().y) * 2.0;
+            spell::leaves_fire(&mut commands, by, ahead);
+            commands.spawn(magic::Blast::new(by, fighter.side, seeds, ahead, Attack::Bash.blow().damage * 0.5 * arms.might()));
         }
         fighter.released = true;
     }

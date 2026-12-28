@@ -178,7 +178,7 @@ pub fn flow(time: Res<Time>, mut heroes: Query<(&Hero, &Transform, &mut Cloak)>,
             }
             for _ in 0..5 {
                 hold_together(&mut cloak.at);
-                keep_outside(&mut cloak.at, world, hero.feet.y);
+                keep_outside(&mut cloak.at, world, hero.feet.y, 1.0 - hero.drawn, hero.slung);
             }
             for i in COLUMNS..cloak.at.len() {
                 cloak.speed[i] = (cloak.at[i] - before[i]) / STEP;
@@ -235,7 +235,11 @@ fn hold_together(at: &mut [Vec3]) {
     }
 }
 
-fn keep_outside(at: &mut [Vec3], world: bevy::math::Affine3A, ground: f32) {
+/// Where a shield on the back lies, behind the shoulders, in metres: how far out, how far down
+/// and how wide. The cloth stays under it.
+const SHIELD: (f32, f32, f32) = (0.39, 0.72, 0.36);
+
+fn keep_outside(at: &mut [Vec3], world: bevy::math::Affine3A, ground: f32, slung: f32, shield: bool) {
     let to_body = world.inverse();
     for p in &mut at[COLUMNS..] {
         let mut local = to_body.transform_point3(*p);
@@ -244,6 +248,11 @@ fn keep_outside(at: &mut [Vec3], world: bevy::math::Affine3A, ground: f32) {
         if depth < 1.0 {
             let out = Vec2::new(local.x, local.z) / depth.max(0.05);
             local = Vec3::new(out.x, local.y, out.y);
+            *p = world.transform_point3(local);
+        }
+        let (out, down, wide) = SHIELD;
+        if shield && slung > 0.5 && local.z > out && local.x.abs() < wide && (-down..0.02).contains(&local.y) {
+            local.z = out;
             *p = world.transform_point3(local);
         }
         p.y = p.y.max(ground + 0.04);

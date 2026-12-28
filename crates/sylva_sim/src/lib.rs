@@ -30,6 +30,7 @@ pub mod packs;
 pub mod reasons;
 pub mod region;
 pub mod risk;
+pub mod shield;
 pub mod spell;
 #[cfg(test)]
 mod testing;
@@ -58,6 +59,7 @@ impl Plugin for SimPlugin {
             .add_message::<spell::Reacted>()
             .add_message::<spell::Dodged>()
             .add_message::<spell::Returned>()
+            .add_message::<shield::Guarded>()
             .add_message::<loot::Picked>()
             .add_message::<region::Planted>()
             .add_message::<wild::Reached>()
@@ -91,7 +93,7 @@ impl Plugin for SimPlugin {
                 FixedUpdate,
                 (
                     (hours::tick, wild::follow, wild::populate, packs::mark, night::stir, elites::raise, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, foe::think, (night::lob, elites::rules, packs::work, packs::leave_again, fungal::shells).chain(), (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, fungal::sow, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, fungal::spores, spell::dodge, balance::weigh).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, night::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
+                    (wild::travel, region::plant, region::adapt, foe::think, (night::lob, elites::rules, packs::work, packs::leave_again, fungal::shells).chain(), (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, fungal::sow, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, fungal::spores, spell::dodge, shield::answer, balance::weigh).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, night::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
                 )
                     .chain()
                     .in_set(SimSystems),

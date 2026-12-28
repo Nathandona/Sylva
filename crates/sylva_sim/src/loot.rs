@@ -158,7 +158,7 @@ impl Luck {
     /// `far` how many regions away from the start it is found.
     pub fn find(&mut self, rare: f32, far: u32) -> Gear {
         let far = growth(far);
-        let kind = [Weapon::Staff, Weapon::Daggers][self.below(2)];
+        let kind = Weapon::HELD[self.below(Weapon::HELD.len())];
         let is_rare = self.roll() < rare;
         let temper = Temper::ALL[self.below(Temper::ALL.len())];
         let temper = Some((temper, self.within(temper.range(), is_rare)));

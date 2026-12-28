@@ -121,7 +121,8 @@ pub fn rules(
 ) {
     let mut dead = Vec::new();
     for hit in struck.read() {
-        if let (Ok((.., elite, _, _, _, _, _, _)), Ok((mut fighter, mut vitals))) = (elites.get(hit.by), heroes.get_mut(hit.victim)) {
+        // What a shield stopped carries nothing with it.
+        if hit.attack != Attack::Warded && let (Ok((.., elite, _, _, _, _, _, _)), Ok((mut fighter, mut vitals))) = (elites.get(hit.by), heroes.get_mut(hit.victim)) {
             match elite.rule {
                 Rule::Thief => vitals.sap = (vitals.sap - STEALS).max(0.0),
                 Rule::Venom => fighter.cut(Some(hit.by), VENOM),

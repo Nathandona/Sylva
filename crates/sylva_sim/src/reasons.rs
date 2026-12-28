@@ -184,10 +184,10 @@ pub enum Prize {
 
 pub fn prize(terrain: &Terrain, region: RegionId) -> Prize {
     let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
-    let pick = (hash(region.x, terrain.seed + 950, region.y) * (common.len() + 2) as f32) as usize % (common.len() + 2);
+    let pick = (hash(region.x, terrain.seed + 950, region.y) * (common.len() + Weapon::HELD.len()) as f32) as usize % (common.len() + Weapon::HELD.len());
     match common.get(pick) {
         Some(wear) => Prize::Wear(*wear),
-        None => Prize::Weapon([Weapon::Staff, Weapon::Daggers][pick - common.len()]),
+        None => Prize::Weapon(Weapon::HELD[pick - common.len()]),
     }
 }
 

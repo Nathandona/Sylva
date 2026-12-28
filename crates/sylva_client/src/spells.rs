@@ -22,7 +22,7 @@ use sylva_sim::{
     arms::{Seed, Seeds},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
-    spell::{Dodged, FALLS, FIRE, Field, GUST, Kind, LOTUS, PRISON, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
+    spell::{Dodged, FALLS, FIRE, FAN, FAN_HALF, Field, GUST, Kind, LOTUS, PRISON, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -175,10 +175,12 @@ enum Sign {
     Seed,
     Open,
     Stunned,
+    /// The lotus on a knight's shield.
+    Warded,
 }
 
 impl Sign {
-    const ALL: [Sign; 5] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open];
+    const ALL: [Sign; 6] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open, Sign::Warded];
 
     fn holds(self, fighter: &Fighter) -> bool {
         let marks = &fighter.marks;
@@ -189,6 +191,7 @@ impl Sign {
             Sign::Seed => marks.seed.is_some(),
             Sign::Open => marks.open > 0.0,
             Sign::Stunned => fighter.flinch > 0.0,
+            Sign::Warded => fighter.shield.ward > 0.0,
         }
     }
 }
@@ -300,7 +303,7 @@ fn appear(
             orbit.shake = orbit.shake.max(0.7);
         }
         if field.kind == Kind::Gust {
-            gust(&mut commands, &chips, &ink, at, salt);
+            gust(&mut commands, &chips, &ink, at, field.half.max(GUST), salt);
             orbit.shake = orbit.shake.max(0.6);
         }
         let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::Field(entity) };
@@ -421,6 +424,24 @@ fn appear(
                 }
             }
             Kind::Gust => {}
+            Kind::Fan => {
+                // Ice that runs out in rays, each shard a little after the one before it.
+                let ahead = Vec3::new(field.way.x, 0.0, field.way.y).normalize_or(Vec3::NEG_Z);
+                for ray in 0..7 {
+                    let turn = (ray as f32 / 6.0 - 0.5) * 2.0 * FAN_HALF * 0.92;
+                    let out = Quat::from_rotation_y(turn) * ahead;
+                    for step in 0..6 {
+                        let dice = |k: i32| hash(ray * 7 + step, k, salt);
+                        let far = 0.9 + (step as f32 + dice(1) * 0.7) / 6.0 * (FAN - 0.9);
+                        let p = at + out * far;
+                        let p = floor(&place, p.x, p.z, at.y) - Vec3::Y * 0.06;
+                        let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * (0.5 + dice(2) * 0.4)).normalize());
+                        let high = 0.3 + far / FAN * 0.35 + dice(3) * 0.15;
+                        let rest = Transform::from_translation(p).with_rotation(lean).with_scale(Vec3::new(0.65, high, 0.65));
+                        b.shape(&spikes.ice[(ray + step) as usize % 3], How::Shoot, far * 0.035, rest);
+                    }
+                }
+            }
         }
     }
 }
@@ -442,7 +463,7 @@ fn fire_burst(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, salt:
 }
 
 /// The wind of a dive: rings that run out along the ground, with dust.
-fn gust(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, salt: i32) {
+fn gust(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, far: f32, salt: i32) {
     ring(commands, chips, ink, &[Mat::Flower, Mat::Gale], at + Vec3::Y * 0.2, Vec3::Y, 30, 11.0, 0.8, 0.34);
     ring(commands, chips, ink, &[Mat::Gale], at + Vec3::Y * 0.7, Vec3::Y, 18, 7.0, 0.5, 0.3);
     for i in 0..28 {
@@ -450,7 +471,7 @@ fn gust(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, salt: i32) 
         let turn = i as f32 * TAU / 28.0;
         let out = Vec3::new(turn.cos(), 0.0, turn.sin());
         let mat = [Mat::Path, Mat::Gale, Mat::Flower, Mat::Earth][i as usize % 4];
-        let speed = out * (GUST * 2.0 + dice(1) * 3.0) + Vec3::Y * (1.0 + dice(2) * 3.0);
+        let speed = out * (far * 2.0 + dice(1) * 3.0) + Vec3::Y * (1.0 + dice(2) * 3.0);
         fling(commands, chips, ink, mat, at + out * 0.5 + Vec3::Y * 0.1, speed, 10.0, 0.5 + dice(3) * 0.3, Vec3::splat(0.07 + dice(4) * 0.09));
     }
 }
@@ -479,16 +500,14 @@ fn mark(
     chips: Res<Chips>,
 ) {
     for (who, fighter, vitals, foe, marked) in &mut fighters {
-        if fighter.side != Side::Foes {
-            continue;
-        }
         let Some(mut marked) = marked else {
             commands.entity(who).insert(Marked::default());
             continue;
         };
         let (high, large) = foe.map_or((2.25, 1.0), |foe| above(foe.0));
         for (bit, sign) in Sign::ALL.into_iter().enumerate() {
-            let shows = sign.holds(fighter) && !vitals.is_down();
+            // A hero wears only the lotus of their own shield.
+            let shows = (fighter.side == Side::Foes || sign == Sign::Warded) && sign.holds(fighter) && !vitals.is_down();
             let shown = marked.0 & 1 << bit != 0;
             if shows == shown {
                 continue;
@@ -551,6 +570,14 @@ fn mark(
                     }
                 }
                 Sign::Stunned => {}
+                Sign::Warded => {
+                    // Petals that go round at the waist, so that all sides read as covered.
+                    for i in 0..9 {
+                        let turn = i as f32 * TAU / 9.0;
+                        let rest = Transform::from_scale(Vec3::splat(0.75));
+                        b.shape(&shapes.petal, How::Turn { radius: 0.85, height: 0.75, phase: turn, speed: 1.4 }, i as f32 * 0.03, rest);
+                    }
+                }
             }
         }
     }

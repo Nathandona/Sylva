@@ -16,6 +16,8 @@ pub enum Weapon {
     Staff,
     /// The assassin's: a pair.
     Daggers,
+    /// The knight's: a sword and a shield.
+    Sword,
     /// The hollow's.
     Claws,
     /// The thistle's.
@@ -196,7 +198,7 @@ impl Gear {
         Self { kind, rank: Rank::Worn, power: PLAIN, slots: 1, knack: None, temper: None }
     }
 
-    fn tempered(&self, temper: Temper) -> f32 {
+    pub(crate) fn tempered(&self, temper: Temper) -> f32 {
         self.temper.filter(|(kind, _)| *kind == temper).map_or(0.0, |(_, much)| much as f32 / 100.0)
     }
 
@@ -262,7 +264,7 @@ impl Arms {
 
     /// What a hero sets out with.
     pub fn hero() -> Self {
-        Self { bag: vec![Gear::worn(Weapon::Daggers)], ..Self::new(Weapon::Staff) }
+        Self { bag: vec![Gear::worn(Weapon::Daggers), Gear::worn(Weapon::Sword)], ..Self::new(Weapon::Staff) }
     }
 
     pub fn weapon(&self) -> Weapon {
@@ -470,6 +472,14 @@ pub enum Attack {
     Swat,
     /// The gesture of a spell. It does nothing by itself: see `spell.rs`.
     Spell,
+    /// The knight's three cuts, then what letting the shield go strikes with: see `shield.rs`.
+    Cut,
+    BackCut,
+    Cleave,
+    Riposte,
+    Bash,
+    /// A blow that a shield stopped. It does nothing, and nothing a wound sets off follows it.
+    Warded,
     /// What the Gardener's strokes and spells do to a hero (see `gardener.rs`).
     Hex,
 }
@@ -520,6 +530,9 @@ impl Blow {
 }
 
 impl Weapon {
+    /// Those a hero may hold. A new one needs a line here.
+    pub const HELD: [Weapon; 3] = [Weapon::Staff, Weapon::Daggers, Weapon::Sword];
+
     /// `step` counts the light attacks of a chain. `close` when an enemy is within arm's reach.
     pub fn attack(self, heavy: bool, step: u8, close: bool) -> Attack {
         match (self, heavy) {
@@ -552,6 +565,8 @@ impl Weapon {
             (Weapon::Lure, true) => Attack::Tendril,
             (Weapon::Wings, false) => Attack::Buffet,
             (Weapon::Wings, true) => Attack::Swoop,
+            (Weapon::Sword, true) => Attack::Bash,
+            (Weapon::Sword, false) => [Attack::Cut, Attack::BackCut, Attack::Cleave][step as usize % 3],
             (Weapon::Daggers, true) => Attack::Dash,
             (Weapon::Daggers, false) => [Attack::Slash, Attack::BackSlash, Attack::CrossCut][step as usize % 3],
             (Weapon::Staff, true) => Attack::Roots,
@@ -588,6 +603,26 @@ impl Attack {
             Attack::Roots => &Blow {
                 windup: 0.34, strike: 0.10, recover: 0.42, shape: Shape::Roots { short: 5.0, long: 9.0, speed: 17.0 }, damage: 20.0,
                 shove: 5.0, lunge: 0.0, glide: 0.3, stamina: 28.0, freeze: 0.09, staggers: true, breaks: true, charge: 0.9,
+            },
+            Attack::Cut | Attack::BackCut => &Blow {
+                windup: 0.20, strike: 0.11, recover: 0.27, shape: Shape::Arc { reach: 2.2, half: 1.45 }, damage: 12.0,
+                shove: 2.0, lunge: 3.5, glide: 0.35, stamina: 8.0, freeze: 0.06, staggers: false, breaks: false, charge: 0.0,
+            },
+            Attack::Cleave => &Blow {
+                windup: 0.30, strike: 0.12, recover: 0.40, shape: Shape::Arc { reach: 2.5, half: 1.2 }, damage: 21.0,
+                shove: 6.0, lunge: 5.0, glide: 0.25, stamina: 12.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
+            },
+            Attack::Riposte => &Blow {
+                windup: 0.12, strike: 0.12, recover: 0.34, shape: Shape::Arc { reach: 2.6, half: 0.8 }, damage: 36.0,
+                shove: 4.0, lunge: 9.0, glide: 0.0, stamina: 10.0, freeze: 0.11, staggers: true, breaks: true, charge: 0.0,
+            },
+            Attack::Bash => &Blow {
+                windup: 0.15, strike: 0.12, recover: 0.36, shape: Shape::Arc { reach: 2.2, half: 1.3 }, damage: 20.0,
+                shove: 13.0, lunge: 8.0, glide: 0.0, stamina: 12.0, freeze: 0.10, staggers: true, breaks: true, charge: 0.0,
+            },
+            Attack::Warded => &Blow {
+                windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Shot { range: 0.0, speed: 0.0 }, damage: 0.0,
+                shove: 0.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.0, staggers: false, breaks: false, charge: 0.0,
             },
             Attack::Slash | Attack::BackSlash => &Blow {
                 windup: 0.09, strike: 0.10, recover: 0.17, shape: Shape::Arc { reach: 1.7, half: 1.2 }, damage: 7.0,
@@ -721,9 +756,18 @@ impl Attack {
         matches!(self, Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Dash)
     }
 
+    pub fn is_sword(self) -> bool {
+        matches!(self, Attack::Cut | Attack::BackCut | Attack::Cleave | Attack::Riposte | Attack::Bash)
+    }
+
+    /// The heavy blow of a hero: it breaks shields and fills the balance bar.
+    pub fn is_heavy(self) -> bool {
+        matches!(self, Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash)
+    }
+
     /// The third of a chain.
     pub fn ends_chain(self) -> bool {
-        matches!(self, Attack::GreatBolt | Attack::CrossCut)
+        matches!(self, Attack::GreatBolt | Attack::CrossCut | Attack::Cleave)
     }
 
     /// Whether the weapon itself touches the enemy.
@@ -758,6 +802,7 @@ mod tests {
         assert!(!arms.may_toss(Own::Gear(0)));
         arms.bag.push(Gear::worn(Weapon::Staff));
         arms.bag.push(Gear::worn(Weapon::Daggers));
+        arms.bag.push(Gear::worn(Weapon::Sword));
         assert!(arms.may_toss(Own::Gear(0)) && arms.may_toss(Own::Gear(1)) && !arms.may_toss(Own::Gear(9)));
     }
 
@@ -774,8 +819,8 @@ mod tests {
         while arms.has_room(Weapon::Staff) {
             arms.bag.push(Gear::worn(Weapon::Staff));
         }
-        // One of them is a pair of daggers, that waits at the heart-tree.
-        assert_eq!(arms.bag.len() - 1 + arms.folded.len(), BAG);
+        // A pair of daggers and a sword among them wait at the heart-tree.
+        assert_eq!(arms.bag.len() - 2 + arms.folded.len(), BAG);
         arms.take_off(Spot::Hat);
         assert!(!arms.has_room_for_clothes() && arms.outfit.wears(Wear::SilkHat), "a full bag");
         arms.folded.pop();

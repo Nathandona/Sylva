@@ -793,7 +793,7 @@ pub fn weak_points(
 /// Whether the weapon of this hero sweeps over a point right now with a heavy attack: the roots of
 /// the staff run far, the dash of the daggers goes through.
 fn heavy_over(body: &Body, fighter: &Fighter, at: Vec2, radius: f32) -> bool {
-    let Some(attack) = fighter.swing.filter(|attack| matches!(attack, Attack::Roots | Attack::Dash) && fighter.striking()) else { return false };
+    let Some(attack) = fighter.swing.filter(|attack| attack.is_heavy() && fighter.striking()) else { return false };
     let gap = at - body.at.xz();
     let (ahead, aside) = (gap.dot(body.forward()), gap.perp_dot(body.forward()).abs());
     let reach = if attack == Attack::Roots { 9.5 } else { 5.0 };

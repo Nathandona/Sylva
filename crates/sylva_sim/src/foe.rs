@@ -255,8 +255,8 @@ pub(crate) fn strengthen(entity: &mut EntityCommands, kind: Dweller, home: Vec3,
 /// What an attack counts as, for whoever learns from it. Blasts and pushes teach nothing.
 fn lesson(attack: Attack) -> Option<bool> {
     match attack {
-        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Slash | Attack::BackSlash | Attack::CrossCut => Some(false),
-        Attack::Roots | Attack::Dash => Some(true),
+        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Cut | Attack::BackCut | Attack::Cleave => Some(false),
+        Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash => Some(true),
         _ => None,
     }
 }
@@ -1314,7 +1314,7 @@ mod tests {
         let arms = world.get::<Arms>(hero).unwrap();
         let first = crate::loot::first_seeds(7)[0];
         assert!(arms.found.has(first) && arms.seeds.has(first));
-        assert_eq!(arms.bag.len(), 2);
+        assert_eq!(arms.bag.len(), 3);
         let found = *arms.bag.last().unwrap();
         assert!(found.power > 10 && found.knack.is_none());
 

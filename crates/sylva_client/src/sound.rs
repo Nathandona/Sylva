@@ -26,6 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sylva_sim::{
+    shield::{Guarded, Stopped},
     Body, Place, Player,
     canyon::Vent,
     fungal::Cloud,
@@ -334,15 +335,19 @@ fn made_of(dweller: Dweller) -> Option<Snd> {
     }
 }
 
-/// Each seed casts its own spell, and another one with daggers.
+/// Each seed casts its own spell, and another one with each weapon.
 fn spell_of(seed: Seed, weapon: Weapon) -> Snd {
-    let blade = weapon == Weapon::Daggers;
-    match seed {
-        Seed::Frost => if blade { Snd::BladeFrost } else { Snd::StaffFrost },
-        Seed::Thorn => if blade { Snd::BladeThorn } else { Snd::StaffThorn },
-        Seed::Bloom => if blade { Snd::BladeBloom } else { Snd::StaffBloom },
-        Seed::Ember => if blade { Snd::BladeEmber } else { Snd::StaffEmber },
-        Seed::Gale => if blade { Snd::BladeGale } else { Snd::StaffGale },
+    let [staff, blade, knight] = match seed {
+        Seed::Frost => [Snd::StaffFrost, Snd::BladeFrost, Snd::KnightFrost],
+        Seed::Thorn => [Snd::StaffThorn, Snd::BladeThorn, Snd::KnightThorn],
+        Seed::Bloom => [Snd::StaffBloom, Snd::BladeBloom, Snd::KnightBloom],
+        Seed::Ember => [Snd::StaffEmber, Snd::BladeEmber, Snd::KnightEmber],
+        Seed::Gale => [Snd::StaffGale, Snd::BladeGale, Snd::KnightGale],
+    };
+    match weapon {
+        Weapon::Daggers => blade,
+        Weapon::Sword => knight,
+        _ => staff,
     }
 }
 
@@ -383,8 +388,21 @@ fn blows(
     mut bursts: MessageReader<Burst>,
     mut fizzled: MessageReader<Fizzled>,
     victims: Query<(&Fighter, Option<&Foe>)>,
+    mut guarded: MessageReader<Guarded>,
 ) {
+    for stop in guarded.read() {
+        let (snd, gain) = match stop.how {
+            Stopped::Block => (Snd::Block, 0.85),
+            Stopped::Parry => (Snd::Parry, 1.0),
+            Stopped::Broke => (Snd::GuardBreak, 0.9),
+        };
+        ears.of(stop.by, snd, stop.at, gain, 3);
+    }
     for blow in struck.read() {
+        // Stopped by a shield: already heard above.
+        if blow.attack == Attack::Warded {
+            continue;
+        }
         let Ok((fighter, foe)) = victims.get(blow.victim) else { continue };
         if fighter.side == Side::Heroes {
             ears.of(blow.victim, Snd::Hurt, blow.at, 0.9, 3);
@@ -408,7 +426,11 @@ fn blows(
     for spell in spelled.read() {
         ears.of(spell.by, spell_of(spell.seed, spell.weapon), spell.at, 0.9, 3);
         // The effort of it: daggers are quick and high, the staff is deep.
-        ears.at(Snd::Heave, spell.at, 0.45, if spell.weapon == Weapon::Daggers { 1.5 } else { 1.0 }, 1);
+        ears.at(Snd::Heave, spell.at, 0.45, match spell.weapon {
+            Weapon::Daggers => 1.5,
+            Weapon::Sword => 0.85,
+            _ => 1.0,
+        }, 1);
     }
     for no in refused.read() {
         if ears.listener.hero == Some(no.by) {
@@ -884,6 +906,8 @@ fn feet(
             let (snd, gain, rate) = match attack.blow().shape {
                 _ if attack == Attack::Spell => continue,
                 _ if attack == Attack::Dash => (Snd::Roll, 0.6, 1.5),
+                // The sword is heavy.
+                Shape::Arc { .. } if arms.weapon() == Weapon::Sword => (Snd::Swing, 0.45, 0.68),
                 Shape::Arc { .. } => (Snd::Swing, 0.35, if light { 1.35 } else { 0.85 }),
                 Shape::Shot { .. } => (Snd::Bolt, 0.45, if attack == Attack::GreatBolt { 0.75 } else { 1.0 }),
                 Shape::Roots { .. } => (Snd::Heave, 0.8, 1.0),
