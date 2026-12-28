@@ -632,19 +632,19 @@ impl Attack {
                 shove: 5.0, lunge: 0.0, glide: 0.3, stamina: 28.0, freeze: 0.09, staggers: true, breaks: true, charge: 0.9,
             },
             Attack::Cut | Attack::BackCut => &Blow {
-                windup: 0.20, strike: 0.11, recover: 0.27, shape: Shape::Arc { reach: 2.2, half: 1.45 }, damage: 12.0,
-                shove: 2.0, lunge: 3.5, glide: 0.35, stamina: 8.0, freeze: 0.06, staggers: false, breaks: false, charge: 0.0,
+                windup: 0.20, strike: 0.11, recover: 0.30, shape: Shape::Arc { reach: 2.2, half: 1.45 }, damage: 11.0,
+                shove: 2.0, lunge: 3.5, glide: 0.35, stamina: 7.0, freeze: 0.06, staggers: false, breaks: false, charge: 0.0,
             },
             Attack::Cleave => &Blow {
-                windup: 0.30, strike: 0.12, recover: 0.40, shape: Shape::Arc { reach: 2.5, half: 1.2 }, damage: 21.0,
-                shove: 6.0, lunge: 5.0, glide: 0.25, stamina: 12.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
+                windup: 0.30, strike: 0.12, recover: 0.40, shape: Shape::Arc { reach: 2.5, half: 1.2 }, damage: 23.0,
+                shove: 6.0, lunge: 5.0, glide: 0.25, stamina: 11.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
             },
             Attack::Riposte => &Blow {
-                windup: 0.12, strike: 0.12, recover: 0.34, shape: Shape::Arc { reach: 2.6, half: 0.8 }, damage: 36.0,
+                windup: 0.12, strike: 0.12, recover: 0.34, shape: Shape::Arc { reach: 2.6, half: 0.8 }, damage: 40.0,
                 shove: 4.0, lunge: 9.0, glide: 0.0, stamina: 10.0, freeze: 0.11, staggers: true, breaks: true, charge: 0.0,
             },
             Attack::Bash => &Blow {
-                windup: 0.15, strike: 0.12, recover: 0.36, shape: Shape::Arc { reach: 2.2, half: 1.3 }, damage: 20.0,
+                windup: 0.15, strike: 0.12, recover: 0.36, shape: Shape::Arc { reach: 2.2, half: 1.3 }, damage: 22.0,
                 shove: 13.0, lunge: 8.0, glide: 0.0, stamina: 12.0, freeze: 0.10, staggers: true, breaks: true, charge: 0.0,
             },
             Attack::Warded => &Blow {

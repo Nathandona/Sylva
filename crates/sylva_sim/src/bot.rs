@@ -6,7 +6,7 @@ use crate::{
     Intent,
     arms::{Attack, Seed, Shape, Weapon},
     forest::{self, Tell},
-    spell,
+    shield, spell,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -15,6 +15,10 @@ use std::collections::HashMap;
 const DT: f32 = 1.0 / 60.0;
 /// Nobody sees anything sooner than this.
 const FASTEST: f32 = 0.15;
+/// Seconds after letting go of the shield in which nothing else is pressed.
+const SETTLES: f32 = 0.1;
+/// A shot from closer than this is met as its owner lets go.
+const POINT_BLANK: f32 = 4.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skill {
@@ -44,6 +48,10 @@ pub struct Hands {
     heavy: u32,
     /// Seconds of hesitation between two attacks, at most.
     dawdles: f32,
+    /// How long before the blow lands a shield is raised: late enough is a parry.
+    guards: f32,
+    /// How long the shield stays up once the blow has passed.
+    lingers: f32,
 }
 
 impl Skill {
@@ -59,9 +67,9 @@ impl Skill {
 
     pub fn hands(self) -> Hands {
         match self {
-            Skill::New => Hands { reacts: (0.45, 0.12), wrong: 0.35, timing: 0.13, early: 0.22, drinks: 0.3, spares: 0.0, casts: 0.15, heavy: 8, dawdles: 0.25 },
-            Skill::Usual => Hands { reacts: (0.32, 0.08), wrong: 0.15, timing: 0.08, early: 0.18, drinks: 0.5, spares: 28.0, casts: 1.5, heavy: 4, dawdles: 0.12 },
-            Skill::Good => Hands { reacts: (0.25, 0.05), wrong: 0.04, timing: 0.045, early: 0.11, drinks: 0.55, spares: 25.0, casts: 20.0, heavy: 3, dawdles: 0.03 },
+            Skill::New => Hands { reacts: (0.45, 0.12), wrong: 0.35, timing: 0.13, early: 0.22, drinks: 0.3, spares: 0.0, casts: 0.15, heavy: 8, dawdles: 0.25, guards: 0.45, lingers: 0.5 },
+            Skill::Usual => Hands { reacts: (0.32, 0.08), wrong: 0.15, timing: 0.08, early: 0.18, drinks: 0.5, spares: 28.0, casts: 1.5, heavy: 4, dawdles: 0.12, guards: 0.27, lingers: 0.15 },
+            Skill::Good => Hands { reacts: (0.25, 0.05), wrong: 0.04, timing: 0.045, early: 0.11, drinks: 0.55, spares: 25.0, casts: 20.0, heavy: 3, dawdles: 0.03, guards: 0.14, lingers: 0.05 },
         }
     }
 }
@@ -137,6 +145,8 @@ enum Reply {
     Step,
     /// Walk in, under a ring.
     In,
+    /// Behind the shield.
+    Guard,
     /// Did not understand it.
     Nothing,
 }
@@ -170,11 +180,14 @@ pub struct Player {
     target: Option<Entity>,
     /// Seconds left of holding a heavy attack back.
     holds: f32,
+    /// Seconds left of keeping the shield up. It runs a little past nothing, so that the hero
+    /// lets go and strikes back before doing anything else.
+    guard: f32,
 }
 
 impl Player {
     pub fn new(skill: Skill, dice: u32) -> Self {
-        let mut player = Self { skill, hands: skill.hands(), dice: dice.wrapping_mul(2654435761) | 1, reads: HashMap::new(), shots: HashMap::new(), waits: 0.0, jumping: 0.0, made: 0, target: None, holds: 0.0 };
+        let mut player = Self { skill, hands: skill.hands(), dice: dice.wrapping_mul(2654435761) | 1, reads: HashMap::new(), shots: HashMap::new(), waits: 0.0, jumping: 0.0, made: 0, target: None, holds: 0.0, guard: -SETTLES };
         (0..4).for_each(|_| {
             player.roll();
         });
@@ -201,7 +214,10 @@ impl Player {
 
     /// The answer a blow asks for, and now and then another one.
     fn answer(&mut self, attack: Attack, weapon: Weapon) -> (Reply, f32) {
+        let knight = weapon == Weapon::Sword;
         let right = match forest::tell(attack) {
+            // Whatever a shield can stop, a knight stops.
+            _ if knight && forest::blockable(attack) => Reply::Guard,
             Some(Tell::Sweep) => Reply::Jump,
             Some(Tell::Ring) => Reply::In,
             _ => match attack {
@@ -219,9 +235,11 @@ impl Player {
         // Wrong: not seen for what it is, too early, or the other move.
         match (self.roll() * 3.0) as u32 {
             0 => (Reply::Nothing, slip),
-            1 => (if right == Reply::Jump { Reply::Jump } else { Reply::Roll }, -0.45),
+            1 => (if matches!(right, Reply::Jump | Reply::Guard) { right } else { Reply::Roll }, -0.45),
             _ => (
                 match right {
+                    // Trusts the shield against what it cannot stop.
+                    Reply::Roll | Reply::Jump if knight => Reply::Guard,
                     Reply::Jump => Reply::Step,
                     Reply::Roll if weapon != Weapon::Daggers => Reply::Jump,
                     _ => Reply::Nothing,
@@ -303,11 +321,17 @@ impl Player {
 
         for foe in &sight.foes {
             let Some(mut read) = self.reads.get(&foe.who).copied() else { continue };
-            if read.age < read.after || !Self::threatens(foe, read.attack, sight.me.at) {
+            // A wide shot let go up close is too quick to see: the shield goes up to the one
+            // who is winding it up.
+            let point_blank = match read.attack.blow().shape {
+                Shape::Shot { speed, .. } if read.reply == Reply::Guard && me.distance(foe.at.xz()) < POINT_BLANK => Some(me.distance(foe.at.xz()) / speed),
+                _ => None,
+            };
+            if read.age < read.after || point_blank.is_none() && !Self::threatens(foe, read.attack, sight.me.at) {
                 continue;
             }
             let attack = read.attack;
-            let left = (Self::lands_at(attack) - foe.since) / foe.rate;
+            let left = (Self::lands_at(attack) - foe.since) / foe.rate + point_blank.unwrap_or(0.0);
             let lasts = attack.blow().strike;
             if left < -lasts {
                 continue;
@@ -317,7 +341,26 @@ impl Player {
             if left > -0.05 && read.reply != Reply::Nothing {
                 soonest = soonest.min(left.max(0.0));
             }
-            match read.reply {
+            // Whoever knows better does not take on a shield what it has no breath for.
+            let cost = shield::COSTS.0 + shield::COSTS.1 * attack.blow().damage;
+            let reply = match read.reply {
+                Reply::Guard if good && sight.me.stamina < cost && self.guard <= 0.0 => Reply::Roll,
+                reply => reply,
+            };
+            match reply {
+                Reply::Guard => {
+                    if !read.done && left <= self.hands.guards - read.slip && left > -0.05 {
+                        if self.guard <= 0.0 {
+                            intent.heavy = true;
+                        }
+                        self.guard = self.guard.max(left.max(0.0) + lasts + self.hands.lingers).max(shield::LEAST);
+                        read.done = true;
+                    }
+                    if read.done {
+                        (intent.face, intent.look) = (Some(-away), Some(-away));
+                        acting = true;
+                    }
+                }
                 Reply::Roll => {
                     if !read.done && left <= early - read.slip {
                         let from = foe.lands.map_or(away, |at| (me - at.xz()).normalize_or(away));
@@ -405,7 +448,19 @@ impl Player {
                     let left = (along - 0.75).max(0.0) / speed;
                     soonest = soonest.min(left);
                     let pushes = self.skill == Skill::Good && sight.me.weapon == Weapon::Staff;
-                    if pushes && sight.me.swing.is_none() {
+                    if sight.me.weapon == Weapon::Sword {
+                        if !read.done && left < self.hands.guards - read.slip {
+                            if self.guard <= 0.0 {
+                                intent.heavy = true;
+                            }
+                            self.guard = self.guard.max(left + self.hands.lingers).max(shield::LEAST);
+                            read.done = true;
+                        }
+                        if read.done {
+                            (intent.face, intent.look) = (Some(-way), Some(-way));
+                            acting = true;
+                        }
+                    } else if pushes && sight.me.swing.is_none() {
                         if !read.done && left < 0.27 - read.slip {
                             intent.attack = true;
                             intent.face = Some(-way);
@@ -460,7 +515,11 @@ impl Player {
                 }
             }
         }
-        (acting, soonest)
+        // Getting away lets the shield down.
+        if intent.roll || intent.jump || intent.run {
+            self.guard = self.guard.min(0.0);
+        }
+        (acting || self.guard > -SETTLES, soonest)
     }
 
     /// Who to go for: casters first for those who know, else the closest, without hopping about.
@@ -494,6 +553,7 @@ impl Player {
         }
         let good = self.skill == Skill::Good;
         let daggers = me.weapon == Weapon::Daggers;
+        let knight = me.weapon == Weapon::Sword;
         let hurt = me.health < me.health_most * 0.8;
         let crowd = sight.foes.iter().filter(|other| other.at.xz().distance(foe.at.xz()) < 3.5).count();
         let has = |seed| me.seeds.contains(&seed);
@@ -506,12 +566,16 @@ impl Player {
                 Seed::Bloom => return hurt.then_some(3.0),
                 Seed::Frost if foe.frozen => return None,
                 Seed::Frost if daggers && gap > spell::PRISON => return None,
+                Seed::Frost if knight && gap > spell::FAN - 1.0 => return None,
+                Seed::Thorn if knight && gap > spell::RING + 0.5 => return None,
+                Seed::Gale if knight && gap > spell::SWEEP - 0.5 => return None,
+                Seed::Ember if knight && gap > 7.0 => return None,
                 Seed::Frost => 2.0,
                 Seed::Thorn if daggers && gap > 4.5 => return None,
                 Seed::Thorn if foe.bleeds => return None,
                 Seed::Thorn => 1.5,
                 // Sets the bleeding or the wind alight.
-                Seed::Ember if good && has(Seed::Thorn) && !daggers && !foe.bleeds && me.sap < spell::cost(Seed::Ember) + 20.0 => 1.0,
+                Seed::Ember if good && has(Seed::Thorn) && !daggers && !knight && !foe.bleeds && me.sap < spell::cost(Seed::Ember) + 20.0 => 1.0,
                 Seed::Ember => 2.5,
                 Seed::Gale => 1.5 + crowd as f32,
             };
@@ -528,6 +592,7 @@ impl Player {
         *intent = Intent::default();
         self.waits = (self.waits - DT).max(0.0);
         self.jumping = (self.jumping - DT).max(0.0);
+        self.guard = (self.guard - DT).max(-SETTLES);
 
         let Some(foe) = self.choose(sight) else { return };
         let towards = (foe.at.xz() - me.at.xz()).normalize_or(Vec2::NEG_Y);
@@ -538,9 +603,12 @@ impl Player {
         let (defending, soonest) = self.defend(sight, intent);
         intent.jump_held = self.jumping > 0.0;
         self.holds = (self.holds - DT).max(0.0);
-        intent.heavy_held = self.holds > 0.0 && !defending;
+        intent.heavy_held = self.holds > 0.0 && !defending || self.guard > 0.0;
 
         let daggers = me.weapon == Weapon::Daggers;
+        let knight = me.weapon == Weapon::Sword;
+        // Both stand close.
+        let near = daggers || knight;
         let careful = self.skill != Skill::New;
         let open = foe.down || foe.open || foe.frozen || foe.reels;
 
@@ -573,18 +641,18 @@ impl Player {
         // Where to stand.
         let ready = me.stamina > self.hands.spares;
         if !low {
-            let wants = if daggers {
+            let wants = if near {
                 // Waits out of reach for breath.
-                if careful && !ready && !open { 3.5 } else { 1.5 }
+                if careful && !ready && !open { 3.5 } else if knight { 1.8 } else { 1.5 }
             } else if self.skill == Skill::New {
                 4.5
             } else {
                 6.0
             };
-            if gap > wants + if daggers { 0.3 } else { 2.0 } {
+            if gap > wants + if near { 0.3 } else { 2.0 } {
                 intent.walk = towards;
                 intent.run = gap > wants + 3.0;
-            } else if gap < wants - if daggers { 1.0 } else { 2.0 } && (!daggers || !ready) {
+            } else if gap < wants - if near { 1.0 } else { 2.0 } && (!near || !ready) {
                 // Backs off round the side, so as not to end against a wall.
                 intent.walk = (-towards + towards.perp() * 0.6).normalize();
             }
@@ -597,20 +665,23 @@ impl Player {
 
         // Striking. A press during a swing waits for its turn.
         let free = me.swing.is_none_or(|a| a != Attack::Spell && me.since > a.blow().windup + a.blow().strike + a.blow().recover * 0.4);
-        let in_reach = if daggers { gap < 3.0 } else { gap < 9.5 };
+        let in_reach = if daggers { gap < 3.0 } else if knight { gap < 3.2 } else { gap < 9.5 };
         if !free || self.waits > 0.0 || low && careful {
             return;
         }
         let heavy_turn = self.made % self.hands.heavy == self.hands.heavy - 1;
         let punish = self.skill == Skill::Good && (foe.down || foe.frozen);
         let dash = daggers && careful && (3.2..7.0).contains(&gap) && me.stamina > 55.0;
-        let heavy = punish && me.stamina > 40.0 || heavy_turn && me.stamina > 45.0 || dash;
+        // The heavy key of a knight is the shield, which `defend` raises.
+        let heavy = !knight && (punish && me.stamina > 40.0 || heavy_turn && me.stamina > 45.0 || dash);
         if !(in_reach || dash) || !ready && !(open && me.stamina > 10.0) {
             return;
         }
         // Whether there is time to strike and still get away.
         if careful {
-            let next = if daggers {
+            let next = if knight {
+                Attack::Cut
+            } else if daggers {
                 if heavy { Attack::Dash } else { Attack::Slash }
             } else if heavy {
                 Attack::Roots

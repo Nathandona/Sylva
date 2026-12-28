@@ -18,6 +18,8 @@ pub const FULL: f32 = 100.0;
 /// its own shot sent back.
 pub const HEAVY: f32 = 25.0;
 pub const LIGHT: f32 = 4.0;
+/// The third cut of the knight weighs more than a light blow.
+pub const CLEAVE: f32 = 15.0;
 pub const REACTION: f32 = 35.0;
 pub const DODGE: f32 = 30.0;
 pub const RETURN: f32 = 30.0;
@@ -58,7 +60,8 @@ impl Balance {
 fn worth(attack: Attack) -> f32 {
     match attack {
         Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash => HEAVY,
-        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Cut | Attack::BackCut | Attack::Cleave | Attack::Spell => LIGHT,
+        Attack::Cleave => CLEAVE,
+        Attack::Bolt | Attack::SecondBolt | Attack::GreatBolt | Attack::Push | Attack::Slash | Attack::BackSlash | Attack::CrossCut | Attack::Cut | Attack::BackCut | Attack::Spell => LIGHT,
         _ => 0.0,
     }
 }
