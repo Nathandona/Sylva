@@ -1,9 +1,27 @@
 use super::*;
+use bevy::ecs::component::Mutable;
+use bevy_replicon::{bytes::Bytes, shared::replication::{deferred_entity::DeferredEntity, registry::{ctx::WriteCtx, rule_fns::RuleFns}}};
 use std::collections::VecDeque;
 
 // Six ticks behind the host. Fill missing samples between two packets.
 const DELAY: usize = 6;
 const SNAP: f32 = 2.0;
+
+/// What the host last said of a body or of a fighter. The guest draws from it: replication
+/// would otherwise overwrite what is smoothed or predicted, between two ticks.
+#[derive(Component)]
+pub(super) struct Told<C>(pub C);
+
+pub(super) fn keep_told<C: Component<Mutability = Mutable> + Clone>(
+    ctx: &mut WriteCtx, rules: &RuleFns<C>, entity: &mut DeferredEntity, message: &mut Bytes,
+) -> bevy::ecs::error::Result<()> {
+    let told: C = rules.deserialize(ctx, message)?;
+    if !entity.contains::<C>() {
+        entity.insert(told.clone());
+    }
+    entity.insert(Told(told));
+    Ok(())
+}
 
 #[derive(Component, Default)]
 pub(super) struct Trail {
@@ -11,33 +29,47 @@ pub(super) struct Trail {
     age: usize,
 }
 
-pub(super) fn others(mut commands: Commands, me: Res<Me>, mut bodies: Query<(Entity, Option<&Player>, &mut Body, Option<&mut Trail>)>) {
-    for (entity, player, mut body, trail) in &mut bodies {
+/// The fighters of others are shown as the host says, the guest's own is predicted.
+pub(super) fn fighters(me: Res<Me>, mut told: Query<(Option<&Player>, Ref<Told<Fighter>>, &mut Fighter)>) {
+    for (player, told, mut fighter) in &mut told {
+        if player != Some(&me.0) && told.is_changed() {
+            *fighter = told.0.clone();
+        }
+    }
+}
+
+pub(super) fn others(mut commands: Commands, me: Res<Me>, mut bodies: Query<(Entity, Option<&Player>, Ref<Told<Body>>, &mut Body, Option<&mut Trail>)>) {
+    for (entity, player, told, mut body, trail) in &mut bodies {
         if player == Some(&me.0) { continue }
+        let latest = told.0.at;
         let Some(mut trail) = trail else {
-            commands.entity(entity).insert(Trail { samples: VecDeque::from([body.at; DELAY]), age: 0 });
+            commands.entity(entity).insert(Trail { samples: VecDeque::from([latest; DELAY]), age: 0 });
             continue;
         };
         trail.age += 1;
-        if body.is_changed() {
-            let a = trail.samples.back().copied().unwrap_or(body.before);
+        if told.is_changed() {
+            let a = trail.samples.back().copied().unwrap_or(body.at);
             let count = trail.age.min(DELAY);
-            if a.distance(body.at) > SNAP { trail.samples.clear(); }
+            if a.distance(latest) > SNAP {
+                trail.samples.clear();
+            }
             for i in 1..=count {
-                let pos = if a.distance(body.at) > SNAP { body.at } else { a.lerp(body.at, i as f32 / count as f32) };
+                let pos = if a.distance(latest) > SNAP { latest } else { a.lerp(latest, i as f32 / count as f32) };
                 trail.samples.push_back(pos);
             }
             trail.age = 0;
         }
-        let body = body.bypass_change_detection();
-        if trail.samples.len() > DELAY + 1 { trail.samples.pop_front(); }
-        if trail.samples.len() > 1 {
-            body.before = trail.samples.pop_front().unwrap();
-            body.at = trail.samples[0];
-        } else if let Some(&at) = trail.samples.front() {
-            body.before = at;
-            body.at = at;
+        while trail.samples.len() > DELAY + 1 {
+            trail.samples.pop_front();
         }
+        let (before, at) = if trail.samples.len() > 1 {
+            let before = trail.samples.pop_front().unwrap();
+            (before, trail.samples[0])
+        } else {
+            let at = trail.samples.front().copied().unwrap_or(latest);
+            (at, at)
+        };
+        *body = Body { before, at, ..told.0 };
     }
 }
 
@@ -64,21 +96,19 @@ impl Default for Preview {
 
 pub(super) fn predict(world: &mut World, mut preview: Local<Preview>) {
     let me = world.resource::<Me>().0;
-    let Some((id, _, ack, body, gait, vitals, arms)) = world.query::<(Entity, &Player, Ref<Ack>, &Body, &Gait, &Vitals, &Arms)>()
-        .iter(world).find(|(_, player, ..)| **player == me) else { return };
+    let Some((id, _, ack, told, fought, gait, vitals, arms)) = world
+        .query::<(Entity, &Player, Ref<Ack>, &Told<Body>, &Told<Fighter>, &Gait, &Vitals, &Arms)>()
+        .iter(world).find(|(_, player, ..)| **player == me) else { preview.shown = None; return };
     let (reset, used) = (ack.is_changed() || preview.shown.is_none(), ack.0);
-    let (body, gait, vitals, arms) = (*body, *gait, *vitals, arms.clone());
     let hero = preview.hero;
+    // Start again from the host, or go on from the tick before.
     if reset {
-        let mut fighter = world.get_mut::<Fighter>(id).unwrap();
-        let actual = std::mem::replace(fighter.bypass_change_detection(), Fighter::new(Side::Heroes));
-        preview.world.entity_mut(hero).insert((body, gait, vitals, arms, actual));
-    } else {
-        let mut fighter = world.get_mut::<Fighter>(id).unwrap();
-        std::mem::swap(fighter.bypass_change_detection(), &mut *preview.world.get_mut::<Fighter>(hero).unwrap());
+        let (body, fighter) = (told.0, fought.0.clone());
+        preview.world.entity_mut(hero).insert((body, *gait, *vitals, arms.clone(), fighter));
     }
+    let at = preview.world.get::<Body>(hero).map_or(told.0.at, |body| body.at);
     let mut place = world.remove_resource::<Place>().unwrap();
-    let points = [body.at.xz()];
+    let points = [at.xz()];
     if place.0.lacks(&points) { place.0.follow(&points); }
     // Only the host creates sprouts and fields, but ice and the gate also
     // change collision in the deterministic land used for prediction.
@@ -105,7 +135,7 @@ pub(super) fn predict(world: &mut World, mut preview: Local<Preview>) {
         predicted.before = last;
     }
     preview.shown = Some(predicted.at);
-    *world.get_mut::<Body>(id).unwrap().bypass_change_detection() = predicted;
-    let mut fighter = world.get_mut::<Fighter>(id).unwrap();
-    std::mem::swap(fighter.bypass_change_detection(), &mut *preview.world.get_mut::<Fighter>(hero).unwrap());
+    let fighter = preview.world.get::<Fighter>(hero).unwrap().clone();
+    *world.get_mut::<Body>(id).unwrap() = predicted;
+    *world.get_mut::<Fighter>(id).unwrap() = fighter;
 }

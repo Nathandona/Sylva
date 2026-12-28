@@ -105,6 +105,25 @@ fn give_memory_back() {
     }
 }
 
+/// Everything of the game that draws and listens, whoever runs the rules.
+fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings: settings::SettingsPlugin) {
+    app.add_plugins((
+        look::LookPlugin,
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
+        camera::CameraPlugin,
+        hero::HeroPlugin,
+        (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
+        effects::EffectsPlugin,
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
+        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
+        (chart, relief::ReliefPlugin),
+        settings,
+        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
+        (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
+        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
+    ));
+}
+
 fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
@@ -119,7 +138,12 @@ fn main() {
         }
         Some("--monkey") => {
             let which = args.next();
-            if which.as_deref() == Some("coop") { return sylva_net::check::run() }
+            match which.as_deref() {
+                Some("coop") => return coop::check::run(),
+                Some("coop-guest") => return coop::check::play(false),
+                Some("coop-host") => return coop::check::play(true),
+                _ => {}
+            }
             walks = which.as_deref() == Some("title");
             flashes = which.as_deref() == Some("flash");
             swaps = which.as_deref() == Some("swap");
@@ -173,7 +197,8 @@ fn main() {
     let map = journey_file(journey::map_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("map.ron")).flatten());
     // Pictures and tests can be taken in another world.
     let asked = std::env::var("SYLVA_SEED").ok().filter(|_| !real).and_then(|seed| seed.parse().ok());
-    let open = journey::Open { slot, seed: root.as_deref().zip(slot).map_or(asked.unwrap_or(journey::FIRST_SEED), |(root, slot)| journey::seed(root, slot)) };
+    // A guest reads their hero from their journey, and then has none to write into.
+    let open = journey::Open { slot: slot.filter(|_| join.is_none()), seed: root.as_deref().zip(slot).map_or(asked.unwrap_or(journey::FIRST_SEED), |(root, slot)| journey::seed(root, slot)) };
 
     let plugins = DefaultPlugins.set(AssetPlugin {
         file_path: assets_dir().to_string_lossy().into_owned(),
@@ -215,21 +240,12 @@ fn main() {
             }
         }
     }
-    app.add_plugins((
-        look::LookPlugin,
-        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
-        camera::CameraPlugin,
-        hero::HeroPlugin,
-        (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
-        effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
-        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
-        (chart::ChartPlugin { file: map.filter(|_| real && join.is_none()), keeps: plays }, relief::ReliefPlugin),
-        settings::SettingsPlugin { remembered: folder.is_none() && join.is_none() },
-        (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
-        (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
-        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
-    ));
+    game(
+        &mut app,
+        open,
+        chart::ChartPlugin { file: map.filter(|_| real && join.is_none()), keeps: plays },
+        settings::SettingsPlugin { remembered: folder.is_none(), keeps: join.is_none() },
+    );
     // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.
     if folder.is_none() || monkey.is_some() {
         app.add_plugins(sound::SoundPlugin { counted: monkey.is_some() });

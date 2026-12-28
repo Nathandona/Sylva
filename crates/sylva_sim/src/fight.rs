@@ -96,7 +96,7 @@ const LAST_BLAST: f32 = 18.0;
 /// How long it takes to come back from death.
 pub const ARRIVAL: f32 = 1.6;
 
-#[derive(Component, Debug)]
+#[derive(Component, Clone, Debug)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fighter {
     pub side: Side,

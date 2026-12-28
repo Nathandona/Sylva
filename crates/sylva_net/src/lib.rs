@@ -8,17 +8,34 @@ pub mod check;
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sylva_sim::{*, arms::Arms, fight::{Fighter, Side, Vitals}};
-pub use link::{PORT, leave, stop};
+use sylva_sim::{*, arms::Arms, fight::{Fighter, Side, Vitals}, mastery::Mastery};
+pub use link::{PORT, leave};
 
+/// The most health a visitor can bring.
+const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
 const PROTOCOL: u32 = 1;
 
 #[derive(Resource, Clone, Copy)]
 pub struct Me(pub Player);
 
+/// Present in a guest's app: it runs none of the rules and saves nothing.
 #[derive(Resource)]
-pub struct Guest(Arms);
+pub struct Guest(Visitor);
+
+/// What a guest brings along from their own journey.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Visitor {
+    pub arms: Arms,
+    pub health_most: f32,
+    pub mastery: Mastery,
+}
+
+impl Default for Visitor {
+    fn default() -> Self {
+        Self { arms: Arms::hero(), health_most: Vitals::hero(Vec3::ZERO).health_most, mastery: default() }
+    }
+}
 
 #[derive(Resource)]
 pub struct Left(pub &'static str);
@@ -27,7 +44,7 @@ pub struct Left(pub &'static str);
 pub struct Seed(pub i32);
 
 #[derive(Message, Serialize, Deserialize)]
-struct Join(Arms);
+struct Join(Visitor);
 
 #[derive(Message, Serialize, Deserialize)]
 struct Welcome(Player);
@@ -35,7 +52,7 @@ struct Welcome(Player);
 #[derive(Component)]
 struct Owner(Entity);
 
-#[derive(Component, Default, Serialize, Deserialize)]
+#[derive(Component, Default, PartialEq, Serialize, Deserialize)]
 struct Ack(u64);
 
 #[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
@@ -62,9 +79,9 @@ pub fn host(app: &mut App, port: u16, seed: i32) -> Result<u16, Box<dyn std::err
     link::open(app, Err(port))
 }
 
-pub fn join(app: &mut App, address: &str, arms: Arms) -> Result<(), Box<dyn std::error::Error>> {
+pub fn join(app: &mut App, address: &str, visitor: Visitor) -> Result<(), Box<dyn std::error::Error>> {
     protocol(app, false);
-    app.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(arms))
+    app.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(visitor))
         .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
         .init_resource::<loot::Luck>()
         .init_resource::<input::History>()
@@ -74,7 +91,7 @@ pub fn join(app: &mut App, address: &str, arms: Arms) -> Result<(), Box<dyn std:
         .add_systems(OnEnter(ClientState::Connected), |guest: Res<Guest>, mut hello: MessageWriter<Join>| {
             hello.write(Join(guest.0.clone()));
         })
-        .add_systems(PreUpdate, welcome.after(ClientSystems::Receive).in_set(Received))
+        .add_systems(PreUpdate, (welcome, smooth::fighters).after(ClientSystems::Receive).in_set(Received))
         .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain());
     link::open(app, Ok(address.parse()?))?;
     Ok(())
@@ -102,19 +119,48 @@ fn admit(
         let Some(client) = request.client_id.entity() else { continue };
         if !clients.contains(client) || taken.iter().any(|(id, _)| *id == client) { continue }
         let Some(n) = (1..=3).find(|n| !taken.iter().any(|(_, i)| i == n)) else { continue };
-        let (Some(at), Some(arms)) = (home, input::equipment(&request.message.0)) else {
+        let visitor = &request.message.0;
+        let (Some(at), Some(arms), Some(mastery), true) = (home, input::equipment(&visitor.arms), input::learnt(&visitor.mastery), visitor.health_most.is_finite()) else {
             close.write(DisconnectRequest { client });
             continue;
         };
         taken.push((client, n));
-        commands.spawn((Player(n), Body::new(at), arms, Fighter::new(Side::Heroes), Vitals::hero(at),
+        let mut vitals = Vitals::hero(at);
+        vitals.health_most = visitor.health_most.clamp(vitals.health_most, HEALTH_MOST);
+        vitals.health = vitals.health_most;
+        commands.spawn((Player(n), Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals,
             Owner(client), input::Queue::default(), Ack::default()));
         answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome(Player(n)) });
     }
 }
 
 fn acknowledge(mut heroes: Query<(&input::Queue, &mut Ack)>) {
-    for (queue, mut ack) in &mut heroes { ack.0 = queue.used; }
+    for (queue, mut ack) in &mut heroes {
+        ack.set_if_neq(Ack(queue.used));
+    }
+}
+
+/// The host ends the session: the guests are told, and their heroes leave the world. Returning
+/// to the title ends it, even if a different journey is opened later in the same process.
+pub fn stop(world: &mut World) {
+    link::close(world);
+    let gone: Vec<Entity> = world.query_filtered::<Entity, With<Owner>>().iter(world).collect();
+    for hero in gone {
+        world.despawn(hero);
+    }
+}
+
+/// Bytes a second a guest receives and sends.
+pub fn traffic(world: &World) -> (f64, f64) {
+    world.get_resource::<ClientStats>().map_or((0.0, 0.0), |stats| (stats.received_bps, stats.sent_bps))
+}
+
+/// Keys pressed by guests since they joined, as used by the host or as sent by this guest.
+pub fn presses(world: &mut World) -> u64 {
+    match world.get_resource::<input::History>() {
+        Some(history) => history.presses,
+        None => world.query::<&input::Queue>().iter(world).map(|queue| queue.presses).sum(),
+    }
 }
 
 fn welcome(mut me: ResMut<Me>, mut replies: MessageReader<Welcome>, seed: Option<Res<Seed>>, mut place: ResMut<Place>) {

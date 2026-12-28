@@ -1,12 +1,18 @@
 //! A visit never opens a save or a chart for writing.
 use crate::{journey, menu::Menu, notice::{Notice, Notices}, scene, stream};
+pub mod check;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use sylva_net::{Left, Received, Seed};
 use sylva_sim::Place;
 
 pub fn visiting(app: &mut App) {
-    app.add_systems(PreUpdate, (arrive.after(Received).run_if(resource_added::<Seed>), rest.after(crate::menu::MenuSystems)))
-        .add_systems(Last, return_home);
+    looking(app);
+    app.add_systems(Last, return_home);
+}
+
+/// A guest's window, without the way back to the title screen.
+fn looking(app: &mut App) {
+    app.add_systems(PreUpdate, (arrive.after(Received).run_if(resource_added::<Seed>), rest.after(crate::menu::MenuSystems)));
 }
 
 fn arrive(world: &mut World) {
@@ -46,9 +52,10 @@ fn return_home(world: &mut World) {
 /// conversion from server entities to the ones that own the drawn limbs.
 pub fn picture(app: &mut App) {
     use bevy::{render::view::screenshot::{Screenshot, save_to_disk}, time::TimeUpdateStrategy};
-    use sylva_sim::{Body, Player, arms::Arms};
+    use sylva_sim::{Body, Player};
     let (server, port) = sylva_net::check::server();
-    sylva_net::join(app, &format!("127.0.0.1:{port}"), Arms::hero()).unwrap();
+    sylva_net::join(app, &format!("127.0.0.1:{port}"), default()).unwrap();
+    looking(app);
     app.insert_non_send(server)
         .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / 60.0)))
         .add_systems(First, |mut server: NonSendMut<App>| {
@@ -64,7 +71,6 @@ pub fn picture(app: &mut App) {
                 }
             }
         })
-        .add_systems(PreUpdate, arrive.after(Received).run_if(resource_added::<Seed>))
         .add_systems(Update, |mut commands: Commands, capture: Res<crate::capture::Capture>,
             heroes: Query<(), With<crate::hero::Hero>>, mut frame: Local<u32>, mut exit: MessageWriter<AppExit>| {
             if heroes.iter().count() != 2 { return }
@@ -77,7 +83,9 @@ pub fn picture(app: &mut App) {
 }
 
 pub fn hosting(app: &mut App) {
-    app.add_systems(PreUpdate, (sylva_net::stop.run_if(resource_added::<journey::AtTitle>), rest.after(crate::menu::MenuSystems)));
+    app.add_systems(PreUpdate, (sylva_net::stop.run_if(resource_added::<journey::AtTitle>), rest.after(crate::menu::MenuSystems)))
+        // Whoever closes the game says goodbye, or the guests would wait for it.
+        .add_systems(Last, sylva_net::stop.run_if(on_message::<AppExit>));
 }
 
 /// The last held direction must not keep a hero walking through an open bag.

@@ -2,7 +2,7 @@
 //! corresponding entity insertions have been applied.
 use super::*;
 use bevy::ecs::entity::EntityMapper;
-use bevy_replicon::shared::{server_entity_map::ServerEntityMap, replication::registry::rule_fns::{default_serialize, default_deserialize}};
+use bevy_replicon::shared::{server_entity_map::ServerEntityMap, replication::registry::{receive_fns::default_remove, rule_fns::{default_serialize, default_deserialize}}};
 
 pub(super) fn install(app: &mut App, host: bool) {
     macro_rules! objects {
@@ -44,6 +44,10 @@ pub(super) fn install(app: &mut App, host: bool) {
         if let Some((friend, _)) = &mut flasks.helping { *friend = ctx.get_mapped(*friend); }
         Ok(flasks)
     }));
+    if !host {
+        app.set_receive_fns::<Body>(smooth::keep_told::<Body>, default_remove::<Body>)
+            .set_receive_fns::<Fighter>(smooth::keep_told::<Fighter>, default_remove::<Fighter>);
+    }
     messages(app, host);
 }
 

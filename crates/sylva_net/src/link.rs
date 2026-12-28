@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 use bevy_replicon_renet::{
     RenetChannelsExt, RenetClient, RenetServer, RepliconRenetPlugins,
-    netcode::{ClientAuthentication, NetcodeClientTransport, NetcodeServerTransport, ServerAuthentication, ServerConfig},
+    netcode::{ClientAuthentication, NetcodeDisconnectReason, NetcodeClientTransport, NetcodeServerTransport, ServerAuthentication, ServerConfig},
     renet::ConnectionConfig,
 };
 use std::{net::{Ipv4Addr, SocketAddr, UdpSocket}, time::{SystemTime, UNIX_EPOCH}};
@@ -47,10 +47,16 @@ pub fn open(app: &mut App, address: Result<SocketAddr, u16>) -> Result<u16, Box<
     Ok(port)
 }
 
-fn lost(mut commands: Commands, client: Res<RenetClient>, reason: Option<Res<super::Left>>) {
-    if client.is_disconnected() && reason.is_none() {
-        commands.insert_resource(super::Left("The connection to the host was lost."));
+fn lost(mut commands: Commands, client: Res<RenetClient>, transport: Res<NetcodeClientTransport>, state: Res<State<ClientState>>, reason: Option<Res<super::Left>>, mut answered: Local<bool>) {
+    *answered |= *state.get() == ClientState::Connected;
+    if !client.is_disconnected() || reason.is_some() {
+        return;
     }
+    commands.insert_resource(super::Left(match transport.disconnect_reason() {
+        Some(NetcodeDisconnectReason::DisconnectedByServer) if *answered => "The host ended the game.",
+        _ if !*answered => "No game answered at that address, or it is already full.",
+        _ => "The connection to the host was lost.",
+    }));
 }
 
 pub fn leave(world: &mut World) {
@@ -59,9 +65,7 @@ pub fn leave(world: &mut World) {
     }
 }
 
-/// Returning to the title ends the hosted session, even if a different
-/// journey is opened later in the same process.
-pub fn stop(world: &mut World) {
+pub fn close(world: &mut World) {
     if let Some(mut transport) = world.remove_resource::<NetcodeServerTransport>()
         && let Some(mut server) = world.remove_resource::<RenetServer>()
     {
