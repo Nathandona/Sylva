@@ -344,6 +344,12 @@ impl Gardener {
         self.seeds[self.phase]
     }
 
+    /// One that only stands there, for the tests of the book.
+    #[cfg(test)]
+    pub(crate) fn idle() -> Self {
+        Self { phase: 0, seeds: [Seed::Ember, Seed::Frost, Seed::Thorn], pause: 0.0, caught: 0.0, awake: 0.0, fallen: false, rest: 60.0, spell: 60.0, pending: 0.0, next: None, away: 0.0, last: None, casts: 0, heroes: 1 }
+    }
+
     /// Holds its work for so long, so that a picture or an animation sheet can choose what it does.
     pub fn hush(&mut self, seconds: f32) {
         (self.rest, self.spell) = (seconds, seconds);

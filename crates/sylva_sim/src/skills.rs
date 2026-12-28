@@ -25,7 +25,7 @@ pub const GLASS_GIVES: f32 = 0.4;
 /// Seconds without a blow before the tree may change.
 const OUT: f32 = 3.0;
 
-/// Morning dew, Dry wood, Clear water and Rich soil.
+/// Morning dew, Dry wood, Clear water, Rich soil and Thin air.
 pub const CHEAPER: f32 = 10.0;
 
 /// The rows of a branch below its free spell, from the first.
@@ -110,11 +110,23 @@ pub enum Skill {
     GraspingRoots,
     PunchingBag,
     OldOak,
+    StrongWind,
+    LightFeet,
+    ThinAir,
+    WideWind,
+    Slipstream,
+    Tailwind,
+    HardWalls,
+    CarriedFire,
+    StepOfWind,
+    Updraft,
+    Storm,
+    EyeOfStorm,
 }
 
 /// Each skill with its branch and its row. A branch is filled in by adding its lines here.
 #[rustfmt::skip]
-pub const TABLE: [(Skill, Seed, Row); 48] = [
+pub const TABLE: [(Skill, Seed, Row); 60] = [
     (Skill::DeepRoots, Seed::Bloom, Row::Boost), (Skill::WidePetals, Seed::Bloom, Row::Boost), (Skill::MorningDew, Seed::Bloom, Row::Boost), (Skill::KindHands, Seed::Bloom, Row::Boost),
     (Skill::Overflow, Seed::Bloom, Row::Change), (Skill::DrowsyPollen, Seed::Bloom, Row::Change), (Skill::SharedSap, Seed::Bloom, Row::Change), (Skill::SecondBloom, Seed::Bloom, Row::Change),
     (Skill::SwarmOfPetals, Seed::Bloom, Row::Spell), (Skill::SleepingFlower, Seed::Bloom, Row::Spell),
@@ -131,6 +143,10 @@ pub const TABLE: [(Skill, Seed, Row); 48] = [
     (Skill::HungryBrambles, Seed::Thorn, Row::Change), (Skill::Provoke, Seed::Thorn, Row::Change), (Skill::Hooks, Seed::Thorn, Row::Change), (Skill::Hedge, Seed::Thorn, Row::Change),
     (Skill::SkinOfBark, Seed::Thorn, Row::Spell), (Skill::GraspingRoots, Seed::Thorn, Row::Spell),
     (Skill::PunchingBag, Seed::Thorn, Row::Last), (Skill::OldOak, Seed::Thorn, Row::Last),
+    (Skill::StrongWind, Seed::Gale, Row::Boost), (Skill::LightFeet, Seed::Gale, Row::Boost), (Skill::ThinAir, Seed::Gale, Row::Boost), (Skill::WideWind, Seed::Gale, Row::Boost),
+    (Skill::Slipstream, Seed::Gale, Row::Change), (Skill::Tailwind, Seed::Gale, Row::Change), (Skill::HardWalls, Seed::Gale, Row::Change), (Skill::CarriedFire, Seed::Gale, Row::Change),
+    (Skill::StepOfWind, Seed::Gale, Row::Spell), (Skill::Updraft, Seed::Gale, Row::Spell),
+    (Skill::Storm, Seed::Gale, Row::Last), (Skill::EyeOfStorm, Seed::Gale, Row::Last),
 ];
 
 impl Skill {
@@ -157,6 +173,8 @@ impl Skill {
             Skill::IceDouble => Some(Spell::Double),
             Skill::SkinOfBark => Some(Spell::Bark),
             Skill::GraspingRoots => Some(Spell::Roots),
+            Skill::StepOfWind => Some(Spell::Step),
+            Skill::Updraft => Some(Spell::Updraft),
             _ => None,
         }
     }
@@ -184,6 +202,8 @@ pub enum Spell {
     Double,
     Bark,
     Roots,
+    Step,
+    Updraft,
 }
 
 impl Spell {
@@ -204,7 +224,7 @@ impl Spell {
             Spell::Thorn | Spell::Bark | Spell::Roots => Seed::Thorn,
             Spell::Bloom | Spell::Swarm | Spell::Sleeping => Seed::Bloom,
             Spell::Ember | Spell::Cinders | Spell::Meteor => Seed::Ember,
-            Spell::Gale => Seed::Gale,
+            Spell::Gale | Spell::Step | Spell::Updraft => Seed::Gale,
         }
     }
 
@@ -220,6 +240,8 @@ impl Spell {
             Spell::Sleeping | Spell::Roots => 50.0,
             Spell::Hail => 55.0,
             Spell::Meteor => 90.0,
+            Spell::Step => 30.0,
+            Spell::Updraft => 45.0,
             _ => spell::cost(self.seed()),
         };
         let cheaper = match self.seed() {
@@ -227,7 +249,7 @@ impl Spell {
             Seed::Ember => taken & Skill::DryWood.bit() != 0,
             Seed::Frost => taken & Skill::ClearWater.bit() != 0,
             Seed::Thorn => taken & Skill::RichSoil.bit() != 0,
-            _ => false,
+            Seed::Gale => taken & Skill::ThinAir.bit() != 0,
         };
         whole - if cheaper { CHEAPER } else { 0.0 }
     }

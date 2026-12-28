@@ -10,6 +10,7 @@ use crate::journey;
 use sylva_net::{Fortune, Identity, Me, Visiting, Visitor};
 use sylva_sim::{
     roots::{Deepest, Delver},
+    book::{Book, Combo},
     skills::{Skill, Skills, Spell, TABLE},
     loot::Gift,
     mastery::Mastery,
@@ -351,6 +352,9 @@ struct Save {
     deepest: u32,
     #[serde(skip_serializing_if = "is_nought")]
     depths: u32,
+    /// The combinations found, each with who was there. A file from before has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    book: Vec<(Combo, Vec<String>)>,
     /// The world: what it keeps of each hero who came, and the lights of all of them by seat.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     heroes: Vec<Seated>,
@@ -368,7 +372,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -400,6 +404,16 @@ impl Save {
             (self.keys, self.offered) = (skills.keys.to_vec(), skills.offered);
         }
         self
+    }
+
+    fn booked(mut self, book: Option<&Book>) -> Self {
+        self.book = book.map(|book| book.found.clone()).unwrap_or_default();
+        self
+    }
+
+    /// The book of this hero, under the name others know them by.
+    fn book(&self, name: &str) -> Book {
+        Book { name: name.to_string(), found: self.book.clone() }
     }
 
     /// The tree and the keys of this hero, as they are in the world of this id.
@@ -442,6 +456,7 @@ impl Save {
         (self.awaited, self.flasks, self.grown, self.bags) = (from.awaited, from.flasks, from.grown.clone(), from.bags);
         (self.bounties, self.skills, self.keys, self.offered) = (from.bounties.clone(), from.skills.clone(), from.keys.clone(), from.offered);
         self.deepest = from.deepest;
+        self.book = from.book.clone();
     }
 
     /// What stays in the world.
@@ -758,6 +773,7 @@ pub fn visitor(file: &Path) -> Visitor {
     // No world has this id: all that was earned is counted, and the host takes its own back.
     visitor.skills = save.tree(0);
     visitor.deepest = save.deepest;
+    visitor.book = save.book(&visitor.name);
     visitor.mastery = save.feats.give();
     visitor
 }
@@ -842,7 +858,7 @@ pub fn load(
     let mastery = hero.feats.give();
     let carried = sylva_net::carried(&hero.grown, hero.bags as usize, roster.world);
     let name = sylva_net::named(&hero.name);
-    commands.entity(entity).insert((Deepest(hero.deepest), mastery, hero.tree(roster.world), carried, Identity { id, name }, Fortune(hero.awaited.0, hero.awaited.1)));
+    commands.entity(entity).insert((Deepest(hero.deepest), mastery, hero.tree(roster.world), hero.book(&name), carried, Identity { id, name }, Fortune(hero.awaited.0, hero.awaited.1)));
     land.resume(&mut flasks, &mut beaten, &mut remnants);
     flasks.used = hero.flasks;
     // The land has risen since some lights were left: none stays inside the rock.
@@ -864,7 +880,7 @@ pub fn load(
     slot.force = false;
 }
 
-type Kept<'a> = (&'a Player, &'a Arms, &'a Vitals, &'a Flasks, Option<&'a Mastery>, Option<&'a Identity>, Option<&'a Fortune>, Option<&'a Skills>, Option<&'a Deepest>, Option<&'a Delver>);
+type Kept<'a> = (&'a Player, &'a Arms, &'a Vitals, &'a Flasks, Option<&'a Mastery>, Option<&'a Identity>, Option<&'a Fortune>, Option<&'a Skills>, Option<&'a Deepest>, Option<&'a Delver>, Option<&'a Book>);
 
 #[allow(clippy::too_many_arguments)]
 fn keep(
@@ -878,7 +894,7 @@ fn keep(
     clock: Res<Clock>,
     visiting: Option<Res<Visiting>>,
 ) {
-    let Some((_, arms, vitals, flasks, mastery, _, fortune, skills, deepest, delver)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    let Some((_, arms, vitals, flasks, mastery, _, fortune, skills, deepest, delver, book)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     // A guest writes a hero only once the host has said where they are.
     if slot.world.is_none() && visiting.is_none() {
         return;
@@ -886,7 +902,7 @@ fn keep(
     let force = std::mem::take(&mut slot.force);
     let world = visiting.as_ref().map_or(roster.world, |visiting| visiting.0);
 
-    let mut hero = Save::of(arms, vitals).mastering(mastery).skilled(skills).hero_part();
+    let mut hero = Save::of(arms, vitals).mastering(mastery).skilled(skills).booked(book).hero_part();
     let was = &slot.last.0;
     (hero.id, hero.name) = (was.id, was.name.clone());
     hero.flasks = flasks.used;
@@ -924,7 +940,7 @@ fn keep(
 
     let Some(file) = slot.world.clone() else { return };
     let mut there = roster.heroes.clone();
-    for (_, arms, vitals, _, _, who, _, _, _, _) in &heroes {
+    for (_, arms, vitals, _, _, who, _, _, _, _, _) in &heroes {
         if let Some(seated) = who.and_then(|who| there.iter_mut().find(|seated| seated.id == who.id)) {
             sylva_net::note(seated, arms, vitals, &place, &regions);
         }

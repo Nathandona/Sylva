@@ -34,7 +34,8 @@ pub(super) fn install(app: &mut App) {
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
-        .replicate::<sylva_sim::frostthorn::Double>();
+        .replicate::<sylva_sim::frostthorn::Double>()
+        .replicate::<sylva_sim::book::Book>();
     app.register_required_components::<roots::Knot, Replicated>();
     app.replicate::<roots::Knot>();
     app.init_resource::<Turn>()
@@ -132,6 +133,7 @@ news! {
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
     Gave(region::Gave) by,
+    Found(sylva_sim::book::Discovered) by,
     Called(trials::Called) by, Over(trials::Over), Ended(roots::Ended) who,
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }

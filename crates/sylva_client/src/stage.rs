@@ -30,6 +30,8 @@ enum Cue {
     Slip,
     /// Push once a shot is close.
     Push,
+    /// A plain attack of the hero.
+    Strike,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,7 +59,7 @@ struct Scene {
     learnt: &'static [Spell],
 }
 
-use Cue::{Cast, Heavy, Push, Slip, Theirs};
+use Cue::{Cast, Heavy, Push, Slip, Strike, Theirs};
 use Dweller::{Hollow, Thistle};
 use Seed::{Bloom, Ember, Frost, Gale, Thorn};
 use Weapon::{Daggers, Staff, Sword};
@@ -127,6 +129,13 @@ const SCENES: &[Scene] = &[
     taught("k4-roots-staff", Staff, &[Spell::Roots], AHEAD, 36),
     taught("k4-roots-daggers", Daggers, &[Spell::Roots], AHEAD, 36),
     taught("k4-roots-sword", Sword, &[Spell::Roots], AHEAD, 36),
+    taught("k5-step-staff", Staff, &[Spell::Step], NEAR, 30),
+    taught("k5-step-daggers", Daggers, &[Spell::Step], AHEAD, 24),
+    taught("k5-step-sword", Sword, &[Spell::Step], NEAR, 26),
+    taught("k5-updraft-staff", Staff, &[Spell::Updraft], AHEAD, 50),
+    taught("k5-updraft-daggers", Daggers, &[Spell::Updraft], ROUND, 30),
+    taught("k5-updraft-sword", Sword, &[Spell::Updraft], ROUND, 50),
+    Scene { name: "k6-storm", weapon: Sword, seeds: &[], foes: &[(Hollow, 0.0, 1.7)], cues: &[(0, Strike), (30, Strike), (60, Strike), (90, Strike), (120, Strike)], until: Until::Tick(152), learnt: &[Spell::Step] },
 ];
 
 /// The one with several fields alive, whose frames are counted: before any spell, then with all.
@@ -213,11 +222,13 @@ pub fn play(
             skills.away[seed as usize] = 30;
         }
         if !scene.learnt.is_empty() {
-            let last = [Skill::SecondSpring, Skill::BloodLotus, Skill::GlassHeart, Skill::EndlessFuse, Skill::AbsoluteZero, Skill::IceBilliards, Skill::PunchingBag, Skill::OldOak];
+            let last = [Skill::SecondSpring, Skill::BloodLotus, Skill::GlassHeart, Skill::EndlessFuse, Skill::AbsoluteZero, Skill::IceBilliards, Skill::PunchingBag, Skill::OldOak, Skill::Storm, Skill::EyeOfStorm];
             // Only the branches of its spells, so that no other leaves its mark on the scene.
             let mut branches: Vec<Seed> = scene.learnt.iter().map(|spell| spell.seed()).collect();
             branches.dedup();
-            skills.taken = branches.into_iter().flat_map(Skill::of).filter(|skill| !last.contains(skill)).fold(0, |all, skill| all | skill.bit());
+            // The one view of the Storm has its last power, to have the blade fly.
+            let storm = scene.name == "k6-storm";
+            skills.taken = branches.into_iter().flat_map(Skill::of).filter(|skill| !last.contains(skill) || storm && *skill == Skill::Storm).fold(0, |all, skill| all | skill.bit());
         }
         let keys = scene.learnt.iter().copied().chain(scene.seeds.iter().map(|seed| Spell::of(*seed)));
         for (key, spell) in skills.keys.iter_mut().zip(keys) {
@@ -238,6 +249,10 @@ pub fn play(
         return;
     }
     let tick = frame - settle;
+    // A wound ends the row of the Storm: nobody else may come near while it is counted.
+    if scene.name == "k6-storm" {
+        foes.iter().filter(|(.., health)| health.health_most != STURDY).for_each(|(foe, ..)| { commands.entity(foe).try_remove::<sylva_sim::foe::Brain>().try_insert(Intent::default()); });
+    }
     (vitals.health, vitals.stamina) = (vitals.health_most, vitals.stamina_most);
     let mut rolls = false;
     for (foe, fighter, mut health) in &mut foes {
@@ -282,6 +297,7 @@ pub fn play(
             }
             Slip => played.slips = true,
             Push => played.pushes = true,
+            Strike => intent.attack = true,
         }
     }
     let when = match scene.until {

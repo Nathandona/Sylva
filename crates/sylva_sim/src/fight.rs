@@ -463,6 +463,13 @@ impl Vitals {
         Self::new(health, at, f32::INFINITY)
     }
 
+    /// Heals, and says by how much it did.
+    pub(crate) fn heal_counted(&mut self, health: f32) -> f32 {
+        let before = self.health;
+        self.heal(health);
+        self.health - before
+    }
+
     pub(crate) fn heal(&mut self, health: f32) {
         self.rally.note(self.health);
         let before = self.health;
@@ -805,7 +812,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         (intent.attack, intent.heavy, intent.roll) = (false, false, false);
 
         if fighter.swing.is_some() {
-            fighter.since += slowed * arms.gear.speed();
+            fighter.since += slowed * arms.gear.speed() * fighter.haste();
         }
         if fighter.held > 0.0 {
             fighter.swing = None;
@@ -883,8 +890,8 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.wants_cast = None;
         }
 
-        if fighter.wants_roll && (may_roll || fighter.has(Perk::AnyRoll)) && body.can_roll() && vitals.stamina > TIRED {
-            vitals.spend(ROLL_COST * wears.rolls_for());
+        if fighter.wants_roll && (may_roll || fighter.has(Perk::AnyRoll)) && body.can_roll() && (vitals.stamina > TIRED || fighter.boons.free_rolls > 0) {
+            fighter.pays_roll(&mut vitals, ROLL_COST * wears.rolls_for());
             fighter.opening = ROLL_TIME + OPENING;
             fighter.swing = None;
             fighter.wants_roll = false;
@@ -1244,10 +1251,10 @@ pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<St
         }
     }
     for (who, health) in fed {
-        if let Ok((.., mut vitals)) = everyone.get_mut(who)
+        if let Ok((.., mut fighter, mut vitals)) = everyone.get_mut(who)
             && !vitals.is_down()
         {
-            vitals.heal(health);
+            fighter.boons.drinks(vitals.heal_counted(health), who);
         }
     }
 }

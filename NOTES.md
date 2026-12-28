@@ -309,6 +309,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | Foes against a group, far lands, trials | Sonnet 5.6 | `crowd.rs`, `laws.rs`, `trials.rs` | [ ] |
 | Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] |
 | The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] |
+| Gale, the combinations and their book | Sonnet 5.6 | `gale.rs`, `book.rs`, `menu/book.rs` | [ ] |
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.

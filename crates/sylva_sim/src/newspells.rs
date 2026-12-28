@@ -8,6 +8,8 @@ use bevy_time::Time;
 use crate::{
     Body, Player,
     arms::{Seed, Weapon},
+    book::{Combo, Deed, UNTOUCHED},
+    gale::LIGHT_FEET,
     fight::{ARRIVAL, Fighter, Side, Vitals},
     group::NEAR,
     risk::Flasks,
@@ -83,6 +85,30 @@ pub struct Boons {
     skin_left: f32,
     /// Seconds left of running faster.
     pub swift: f32,
+    /// Seconds left of Light feet, and of the speed a Slipstream shares.
+    pub light: f32,
+    pub slip: f32,
+    /// Rolls that cost nothing.
+    pub free_rolls: u8,
+    /// Seconds left in the eye of the storm, and in which the next dive hurts more.
+    pub eye: f32,
+    pub dive: f32,
+    /// Hits in a row, how long the row waits, the wait before another counts, and whether the
+    /// blade of the Storm is due.
+    pub(crate) row: u8,
+    #[serde(skip)]
+    pub(crate) row_left: f32,
+    #[serde(skip)]
+    pub(crate) row_wait: f32,
+    #[serde(skip)]
+    pub(crate) blade: bool,
+    /// For the book: the quiet before the last blow, health drunk this tick, and from whom.
+    #[serde(skip)]
+    pub(crate) untouched: f32,
+    #[serde(skip)]
+    pub(crate) leeched: f32,
+    #[serde(skip)]
+    pub(crate) leeched_from: Option<Entity>,
     /// Seconds left in which the next blow is stopped.
     pub stops: f32,
     /// Seconds left of leaving cinders behind, and where the last were.
@@ -129,6 +155,7 @@ impl Boons {
         for timer in [
             &mut self.skin_left, &mut self.swift, &mut self.stops, &mut self.cold_skin, &mut self.bark, &mut self.hedge,
             &mut self.skin_of_bark, &mut self.skating, &mut self.unseen, &mut self.zero_wait, &mut self.oak_left,
+            &mut self.light, &mut self.slip, &mut self.eye, &mut self.dive, &mut self.row_left, &mut self.row_wait,
         ] {
             *timer = (*timer - dt).max(0.0);
         }
@@ -138,7 +165,15 @@ impl Boons {
     }
 
     pub(crate) fn pace(&self) -> f32 {
-        1.0 + if self.swift > 0.0 { SWIFT_PACE - 1.0 } else { 0.0 } + if self.skating > 0.0 { ICE_SPEEDS } else { 0.0 }
+        let wind = if self.light > 0.0 { LIGHT_FEET.0 } else { 0.0 } + if self.slip > 0.0 { LIGHT_FEET.0 } else { 0.0 };
+        1.0 + if self.swift > 0.0 { SWIFT_PACE - 1.0 } else { 0.0 } + if self.skating > 0.0 { ICE_SPEEDS } else { 0.0 } + wind
+    }
+
+    /// Health won back from bleeding or from a Blood lotus, kept for the book.
+    pub(crate) fn drinks(&mut self, health: f32, from: Entity) {
+        if health > 0.0 {
+            (self.leeched, self.leeched_from) = (self.leeched + health, Some(from));
+        }
     }
 
     /// What is left of a blow once the skin has taken what it can.
@@ -215,6 +250,7 @@ pub(crate) fn mend(everyone: &mut Everyone, by: Entity, target: Entity, amount: 
         (fighter.boons.skin, fighter.boons.skin_left) = ((fighter.boons.skin + over).min(SKIN), SKIN_LASTS);
     }
     if bleeds && healed > 0.0 {
+        fighter.boons.drinks(healed, by);
         fighter.marks.blood += healed;
         fighter.marks.blood_by = Some(by);
     }
@@ -336,7 +372,7 @@ pub(crate) fn cast(commands: &mut Commands, spell: Spell, aim: &Aimed, everyone:
 }
 
 /// Second spring: a hero who falls close to one who has it rises at once, themselves included.
-pub fn spring(time: Res<Time>, mut heroes: Query<(Entity, &Body, &mut Fighter, &mut Vitals, &Flasks, &mut Skills), With<Player>>) {
+pub fn spring(time: Res<Time>, mut heroes: Query<(Entity, &Body, &mut Fighter, &mut Vitals, &Flasks, &mut Skills), With<Player>>, mut deeds: MessageWriter<Deed>) {
     let dt = time.delta_secs();
     let mut springs = Vec::new();
     for (who, body, fighter, _, _, mut skills) in &mut heroes {
@@ -358,6 +394,9 @@ pub fn spring(time: Res<Time>, mut heroes: Query<(Entity, &Body, &mut Fighter, &
             skills.spring = SPRING_AGAIN;
         }
         let Ok((_, _, mut fighter, mut vitals, ..)) = heroes.get_mut(who) else { continue };
+        if fighter.boons.untouched >= UNTOUCHED {
+            deeds.write(Deed::new(Combo::Coward, [who, by], at));
+        }
         vitals.health = vitals.health_most * SPRING_SHARE;
         (vitals.calm, vitals.arriving) = (0.0, ARRIVAL);
         let kept = (fighter.skills, fighter.spells);

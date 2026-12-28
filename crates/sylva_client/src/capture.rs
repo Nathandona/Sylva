@@ -33,6 +33,7 @@ use sylva_net::{Identity, Line};
 use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, Terrain, World, woods::{Kind, RANGE}};
 use sylva_sim::{
     skills::{Skill, Skills, Spell},
+    book::{Book, Combo},
     mastery::{Feat, Mastery},
     Body, Intent, Place, Player,
     arms::{Arms, Attack, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
@@ -214,6 +215,7 @@ const VIEWS: &[View] = &[
     View { name: "18-skills", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "18-skills-knot", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "18-skills-new", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "18-skills-book", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "18-skills-pick", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-map", at: Vec2::new(1.0, -41.0), yaw: 0.6, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -311,6 +313,13 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "k4-roots-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "k4-roots-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "k4-roots-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "k5-step-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 8.0, walk: Vec2::ZERO },
+    View { name: "k5-step-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 8.0, walk: Vec2::ZERO },
+    View { name: "k5-step-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 8.0, walk: Vec2::ZERO },
+    View { name: "k5-updraft-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 10.0, walk: Vec2::ZERO },
+    View { name: "k5-updraft-daggers", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 10.0, walk: Vec2::ZERO },
+    View { name: "k5-updraft-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 10.0, walk: Vec2::ZERO },
+    View { name: "k6-storm", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 11.0, walk: Vec2::ZERO },
     View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -396,10 +405,13 @@ fn feats(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut 
 }
 
 /// A hero well into two branches, for the views of the skill tree.
-fn skillful(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut Arms, &mut Skills, &mut Body), With<Player>>, place: Res<Place>) {
+fn skillful(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut Arms, &mut Skills, &mut Body, &mut Book), With<Player>>, place: Res<Place>) {
     let Some(name) = Capture::views(&capture.only).nth(capture.view).map(|view| view.name).filter(|name| name.starts_with("18-skills")) else { return };
     let new = name == "18-skills-new";
-    for (mut arms, mut skills, mut body) in &mut heroes {
+    for (mut arms, mut skills, mut body, mut book) in &mut heroes {
+        // Some of the book written, alone and with friends.
+        let friends = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        book.found = vec![(Combo::Vampire, friends(&["Wren"])), (Combo::Bomb, friends(&["Wren", "Moss"])), (Combo::Nightmare, friends(&["Wren", "Moss", "Ash", "Fern"])), (Combo::BorrowedWings, friends(&["Moss", "Wren"]))];
         // The tree is only changed at a heart-tree.
         if !new {
             body.at = place.0.around(body.at).rest;
@@ -1083,6 +1095,7 @@ fn run(
             "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
             "18-skills" | "18-skills-knot" | "18-skills-new" | "18-skills-pick" => Some(Page::Skills),
+            "18-skills-book" => Some(Page::Book),
             _ => None,
         };
         let worn = match view.name.trim_end_matches("-back") {

@@ -197,6 +197,50 @@ mod tests {
     }
 
     #[test]
+    fn a_guest_rides_a_column_of_air_that_a_spell_raised() {
+        use sylva_sim::{arms::{Gear, Seed, Weapon}, skills::{Skill, Skills, Spell}};
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        server.insert_resource(sylva_sim::wild::Quiet);
+        let mut client = visitor(port, Visitor::default());
+        run(&mut server, &mut client, 60);
+        let hero = server.world_mut().query::<(Entity, &Player)>().iter(server.world()).find(|(_, p)| p.0 == 1).unwrap().0;
+        // The guest knows the Updraft, and holds a sword: it rises around them.
+        let mut arms = server.world_mut().get_mut::<Arms>(hero).unwrap();
+        arms.found.toggle(Seed::Gale);
+        arms.gear = Gear::worn(Weapon::Sword);
+        let mut skills = server.world_mut().get_mut::<Skills>(hero).unwrap();
+        (skills.away, skills.keys, skills.offered) = ([23; 5], [Some(Spell::Updraft), None, None], u8::MAX);
+        skills.taken = [Skill::StrongWind, Skill::LightFeet, Skill::ThinAir, Skill::WideWind, Skill::Tailwind, Skill::HardWalls, Skill::Updraft].iter().fold(0, |all, skill| all | skill.bit());
+        server.world_mut().get_mut::<Vitals>(hero).unwrap().sap = 100.0;
+        run(&mut server, &mut client, 40);
+        let press = |client: &mut App, change: &dyn Fn(&mut Intent)| {
+            for (player, mut intent) in client.world_mut().query::<(&Player, &mut Intent)>().iter_mut(client.world_mut()) {
+                if player.0 == 1 {
+                    change(&mut intent);
+                }
+            }
+        };
+        press(&mut client, &|intent| intent.cast = Some(0));
+        run(&mut server, &mut client, 60);
+        let at = |app: &mut App| app.world_mut().query::<(&Player, &Body)>().iter(app.world()).find(|(p, _)| p.0 == 1).map(|(_, body)| (body.at, body.gliding, body.spout.is_some())).unwrap();
+        let (low, ..) = at(&mut client);
+        assert!(at(&mut client).2, "the guest's own hero stands in the column");
+        press(&mut client, &|intent| (intent.jump, intent.jump_held) = (true, true));
+        let (mut high, mut glided) = (low.y, false);
+        for _ in 0..70 {
+            run(&mut server, &mut client, 1);
+            let (here, gliding, _) = at(&mut client);
+            high = high.max(here.y);
+            glided |= gliding;
+        }
+        // A plain jump is little over one metre.
+        assert!(high > low.y + 4.0 && glided, "rose {} and glided {glided}", high - low.y);
+        close(server.world_mut());
+        close(client.world_mut());
+    }
+
+    #[test]
     fn a_guest_calls_a_trial_and_both_are_in_it() {
         let _turn = crate::turn();
         let (mut server, port) = server();

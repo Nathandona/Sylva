@@ -21,6 +21,7 @@ use sylva_sim::{
     fight::Vitals,
     gardener::Gardener,
     mastery::{Earned, Feat},
+    book::{Combo, Discovered},
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Seed},
     finds::{Lantern, Solved},
@@ -64,6 +65,8 @@ pub enum Notice {
     Full,
     /// A feat of mastery was just done.
     Feat(Feat),
+    /// A combination was found, for the first time of this hero.
+    Combo(Combo),
     /// A guardian fell, and the bag now holds this much.
     Bag(usize),
     /// Came to a heart-tree for the first time, and how far from the start it is.
@@ -152,7 +155,7 @@ fn listen(
     mut menu: ResMut<Menu>,
     players: Query<&Player>,
     (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
-    mut earned: MessageReader<Earned>,
+    (mut earned, mut discovered): (MessageReader<Earned>, MessageReader<Discovered>),
     (mut called, mut over): (MessageReader<Called>, MessageReader<Over>),
     (mut given, names, mut within): (MessageReader<Gave>, Query<&sylva_net::Identity>, Local<Option<(i32, RegionId)>>),
 ) {
@@ -180,6 +183,11 @@ fn listen(
     for gave in given.read() {
         if let Ok(who) = names.get(gave.by) {
             notices.waiting.push_back(Notice::Gave(Tag::new(&who.name), gave.seed));
+        }
+    }
+    for told in discovered.read() {
+        if players.get(told.by) == Ok(&me.0) {
+            notices.waiting.push_back(Notice::Combo(told.combo));
         }
     }
     for feat in earned.read() {
@@ -287,6 +295,10 @@ fn sheet(notice: Notice, arms: &Arms, skills: Skills, settings: &Settings, label
         Notice::Feat(feat) => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
             ("Feat done".into(), format!("{}.", words::feat(feat)), Some((None, "Choose what it changes: pause, then Feats.".into())))
+        }
+        Notice::Combo(combo) => {
+            picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Gold));
+            (words::combo(combo).into(), "Written in your book of combinations.".into(), Some((None, "Pause, Skills, then Book.".into())))
         }
         Notice::Fruit => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
