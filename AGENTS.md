@@ -1,8 +1,8 @@
 # Sylva
 
-Third-person voxel action RPG in a procedural world: explore, fight, loot, go further (the spirit of Cube World and Veloren). Solo first, co-op later. Rust + Bevy.
+Third-person voxel action RPG in a procedural world: explore, fight, loot, go further (the spirit of Cube World and Veloren). Made to be played together, up to 4, and playable alone. Rust + Bevy.
 
-Read `ART.md` before touching anything visible, and `NOTES.md` for status.
+Read `ART.md` before touching anything visible, `docs/coop.md` before touching anything players share, and `NOTES.md` for status.
 
 ## Commands
 - Play: `cargo run`

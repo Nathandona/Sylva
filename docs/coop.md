@@ -1,0 +1,37 @@
+# Playing together
+
+Co-op is the main way to play, for up to 4 heroes. Playing alone is the same game with one hero. A friend joins the world of another player: there is no server to rent.
+
+## Who decides
+The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else sends an `Intent` and is told what happened. Not lockstep: the rules use floating point numbers, and two different computers would slowly disagree.
+
+- **From a guest to the host**: their `Intent`, every tick, on an unreliable channel, with the last few repeated so that a lost packet loses nothing. Presses (`jump`, `roll`, `attack`, `plant`, `hold`...) are used once and only once: each carries the number of its tick, and the host never uses one twice. The host clamps and checks what arrives. A guest never says where they are or what they hit.
+- **From the host to a guest**: entities with the components that are drawn (`Body`, `Vitals`, `Fighter`, `Arms`, foes, shots, chests, what lies on the ground...), the resources that are shown (`Regions`, `Clock`, `Remnants`...), and the messages (`Struck`, `Burst`, `Spelled`...), which the guest writes locally so that sounds, marks and shapes need no change.
+- **Never sent**: the land. Both sides build it from the seed. The guest gets the seed and the version of the game when joining, and is turned away with a clear sentence when versions differ.
+
+## Smoothness
+- The guest's own hero moves at once: the guest runs the movement rules for that one body with the `Intent` just sent, keeps the last ticks, and starts again from what the host says when it differs. Small differences are eased away, large ones jump.
+- Everything else is drawn a little in the past (about 100 ms) between two known positions, written to `Body::before` and `Body::at`, so drawing does not know the difference.
+- Hits are decided by the host only. Blows of the guest begin on their screen at once when the rules allow it, their effect comes from the host.
+
+## Code
+- `crates/sylva_net`: everything about the network, on `bevy_replicon`. The link itself (sockets) is behind one file, because joining through home routers with a code will need another one than the first version.
+- `sylva_sim` knows nothing of the network. It only gains `serde` on what is sent.
+- `Me` (client) is the `Player` this window belongs to. `Player(0)` is the host, never "me".
+- A guest does not run `SimPlugin`'s rules, only those listed above.
+
+## A group in the world
+- Fights scale with the heroes who are near, not with those in the world. More enemies and more blows to answer first, a little health second, never long health bars. One hero alone meets exactly what they meet today.
+- What a guardian, a Wanted, an elite or a chest gives is there once for each hero who took part, seen and taken by that hero only. What small enemies leave belongs to whoever takes it. What someone puts down is for anyone.
+- A seed found is found by all heroes who are near.
+- Planting: the hero who plants decides what the land becomes, and that cannot be undone. Every other hero who is near then gives a seed of their own choice to the same tree, once, and that seed grows for them.
+- Nobody waits for a menu: the world only stops for one who plays alone.
+- A beaten hero can be helped up. Only when all who are near are down is the fight lost.
+
+## Steps
+- [ ] Connection: host, join by address, see each other walk and fight, two copies on one computer
+- [ ] Rules for a group: scaling, rewards, planting together, menus without a pause
+- [ ] Heroes and world saved for host and guests, leaving, losing the connection, coming back
+- [ ] Join with a short code, through home routers
+- [ ] Slow and lossy connections (tested with 150 ms and 5% lost)
+- [ ] A build for Windows
