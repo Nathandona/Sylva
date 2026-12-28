@@ -213,8 +213,9 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, pla
         }
         regions.hunted.insert(quarry.region);
         let terrain = place.0.terrain;
+        let alone = heroes.iter().count() == 1;
         for (who, player, hero) in &heroes {
-            if hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
+            if !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
             let luck = luck.of(*player);
             let gift = match prize(&terrain, quarry.region) {
                 Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),

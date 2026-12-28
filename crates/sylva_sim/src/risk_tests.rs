@@ -3,7 +3,7 @@ use crate::{
     SimPlugin,
     arms::{Arms, Attack, Seeds, Weapon},
     fight::Side,
-    foe::foe,
+    foe::{Brain, Mood, foe},
     spell::DODGE_SAP,
 };
 use bevy_app::App;
@@ -209,9 +209,20 @@ fn distant_friends_do_not_hold_a_fallen_hero_here() {
     for id in [2, 3] {
         spawn(&mut app, id, at + Vec3::Z * (crate::group::NEAR + id as f32 * 5.0));
     }
+    // A hunter the friend outlasts: the fallen are not sent away while it lasts.
+    let mut hunter = Brain::new(at, 1);
+    hunter.mood = Mood::Hunt;
+    let hunter = app.world_mut().spawn((Body::new(at + Vec3::X * 8.0), Vitals::foe(at, 10.0, 60.0), hunter)).id();
     hurt(&mut app, hero, 0.0);
-    wait(&mut app, WAITS + 1.0);
-    assert!(vitals(&app, hero).is_down());
+    wait(&mut app, WAITS * 2.0);
+    assert!(vitals(&app, hero).is_down(), "the fight goes on");
+    app.world_mut().despawn(hunter);
+    wait(&mut app, WAITS - 1.0);
+    assert!(vitals(&app, hero).is_down(), "there is still time to help");
+    wait(&mut app, 2.0);
+    assert!(!vitals(&app, hero).is_down(), "nobody came");
+    hurt(&mut app, hero, 0.0);
+    wait(&mut app, ALONE);
     hurt(&mut app, friend, 0.0);
     wait(&mut app, ALONE + 1.0);
     assert!(!vitals(&app, hero).is_down() && !vitals(&app, friend).is_down());

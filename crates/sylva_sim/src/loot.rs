@@ -466,9 +466,11 @@ pub fn leave(
             let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 1.4;
             commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));
         }
+        // One hero took part in whatever fell. Small things are for whoever takes them.
         let private = guards || elite;
+        let alone = heroes.iter().count() == 1;
         for (who, player, hero, arms) in &heroes {
-            if private && hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
+            if private && !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
             if !private && who != hit.by && heroes.contains(hit.by) { continue; }
             if guards { regions.victors.insert(((region.x, region.y), player.0)); }
             let luck = luck.of(*player);
@@ -478,7 +480,8 @@ pub fn leave(
             // what is beaten out here (guardians keep the seed of their region, below).
             let dropped = match gift {
                 Gift::Seed(seed) => {
-                    let known = arms.found.has(seed);
+                    // What lies there for anyone is judged by all who could take it.
+                    let known = if private { arms.found.has(seed) } else { heroes.iter().all(|(.., arms)| arms.found.has(seed)) };
                     kind.hunts_alone() && known || luck.sheds(known)
                 }
                 _ => true,

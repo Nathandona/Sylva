@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn a_caller_brings_two_once() {
-        let (mut app, _, spawn) = arena();
+        let (mut app, hero, spawn) = arena();
         let caller = facing(&mut app, spawn, Dweller::Hollow, 8.0);
         give(&mut app, caller, Role::Caller);
         run(&mut app, (CALLING * 60.0) as usize + 20);
@@ -430,7 +430,13 @@ mod tests {
         assert_eq!(called(&mut app), CALLED);
         run(&mut app, ((CALLER_REST + CALLING) * 60.0) as usize);
         assert!(called(&mut app) <= CALLED);
-        app.world_mut().write_message(Rested { who: caller });
+        // A friend who is still there keeps the fight going.
+        let friend = app.world_mut().spawn((Player(1), Body::new(spawn))).id();
+        app.world_mut().write_message(Rested { who: hero });
+        run(&mut app, 2);
+        assert_eq!(called(&mut app), CALLED);
+        app.world_mut().despawn(friend);
+        app.world_mut().write_message(Rested { who: hero });
         run(&mut app, 2);
         assert_eq!(called(&mut app), 0, "a rest sends them away");
     }

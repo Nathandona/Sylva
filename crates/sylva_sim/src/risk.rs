@@ -2,6 +2,7 @@
 //! heart-tree to fill them, and leaves their sap and heart-seeds under a light where they fall.
 
 use crate::{
+    gardener::Gardener,
     Body, Intent, Place, Player,
     arms::Arms,
     fight::{ARRIVAL, Fighter, Struck, Vitals},
@@ -334,14 +335,29 @@ pub(crate) fn revive(
 }
 
 /// Notes where a hero falls, and how long they may wait there for a friend.
-pub(crate) fn fall(place: Res<Place>, mut heroes: Query<(Entity, &Body, &mut Vitals, &mut Flasks), With<Player>>) {
+pub(crate) fn fall(
+    place: Res<Place>,
+    mut heroes: Query<(Entity, &Body, &mut Vitals, &mut Flasks), With<Player>>,
+    hunters: Query<(&Body, &Vitals, Option<&Brain>, Has<Gardener>), Without<Player>>,
+) {
     let up: Vec<Vec3> = heroes.iter().filter(|(_, _, vitals, _)| !vitals.is_down()).map(|(_, body, ..)| body.at).collect();
     let helped: Vec<Entity> = heroes.iter().filter_map(|(.., flasks)| flasks.helping.map(|(who, _)| who)).collect();
     for (who, body, mut vitals, mut flasks) in &mut heroes {
         if !vitals.is_down() {
             continue;
         }
-        let mut waits = if up.iter().any(|at| at.distance(body.at) <= crate::group::NEAR) { WAITS.max(vitals.down + 0.5) } else { ALONE };
+        // While the friends near still fight, nobody is sent away from them: the time to be
+        // helped up starts again once it is calm. The arena is wider than a fight.
+        let friends = up.iter().any(|at| at.distance(body.at) <= crate::group::NEAR);
+        let fought = || hunters.iter().any(|(foe, alive, brain, keeper)| {
+            !alive.is_down() && (keeper && foe.at.distance(body.at) < 2.0 * crate::group::NEAR
+                || brain.is_some_and(|brain| brain.mood != Mood::Rest) && foe.at.distance(body.at) <= crate::group::NEAR)
+        });
+        let mut waits = match friends {
+            false => ALONE,
+            true if fought() => vitals.down + WAITS,
+            true => WAITS.max(vitals.waits() + ALONE),
+        };
         if helped.contains(&who) {
             waits = waits.max(vitals.down + 0.5);
         }

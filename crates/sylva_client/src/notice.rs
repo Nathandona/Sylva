@@ -159,7 +159,7 @@ fn listen(
             }
         }
     }
-    if let Some(planted) = planted.read().filter(|p| players.get(p.by) == Ok(&Player(0))).last() {
+    if let Some(planted) = planted.read().last() {
         *grown = Some((planted.seed, 0.0));
     }
     // The change is worth more than words: they come after it.

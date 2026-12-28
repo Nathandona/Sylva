@@ -226,6 +226,36 @@ mod tests {
     }
 
     #[test]
+    fn one_hero_meets_what_they_always_met() {
+        let (mut app, _, at) = arena();
+        for (kind, away) in [(Dweller::Elder, 9.0), (Dweller::Stalker, 6.0), (Dweller::Hollow, 4.0)] {
+            let id = facing(&mut app, at, kind, away);
+            let before = vitals(&app, id).health_most;
+            app.world_mut().entity_mut(id).insert(Band(1));
+            run(&mut app, 2);
+            let fight = app.world().get::<Fight>(id).unwrap();
+            assert_eq!((fight.bar(), fight.together(), fight.target, fight.extra.len()), (1.0, false, None, 0));
+            assert_eq!(vitals(&app, id).health_most, before);
+        }
+        assert_eq!(app.world_mut().query::<&Called>().iter(app.world()).count(), 0);
+    }
+
+    #[test]
+    fn a_group_brings_more_of_them() {
+        for heroes in [1, 2, 4] {
+            let (mut app, _, at) = arena();
+            for id in 1..heroes {
+                friend(&mut app, id, at + Vec3::X * f32::from(id));
+            }
+            let hollow = facing(&mut app, at, Dweller::Hollow, 6.0);
+            app.world_mut().entity_mut(hollow).insert(Band(1));
+            run(&mut app, 3);
+            let called = app.world_mut().query::<&Called>().iter(app.world()).count();
+            assert_eq!(called, usize::from(heroes - 1));
+        }
+    }
+
+    #[test]
     fn gifts_wait_for_their_owner_and_a_seed_reaches_nearby_friends() {
         let (mut app, hero, at) = arena();
         let two = friend(&mut app, 5, at + Vec3::X * 2.0);
