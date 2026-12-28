@@ -2,9 +2,16 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-It is early, but the world already has no end: forests, a sea of clouds and a red canyon, day and night, rain, camps to storm, springs, and in each region a heart-tree with its guardian. There are two weapons (a mage's staff and an assassin's daggers), five seeds of magic that change how a weapon behaves, and weapons and clothes that are never twice the same. Beat a guardian, plant a seed in its heart-tree, and the whole region changes with it. [NOTES.md](NOTES.md) says what comes next.
+The world has no end, and each journey begins somewhere else in it. The old forest, the sea of clouds and the red canyon hold fifteen kinds of region between them, from bamboo valleys and drowned temples to salt flats, and one land fades into the next. You can climb the cliffs, open a leaf to glide off them, and ride the rising air up to islands in the sky.
 
-![The game today: the hero on the path to the stone bridge and the heart-tree](docs/clearing.jpg)
+![Six of the fifteen kinds of region](docs/regions.jpg)
+
+- **Your weapon is your class.** A mage's staff or an assassin's daggers for now, and you can change at any great tree.
+- **Seeds of magic change how a weapon behaves.** Each of the five also brings a spell, and some react with each other.
+- **Planting changes the land.** Beat the guardian of a region, plant a seed in its great tree, and the whole region changes with it.
+- **There is an end.** Plant five regions, with at least three different seeds, to open the First Tree, where the Gardener fights back with the seeds you planted.
+
+Fights are meant to be hard but fair: every blow is announced, and health does not come back by itself. It is played alone for now, and co-op is planned. The game is still in development, and [NOTES.md](NOTES.md) says what comes next.
 
 ## Play
 
@@ -28,14 +35,17 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 | Move | WASD (ZQSD on a French keyboard) |
 | Run | Left Shift |
 | Jump | Space (hold it to jump higher) |
+| Glide | Space again in the air |
+| Climb | Walk into a cliff, and Space to leap off |
 | Staff: throw seeds of light (up to three in a row), or push back an enemy that is too close | Left click or J |
 | Staff: send roots through the ground (hold to charge) | Right click or K |
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
-| Plant a seed you have found in your weapon, or take it out: frost, thorn, bloom, ember, gale | 1, 2, 3, 4, 5 |
-| Open a chest, light a gourd, pick up what lies on the ground, or take a weapon of another kind at the open root next to where you start | F |
-| Bag: your weapons and seeds, what they do, and how they compare | I |
-| Map, from which you can travel between heart-trees when you stand at one | M |
+| Cast the spells of the seeds in your weapon | Q, E, R |
+| Drink from a flask | X |
+| Open a chest, light a gourd, pick up what lies on the ground, or rest at a great tree | F |
+| Bag: your weapons, clothes and seeds, and how they compare | I |
+| Map, from which you can travel between great trees when you stand at one | M |
 | Pause and settings | Esc |
 | Roll, which avoids blows | Left Ctrl or C |
 | Lock onto an enemy | Tab, L or middle click |
@@ -43,7 +53,9 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 
 Every key can be changed in the settings.
 
-The seeds and weapons you find and the health you gain are saved in `~/.local/share/sylva/save.ron` (`%APPDATA%\sylva` on Windows). Delete it to start over. Settings are in `settings.ron` beside it.
+You can keep three journeys, and begin or erase them from the title screen. They are saved in `~/.local/share/sylva` (`%APPDATA%\sylva` on Windows), with your settings beside them.
+
+On a Linux desktop, `sh assets/icon/install.sh` puts the game among your applications once it is built.
 
 ## Contribute
 
