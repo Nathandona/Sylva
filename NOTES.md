@@ -171,6 +171,13 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
 6. [ ] Step 11, then step 14
 The first hour comes before anything else.
 
+### 10d. A world worth walking in (decided with Nathan, 2026-12-28)
+He finds the regions empty and flat, and the same once one is done. True: each aims for the same six places (2 camps, 2 springs, lanterns, a waystone) and nobody lives there. In this order, before crafting:
+- [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
+- [ ] **About 12 kinds of small places** instead of 4, each region with only some of them (a caravan under attack, a cursed shrine, tracks to follow, a tower to climb, a race on the wind)
+- [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
+- [ ] **Height on the way**: hills, cliffs and bridges at the road, not only far from it
+
 ### 11. Sword and shield
 - [x] Block and parry, which feed sap and balance. Its five spells. Found in chests, as a Wanted prize and in planted regions, taken up at a great tree
 - [ ] Playtest (`cargo run -- --try spells` or `armor`): does the knight feel heavy and safe, is the parry too easy or too strict (`PARRY` in `shield.rs`), can one tell which blows a shield stops
@@ -224,7 +231,7 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 None of it is needed for the ending. Each comes only if the steps above are good.
 - [ ] Bow, then dual swords, with their spells and feats
 - [ ] Frozen pines, and seeds up to 10 or 12
-- [ ] Village with people, a shop and crafting. People come back as regions are planted
+- [ ] Village: moved to step 10d
 - [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
