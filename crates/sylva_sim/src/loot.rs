@@ -1,6 +1,7 @@
 //! What enemies leave behind and chests hold, and what hands do with it.
 
 use crate::{
+    region::Owed,
     Body, Intent, Place, Player,
     elites::Elite,
     arms::{Arms, Gear, Knack, Own, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
@@ -63,13 +64,15 @@ pub struct Fallen {
     pub dropped: bool,
     /// Earned for good: it waits until it is taken.
     pub stays: bool,
+    /// Kept by `Regions::owed` until taken, so that quitting loses nothing.
+    pub owed: Option<Owed>,
     /// Who reached for it. It flies to them.
     pub(crate) called_by: Option<Entity>,
 }
 
 impl Fallen {
     pub fn new(gift: Gift, at: Vec3) -> Self {
-        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, called_by: None }
+        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, owed: None, called_by: None }
     }
 }
 
@@ -480,6 +483,7 @@ pub fn pick(
     mut gifts: Query<(Entity, &mut Fallen)>,
     mut heroes: Query<(&Body, &mut Arms, &mut Vitals), With<Player>>,
     mut news: MessageWriter<Picked>,
+    mut regions: ResMut<Regions>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut fallen) in &mut gifts {
@@ -534,6 +538,9 @@ pub fn pick(
                     new
                 }
             };
+            if let Some(owed) = fallen.owed {
+                regions.owed.remove(&owed);
+            }
             news.write(Picked { by, gift: fallen.gift, at: fallen.at, new });
             commands.entity(entity).despawn();
         } else {

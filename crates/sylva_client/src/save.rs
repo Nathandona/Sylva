@@ -6,6 +6,7 @@ use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
 use sylva_sim::{
+    loot::Gift,
     mastery::Mastery,
     ending::Tally,
     Body, Place, Player, SimSystems,
@@ -88,6 +89,19 @@ impl Feats {
         }
         mastery
     }
+}
+
+/// Something owed: the region, whether it is the weapon of a planted one, what it is (a weapon
+/// or a piece of clothing), and where.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Waiting {
+    region: (i32, i32),
+    grown: bool,
+    #[serde(default)]
+    tool: Option<Tool>,
+    #[serde(default)]
+    cloth: Option<Cloth>,
+    at: (f32, f32, f32),
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -192,6 +206,22 @@ impl Tool {
     }
 }
 
+fn cloth_of(piece: &Piece, worn: bool) -> Cloth {
+    Cloth { wear: format!("{:?}", piece.wear), gain: piece.gain, charm: piece.charm.map(|charm| format!("{charm:?}")), worn }
+}
+
+fn known_wear(name: &str) -> Option<Wear> {
+    Wear::ALL.into_iter().find(|wear| format!("{wear:?}") == name)
+}
+
+/// The piece a file tells of, within what the game gives.
+fn piece_of(cloth: &Cloth) -> Option<Piece> {
+    let wear = known_wear(&cloth.wear)?;
+    let (least, most) = wear.range();
+    let charm = Charm::ALL.into_iter().find(|charm| cloth.charm.as_deref() == Some(&format!("{charm:?}")));
+    Some(Piece { wear, gain: cloth.gain.clamp(least, most), charm })
+}
+
 fn weapon(kind: Held) -> Weapon {
     match kind {
         Held::Daggers => Weapon::Daggers,
@@ -274,6 +304,9 @@ struct Save {
     ended: bool,
     /// What was done and chosen of mastery.
     feats: Feats,
+    /// What was earned for good and waits where it fell.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    owed: Vec<Waiting>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     order: Vec<(i32, i32)>,
 }
@@ -284,7 +317,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), owed: Vec::new() }
     }
 }
 
@@ -302,7 +335,7 @@ impl Save {
             hearts: arms.hearts,
             wardrobe: {
                 let worn = arms.clothes().count() - arms.folded.len();
-                let cloth = |(i, piece): (usize, Piece)| Cloth { wear: format!("{:?}", piece.wear), gain: piece.gain, charm: piece.charm.map(|charm| format!("{charm:?}")), worn: i < worn };
+                let cloth = |(i, piece): (usize, Piece)| cloth_of(&piece, i < worn);
                 arms.clothes().enumerate().map(cloth).collect()
             },
             ..default()
@@ -342,6 +375,14 @@ impl Save {
         self.hunted.sort_unstable();
         self.armed = regions.armed.iter().map(pair).collect();
         self.armed.sort_unstable();
+        self.owed = regions.owed.iter().map(|((region, grown), (gift, at))| {
+            let (tool, cloth) = match gift {
+                Gift::Gear(gear) => (Some(Tool::of(gear)), None),
+                Gift::Wear(piece) => (None, Some(cloth_of(piece, false))),
+                _ => (None, None),
+            };
+            Waiting { region: *region, grown: *grown, tool, cloth, at: (at.x, at.y, at.z) }
+        }).collect();
         self.awaited = luck.awaited();
         self.order = regions.in_order().map(|(id, _)| (id.x, id.y)).collect();
         self
@@ -369,6 +410,13 @@ impl Save {
         regions.rested.extend(self.rests.iter().map(id));
         regions.hunted.extend(self.hunted.iter().map(id));
         regions.armed.extend(self.armed.iter().map(id));
+        for waiting in &self.owed {
+            let gift = waiting.tool.map(|tool| Gift::Gear(tool.gear())).or_else(|| waiting.cloth.as_ref().and_then(piece_of).map(Gift::Wear));
+            let (x, y, z) = waiting.at;
+            if let Some(gift) = gift.filter(|_| [x, y, z].iter().all(|value| value.is_finite())) {
+                regions.owed.insert((waiting.region, waiting.grown), (gift, Vec3::new(x, y, z)));
+            }
+        }
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
     }
 
@@ -406,12 +454,9 @@ impl Save {
         }
         arms.rested = self.rested.map(Tool::gear);
         arms.hearts = self.hearts.min(HEARTS_LIMIT);
-        let known = |name: &str| Wear::ALL.into_iter().find(|wear| format!("{wear:?}") == name);
         for cloth in &self.wardrobe {
-            let Some(wear) = known(&cloth.wear) else { continue };
-            let (least, most) = wear.range();
-            let charm = Charm::ALL.into_iter().find(|charm| cloth.charm.as_deref() == Some(&format!("{charm:?}")));
-            let piece = Piece { wear, gain: cloth.gain.clamp(least, most), charm };
+            let Some(piece) = piece_of(cloth) else { continue };
+            let wear = piece.wear;
             if cloth.worn && arms.outfit.at(wear.spot()).is_none() {
                 arms.outfit.put(piece);
             } else if arms.folded.len() < arms.room() {
@@ -419,7 +464,7 @@ impl Save {
                 arms.folded.push(piece);
             }
         }
-        for wear in self.clothes.iter().filter_map(|name| known(name)) {
+        for wear in self.clothes.iter().filter_map(|name| known_wear(name)) {
             if arms.best(wear).is_none() {
                 arms.folded.push(Piece::plain(wear));
             }
@@ -675,6 +720,19 @@ mod tests {
         assert_eq!((vitals.health, arms.outfit, arms.folded), (140.0, outfit, folded));
         assert_eq!((arms.gear, arms.bag[0].power, arms.bag.len()), (gear, 12, 2));
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_is_owed_is_kept() {
+        let mut regions = Regions::default();
+        let prize = Gift::Gear(Gear { rank: Rank::Rare, power: 17, slots: 3, ..Gear::worn(Weapon::Sword) });
+        let hat = Gift::Wear(Piece::plain(Wear::SilkHat));
+        regions.owed.insert(((1, 0), false), (hat, Vec3::new(1.0, 2.0, 3.0)));
+        regions.owed.insert(((0, 0), true), (prize, Vec3::new(4.0, 5.0, 6.0)));
+        let save = Save::default().with(&regions, &Luck::new(1));
+        let mut back = Regions::default();
+        save.lay(&mut back, &mut Luck::new(1));
+        assert_eq!(back.owed, regions.owed);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! client has a biome file for each of them, and draws what they grow in `grown.rs`.
 
 use crate::{
+    loot::Gift,
     Body, Intent, Place, Player,
     arms::{Arms, BAGS, Seed},
     fight::{Struck, Vitals},
@@ -31,6 +32,10 @@ const LOTUS_HEALS: f32 = 12.0;
 const LOTUS_HOLDS: f32 = 36.0;
 const LOTUS_FILLS: f32 = 150.0;
 
+/// What is owed to the heroes: the region it is of, and whether it is the weapon of a planted
+/// one rather than what the wanted left.
+pub type Owed = ((i32, i32), bool);
+
 /// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
 pub struct Regions {
@@ -49,6 +54,8 @@ pub struct Regions {
     pub hunted: HashSet<RegionId>,
     /// Those that gave the weapon that only a planted region gives.
     pub armed: HashSet<RegionId>,
+    /// What was earned for good and not yet taken, and where it lies.
+    pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }
 
 impl Regions {

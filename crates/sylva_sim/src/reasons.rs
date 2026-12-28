@@ -98,6 +98,13 @@ pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regi
             commands.spawn(Fallen::new(Gift::Seed(seed), *at));
         }
     }
+    // The prize of a wanted and the weapon of a planted region, the same way.
+    for (owed, (gift, at)) in &regions.owed {
+        let near = place.0.sites().any(|site| (site.id.x, site.id.y) == owed.0);
+        if near && !fallen.iter().any(|fallen| fallen.owed == Some(*owed)) {
+            commands.spawn(Fallen { stays: true, owed: Some(*owed), ..Fallen::new(*gift, *at) });
+        }
+    }
 }
 
 /// The one who is wanted in a region, as they stand in the world. Their name and their rule are
@@ -204,7 +211,9 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, pla
             Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),
             Prize::Weapon(kind) => Gift::Gear(Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
         };
-        commands.spawn(Fallen { stays: true, ..Fallen::new(gift, body.at) });
+        let owed = ((quarry.region.x, quarry.region.y), false);
+        regions.owed.insert(owed, (gift, body.at));
+        commands.spawn(Fallen { stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
     }
 }
 
@@ -227,7 +236,9 @@ pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, pla
         let beside = bevy_math::Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.4;
         let at = body.at + beside;
         let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
-        commands.spawn(Fallen { stays: true, ..Fallen::new(Gift::Gear(gear), at) });
+        let owed = ((region.x, region.y), true);
+        regions.owed.insert(owed, (Gift::Gear(gear), at));
+        commands.spawn(Fallen { stays: true, owed: Some(owed), ..Fallen::new(Gift::Gear(gear), at) });
     }
 }
 
@@ -239,6 +250,24 @@ mod tests {
 
     /// Five heart-trees can always be planted with three seeds or more: the two of the first region
     /// and those of the regions beside it.
+    #[test]
+    fn what_was_earned_waits_until_it_is_taken() {
+        let (mut app, hero, spawn) = arena();
+        let owed = ((0, 0), true);
+        let gift = Gift::Gear(Gear::worn(Weapon::Sword));
+        app.world_mut().resource_mut::<Regions>().owed.insert(owed, (gift, spawn + Vec3::X * 2.0));
+        run(&mut app, 3);
+        let lying = |app: &mut bevy_app::App| app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| fallen.owed == Some(owed)).count();
+        assert_eq!(lying(&mut app), 1, "laid again after a quit, and only once");
+        app.world_mut().get_mut::<Body>(hero).unwrap().at = spawn + Vec3::X * 2.0;
+        for _ in 0..3 {
+            wish(&mut app, hero, |intent| intent.reach_out = true);
+            run(&mut app, 60);
+        }
+        assert_eq!(lying(&mut app), 0);
+        assert!(app.world().resource::<Regions>().owed.is_empty());
+    }
+
     #[test]
     fn the_ending_can_always_be_reached() {
         for seed in 0..100 {
