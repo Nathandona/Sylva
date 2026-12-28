@@ -84,6 +84,25 @@ What was learnt:
 - The Gardener is won every time by one hero as by four, in under a minute: the bot sees its strokes and spells (`Danger::Stroke`) and reads them well, so this says nothing about how hard it is for people. It was left as it is.
 - The bots of a party are copies with the same weapon and seeds. They help a friend up when no blow is near them, and do not plan anything together.
 
+## Far lands (`laws`, usual player, 30 fights, 7 regions out)
+
+Each law alone, one hero. The bot has no strider in a bout, so the law of night is not measured, and the windy and thorned blows say little beyond the health they cost.
+
+| won % / seconds / health lost % | 2 hollows + thistle | camp of 4 | elite boulder | elder |
+|---|---|---|---|---|
+| no law | 100 / 10 / 7 | 100 / 18 / 15 | 100 / 16 / 24 | 80 / 84 / 108 |
+| two guardians | 100 / 10 / 7 | 100 / 18 / 15 | 100 / 16 / 24 | 43 / 122 / 167 |
+| the fallen rise | 100 / 14 / 9 | 100 / 25 / 18 | 100 / 16 / 24 | 80 / 84 / 108 |
+| great thirst | 100 / 10 / 7 | 90 / 17 / 15 | 87 / 13 / 22 | 40 / 77 / 57 |
+| frozen blows | 100 / 11 / 7 | 100 / 20 / 17 | 100 / 17 / 24 | 90 / 88 / 104 |
+| thorned blows | 100 / 11 / 10 | 100 / 19 / 20 | 100 / 16 / 30 | 80 / 84 / 110 |
+| windy blows | 100 / 11 / 7 | 100 / 18 / 14 | 100 / 16 / 25 | 87 / 84 / 104 |
+| the fallen burst | 100 / 10 / 5 | 100 / 20 / 12 | 100 / 16 / 24 | 80 / 84 / 108 |
+| short breath | 100 / 14 / 14 | 97 / 33 / 30 | 100 / 17 / 27 | 73 / 95 / 127 |
+| restless ground | 100 / 11 / 6 | 100 / 19 / 13 | 100 / 22 / 37 | 43 / 97 / 133 |
+
+Two guardians (the second has 40% of the health), great thirst and restless ground halve what one hero wins against the elder. They are left so: a far land is where one goes once strong, and the elder is the longest of the fights. Judge them by playing.
+
 ## The mushroom hollow
 
 Measured one region out (60 fights; new / usual / good), with `duel only <scene> 1`.

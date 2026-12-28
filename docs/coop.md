@@ -48,6 +48,7 @@ What a guest receives with four heroes at a camp, 21 foes about (`a_fight_at_a_c
 - Planting: the hero who plants decides what the land becomes, and that cannot be undone. Every other hero who is near then gives a seed of their own choice to the same tree, once, and that seed grows for them.
 - Nobody waits for a menu: the world only stops for one who plays alone.
 - A beaten hero can be helped up. Only when all who are near are down is the fight lost.
+- A trial at a freed heart-tree is called by any hero near (their `Intent`, the host decides). All who are near take part, each gets the weapon of a better score, and nobody loses anything by losing. The best score is the world's.
 
 ## Steps
 - [x] Connection: host, join by address, see each other walk and fight, two copies on one computer
