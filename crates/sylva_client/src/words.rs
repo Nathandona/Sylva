@@ -98,25 +98,23 @@ fn danger(kind: Dweller) -> &'static str {
 /// What the map says of a region besides its name: the seed, the wanted and a danger. Each line
 /// is dim or not. `told` is whether anyone has said (`Regions::tells`).
 pub fn about(terrain: &Terrain, regions: &Regions, found: Seeds, id: RegionId) -> Vec<(bool, String)> {
-    let grows = regions.planted(id).map(|grown| format!("{} grows in its heart-tree. ", seed(grown))).unwrap_or_default();
-    if id == HOME {
-        return vec![(false, format!("{grows}You set out from here.")), (true, "Its chests held your first seeds.".into())];
+    let mut lines = Vec::new();
+    if let Some(grown) = regions.planted(id) {
+        lines.push((false, format!("{} grows in its heart-tree.", seed(grown))));
     }
     if id == terrain.first_tree() {
-        return vec![(false, format!("{grows}The First Tree keeps no seed.")), (true, "Every kind of enemy you have met waits here.".into())];
+        lines.push((true, "Every kind of enemy you have met waits here.".into()));
     }
-    if !regions.tells(id) {
-        return vec![(true, format!("{grows}You do not know what this region holds yet.")), (true, "Rest at a heart-tree beside it, or read a waystone there.".into())];
+    // What nobody has told is not worth a line: the name and the way there are enough.
+    if id == HOME || id == terrain.first_tree() || !regions.tells(id) {
+        return lines;
     }
-    let mut lines = Vec::new();
-    if let Some(held) = terrain.held_seed(id).map(Seed::from) {
+    if let Some(held) = terrain.held_seed(id).map(Seed::from).filter(|_| lines.is_empty()) {
         let has = if found.has(held) { ", which you have" } else { "" };
-        lines.push((false, format!("{grows}Its guardian keeps {}{has}.", seed(held))));
+        lines.push((false, format!("Its guardian keeps {}{has}.", seed(held))));
     }
     if let Some(it) = terrain.wanted(id) {
-        if regions.hunted.contains(&id) {
-            lines.push((true, format!("You have beaten {}, who was wanted here.", it.name)));
-        } else {
+        if !regions.hunted.contains(&id) {
             lines.push((false, format!("Wanted: {}, a {} that {}.", it.name, dweller(it.kind), odd(it.odd))));
             lines.push((false, format!("{} leaves {}.", it.name, prize(reasons::prize(terrain, id)))));
         }
@@ -327,11 +325,11 @@ pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {
 /// Where to look for a seed that was not found yet.
 pub fn clue(seed: Seed) -> &'static str {
     match seed {
-        Seed::Frost => "Not found yet. A chest or a guardian keeps it: a heart-tree where you rest tells which.",
-        Seed::Thorn => "Not found yet. A chest or a guardian keeps it: read a waystone to learn which.",
-        Seed::Bloom => "Not found yet. A guardian keeps it: a heart-tree where you rest tells which.",
-        Seed::Ember => "Not found yet. A chest or a guardian keeps it: your map tells what you have learned.",
-        Seed::Gale => "Not found yet. Guardians above the clouds often keep it.",
+        Seed::Frost => "A chest or a guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Thorn => "A chest or a guardian keeps it: read a waystone to learn which.",
+        Seed::Bloom => "A guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Ember => "A chest or a guardian keeps it: your map tells what you have learned.",
+        Seed::Gale => "Guardians above the clouds often keep it.",
     }
 }
 

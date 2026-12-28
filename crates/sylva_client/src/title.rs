@@ -616,10 +616,11 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
                     Some(card) => {
                         out.carve(words_at, y + 4.0, Face::Head, Mat::Silk, place_of(card));
                         let sure = front.sure == Some(slot);
-                        let planted = if card.facts.planted == 0 { "nothing planted".into() } else { many(card.facts.planted, "region") + " planted" };
-                        let seeds = if card.facts.seeds == 0 { "no seed yet".into() } else { many(card.facts.seeds, "seed") };
+                        let planted = (card.facts.planted > 0).then(|| many(card.facts.planted, "region") + " planted");
+                        let seeds = (card.facts.seeds > 0).then(|| many(card.facts.seeds, "seed"));
+                        let facts: Vec<String> = planted.into_iter().chain(seeds).chain([days_ago(card.played_last)]).collect();
                         // Asked twice: the card itself says what the second press does.
-                        let line = if sure { "Press again: it is moved aside, not destroyed.".into() } else { format!("{planted}, {seeds}, {}", days_ago(card.played_last)) };
+                        let line = if sure { "Press again to erase it.".into() } else { facts.join(", ") };
                         out.text(words_at, y - 12.0, 1.0, if sure { Mat::Warn } else { Mat::SilkDim }, line);
                         small(&mut out, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", Act::Play(slot));
                         small(&mut out, Vec2::new(end - 29.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
@@ -631,7 +632,7 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
                 }
             }
             if front.full {
-                out.centred(0.0, MARGIN - size.y / 2.0, 1.0, Mat::Silk, "All three journeys are taken. Erase one to begin another.");
+                out.centred(0.0, MARGIN - size.y / 2.0, 1.0, Mat::Silk, "Erase one to begin another.");
             }
             // As high as the title beside it.
             chip(&mut out, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
@@ -646,7 +647,7 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             let top = out.header(size.x, size.y, "New journey");
             out.carve(left, top - NUMBER, Face::Title, Mat::Silk, "World");
             out.carve(left + Face::Title.width("World") as f32 + 9.0, top - NUMBER, Face::Number, Mat::Silk, front.seed.to_string());
-            out.text(left, top - NUMBER - BETWEEN - CAPS, 1.0, Mat::SilkDim, "Type a number to share a world with a friend.");
+            out.text(left, top - NUMBER - BETWEEN - CAPS, 1.0, Mat::SilkDim, "Type a number to change it.");
             small(&mut out, Vec2::new(right - 40.0, top - NUMBER / 2.0), 80.0, "Roll another", Act::Roll);
             const BACK: f32 = 80.0;
             let begin = right - left - BACK - BETWEEN;

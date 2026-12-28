@@ -218,40 +218,40 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         }
         Notice::Fruit => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Glow));
-            ("Heart-fruit".into(), "You have more health, for good.".into(), None)
+            ("Heart-fruit".into(), "More health, for good.".into(), None)
         }
         Notice::Wear(piece) => {
             let wear = piece.wear;
             picture = (20.0, What::Wear(piece, 30.0));
-            let help = if arms.outfit.at(wear.spot()) == Some(piece) { Some((None, format!("You wear {}.", words::it(wear)))) } else { key(Do::Bag, &format!("put {} on", words::it(wear))) };
+            let help = if arms.outfit.at(wear.spot()) == Some(piece) { None } else { key(Do::Bag, &format!("put {} on", words::it(wear))) };
             // What it gives, in a few words: enemies are behind this board, and the bag tells the rest.
             let [text, _] = words::trade(&piece);
             (format!("{} ({})", words::wear(wear), words::rank(words::piece_rank(&piece)).to_lowercase()), text, help)
         }
         Notice::HeartSeed => {
             picture = (16.0, What::HeartSeed(34.0));
-            ("Heart-seed".into(), "Plant it in the great tree with the round gate, and choose what this forest becomes.".into(), None)
+            ("Heart-seed".into(), "Plant it in the great tree with the round gate.".into(), None)
         }
         Notice::Grown(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
             let name = words::seed(seed);
-            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too. Rest here for a weapon of this ground.", words::deeper(seed, arms.seeds.trees(seed))), None)
+            (format!("{name} grows in the heart-tree"), format!("{} The enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), None)
         }
         Notice::Reached(character, far) => {
             picture = (9.0, What::Sign(Sign::Tree, 2.0));
-            let foes = if far > 1 { " Enemies are stronger this far away." } else { "" };
+            let foes = if far > 1 { "Enemies are stronger here." } else { "" };
             // The biome in small, under a name of its own.
             let land = character.map(|character| words::biome(character.biome())).filter(|name| *name != words::land(character));
             let land = land.map(|name| format!("{name}. ")).unwrap_or_default();
-            (words::land(character).into(), format!("{land}You wake here after a fall, and can travel here.{foes}"), key(Do::Map, "open the map"))
+            (words::land(character).into(), format!("{land}{foes}"), key(Do::Map, "open the map"))
         }
         Notice::Told => {
             picture = (9.0, What::Sign(Sign::Waystone, 3.0));
-            ("The waystone wakes".into(), "Every place and every hidden chest of this region is now on your map.".into(), key(Do::Map, "open the map"))
+            ("The waystone wakes".into(), "Every place and chest here is now on your map.".into(), key(Do::Map, "open the map"))
         }
         Notice::Bag(room) => {
             picture = (9.0, What::Sign(Sign::Bag, 3.0));
-            ("A larger bag".into(), format!("This land is free of its guardian. Your bag now has {room} places."), key(Do::Bag, "open it"))
+            ("A larger bag".into(), format!("Your bag now has {room} places."), key(Do::Bag, "open it"))
         }
         Notice::Lesson(title, text) => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Ochre));
@@ -270,9 +270,9 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
             picture = (9.0, What::Sign(Sign::Tree, 2.0));
             let (to_open, needed) = (TO_OPEN as u8, KINDS as u8);
             let (title, text) = match () {
-                _ if broken < to_open => (format!("A root breaks, {broken} of {to_open}"), format!("Far to the {bearing}, one of the roots that close the First Tree has died back.")),
-                _ if kinds < needed => ("One knot still holds".into(), format!("The roots ask for {needed} kinds of seed. You have planted {kinds}.")),
-                _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}, under its keeper.")),
+                _ if broken < to_open => (format!("A root breaks, {broken} of {to_open}"), format!("{} more to open the First Tree, far to the {bearing}.", to_open - broken)),
+                _ if kinds < needed => ("One knot still holds".into(), format!("Plant {needed} kinds of seed. You have planted {kinds}.")),
+                _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}.")),
             };
             (title, text, key(Do::Map, "open the map"))
         }
@@ -288,12 +288,12 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         Notice::Goal(..) => unreachable!("a board of one line"),
         Notice::Full => {
             picture = (9.0, What::Slab(Vec2::splat(20.0), Mat::Warn));
-            ("No room left".into(), "Drop something from your bag to take this.".into(), key(Do::Bag, "open your bag"))
+            ("No room left".into(), "Drop something to take this.".into(), key(Do::Bag, "open your bag"))
         }
     };
     let names = Face::Head.wrap(&title, COLUMN as i32);
     let name = names.iter().map(|line| Face::Head.width(line)).max().unwrap_or(0) as f32;
-    let lines = balanced(&text);
+    let lines = if text.trim().is_empty() { Vec::new() } else { balanced(text.trim()) };
     let help = help.map(|(what, says)| {
         let label = what.map(|what| labels.of(settings.key(what)));
         let long = letters::width(&says) as f32 + label.as_ref().map_or(0.0, |key| key_wide(key) + BETWEEN);
@@ -305,8 +305,9 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
     let column = longest(&lines).max(if beside { name + 2.0 * BETWEEN + hint } else { name.max(hint) });
     let head = if beside { KEY } else { Face::Head.caps() + ROW * (names.len() - 1) as f32 };
     let foot = if help.is_some() && !beside { BETWEEN + KEY } else { 0.0 };
-    let body = CAPS + LINE * (lines.len() - 1) as f32;
-    let high = head + BETWEEN + body + foot;
+    // A name can be all there is to say.
+    let body = if lines.is_empty() { 0.0 } else { BETWEEN + CAPS + LINE * (lines.len() - 1) as f32 };
+    let high = head + body + foot;
     let size = Vec2::new(2.0 * MARGIN + PICTURE + BETWEEN + column, (2.0 * MARGIN + high).max(LEAST));
     let mut out = Sheet::default();
     out.add(0.0, 0.0, 0.0, What::Wood(size));

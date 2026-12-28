@@ -391,7 +391,7 @@ fn grid(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, shelf: &[Entry], tree: b
     let (left, last) = CARRIED;
     out.carve(left, TOP - Face::Title.caps(), Face::Title, Mat::Silk, if tree { "Heart-tree" } else { "Bag" });
     let count = if tree {
-        "Kept for you".into()
+        String::new()
     } else {
         let weapons = arms.bag.iter().filter(|gear| gear.kind == arms.weapon()).count();
         let full = !(arms.has_room(arms.weapon()) && arms.has_room_for_clothes());
@@ -444,14 +444,7 @@ fn grid(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, shelf: &[Entry], tree: b
         }
     }
     if bare {
-        let says = if tree {
-            "Weapons of another kind than yours come here by themselves."
-        } else if menu.filter == Filter::Clothes {
-            "No clothes are folded in your bag."
-        } else {
-            "Nothing carried yet. Enemies and chests leave weapons and clothes."
-        };
-        out.wrapped(left, GRID_TOP - 2.0 * step.y - 12.0, last - left, Mat::SilkDim, says);
+        out.text(left, GRID_TOP - 2.0 * step.y - 12.0, 1.0, Mat::SilkDim, "Empty");
     }
 }
 
@@ -466,12 +459,7 @@ fn rank_word(rank: Rank) -> Mat {
 /// where the next line would stand.
 fn changes(out: &mut Sheet<Act>, arms: &Arms, then: &Arms, mut y: f32) -> f32 {
     let (left, last) = TOLD;
-    let lines = words::differences(arms, then);
-    if lines.is_empty() {
-        let says = if arms.weapon() == then.weapon() { "As good as what you have." } else { "Another way to fight, with its own feats and spells." };
-        return out.wrapped(left, y, last - left, Mat::SilkDim, says);
-    }
-    for (better, line) in lines {
+    for (better, line) in words::differences(arms, then) {
         y = out.wrapped(left, y, last - left, if better { Mat::Silk } else { Mat::Warn }, &line);
     }
     y
@@ -482,12 +470,12 @@ fn detail(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>
     let (left, last) = TOLD;
     match (menu.focus, pointed) {
         // A seed says too much to leave room for the numbers.
-        (_, Some(Entry::Seed(seed))) => return about_seed(out, menu, seen, seed),
+        (_, Some(Entry::Seed(seed))) => return about_seed(out, seen, seed),
         (_, Some(Entry::Own(Own::Gear(which)))) if which < arms.bag.len() => weapon(out, seen, &arms.bag[which], then),
         (_, Some(Entry::Own(Own::Folded(which)))) if which < arms.folded.len() => clothes(out, seen, &arms.folded[which], then),
         (i, _) if (SOCKETS..SHELF).contains(&i) => {
             let y = title(out, "Empty socket") - GROUP;
-            out.wrapped(left, y, last - left, Mat::Silk, "Drag a seed here, or point at one and press the key. A seed changes how you fight, and gives a spell.");
+            out.wrapped(left, y, last - left, Mat::Silk, "Drag a seed here.");
             return;
         }
         (i, _) if (WORN..SEEDS).contains(&i) => {
@@ -495,9 +483,7 @@ fn detail(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>
             match arms.outfit.at(spot) {
                 Some(piece) => clothes(out, seen, &piece, None),
                 None => {
-                    let y = title(out, ["No hat", "No cloak", "No boots"][i - WORN]) - GROUP;
-                    let y = out.wrapped(left, y, last - left, Mat::Silk, "Enemies and chests leave clothes. Each piece gives you something, and costs you something.") - BETWEEN;
-                    out.wrapped(left, y, last - left, Mat::SilkDim, "Wear what you want with any weapon, and mix the pieces.");
+                    title(out, ["No hat", "No cloak", "No boots"][i - WORN]);
                 }
             }
         }
@@ -547,10 +533,7 @@ fn weapon(out: &mut Sheet<Act>, seen: &Seen, gear: &Gear, then: Option<&Arms>) {
             y = out.wrapped(left, y, wide, Mat::Silk, words::knack(knack));
         }
         if let Some(temper) = gear.temper {
-            y = out.wrapped(left, y, wide, Mat::Silk, &words::temper(temper));
-        }
-        if *gear == arms.gear {
-            out.text(left, y, 1.0, Mat::SilkDim, "In your hands");
+            out.wrapped(left, y, wide, Mat::Silk, &words::temper(temper));
         }
         return;
     };
@@ -581,7 +564,7 @@ fn clothes(out: &mut Sheet<Act>, seen: &Seen, piece: &Piece, then: Option<&Arms>
     changes(out, arms, then, y);
 }
 
-fn about_seed(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, seed: Seed) {
+fn about_seed(out: &mut Sheet<Act>, seen: &Seen, seed: Seed) {
     let arms = seen.arms;
     let (left, wide) = (TOLD.0, TOLD.1 - TOLD.0);
     let picture = Vec2::new(TOLD.1 - 19.0, TOP - 19.0);
@@ -593,11 +576,9 @@ fn about_seed(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, seed: Seed) {
     out.add(picture.x, picture.y, 30.0, What::Seed(seed, 36.0));
     let y = title(out, words::seed(seed));
     let socket = arms.socket_of(seed);
-    let place = match socket {
-        Some(socket) => format!("On {}", key_of(seen, socket)),
-        None => "Not in your weapon".into(),
-    };
-    out.text(left, y, 1.0, if socket.is_some() { Mat::Gold } else { Mat::SilkDim }, place);
+    if let Some(socket) = socket {
+        out.text(left, y, 1.0, Mat::Gold, format!("On {}", key_of(seen, socket)));
+    }
     // Only what is true now: with another weapon in hand, the board says something else.
     let mut part = |y: f32, head: String, says: &str| {
         out.text(left, y, 1.0, Mat::SilkDim, head);
@@ -606,11 +587,7 @@ fn about_seed(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, seed: Seed) {
     let mut y = part(y - LINE - GROUP, format!("Its spell, {}", words::costs(seed)), words::spell(seed, arms.weapon()));
     y = part(y, format!("While in your {}", words::kind(arms.weapon())), words::effect(seed, arms.weapon()));
     if arms.seeds.trees(seed) > 0 {
-        y = part(y, format!("Grows in {}", words::trees(arms.seeds.trees(seed))), &words::deeper(seed, arms.seeds.trees(seed)));
-    }
-    if menu.picked.is_some() {
-        let keys: Vec<String> = (0..arms.gear.slots).map(|socket| key_of(seen, socket)).collect();
-        out.wrapped(left, y, wide, Mat::Gold, &format!("Press {}, or click where it goes.", keys.join(" or ")));
+        part(y, format!("Grows in {}", words::trees(arms.seeds.trees(seed))), &words::deeper(seed, arms.seeds.trees(seed)));
     }
 }
 
@@ -684,7 +661,6 @@ fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, 
                 _ => "put it back".into(),
             };
             say("Let go", &does);
-            say("Escape", "never mind");
         }
         _ if menu.picked.is_some() => {
             say(&spells(), "choose its key");
@@ -700,18 +676,15 @@ fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, 
             });
             if arms.may_toss(own) {
                 say("X", "drop it");
-                say("Drag", "out of the bag to drop it");
             }
         }
         (None, Some(Act::Socket(_))) if matches!(pointed, Some(Entry::Seed(_))) => {
             say("Click", "take it out");
-            say("Drag", "onto another key");
         }
         (None, Some(Act::Seed(_))) => {
             say(&spells(), "put it on that key");
-            say("Drag", "onto a key");
         }
-        _ => say("Drag", "the hero to turn around"),
+        _ => {}
     }
     let mut x = MARGIN - WIDE / 2.0;
     for (key, does) in &says {

@@ -330,11 +330,11 @@ const VEILED: f32 = 0.34;
 fn size(page: Page) -> Vec2 {
     let (wide, high) = match page {
         Page::Bag | Page::Tree => (bag::WIDE, bag::HIGH),
-        Page::Pause => (224.0, 180.0 + BUTTON + GAP),
+        Page::Pause => (224.0, 180.0 + BUTTON + GAP - GROUP - CAPS),
         Page::Feats => (440.0, FEATS_HIGH),
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
-        Page::Keys => (440.0, 238.0),
+        Page::Keys => (440.0, 238.0 - GROUP - CAPS),
         Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + GROUP + CAPS + 4.0 * LINE + MARGIN),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
@@ -582,18 +582,16 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
             let chosen = menu.focus.checked_sub(TREES).filter(|i| *i < map.trees.len());
             let Some(((id, _, known), (name, far))) = chosen.and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
-                out.text(left, line, 1.0, Mat::Silk, "Heart-trees you have reached lead to each other.");
-                out.text(left, line - LINE, 1.0, Mat::SilkDim, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
-                out.text(left, line - 2.0 * LINE, 1.0, Mat::SilkDim, "Point at a heart-tree to read what its region holds.");
+                out.text(left, line, 1.0, Mat::SilkDim, if map.may { "Click a heart-tree you have reached to travel there." } else { "Rest at a heart-tree to travel." });
                 return out;
             };
             // A small sheet for the region: its land and how to get there, then what it holds.
             out.text(left, line, 1.0, Mat::Silk, format!("{name}, {:.0} m away", (far / 10.0).round() * 10.0));
             let (mat, help) = match known {
                 _ if *id == map.here => (Mat::SilkDim, "You are here."),
-                Known::Afar => (Mat::SilkDim, "You have not been there."),
+                Known::Afar => (Mat::SilkDim, ""),
                 _ if map.may => (Mat::Silk, "Click to travel there."),
-                _ => (Mat::SilkDim, "Travel from a heart-tree."),
+                _ => (Mat::SilkDim, "Rest at a heart-tree to travel."),
             };
             out.text(right - letters::width(help) as f32, line, 1.0, mat, help);
             for (i, (dim, says)) in chosen.and_then(|i| map.about.get(i)).into_iter().flatten().enumerate() {
@@ -612,7 +610,6 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (x, label, act) in [(left + half / 2.0, "Leave to title", Act::Leave), (right - half / 2.0, "Quit the game", Act::Quit)] {
                 button(&mut out, Vec2::new(x, row), Vec2::new(half, BUTTON), label, act);
             }
-            out.centred(0.0, low, 1.0, Mat::SilkDim, "Your progress is always saved.");
         }
         Page::Feats => {
             let top = out.header(width, high, "Feats");
@@ -648,8 +645,9 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 }
                 y -= CAPS + BETWEEN + BUTTON + GROUP;
             }
-            let help = if seen.at_root { "By a great tree, choose and change freely." } else { "A choice is changed by a great tree." };
-            out.centred(0.0, low, 1.0, Mat::SilkDim, help);
+            if !seen.at_root {
+                out.centred(0.0, low, 1.0, Mat::SilkDim, "A choice is only changed at a heart-tree.");
+            }
         }
         Page::Settings => {
             let set = seen.settings;
@@ -658,14 +656,14 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let word = |on: bool| if on { "Yes" } else { "No" }.to_string();
             let rows = [
                 ("Mouse speed", format!("< {:.0}% >", set.mouse * 100.0), Act::Mouse),
-                ("Invert the camera, up and down", word(set.flip), Act::Flip),
+                ("Invert the camera", word(set.flip), Act::Flip),
                 ("Shake the camera on hits", word(set.shake), Act::Shake),
-                ("Shadows (the game runs faster without)", word(set.shadows), Act::Shadows),
-                ("Smooth edges (the game runs faster without)", word(set.smooth), Act::Smooth),
+                ("Shadows (slower)", word(set.shadows), Act::Shadows),
+                ("Smooth edges (slower)", word(set.smooth), Act::Smooth),
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
                 ("Small map in the corner", word(set.map_corner), Act::Round),
-                ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS || set.goals), Act::Tips),
+                ("Tips", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS || set.goals), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
                 row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &value, act);
@@ -678,7 +676,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let set = seen.settings;
             let top = out.header(width, high, "Sound");
             action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Settings));
-            let rows = [("Everything", set.volume_all), ("What happens", set.volume_effects), ("Music", set.volume_music)];
+            let rows = [("Everything", set.volume_all), ("Effects", set.volume_effects), ("Music", set.volume_music)];
             for (i, (label, volume)) in rows.into_iter().enumerate() {
                 row(&mut out, left, inner, top - ROW / 2.0 - i as f32 * ROW, label, &format!("< {:.0}% >", volume * 100.0), Act::Volume(i as u8));
             }
@@ -695,7 +693,6 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 let key = if menu.listens == Some(what) { "Press a key".into() } else { seen.labels.of(seen.settings.key(what)) };
                 row(&mut out, x, column, y, label, &key, Act::Bind(what));
             }
-            out.centred(0.0, low, 1.0, Mat::SilkDim, "The mouse buttons always attack, and the arrows turn the camera.");
         }
     }
     out
