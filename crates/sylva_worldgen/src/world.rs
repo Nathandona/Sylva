@@ -172,6 +172,11 @@ impl World {
         self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps)
     }
 
+    /// The top of the highest island or great cap over a point, if one is there.
+    pub fn roof(&self, x: f32, z: f32) -> Option<f32> {
+        self.isle_columns(x, z).map(|(_, top)| top).max_by(f32::total_cmp)
+    }
+
     /// The underside of the closest island over someone whose feet are at `feet`.
     pub fn ceiling(&self, x: f32, z: f32, feet: f32) -> Option<f32> {
         self.isle_columns(x, z).map(|(bottom, _)| bottom).filter(|bottom| feet + HEADROOM <= *bottom).min_by(f32::total_cmp)

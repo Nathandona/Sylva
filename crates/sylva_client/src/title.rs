@@ -8,7 +8,7 @@ use crate::{
     camera::{self, Orbit},
     capture::Capture,
     chart::Chart,
-    compass::CompassSystems,
+    relief::CompassSystems,
     effects::Chips,
     journey::{self, AtTitle, Open, SLOTS},
     letters,
@@ -478,7 +478,7 @@ fn shot(
     sky.translation = drawn.translation;
 }
 
-/// The bars and the compass wait out of sight, then come in from their edge.
+/// The bars and the small map wait out of sight, then come in from their edge.
 fn tuck(
     mut commands: Commands,
     front: Res<Front>,

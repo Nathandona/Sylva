@@ -12,7 +12,6 @@ mod chart;
 mod chest;
 mod cloth;
 mod clothes;
-mod compass;
 mod countries;
 mod damp;
 mod effects;
@@ -49,6 +48,7 @@ mod mushroomfolk;
 mod music;
 mod notice;
 mod poise;
+mod relief;
 mod remnant;
 mod rest;
 mod roles;
@@ -181,7 +181,7 @@ fn main() {
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
         (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
-        (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, compass::CompassPlugin),
+        (chart::ChartPlugin { file: map.filter(|_| real), keeps: plays }, relief::ReliefPlugin),
         settings::SettingsPlugin { remembered: folder.is_none() },
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, flask::FlaskPlugin, remnant::RemnantPlugin),
         (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),

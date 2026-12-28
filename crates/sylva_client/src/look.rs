@@ -554,6 +554,21 @@ pub struct HudMaterial {
     /// How much of it has gone, 0 to 1, in the first number. Boards come and go this way.
     #[uniform(1)]
     pub gone: Vec4,
+    /// For the land of the small map only, see `relief.rs`: it is slid, cut round and tipped by
+    /// the shader, so that nothing is built again while it moves. All zero for all else.
+    #[uniform(2)]
+    pub relief: Relief,
+}
+
+#[derive(ShaderType, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Relief {
+    /// Where the hero is from where the land was built (metres, x and z), how far it shows, and
+    /// how high the hero stands.
+    pub at: Vec4,
+    /// Sine and cosine of the way one looks, the side of a column and half their number.
+    pub way: Vec4,
+    /// Points to a metre, how high and how low the land may go and how far down it is cut.
+    pub size: Vec4,
 }
 
 impl Material for HudMaterial {
