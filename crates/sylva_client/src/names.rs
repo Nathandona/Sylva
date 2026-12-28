@@ -18,7 +18,7 @@ impl Plugin for NamesPlugin {
 const OVER: f32 = 2.35;
 /// Metres to a voxel of a letter at one metre of distance, so that a name keeps its size, and how
 /// far that goes: beyond it, it shrinks as everything does.
-const PER_METRE: f32 = 0.0019;
+const PER_METRE: f32 = 0.0026;
 const AS_FAR: f32 = 26.0;
 
 #[derive(Resource)]

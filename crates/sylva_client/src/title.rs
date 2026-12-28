@@ -683,14 +683,16 @@ fn field(out: &mut Sheet<Act>, at: Vec2, wide: f32, typed: &str, empty: &str) {
 const SHELVES: f32 = 420.0;
 const CARD: f32 = 42.0;
 
-/// The six heroes, or the six worlds.
+/// The heroes, or the worlds, and one place for the next while there is room.
 fn shelf(out: &mut Sheet<Act>, title: &str, sure: Option<Act>, cards: [Option<(String, String)>; SLOTS], play: fn(usize) -> Act, new: (&str, fn(usize) -> Act), erase: fn(usize) -> Act) {
-    let size = Vec2::new(SHELVES, HEADER + SLOTS as f32 * (CARD + GAP) - GAP + MARGIN);
+    let empty = cards.iter().position(Option::is_none);
+    let rows: Vec<_> = cards.into_iter().enumerate().filter(|(i, card)| card.is_some() || Some(*i) == empty).collect();
+    let size = Vec2::new(SHELVES, HEADER + rows.len() as f32 * (CARD + GAP) - GAP + MARGIN);
     out.add(0.0, 0.0, 0.0, What::Wood(size));
     let (left, right) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN);
     let top = out.header(size.x, size.y, title);
-    for (i, card) in cards.into_iter().enumerate() {
-        let (slot, y) = (i + 1, top - CARD / 2.0 - i as f32 * (CARD + GAP));
+    for (row, (i, card)) in rows.into_iter().enumerate() {
+        let (slot, y) = (i + 1, top - CARD / 2.0 - row as f32 * (CARD + GAP));
         out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, 0.6));
         let (words_at, end) = (left + 10.0, right - 10.0);
         match card {
@@ -780,8 +782,7 @@ fn sheet(front: &Front, open: Option<Open>) -> Sheet<Act> {
             out.add(0.0, 0.0, 0.0, What::Wood(size));
             let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
             let top = out.header(size.x, size.y, "New world");
-            out.carve(left, top - NUMBER, Face::Title, Mat::Silk, "World");
-            out.carve(left + Face::Title.width("World") as f32 + 9.0, top - NUMBER, Face::Number, Mat::Silk, front.seed.to_string());
+            out.carve(left, top - NUMBER, Face::Number, Mat::Silk, front.seed.to_string());
             const BACK: f32 = 80.0;
             let row = low + BUTTON / 2.0;
             let half = (right - left - BACK - 2.0 * BETWEEN) / 2.0;

@@ -413,7 +413,7 @@ impl Save {
         save.give(&mut arms, &mut vitals);
         let mut mine = Save::of(&arms, &vitals).hero_part();
         (mine.id, mine.name, mine.bags) = (id, name.into(), arms.bags as u8);
-        (mine.feats, mine.awaited, mine.flasks) = (save.feats.clone(), save.awaited, save.flasks);
+        (mine.feats, mine.awaited, mine.flasks) = (Feats::of(&save.feats.give()), save.awaited, save.flasks);
         let rests = save.rests.contains(&save.rests_in) || save.reached.contains(&save.rests_in);
         save.heroes = vec![Seated { id, seat: 0, name: name.into(), rests: rests.then_some(save.rests_in), hearts: save.hearts, stood: None }];
         if let Some((at, sap, hearts)) = save.light {
