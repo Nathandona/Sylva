@@ -1,0 +1,21 @@
+// Coral terraces: ledges banded in rose and bone under a violet dusk that never ends.
+// Only what differs from the look of its biome (see `character.rs` of worldgen).
+(
+    mist: Some("#453862"),
+    sky_low: Some("#6c5682"),
+    sky_top: Some("#221a40"),
+    far_ink: Some("#64508c"),
+    light_ink: Some("#ecdcea"),
+    shadow_ink: Some("#8a6cb4"),
+    palette: {
+        "moss": "#a094ae",
+        "moss_dark": "#776c94",
+        "rock": "#c8b4be",
+        "path": "#ddd2d8",
+        "earth": "#7c4e78",
+        "ochre": "#c49a94",
+        "leaf_mid": "#70589a",
+        "leaf_dark": "#4c4278",
+        "leaf_light": "#b496c8",
+    },
+)

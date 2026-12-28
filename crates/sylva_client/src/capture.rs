@@ -274,7 +274,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -747,7 +747,7 @@ fn far_from_draft(land: &Terrain) -> (Vec2, f32) {
 /// What some views need of flasks and lights, once the hero is set.
 fn stake(capture: Res<Capture>, place: Res<Place>, mut heroes: Query<(&mut Flasks, &mut Vitals, &Body), With<Player>>, mut remnants: ResMut<Remnants>) {
     let named = |view: &&View| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name);
-    let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
+    let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
     let Ok((mut flasks, mut vitals, body)) = heroes.single_mut() else { return };
     flasks.used = 0;
     remnants.0.clear();
@@ -878,7 +878,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name));
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -901,6 +901,14 @@ fn run(
             None => regions.forget(canyon),
         }
     }
+    if crate::damp::VIEWS.iter().any(|other| other.name == view.name) {
+        let hollow = place.0.terrain.first_hollow();
+        regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
+        match crate::damp::planted(view.name) {
+            Some(seed) => regions.plant(hollow, seed),
+            None => regions.forget(hollow),
+        }
+    }
     if frame == 0 {
         menu.page = match view.name {
             "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" => Some(Page::Bag),
@@ -909,7 +917,7 @@ fn run(
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
-            "17-map" | "46-told-map" | "88-canyon-map" => Some(Page::Map),
+            "17-map" | "46-told-map" | "88-canyon-map" | "m-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };

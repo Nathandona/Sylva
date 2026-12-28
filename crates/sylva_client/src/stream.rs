@@ -148,12 +148,12 @@ const SHADOW: usize = 5;
 const SHARP: [f32; 3] = [20.0, 42.0, 72.0];
 
 fn is_tree(kind: Kind) -> bool {
-    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag | Kind::Cliffpine | Kind::Deadwood | Kind::Culms | Kind::Willow | Kind::Colossus | Kind::DeadTree | Kind::Palm)
+    matches!(kind, Kind::Giant | Kind::Crooked | Kind::Pine | Kind::Snag | Kind::Cliffpine | Kind::Deadwood | Kind::Culms | Kind::Willow | Kind::Colossus | Kind::DeadTree | Kind::Palm | Kind::Parasol | Kind::Tangle)
 }
 
 /// What stands or is built and is seen from far like a tree, but casts its own shadow up close.
 fn is_tall(kind: Kind) -> bool {
-    matches!(kind, Kind::RootArch | Kind::Toadstool | Kind::Wall | Kind::Column | Kind::Gate | Kind::Needle | Kind::SkyArch | Kind::Roof | Kind::Ventifact | Kind::Spire)
+    matches!(kind, Kind::RootArch | Kind::Toadstool | Kind::Wall | Kind::Column | Kind::Gate | Kind::Needle | Kind::SkyArch | Kind::Roof | Kind::Ventifact | Kind::Spire | Kind::Shroom | Kind::Shelf)
 }
 
 /// Seen from far: merged into the mesh of its square, rougher.
@@ -258,8 +258,8 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     let all = |kinds: &[Kind], levels: &[usize]| -> Vec<(Kind, u32, usize)> {
         kinds.iter().flat_map(|kind| (0..kind.variants()).flat_map(move |variant| levels.iter().map(move |level| (*kind, variant, *level)))).collect()
     };
-    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood, Kind::Culms, Kind::Willow, Kind::Colossus, Kind::DeadTree, Kind::Palm];
-    let tall = [Kind::RootArch, Kind::Toadstool, Kind::Wall, Kind::Column, Kind::Gate, Kind::Needle, Kind::SkyArch, Kind::Roof, Kind::Ventifact, Kind::Spire];
+    let trees = [Kind::Giant, Kind::Crooked, Kind::Pine, Kind::Snag, Kind::Cliffpine, Kind::Deadwood, Kind::Culms, Kind::Willow, Kind::Colossus, Kind::DeadTree, Kind::Palm, Kind::Parasol, Kind::Tangle];
+    let tall = [Kind::RootArch, Kind::Toadstool, Kind::Wall, Kind::Column, Kind::Gate, Kind::Needle, Kind::SkyArch, Kind::Roof, Kind::Ventifact, Kind::Spire, Kind::Shroom, Kind::Shelf];
     let mut wanted = all(&trees, &[FINE, MIDDLE, FAR, DISTANT, SHADOW]);
     wanted.extend(all(&tall, &[FINE, MIDDLE, FAR, DISTANT]));
     wanted.extend(all(&[Kind::Lantern, Kind::Stepping, Kind::Planks], &[FINE]));
@@ -267,7 +267,7 @@ fn seed_shapes(mut commands: Commands, place: Res<Place>, mut meshes: ResMut<Ass
     wanted.extend(all(&[Kind::Boulder, Kind::ScholarRock, Kind::Stump, Kind::Wayside, Kind::Peak, Kind::Hoodoo, Kind::Slab, Kind::Butte, Kind::Arch, Kind::Cairn, Kind::Ribbons, Kind::Fall], &[FINE]));
     let mut joined = all(&trees, &[DISTANT, HAZY]);
     joined.extend(all(&tall, &[DISTANT, HAZY]));
-    joined.extend(all(&[Kind::Reeds, Kind::Pads, Kind::Drift], &[MIDDLE]));
+    joined.extend(all(&[Kind::Reeds, Kind::Pads, Kind::Drift, Kind::Glowcaps], &[MIDDLE]));
     joined.extend(all(&[Kind::Tuft, Kind::Fern, Kind::Flowers, Kind::Mushrooms, Kind::Sage, Kind::Cloudbloom], &[FINE, MIDDLE]));
     // On every core.
     let build = |wanted: Vec<(Kind, u32, usize)>| {
@@ -354,7 +354,7 @@ impl Job {
                     return self.merge(plants.filter(|plant| is_far(plant.kind)), [DISTANT, HAZY][level - 1]);
                 }
                 // Reeds, lotus leaves and flowers are part of the woods here, one mesh for the square.
-                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at)).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift));
+                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at)).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift | Kind::Glowcaps));
                 rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).chain(self.merge(low.into_iter(), MIDDLE)).collect()
             }
             Layer::Grass => {

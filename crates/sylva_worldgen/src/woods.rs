@@ -77,6 +77,13 @@ pub enum Kind {
     Ventifact,
     Spire,
     Palm,
+    /// Of the mushroom hollow (see `fungi.rs`): a great cap one can stand on, a parasol, coral of
+    /// shelf fungus, a dead trunk with hanging roots and small lights on the ground.
+    Shroom,
+    Parasol,
+    Shelf,
+    Tangle,
+    Glowcaps,
 }
 
 impl Kind {
@@ -118,6 +125,8 @@ impl Kind {
             Kind::Gate => 2,
             Kind::Needle | Kind::Spire | Kind::Palm => 4,
             Kind::Ventifact => 4,
+            Kind::Shroom | Kind::Glowcaps => 6,
+            Kind::Parasol | Kind::Shelf | Kind::Tangle => 4,
         }
     }
 }
@@ -166,6 +175,7 @@ impl Placement {
             Kind::Ventifact => 0.9,
             // A wall is long: three rounds in a row (see `other_solids`).
             Kind::Wall => 0.6,
+            Kind::Shroom | Kind::Parasol | Kind::Shelf | Kind::Tangle => return crate::fungi::foot(self),
             Kind::Gate | Kind::RootArch | Kind::SkyArch => {
                 let (span, foot) = self.legs();
                 return Some(Solid::round(self.leg_at(-span), foot * self.scale));
@@ -226,11 +236,13 @@ pub struct Solid {
     pub radius: f32,
     /// Share of the radius that comes and goes, and where.
     pub(crate) lobes: (f32, f32),
+    /// How high it stands: feet at this height or above pass over it. Most go up for ever.
+    pub top: f32,
 }
 
 impl Solid {
     pub fn round(at: Vec2, radius: f32) -> Self {
-        Self { at, radius, lobes: (0.0, 0.0) }
+        Self { at, radius, lobes: (0.0, 0.0), top: f32::INFINITY }
     }
 
     /// How far it reaches towards a point.
@@ -350,7 +362,7 @@ impl Terrain {
         let p = (cell.as_vec2() + vec2(row + dice.range(-0.25, 0.25), 0.5 + dice.range(-0.3, 0.3))) * GIANTS;
         let shape = (dice.unit() < self.thick(p) * 0.8).then(|| self.roots(p, 4.5, 18.0))??;
         let grain = self.grain(p);
-        if shape.bare >= 0.2 || shape.clouds > grain * 0.8 + 0.1 || shape.canyon > grain * 0.8 + 0.1 {
+        if shape.bare >= 0.2 || shape.clouds > grain * 0.8 + 0.1 || shape.canyon > grain * 0.8 + 0.1 || shape.hollow > grain * 0.8 + 0.1 {
             return None;
         }
         // Bamboo, water and ruins leave less room for giants.
@@ -392,6 +404,12 @@ impl Terrain {
             let grain = self.grain(p);
             // Of the biome that has this place, the character that has it.
             let character = self.character_at(p);
+            if shape.hollow > grain {
+                if !crowded() {
+                    found.extend(self.damp_grove(character, &mut dice, chance, p, &shape));
+                }
+                continue;
+            }
             if !crowded()
                 && let Some(planted) = self.grove(character, &mut dice, chance, p, &shape)
             {
@@ -431,6 +449,7 @@ impl Terrain {
             }
         }
         self.features(tile, &mut found);
+        self.caps(tile, &mut found);
         self.brinks(tile, &mut found);
         self.lamps(tile, &mut found);
         for cell in cells(tile, TILE, BUSHES) {
@@ -467,6 +486,11 @@ impl Terrain {
                 if red && i % 4 != 0 && !fern {
                     continue;
                 }
+                // Little grass grows in the dark.
+                let damp = shape.hollow > grain;
+                if damp && (shape.pool || i % 3 != 0) {
+                    continue;
+                }
                 // Stone and moss show between the tufts above the clouds.
                 let high = shape.clouds > grain;
                 // Salt grows nothing, marsh and pillars little.
@@ -501,7 +525,7 @@ impl Terrain {
                 continue;
             }
             let shape = self.shape(p.x, p.y);
-            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > self.grain(p) {
+            if !Self::dry(&shape) || shape.road < 2.2 || shape.bare > 0.3 || shape.river < 5.0 || shape.canyon > self.grain(p) || shape.hollow > self.grain(p) {
                 continue;
             }
             if matches!(self.character_at(p), Character::SaltFlats | Character::Marsh | Character::BambooValley) {

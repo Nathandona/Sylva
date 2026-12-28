@@ -610,6 +610,7 @@ pub fn shape(kind: Kind, variant: u32, detail: Detail) -> Assembly {
         Kind::Ventifact => ventifact(variant, detail),
         Kind::Spire => spire(seed, detail),
         Kind::Palm => palm(seed, detail),
+        Kind::Shroom | Kind::Parasol | Kind::Shelf | Kind::Tangle | Kind::Glowcaps => crate::fungi::shape(kind, variant, detail),
         _ => Assembly::default(),
     }
 }
@@ -640,7 +641,8 @@ impl Terrain {
         let patchy = value(p.x * 0.03 + 7.0, p.y * 0.03, self.seed + 90);
         let scale = dice.range(0.85, 1.2);
         let (kind, scale) = match character {
-            OldWood | WindyIsles | Mesas => return None,
+            // The hollow has its own (see `fungi.rs`).
+            OldWood | WindyIsles | Mesas | Caps | Pools | Coral => return None,
             // The patches have a grid of their own.
             BambooValley => match () {
                 _ if chance < 0.02 => (Kind::Boulder, scale * 0.8),
@@ -851,7 +853,7 @@ impl Terrain {
         let (side, mut found) = (TILE / 2.0, Vec::new());
         let corner = patch.as_vec2() * side;
         let near: Vec<Character> = self.regions_near(corner + side / 2.0, 420.0).into_iter().filter_map(|id| self.character(id)).collect();
-        if !near.iter().any(|c| matches!(c, Lakes | Marsh | Oasis | WhiteFields | BambooValley)) {
+        if !near.iter().any(|c| matches!(c, Lakes | Marsh | Oasis | WhiteFields | BambooValley | Caps | Pools | Coral)) {
             return found;
         }
         let mut dice = self.dice(patch, 35);
@@ -859,6 +861,10 @@ impl Terrain {
             let p = corner + vec2(dice.unit(), dice.unit()) * side;
             let (luck, scale) = (dice.unit(), dice.range(0.75, 1.3));
             let character = self.character_at(p);
+            if matches!(character, Caps | Pools | Coral) {
+                found.extend(self.damp_litter(&mut dice, p, character, luck, scale));
+                continue;
+            }
             if !matches!(character, Lakes | Marsh | Oasis | WhiteFields | BambooValley) {
                 continue;
             }

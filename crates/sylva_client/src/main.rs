@@ -14,6 +14,7 @@ mod cloth;
 mod clothes;
 mod compass;
 mod countries;
+mod damp;
 mod effects;
 mod endtry;
 mod fauna;
@@ -171,7 +172,7 @@ fn main() {
     app.add_plugins((
         sylva_sim::SimPlugin,
         look::LookPlugin,
-        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, fauna::FaunaPlugin, mist::MistPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),

@@ -4,6 +4,7 @@
 use crate::character::Character;
 use crate::country::Lie;
 use crate::first_tree::{LEAST_HIGH, Last};
+use crate::hollow::Damp;
 use crate::massif::Massif;
 use crate::mingle::share;
 use crate::noise::{fbm, hash, lerp, smoothstep, value};
@@ -89,6 +90,8 @@ pub enum Biome {
     OldForest,
     CloudSea,
     RedCanyon,
+    /// The mushroom hollow, dim by day.
+    Hollow,
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +174,8 @@ pub struct Shape {
     /// How much of the red canyon is here, 0 to 1, and whether this is one of its pools.
     pub canyon: f32,
     pub pool: bool,
+    /// How much of the mushroom hollow is here, 0 to 1.
+    pub hollow: f32,
     /// Metres of the rock of a massif under this point.
     pub crag: f32,
 }
@@ -211,11 +216,17 @@ impl Terrain {
         if id == self.first_canyon() {
             return Biome::RedCanyon;
         }
+        // And a hollow two roads away.
+        if id == self.first_hollow() {
+            return Biome::Hollow;
+        }
+        let damp = value(id.x as f32 * 0.65 + 23.0, id.y as f32 * 0.65 + 17.0, self.seed + 513);
         let height = value(id.x as f32 * 0.7 + 3.0, id.y as f32 * 0.7, self.seed + 510);
         let dry = value(id.x as f32 * 0.6 + 11.0, id.y as f32 * 0.6 + 5.0, self.seed + 511);
         match () {
             _ if height > 0.62 => Biome::CloudSea,
             _ if dry > 0.57 => Biome::RedCanyon,
+            _ if damp > 0.62 => Biome::Hollow,
             _ => Biome::OldForest,
         }
     }
@@ -370,7 +381,9 @@ impl Terrain {
         let weight = |is: &dyn Fn(&Heart) -> bool| if wild > 0.0 && around.hearts.iter().any(|heart| is(heart)) { share(closer(is)) * wild } else { 0.0 };
         let clouds = if wild > 0.0 { smoothstep(-CLIMBS, CLIMBS, closer(&|heart| heart.biome == Biome::CloudSea)) * wild } else { 0.0 };
         let canyon = weight(&|heart| heart.biome == Biome::RedCanyon) * smoothstep(0.5, 0.1, clouds);
+        let hollow = weight(&|heart| heart.biome == Biome::Hollow) * smoothstep(0.5, 0.1, clouds);
         let of = |character: Character| weight(&|heart| heart.character == Some(character));
+        let damp = if hollow > 0.0 { Damp { pools: of(Character::Pools), coral: of(Character::Coral) } } else { Damp::default() };
         let lie = if wild > 0.0 {
             Lie {
                 bamboo: of(Character::BambooValley),
@@ -433,6 +446,12 @@ impl Terrain {
                 ledge = lerp(ledge, steep, smoothstep(0.3, 0.7, canyon));
                 pool = water && canyon > 0.9 && river > 30.0;
             }
+            if hollow > 0.0 {
+                let (low, steep, water) = self.hollow_ground(p, road, from_heart, heart.at, &damp);
+                land = lerp(land, low + bumps * 0.12, hollow);
+                ledge = lerp(ledge, steep, smoothstep(0.3, 0.7, hollow));
+                pool |= water && hollow > 0.9 && river > 30.0;
+            }
             ground = lerp(ground, land, wild);
             bare = ledge * wild;
         }
@@ -453,10 +472,11 @@ impl Terrain {
         let dry = smoothstep(lerp(1.3, 3.2, wild), bank, river).max(smoothstep(0.1, 0.5, clouds));
         // The rock is nothing beside water and roads, so it goes on top of everything else.
         let mut height = lerp(-0.7, ground, dry) + crag;
-        if canyon > 0.3 && height > 0.0 {
+        let cut = canyon.max(hollow);
+        if cut > 0.3 && height > 0.0 {
             // Slopes are cut in terraces, down to the river.
             let terrace = (height / TERRACE).round() * TERRACE - if pool { TERRACE } else { 0.0 };
-            height = lerp(height, terrace, smoothstep(0.3, 0.75, canyon));
+            height = lerp(height, terrace, smoothstep(0.3, 0.75, cut));
         }
         let mut river = river;
         if wild > 0.0 {
@@ -493,18 +513,19 @@ impl Terrain {
             }
         }
         // The First Tree has ground of its own.
-        let (mut clouds, mut canyon) = (clouds, canyon);
+        let (mut clouds, mut canyon, mut hollow) = (clouds, canyon, hollow);
         let own = around.last.map_or(0.0, |last| last.hallowed(p));
         if own > 0.0 {
             height = lerp(height, around.last.map_or(height, |last| self.level_of(last) + last.lie(p, bumps * 0.1)), own);
             clouds *= smoothstep(0.6, 0.0, own);
             canyon *= smoothstep(0.6, 0.0, own);
+            hollow *= smoothstep(0.6, 0.0, own);
             // Nothing grows of itself in the garden of the First Tree.
             bare = if around.last.is_some_and(|last| last.in_bowl(p)) { 1.0 } else { bare * (1.0 - own) };
             river = lerp(river, 1000.0, smoothstep(0.0, 0.3, own));
             pool &= own < 0.1;
         }
-        Shape { height, river, road, clouds, bare, canyon, pool, crag: crag * (1.0 - own) }
+        Shape { height, river, road, clouds, bare, canyon, pool, hollow, crag: crag * (1.0 - own) }
     }
 
     /// How high the ground of the First Tree stands.
@@ -632,6 +653,8 @@ impl Terrain {
                 _ if patch > 0.57 => Mat::MossDark,
                 _ => Mat::Moss,
             }
+        } else if shape.hollow > self.grain(vec2(x, z)) {
+            self.damp_ground(x, z, shape)
         } else if self.character_at(vec2(x, z)) == Character::Ruins && shape.road < 9.0 + ragged * 6.0 && value(x * 0.09, z * 0.09, self.seed + 32) > 0.45 {
             paving(x, z)
         } else if shape.bare > 0.35 + ragged * 0.3 {
@@ -643,6 +666,21 @@ impl Terrain {
             Mat::MossDark
         } else {
             Mat::Moss
+        }
+    }
+}
+
+/// Moss, black mud and pale stone under the great mushrooms, with still water in the bowls.
+impl Terrain {
+    fn damp_ground(&self, x: f32, z: f32, shape: &Shape) -> Mat {
+        let patch = fbm(x * 0.09, z * 0.09, self.seed + 35);
+        let banded = self.character_at(vec2(x, z)) == Character::Coral && ((shape.height + patch * 1.6) / 1.0).floor() as i32 % 2 == 0;
+        match () {
+            _ if shape.pool => Mat::Water,
+            _ if shape.bare > 0.35 => Mat::Earth,
+            _ if banded && patch > 0.46 => Mat::Rock,
+            _ if patch > 0.55 => Mat::MossDark,
+            _ => Mat::Moss,
         }
     }
 }
@@ -748,6 +786,24 @@ mod tests {
             }
             let share = seen.len() as f32 / (4.0 * 240.0 * 240.0);
             assert!(share > 0.6, "seed {seed}: only {share} of the canyon can be walked to");
+        }
+    }
+
+    /// Bowls and terraces under the great mushrooms, and all that is worth having there can be
+    /// walked to.
+    #[test]
+    fn the_hollow_can_be_walked() {
+        for seed in [3, 7] {
+            let land = Terrain { seed };
+            let id = land.first_hollow();
+            let site = crate::Site::new(land, id);
+            let seen = walk_from(land, land.heart(id), 240);
+            let reached = |at: glam::Vec3| [IVec2::ZERO, IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y, IVec2::ONE, IVec2::NEG_ONE].iter().any(|way| seen.contains(&(vec2(at.x, at.z).floor().as_ivec2() + *way)));
+            for at in site.chests.iter().map(|(at, _)| *at).chain(site.finds.iter().map(|find| find.at)).chain([site.spawn, site.rest]) {
+                assert!(reached(at), "seed {seed}: {at} is out of reach");
+            }
+            let share = seen.len() as f32 / (4.0 * 240.0 * 240.0);
+            assert!(share > 0.6, "seed {seed}: only {share} of the hollow can be walked to");
         }
     }
 

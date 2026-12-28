@@ -79,6 +79,7 @@ pub fn biome(biome: Biome) -> &'static str {
         Biome::OldForest => "Old forest",
         Biome::CloudSea => "Sea of clouds",
         Biome::RedCanyon => "Red canyon",
+        Biome::Hollow => "Mushroom hollow",
     }
 }
 
@@ -101,6 +102,9 @@ pub fn land(character: Option<Character>) -> &'static str {
         Some(Character::SaltFlats) => "Salt flats",
         Some(Character::Pillars) => "Stone pillars",
         Some(Character::Oasis) => "Oasis",
+        Some(Character::Caps) => "Great caps",
+        Some(Character::Pools) => "Lantern pools",
+        Some(Character::Coral) => "Coral terraces",
     }
 }
 

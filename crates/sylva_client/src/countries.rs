@@ -17,11 +17,11 @@ macro_rules! views {
 
 // The last two numbers are how the landmark is looked at: where trees stand thick the camera stays
 // close, and looks up.
-views!(("old_wood", 0.06, 9.0), ("bamboo", 0.06, 9.0), ("lakes", -0.08, 30.0), ("roots", -0.08, 30.0), ("marsh", -0.08, 30.0), ("ruins", 0.06, 9.0), ("isles", -0.08, 30.0), ("arches", -0.08, 30.0), ("temple", -0.08, 30.0), ("fields", -0.08, 30.0), ("mesas", -0.08, 30.0), ("gorge", -0.08, 30.0), ("salt", -0.08, 30.0), ("pillars", -0.08, 30.0), ("oasis", 0.06, 9.0), ("border-clouds", -0.08, 30.0), ("border-canyon", -0.08, 30.0), ("border-characters", -0.08, 30.0));
+views!(("old_wood", 0.06, 9.0), ("bamboo", 0.06, 9.0), ("lakes", -0.08, 30.0), ("roots", -0.08, 30.0), ("marsh", -0.08, 30.0), ("ruins", 0.06, 9.0), ("isles", -0.08, 30.0), ("arches", -0.08, 30.0), ("temple", -0.08, 30.0), ("fields", -0.08, 30.0), ("mesas", -0.08, 30.0), ("gorge", -0.08, 30.0), ("salt", -0.08, 30.0), ("pillars", -0.08, 30.0), ("oasis", 0.06, 9.0), ("caps", -0.02, 30.0), ("pools", -0.08, 30.0), ("coral", -0.02, 30.0), ("border-clouds", -0.08, 30.0), ("border-canyon", -0.08, 30.0), ("border-characters", -0.08, 30.0));
 
-const NAMES: [(&str, Character); 15] = {
+const NAMES: [(&str, Character); 18] = {
     use Character::*;
-    [("old_wood", OldWood), ("bamboo", BambooValley), ("lakes", Lakes), ("roots", GiantRoots), ("marsh", Marsh), ("ruins", Ruins), ("isles", WindyIsles), ("arches", StoneArches), ("temple", DrownedTemple), ("fields", WhiteFields), ("mesas", Mesas), ("gorge", DeepGorge), ("salt", SaltFlats), ("pillars", Pillars), ("oasis", Oasis)]
+    [("old_wood", OldWood), ("bamboo", BambooValley), ("lakes", Lakes), ("roots", GiantRoots), ("marsh", Marsh), ("ruins", Ruins), ("isles", WindyIsles), ("arches", StoneArches), ("temple", DrownedTemple), ("fields", WhiteFields), ("mesas", Mesas), ("gorge", DeepGorge), ("salt", SaltFlats), ("pillars", Pillars), ("oasis", Oasis), ("caps", Caps), ("pools", Pools), ("coral", Coral)]
 };
 
 /// To look along a way.

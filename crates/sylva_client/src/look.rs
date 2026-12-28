@@ -16,7 +16,7 @@ use sylva_sim::{Place, arms::Seed, region::Regions};
 use sylva_worldgen::{Character, RegionId, mingle::MINGLE};
 
 /// Each biome as `Biome` lists them: wild, then as each seed makes it, as `Seed` lists them.
-const BIOMES: [&str; 3 * STATES] = [
+const BIOMES: [&str; 4 * STATES] = [
     "biomes/old_forest.ron",
     "biomes/old_forest_frost.ron",
     "biomes/old_forest_thorn.ron",
@@ -35,6 +35,12 @@ const BIOMES: [&str; 3 * STATES] = [
     "biomes/red_canyon_bloom.ron",
     "biomes/red_canyon_ember.ron",
     "biomes/red_canyon_gale.ron",
+    "biomes/mushroom_hollow.ron",
+    "biomes/mushroom_hollow_frost.ron",
+    "biomes/mushroom_hollow_thorn.ron",
+    "biomes/mushroom_hollow_bloom.ron",
+    "biomes/mushroom_hollow_ember.ron",
+    "biomes/mushroom_hollow_gale.ron",
 ];
 /// What each character changes in the look of its biome, as `Character::ALL` lists them. Those
 /// that are not here are what their biome looks like.
@@ -54,6 +60,9 @@ const CHARACTERS: [&str; Character::ALL.len()] = [
     "salt_flats",
     "pillars",
     "oasis",
+    "",
+    "lantern_pools",
+    "coral_terraces",
 ];
 /// How much of what a character changes is kept where a seed is planted, 0 to 1.
 const KEPT: f32 = 0.45;

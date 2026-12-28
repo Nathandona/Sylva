@@ -1,0 +1,17 @@
+// Lantern pools: still water everywhere, bluer and clearer, with the far bank lost in vapour.
+// Only what differs from the look of its biome (see `character.rs` of worldgen).
+(
+    mist: Some("#2c5a74"),
+    sky_low: Some("#4c8494"),
+    far_ink: Some("#3c6a92"),
+    light_ink: Some("#c0eaf0"),
+    mist_fade: Some((40.0, 340.0)),
+    mist_height: Some((0.0, 9.0)),
+    palette: {
+        "moss": "#7ea6b2",
+        "moss_dark": "#5a809c",
+        "water": "#1f5670",
+        "leaf_mid": "#2f6e94",
+        "leaf_dark": "#294c80",
+    },
+)

@@ -123,6 +123,7 @@ impl Biome {
             Biome::OldForest => &[Dweller::Hollow, Dweller::Hollow, Dweller::Thistle, Dweller::Boulder],
             Biome::CloudSea => &[Dweller::Crane, Dweller::Crane, Dweller::Bell, Dweller::Ram],
             Biome::RedCanyon => &[Dweller::Scorpion, Dweller::Scorpion, Dweller::Lizard, Dweller::Whirl],
+            Biome::Hollow => &[Dweller::Hollow, Dweller::Thistle],
         }
     }
 
@@ -135,6 +136,7 @@ impl Biome {
             Biome::OldForest => Dweller::Elder,
             Biome::CloudSea => Dweller::Lion,
             Biome::RedCanyon => Dweller::Mantis,
+            Biome::Hollow => Dweller::Elder,
         }
     }
 }

@@ -265,7 +265,7 @@ impl Pillar {
     pub(crate) fn foot(&self, at: Vec2, yaw: f32, scale: f32) -> Solid {
         let half = self.width as f32 / 2.0 * PEAK_VOXEL * scale;
         let drift = Quat::from_rotation_y(yaw) * Vec3::X * self.phase.sin() * half * 0.14;
-        Solid { at: at + vec2(drift.x, drift.z), radius: half * (0.86 + self.ledge(0)), lobes: (0.14, self.phase + yaw * 3.0) }
+        Solid { at: at + vec2(drift.x, drift.z), radius: half * (0.86 + self.ledge(0)), lobes: (0.14, self.phase + yaw * 3.0), top: f32::INFINITY }
     }
 }
 

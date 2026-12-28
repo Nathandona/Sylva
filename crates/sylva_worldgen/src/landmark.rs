@@ -49,6 +49,9 @@ impl Sight {
             SaltFlats => &[(-6.5, 0.0, 2.2), (6.5, 0.0, 2.2), (-3.5, 0.0, 1.8), (3.5, 0.0, 1.8)],
             Pillars => &[(0.0, 0.0, 3.4)],
             Oasis => &[(0.0, 0.0, 3.6)],
+            Caps => &[(0.0, 0.0, 2.6)],
+            Pools => &[(0.0, 0.0, 1.8), (7.0, 0.0, 1.0)],
+            Coral => &[(0.0, 0.0, 3.6)],
         };
         let turn = Vec2::new(self.yaw.cos(), -self.yaw.sin());
         let at = self.at.xz();
@@ -401,6 +404,7 @@ pub fn shape(character: Character, detail: Detail) -> Assembly {
                 out.parts.extend(palm.transformed(glam::Affine3A::from_scale_rotation_translation(Vec3::splat(high), Quat::from_rotation_y(i as f32 * 2.1), at)));
             }
         }
+        Caps | Pools | Coral => out = crate::fungi::landmark(character, detail),
     }
     out
 }

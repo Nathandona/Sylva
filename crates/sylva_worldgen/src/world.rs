@@ -1,6 +1,7 @@
 //! The endless world, as much of it as is needed right now. What is kept here only saves time:
 //! all of it can be found again from the seed, except for what heroes planted.
 
+use crate::fungi::Cap;
 use crate::site::Site;
 use crate::terrain::{HOME, RegionId, Terrain, WATER_LEVEL};
 use crate::woods::{RANGE, Solid, TILE};
@@ -22,6 +23,8 @@ pub struct World {
     sites: HashMap<RegionId, Site>,
     coming: HashMap<RegionId, JoinHandle<Site>>,
     tiles: HashMap<IVec2, Vec<Solid>>,
+    /// The great caps over each of those squares, to stand on and to walk under.
+    caps: HashMap<IVec2, Vec<Cap>>,
 }
 
 fn tile_of(p: Vec2) -> IVec2 {
@@ -32,7 +35,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new() };
+        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new() };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {
@@ -77,6 +80,7 @@ impl World {
     pub fn follow(&mut self, points: &[Vec2]) {
         let near = |p: Vec2, reach: f32| points.iter().any(|q| q.distance(p) < reach);
         self.tiles.retain(|tile, _| near((tile.as_vec2() + 0.5) * TILE, TILE * 5.0));
+        self.caps.retain(|tile, _| self.tiles.contains_key(tile));
         self.sites.retain(|id, site| *id == HOME || near(vec2(site.heart_tree.x, site.heart_tree.z), SITE_REACH * 1.5));
         for p in points {
             let terrain = self.terrain;
@@ -106,7 +110,9 @@ impl World {
         }
         let middle = (tile.as_vec2() + 0.5) * TILE;
         let inside = |solid: &Solid| (solid.at - middle).abs().max_element() < TILE / 2.0 + solid.radius + MARGIN;
-        let trees = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile));
+        let trees: Vec<_> = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile)).collect();
+        let over = |cap: &Cap| (cap.at - middle).abs().max_element() < TILE / 2.0 + cap.radius() + MARGIN;
+        self.caps.insert(tile, trees.iter().filter_map(Cap::of).filter(over).collect());
         let range = (middle / RANGE).floor().as_ivec2();
         let peaks = (-1..=1).flat_map(|z| (-1..=1).map(move |x| range + ivec2(x, z))).filter_map(|cell| self.terrain.peak(cell));
         let own = self.sites.values().flat_map(|site| {
@@ -115,7 +121,7 @@ impl World {
             let gate = site.gate.iter().copied().filter(|_| !site.open);
             site.solids.iter().copied().chain(gate).chain(peaks)
         });
-        let solids = trees.chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid(), plant.third_solid()]).flatten().chain(own).filter(inside).collect();
+        let solids = trees.into_iter().chain(peaks).flat_map(|plant| [plant.solid(), plant.other_solid(), plant.third_solid()]).flatten().chain(own).filter(inside).collect();
         self.tiles.insert(tile, solids);
     }
 
@@ -162,7 +168,8 @@ impl World {
 
     /// The rock of islands over a point, bottom and top.
     fn isle_columns(&self, x: f32, z: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
-        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z))
+        let caps = self.caps.get(&tile_of(vec2(x, z))).into_iter().flatten().filter_map(move |cap| cap.column(x, z));
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps)
     }
 
     /// The underside of the closest island over someone whose feet are at `feet`.

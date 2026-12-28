@@ -179,7 +179,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
             body.at.z = next.y;
         }
     }
-    let pushed = push_out(world, body.at.xz(), gait.radius);
+    let pushed = push_out(world, body.at.xz(), body.at.y, gait.radius);
     if floor(world, pushed, body.at.y, gait.radius) - body.at.y <= STEP_UP {
         body.at.x = pushed.x;
         body.at.z = pushed.y;
@@ -223,9 +223,9 @@ fn around(p: Vec2, radius: f32) -> impl Iterator<Item = Vec2> {
     [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)].into_iter().map(move |(x, z)| p + Vec2::new(x, z) * 0.7)
 }
 
-fn push_out(world: &World, mut p: Vec2, radius: f32) -> Vec2 {
+fn push_out(world: &World, mut p: Vec2, feet: f32, radius: f32) -> Vec2 {
     for solid in world.solids(p) {
-        if solid.touches(p, radius) {
+        if feet < solid.top - 0.1 && solid.touches(p, radius) {
             p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.reach(p) + radius);
         }
     }

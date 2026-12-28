@@ -25,6 +25,10 @@ pub enum Character {
     SaltFlats,
     Pillars,
     Oasis,
+    // Of the mushroom hollow.
+    Caps,
+    Pools,
+    Coral,
 }
 
 use Character::*;
@@ -32,18 +36,20 @@ use Character::*;
 const FOREST: [Character; 6] = [OldWood, BambooValley, Lakes, GiantRoots, Marsh, Ruins];
 const CLOUDS: [Character; 4] = [WindyIsles, StoneArches, DrownedTemple, WhiteFields];
 const CANYON: [Character; 5] = [Mesas, DeepGorge, SaltFlats, Pillars, Oasis];
+const HOLLOW: [Character; 3] = [Caps, Pools, Coral];
 /// Those of the forest where a journey may begin.
 const CALM: [Character; 3] = [OldWood, BambooValley, Lakes];
 
 impl Character {
     /// In this order, which is also the order of their looks in the client.
-    pub const ALL: [Character; 15] = [OldWood, BambooValley, Lakes, GiantRoots, Marsh, Ruins, WindyIsles, StoneArches, DrownedTemple, WhiteFields, Mesas, DeepGorge, SaltFlats, Pillars, Oasis];
+    pub const ALL: [Character; 18] = [OldWood, BambooValley, Lakes, GiantRoots, Marsh, Ruins, WindyIsles, StoneArches, DrownedTemple, WhiteFields, Mesas, DeepGorge, SaltFlats, Pillars, Oasis, Caps, Pools, Coral];
 
     pub fn biome(self) -> Biome {
         match self {
             OldWood | BambooValley | Lakes | GiantRoots | Marsh | Ruins => Biome::OldForest,
             WindyIsles | StoneArches | DrownedTemple | WhiteFields => Biome::CloudSea,
             Mesas | DeepGorge | SaltFlats | Pillars | Oasis => Biome::RedCanyon,
+            Caps | Pools | Coral => Biome::Hollow,
         }
     }
 
@@ -53,6 +59,7 @@ impl Character {
             Biome::OldForest => OldWood,
             Biome::CloudSea => WindyIsles,
             Biome::RedCanyon => Mesas,
+            Biome::Hollow => Caps,
         }
     }
 
@@ -75,6 +82,9 @@ impl Character {
             SaltFlats => &[L, L, S, W],
             Pillars => &[W, W, S, L],
             Oasis => &[S, S, S, L],
+            Caps => &[H, H, T, B],
+            Pools => &[T, H, H, T],
+            Coral => &[B, H, T, T],
         }
     }
 }
@@ -102,6 +112,8 @@ impl Terrain {
             }
             Biome::CloudSea => self.shuffled(CLOUDS, 2)[(id.x.rem_euclid(2) + 2 * id.y.rem_euclid(2)) as usize],
             Biome::RedCanyon => self.shuffled(CANYON, 3)[(id.x + 2 * id.y).rem_euclid(5) as usize],
+            // Three kinds only: two neighbours on one diagonal may be alike.
+            Biome::Hollow => self.shuffled(HOLLOW, 4)[(id.x + 2 * id.y).rem_euclid(3) as usize],
         })
     }
 
@@ -135,7 +147,8 @@ mod tests {
                     let id = ivec2(x, y);
                     for way in [ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1)] {
                         let (a, b) = (land.character(id), land.character(id + way));
-                        assert!(a.is_none() || a != b, "seed {seed}: {id} and {} are both {a:?}", id + way);
+                        let diagonal = way == ivec2(1, 1) && a.is_some_and(|a| a.biome() == Biome::Hollow);
+                        assert!(a.is_none() || a != b || diagonal, "seed {seed}: {id} and {} are both {a:?}", id + way);
                     }
                 }
             }

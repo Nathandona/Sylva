@@ -347,7 +347,7 @@ fn fly(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
     }
     if high < TREETOPS {
         for solid in world.solids(body.at.xz()) {
-            if solid.touches(body.at.xz(), gait.radius) {
+            if body.at.y < solid.top - 0.1 && solid.touches(body.at.xz(), gait.radius) {
                 let at = solid.at + (body.at.xz() - solid.at).normalize_or(Vec2::X) * (solid.reach(body.at.xz()) + gait.radius);
                 (body.at.x, body.at.z) = (at.x, at.y);
             }

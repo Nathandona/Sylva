@@ -173,6 +173,7 @@ impl Ground<'_> {
         let shape = self.terrain.shape(p.x, p.y);
         shape.clouds < 0.05
             && shape.canyon < 0.2
+            && shape.hollow < 0.2
             && self.good(p, room)
             && shape.height > WATER_LEVEL + 0.35
             && self.level(p, 3.0, rise)
