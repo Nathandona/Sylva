@@ -681,12 +681,12 @@ pub(crate) fn stay(
         if vitals.is_down() {
             vitals.wait(f32::INFINITY);
             if !delver.state.down {
-                delver.state.down = true;
+                delver.bypass_change_detection().state.down = true;
                 delver.row.falls = delver.row.falls.saturating_add(1);
             }
             continue;
         }
-        delver.state.down = false;
+        delver.bypass_change_detection().state.down = false;
         if body.at.y < lost && !body.gliding || body.at.y < BASE + PIT + 1.0 {
             let firm = if roots::within(body.firm.xz()) && body.firm.y > lost { body.firm } else { roots::at(run.room().entry(), 0.0) };
             *body = Body { yaw: body.yaw, ..Body::new(firm) };

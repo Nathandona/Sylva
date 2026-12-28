@@ -2,7 +2,7 @@
 //! corresponding entity insertions have been applied.
 use super::{lean::{Turn, tell}, *};
 use sylva_sim::roots;
-use bevy_replicon::{server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
+use bevy_replicon::{client::confirm_history::ConfirmHistory, server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
 
 /// The one setting of replicon: it sends when told to, and not on every tick.
 pub(super) fn replicon() -> impl PluginGroup {
@@ -51,6 +51,7 @@ pub(super) fn install(app: &mut App) {
     tell::<foe::Brain>(app, Packing);
     tell::<risk::Flasks>(app, Packing);
     tell::<hours::Clock>(app, Packing);
+    tell::<roots::Delve>(app, Packing);
     // The HUD needs these even before a connection is established. Sign
     // the existing resource entities so replication reuses them.
     macro_rules! shared {
@@ -61,7 +62,12 @@ pub(super) fn install(app: &mut App) {
         )*};
     }
     shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6, roots::Delve => 7);
-    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>().replicate::<roots::Delve>();
+    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>();
+    // Those stay from one visit to the next, with the count of the host of before. A host that has
+    // opened again counts from nothing, and replicon does not allow a count to go back.
+    app.add_systems(OnEnter(ClientState::Connecting), |mut commands: Commands, shared: Query<Entity, (With<Signature>, With<ConfirmHistory>)>| {
+        shared.iter().for_each(|entity| { commands.entity(entity).remove::<ConfirmHistory>(); });
+    });
     // A guest who comes again starts counting their ticks anew, as the host does.
     app.add_systems(OnEnter(ClientState::Connected), |history: Option<ResMut<input::History>>| {
         if let Some(mut history) = history { *history = default(); }

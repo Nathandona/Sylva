@@ -193,6 +193,8 @@ pub(crate) fn sustain(
     let dt = time.delta_secs();
     let Some(run) = &delve.run else { return };
     for (who, mut delver, body, mut vitals, mut fighter, mut flasks, arms) in &mut heroes {
+        // Only what the host alone keeps changes here: nothing to tell the guests.
+        let delver = delver.bypass_change_detection();
         if std::mem::take(&mut delver.state.fill) {
             flasks.fill();
         }
