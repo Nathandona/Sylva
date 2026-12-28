@@ -121,7 +121,7 @@ pub struct Settings {
     /// How many tips were understood, and which of those that wait for their moment: a bit for
     /// each. See `tips.rs`.
     pub taught: usize,
-    pub moments: u8,
+    pub moments: u16,
     /// Whether one is told what there is to do next. Goes off with the lessons.
     pub goals: bool,
     /// Only those that were changed, by the name of the key.
@@ -143,7 +143,7 @@ impl Settings {
         }
         self.keys.retain(|(what, name)| *what != Do::Gone && named(name).is_some());
         self.make_room_for_spells();
-        if self.moments == tips::OLDER_MOMENTS && self.taught >= tips::COUNT {
+        if tips::OLDER_MOMENTS.contains(&self.moments) && self.taught >= tips::COUNT {
             self.moments = tips::ALL_MOMENTS;
         }
         self
