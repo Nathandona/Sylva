@@ -162,7 +162,7 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - [ ] Playtest: is each known at a glance, is the landmark seen and walked to, does a border still show?
    - [ ] Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
 3. [x] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
-4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
+4. [x] **The mushroom hollow** (step 15), the first new biome, dark and glowing
    - [x] The land, its three kinds of region (great caps one can climb, lantern pools, coral terraces), within two regions of every start
    - [x] The puffball, the shellcap, the glimmer and the moth queen, their elites, sounds and music, the looks of the five planted seeds (tuned by bot, `docs/balance.md`)
    - [ ] Playtest: is the dark readable while fighting, does the lure fool anyone, is the way up onto the caps found?

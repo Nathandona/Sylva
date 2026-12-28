@@ -2,9 +2,9 @@
 
 Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
 
-The world has no end, and each journey begins somewhere else in it. The old forest, the sea of clouds and the red canyon hold fifteen kinds of region between them, from bamboo valleys and drowned temples to salt flats, and one land fades into the next. You can climb the cliffs, open a leaf to glide off them, and ride the rising air up to islands in the sky.
+The world has no end, and each journey begins somewhere else in it. The old forest, the sea of clouds, the red canyon and the dark mushroom hollow hold eighteen kinds of region between them, from bamboo valleys and drowned temples to salt flats, and one land fades into the next. You can climb the cliffs, open a leaf to glide off them, and ride the rising air up to islands in the sky.
 
-![Six of the fifteen kinds of region](docs/regions.jpg)
+![Six of the eighteen kinds of region](docs/regions.jpg)
 
 - **Your weapon is your class.** A mage's staff or an assassin's daggers for now, and you can change at any great tree.
 - **Seeds of magic change how a weapon behaves.** Each of the five also brings a spell, and some react with each other.
