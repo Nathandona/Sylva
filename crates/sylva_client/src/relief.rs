@@ -41,7 +41,7 @@ pub struct CompassSystems;
 impl Plugin for ReliefPlugin {
     fn build(&self, app: &mut App) {
         // After the camera has turned, and early enough that a new land is there the same frame.
-        app.add_systems(PostStartup, spawn).add_systems(PostUpdate, turn.in_set(CompassSystems).before(TransformSystems::Propagate).before(AssetEventSystems));
+        app.add_systems(PostStartup, spawn).add_systems(PostUpdate, (turn, decreed).in_set(CompassSystems).before(TransformSystems::Propagate).before(AssetEventSystems));
     }
 }
 
@@ -146,6 +146,15 @@ struct Plate;
 /// The name of the land, and under it what is straight ahead.
 #[derive(Component)]
 struct Name;
+
+/// A line under the name of the land, and the law it says.
+#[derive(Component)]
+struct Decree(usize, Option<sylva_worldgen::Law>);
+
+/// As many as a land can have.
+const LAWS: usize = 3;
+/// From one line under the block to the next.
+const LINE: f32 = 13.0;
 
 #[derive(Component, Default)]
 struct Tag {
@@ -461,6 +470,9 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
             map.spawn((Pin(i, None), drawn_with(empty.clone(), &ink), gone));
         }
         map.spawn((Name, drawn_with(empty.clone(), &name_ink), gone));
+        for i in 0..LAWS {
+            map.spawn((Decree(i, None), drawn_with(empty.clone(), &name_ink), gone));
+        }
         map.spawn((Tag::default(), drawn_with(empty.clone(), &ink), gone));
     });
 }
@@ -683,8 +695,7 @@ fn turn(
         ink.gone.x = gone;
     }
     // Centred under the block, unless that would leave the view.
-    let under_block = if settings.map_corner { -68.0 } else { -48.0 };
-    let centred = |wide: i32| (-wide as f32 / 2.0).min(RADIUS + MARGIN - 10.0 - wide as f32).round();
+    let under_block = under_block(settings.map_corner);
     *name.1 = Transform::from_xyz(centred(Face::Head.width(map.name)), under_block, 3.0).with_scale(Vec3::new(1.0, 1.0, 0.15));
 
     let (tag, words_mesh, words_at) = &mut *tag;
@@ -701,8 +712,45 @@ fn turn(
     }
     tag.shown = (tag.shown + dt * if ahead.is_some() { 8.0 } else { -6.0 }).clamp(0.0, 1.0);
     let size = if tag.shown == 0.0 { 0.0 } else { 1.0 };
-    let low = under_block - 13.0 - 2.0 * (1.0 - tag.shown);
+    // Under the laws of the land, where there are any.
+    let low = under_block - LINE * (1 + terrain.laws(id).len()) as f32 - 2.0 * (1.0 - tag.shown);
     **words_at = Transform::from_xyz(centred(letters::width(&tag.says)), low.round(), 3.0).with_scale(Vec3::new(size, size, 0.15 * size));
+}
+
+/// How high under the block the name of the land hangs.
+fn under_block(corner: bool) -> f32 {
+    if corner { -68.0 } else { -48.0 }
+}
+
+/// Centred under the block, unless that would leave the view.
+fn centred(wide: i32) -> f32 {
+    (-wide as f32 / 2.0).min(RADIUS + MARGIN - 10.0 - wide as f32).round()
+}
+
+/// The laws of a far land, in a few words under its name.
+fn decreed(
+    (me, settings, place): (Res<crate::Me>, Res<Settings>, Res<Place>),
+    heroes: Query<(&Player, &Body)>,
+    mut lines: Query<(&mut Decree, &mut Mesh3d, &mut Transform)>,
+    mut carved: ResMut<Carved>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
+    let terrain = place.0.terrain;
+    let laws: Vec<_> = terrain.laws(terrain.region(body.at.xz())).iter().collect();
+    for (mut line, mut mesh, mut shown) in &mut lines {
+        let Some(law) = laws.get(line.0).copied() else {
+            shown.scale = Vec3::ZERO;
+            continue;
+        };
+        let says = words::law_name(law);
+        if line.1 != Some(law) {
+            line.1 = Some(law);
+            mesh.0 = carved.cut(format!("relief law {says}"), &mut meshes, || inked(letters::line(says, Mat::Ochre)));
+        }
+        let y = under_block(settings.map_corner) - LINE * (line.0 + 1) as f32;
+        *shown = Transform::from_xyz(centred(letters::width(says)), y, 3.0).with_scale(Vec3::new(1.0, 1.0, 0.15));
+    }
 }
 
 #[cfg(test)]

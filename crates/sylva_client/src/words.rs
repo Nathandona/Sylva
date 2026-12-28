@@ -11,7 +11,7 @@ use sylva_sim::{
     wear::{self, Charm, Piece, Wear},
 };
 use bevy::math::Vec2;
-use sylva_worldgen::{Character, Biome, Dweller, HOME, Mat, Odd, RegionId, Terrain, noise::hash};
+use sylva_worldgen::{Character, Biome, Dweller, HOME, Law, Mat, Odd, RegionId, Terrain, noise::hash};
 
 /// What there is to do next, in plain words.
 pub fn goal(goal: Goal, terrain: &Terrain) -> String {
@@ -105,11 +105,17 @@ pub fn about(terrain: &Terrain, regions: &Regions, found: Seeds, id: RegionId) -
     if id == terrain.first_tree() {
         lines.push((true, "Every kind of enemy you have met waits here.".into()));
     }
+    // The laws of a far land are told before anyone enters it.
+    let laws = terrain.laws(id);
+    lines.extend(laws.iter().map(|law| (false, decree(law).to_string())));
+    if !laws.is_empty() && !regions.tamed.contains(&id) {
+        lines.push((true, DECREED_PRIZE.into()));
+    }
     // What nobody has told is not worth a line: the name and the way there are enough.
     if id == HOME || id == terrain.first_tree() || !regions.tells(id) {
         return lines;
     }
-    if let Some(held) = terrain.held_seed(id).map(Seed::from).filter(|_| lines.is_empty()) {
+    if let Some(held) = terrain.held_seed(id).map(Seed::from).filter(|_| regions.planted(id).is_none()) {
         let has = if found.has(held) { ", which you have" } else { "" };
         lines.push((false, format!("Its guardian keeps {}{has}.", seed(held))));
     }
@@ -125,6 +131,40 @@ pub fn about(terrain: &Terrain, regions: &Regions, found: Seeds, id: RegionId) -
     }
     lines
 }
+
+/// A law of the far lands in a few words, and in one sentence.
+pub fn law_name(law: Law) -> &'static str {
+    match law {
+        Law::Twins => "Two guardians",
+        Law::Rising => "The fallen rise",
+        Law::Night => "Endless night",
+        Law::Thirst => "Great thirst",
+        Law::Chill => "Frozen blows",
+        Law::Briar => "Thorned blows",
+        Law::Squall => "Windy blows",
+        Law::Burst => "The fallen burst",
+        Law::Still => "Short breath",
+        Law::Restless => "Restless ground",
+    }
+}
+
+pub fn decree(law: Law) -> &'static str {
+    match law {
+        Law::Twins => "Two guardians keep the heart-tree.",
+        Law::Rising => "The fallen rise again unless a reaction felled them.",
+        Law::Night => "It is always night, and its hunter walks.",
+        Law::Thirst => "Flasks and springs heal nothing, a perfect dodge does.",
+        Law::Chill => "Every enemy blow carries frost.",
+        Law::Briar => "Every enemy blow carries thorns.",
+        Law::Squall => "Every enemy blow carries wind.",
+        Law::Burst => "The fallen burst a moment later.",
+        Law::Still => "Breath only returns while you stand still.",
+        Law::Restless => "In a fight, the ground rises under whoever stays put.",
+    }
+}
+
+/// Why one goes to a land with laws.
+pub const DECREED_PRIZE: &str = "Its guardian leaves a weapon at its finest.";
 
 /// The closest of eight directions, north being towards -z.
 fn heading(way: Vec2) -> &'static str {

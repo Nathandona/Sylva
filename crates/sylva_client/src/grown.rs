@@ -25,7 +25,7 @@ use sylva_sim::{
     magic::Blast,
     region::{LOTUS_REACH, Lotus, Planted, Regions},
 };
-use sylva_worldgen::{Biome, Character};
+use sylva_worldgen::{Biome, Character, Law};
 use sylva_worldgen::{Assembly, HOME, Mat, RegionId, Part, VoxelModel, noise::hash, props};
 
 pub struct GrownPlugin;
@@ -117,13 +117,16 @@ pub fn breathe(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, regions: 
     let rain = clock.rain(terrain.seed, region);
     let step = time.delta_secs() / CLOUDS_OVER;
     air.rain += (rain - air.rain).clamp(-step, step);
-    air.dark = clock.dark();
+    // Where night is the law it falls as one walks in, and lifts as one walks out.
+    let dark = if terrain.laws(region).has(Law::Night) { 2.0 } else { clock.dark() };
+    let step = time.delta_secs() * 2.0 / TURNS;
+    air.dark += (dark - air.dark).clamp(-step, step);
     if std::mem::replace(&mut *held, clock.held) != clock.held {
         air.rain = rain;
     }
     let jumped = std::mem::replace(&mut *last, body.at).distance(body.at) > 40.0 || !std::mem::replace(&mut air.begun, true);
     if jumped {
-        air.rain = rain;
+        (air.rain, air.dark) = (rain, dark);
         (air.pair, air.turning) = (pair, 1.0);
     }
     air.turning = (air.turning + time.delta_secs() / TURNS).min(1.0);

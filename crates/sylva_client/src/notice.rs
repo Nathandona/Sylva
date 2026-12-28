@@ -31,7 +31,7 @@ use sylva_sim::{
     wild::Reached,
 };
 use std::collections::HashSet;
-use sylva_worldgen::{Character, Dweller, FindKind, Mat, RegionId, Terrain};
+use sylva_worldgen::{Character, Dweller, FindKind, Law, Mat, RegionId, Terrain};
 
 pub struct NoticePlugin;
 
@@ -47,6 +47,8 @@ pub enum Notice {
     Friend(Tag, bool),
     /// A friend gave a seed of their own to the tree.
     Gave(Tag, Seed),
+    /// Walked into a land with this law.
+    Law(Law),
     Seed(Seed),
     Gear(Gear),
     Fruit,
@@ -142,8 +144,20 @@ fn listen(
     players: Query<&Player>,
     (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
     mut earned: MessageReader<Earned>,
-    (mut given, names): (MessageReader<Gave>, Query<&sylva_net::Identity>),
+    (mut given, names, mut within): (MessageReader<Gave>, Query<&sylva_net::Identity>, Local<Option<(i32, RegionId)>>),
 ) {
+    if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == me.0) {
+        let land = place.0.terrain;
+        let here = (land.seed, land.region(body.at.xz()));
+        let before = within.replace(here);
+        if before != Some(here) {
+            let had = before.filter(|(seed, _)| *seed == land.seed).map(|(_, id)| land.laws(id)).unwrap_or_default();
+            let laws = land.laws(here.1);
+            if laws != had {
+                notices.waiting.extend(laws.iter().map(Notice::Law));
+            }
+        }
+    }
     for gave in given.read() {
         if let Ok(who) = names.get(gave.by) {
             notices.waiting.push_back(Notice::Gave(Tag::new(&who.name), gave.seed));
@@ -227,6 +241,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         return line(&words::goal(goal, &Terrain { seed }));
     }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
+        Notice::Law(law) => return line(words::decree(law)),
         Notice::Gave(tag, seed) => return line(&format!("{} gives {} to the tree.", tag.name(), words::seed(seed).to_lowercase())),
         Notice::Friend(tag, came) => return line(&format!("{} {}", tag.name(), if came { "is here." } else { "has left." })),
         Notice::Seed(seed) => {
@@ -509,6 +524,7 @@ mod tests {
         }
         all.extend(Seed::ALL.map(Notice::Seed));
         all.extend(Seed::ALL.map(Notice::Grown));
+        all.extend(Law::ALL.map(Notice::Law));
         let mut luck = sylva_sim::loot::Luck::new(3);
         for wear in sylva_sim::wear::Wear::ALL {
             all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));
