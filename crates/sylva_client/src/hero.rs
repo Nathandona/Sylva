@@ -170,7 +170,7 @@ impl Stance {
             // Head down behind the shield.
             Flies::Charge => stance([11.0, 13.0, 5.0], -2.5, 0.1, -0.55, 0.6).with_left([-1.0, 16.0, -9.0], 0.0, 0.0),
             Flies::Back => stance([10.0, 17.0, -8.0], -0.7, -0.15, 0.3, 0.3).with_left([-10.0, 17.0, -8.0], 0.7, -0.15),
-            Flies::Forth | Flies::Drawn => Self::of(Attack::Dash)[1],
+            Flies::Forth | Flies::Drawn | Flies::Step => Self::of(Attack::Dash)[1],
             Flies::Leap if flight.age < METEOR_FALLS * 0.5 => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),
             Flies::Leap => stance([4.0, 15.0, -9.0], 0.1, -1.35, -0.7, 0.2).with_left([-4.0, 15.0, -9.0], -0.1, -1.35),
             Flies::Dive if flight.age < RISES => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),

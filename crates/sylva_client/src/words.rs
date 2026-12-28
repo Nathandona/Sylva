@@ -1,6 +1,7 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    book::Combo,
     skills::{Skill, Spell},
     mastery::{Feat, Perk},
     trials::{self, Hardship},
@@ -284,6 +285,12 @@ fn learnt(spell: Spell, weapon: Weapon) -> &'static str {
         (Spell::Roots, Weapon::Sword) => "Roots drag up to four enemies to your feet and hold them.",
         (Spell::Roots, Weapon::Daggers) => "Roots pull you to your target and hold up to four enemies around it.",
         (Spell::Roots, _) => "Roots pull up to four enemies together where you aim, and hold them.",
+        (Spell::Step, Weapon::Sword) => "Cross 8 metres untouched, through everyone. Those you cross are thrown aside.",
+        (Spell::Step, Weapon::Daggers) => "Cross up to 8 metres untouched and end behind your target.",
+        (Spell::Step, _) => "Cross 8 metres untouched, through everyone. A little whirlwind stays where you were.",
+        (Spell::Updraft, Weapon::Sword) => "Air rises around you and holds enemies up. Jump in it to ride up and glide.",
+        (Spell::Updraft, Weapon::Daggers) => "You rise first in a column of air, and your next dive hurts half as much again.",
+        (Spell::Updraft, _) => "Air rises where you aim and holds enemies up. Any hero can jump in it and glide.",
         _ => "",
     }
 }
@@ -303,6 +310,8 @@ pub fn spell_name(spell: Spell) -> &'static str {
         Spell::Double => "Ice double",
         Spell::Bark => "Skin of bark",
         Spell::Roots => "Grasping roots",
+        Spell::Step => "Step of wind",
+        Spell::Updraft => "Updraft",
     }
 }
 
@@ -356,6 +365,18 @@ pub fn skill(skill: Skill) -> &'static str {
         Skill::GraspingRoots => spell_name(Spell::Roots),
         Skill::PunchingBag => "Punching bag",
         Skill::OldOak => "Old oak",
+        Skill::StrongWind => "Strong wind",
+        Skill::LightFeet => "Light feet",
+        Skill::ThinAir => "Thin air",
+        Skill::WideWind => "Wide wind",
+        Skill::Slipstream => "Slipstream",
+        Skill::Tailwind => "Tailwind",
+        Skill::HardWalls => "Hard walls",
+        Skill::CarriedFire => "Carried fire",
+        Skill::StepOfWind => spell_name(Spell::Step),
+        Skill::Updraft => spell_name(Spell::Updraft),
+        Skill::Storm => "Storm",
+        Skill::EyeOfStorm => "Eye of the storm",
     }
 }
 
@@ -405,11 +426,65 @@ pub fn lesson(skill: Skill, weapon: Weapon) -> &'static str {
         Skill::Hedge => "Heroes near your brambles suffer 15% less.",
         Skill::PunchingBag => "Half of what you suffer is stored. Your next heavy attack gives it back three times to all around.",
         Skill::OldOak => "A quarter of what friends near you suffer goes to you. You have 40 more health.",
+        Skill::StrongWind => "You throw enemies a quarter harder.",
+        Skill::LightFeet => "You run 10% faster for 4 seconds after a Gale spell.",
+        Skill::ThinAir => "Gale spells cost 10 less sap.",
+        Skill::WideWind => "Gale spells reach 20% wider.",
+        Skill::Slipstream => "After a Gale spell you and friends close by run faster, and their next roll is free.",
+        Skill::Tailwind => "After a Gale spell your next two rolls cost nothing.",
+        Skill::HardWalls => "An enemy thrown against something is hurt three times as much and stunned longer.",
+        Skill::CarriedFire => "What your Gale spells touch passes its cold, fire and bleeding to the others they touch.",
+        Skill::Storm => "Every fifth hit in a row sends a blade of wind through everything ahead.",
+        Skill::EyeOfStorm => "With two enemies close, you attack a quarter faster and rolls cost half.",
         _ => "",
     }
 }
 
 /// The sap a spell takes with these skills.
+pub fn combo(combo: Combo) -> &'static str {
+    match combo {
+        Combo::Bomb => "The Bomb",
+        Combo::Vampire => "Vampire",
+        Combo::Coward => "Immortal coward",
+        Combo::Billiards => "Ice billiards",
+        Combo::PunchingBag => "Punching bag",
+        Combo::MeteorShower => "Meteor shower",
+        Combo::Nightmare => "The Gardener's nightmare",
+        Combo::WinterGarden => "Winter garden",
+        Combo::Avalanche => "Avalanche",
+        Combo::Thornstorm => "Thorn storm",
+        Combo::Snowglobe => "Snow globe",
+        Combo::BorrowedWings => "Borrowed wings",
+    }
+}
+
+/// What was done, told once it was.
+pub fn done(combo: Combo) -> &'static str {
+    match combo {
+        Combo::Bomb => "Four enemies pulled together, then caught by one explosion.",
+        Combo::Vampire => "100 health won back in 10 seconds from bleeding and Blood lotus.",
+        Combo::Coward => "Raised by Second spring after 5 seconds untouched.",
+        Combo::Billiards => "One frozen enemy set off three others.",
+        Combo::PunchingBag => "300 given back in one blow.",
+        Combo::MeteorShower => "Two heroes' meteors struck one enemy within 2 seconds.",
+        Combo::Nightmare => "The Gardener's balance broken by a reaction.",
+        Combo::WinterGarden => "An enemy cut by one hero's brambles, shattered by another.",
+        Combo::Avalanche => "One hero's ice thrown into something by another's wind.",
+        Combo::Thornstorm => "A whirlwind held three enemies bleeding from a friend's thorns.",
+        Combo::Snowglobe => "Hail on an enemy hanging in another hero's column of air.",
+        Combo::BorrowedWings => "A glide on another hero's column of air.",
+    }
+}
+
+/// Who was there when it was done.
+pub fn with(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => format!("With {one}"),
+        [first @ .., last] => format!("With {} and {last}", first.join(", ")),
+    }
+}
+
 pub fn costs(spell: Spell, taken: u64) -> String {
     format!("{:.0} sap", spell.cost(taken))
 }

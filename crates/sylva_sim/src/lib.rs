@@ -5,6 +5,7 @@
 pub mod answers;
 pub mod arms;
 pub mod balance;
+pub mod book;
 pub mod bot;
 pub mod bout;
 pub mod canyon;
@@ -16,6 +17,7 @@ pub mod fight;
 pub mod finds;
 pub mod foe;
 pub mod frostthorn;
+pub mod gale;
 pub mod forest;
 pub mod fungal;
 pub mod gardener;
@@ -61,6 +63,8 @@ impl Plugin for SimPlugin {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
             .add_message::<mastery::Earned>()
+            .add_message::<book::Deed>()
+            .add_message::<book::Discovered>()
             .add_message::<magic::Fizzled>()
             .add_message::<magic::Burst>()
             .add_message::<forest::Turned>()
@@ -104,6 +108,8 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, skills::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
             .add_systems(FixedUpdate, newspells::spring.after(spell::resolve).before(risk::count).in_set(SimSystems))
             .add_systems(FixedUpdate, (frostthorn::linger, frostthorn::tend).chain().after(spell::dodge).after(shield::answer).before(balance::weigh).in_set(SimSystems))
+            .add_systems(FixedUpdate, (gale::count, gale::tend).chain().after(frostthorn::tend).before(balance::weigh).in_set(SimSystems))
+            .add_systems(FixedUpdate, (book::watch.after(balance::weigh).before(newspells::spring), book::write.after(newspells::spring).before(loot::leave)).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
             .init_resource::<trials::Trials>()
@@ -137,7 +143,7 @@ pub struct Place(pub World);
 
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-#[require(risk::Flasks, skills::Skills)]
+#[require(risk::Flasks, skills::Skills, book::Book)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Player(pub u8);
 
@@ -255,6 +261,10 @@ pub struct Body {
     /// Seconds of the run that makes the stride grow, and since the last blow given or taken.
     pub strides: f32,
     pub quiet: f32,
+    /// The column of air made by a spell that holds this hero: its middle and its top. Found again
+    /// at every tick, so it is never sent.
+    #[serde(skip)]
+    pub spout: Option<(Vec2, f32)>,
 }
 
 impl Body {
@@ -287,6 +297,7 @@ impl Body {
             coasting: false,
             strides: 0.0,
             quiet: glide::NO_FIGHT,
+            spout: None,
         }
     }
 

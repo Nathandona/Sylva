@@ -10,6 +10,7 @@ use crate::{
     Body, Gait, Place, Player,
     answers::Answer,
     arms::{Arms, Seed, Weapon},
+    book::{Combo, Deed},
     fight::{Fighter, Side, Struck, Vitals},
     newspells::{Aimed, Everyone},
     skills::{Skill, Spell},
@@ -94,6 +95,8 @@ const AT_MY_FEET: f32 = 1.6;
 pub(crate) const STORES: f32 = 0.5;
 pub const STORED_MOST: f32 = 120.0;
 const GIVES_BACK: f32 = 3.0;
+/// For the book: this much given back in one blow.
+const GREAT_BLOW: f32 = 300.0;
 pub const PUNCH: f32 = 4.0;
 /// Old oak: how near, the share of a friend's wounds it takes, and the health it adds.
 const OAK: f32 = 10.0;
@@ -307,6 +310,7 @@ fn grasp(commands: &mut Commands, place: &Place, by: Entity, meet: Vec3, reach: 
                 to.y = at.y;
                 if !place.0.blocked(to.xz(), 0.3) {
                     fighter.marks.hauled = Some((to, ROOTS_PULL));
+                    fighter.marks.pulled = Some((by, ROOTS_PULL + spell::PULLED));
                 }
             }
         }
@@ -374,6 +378,7 @@ pub fn tend(
     mut fields: Query<&mut Field>,
     mut doubles: Query<(Entity, &mut Double)>,
     mut news: MessageWriter<Struck>,
+    mut deeds: MessageWriter<Deed>,
 ) {
     let dt = time.delta_secs();
     let standing = spell::foes(&everyone, &gaits);
@@ -465,6 +470,11 @@ pub fn tend(
             }
             Harm::new(by, Seed::Frost, HAIL_HURTS * power).land(foe, &mut everyone, &mut news);
             let Ok((.., mut fighter, _)) = everyone.get_mut(foe) else { continue };
+            if fighter.marks.hangs > 0.0
+                && let Some(other) = fighter.marks.lifted_by.filter(|other| *other != by)
+            {
+                deeds.write(Deed::new(Combo::Snowglobe, [by, other], there));
+            }
             fighter.marks.hailed = fighter.marks.hailed.wrapping_add(1);
             if fighter.marks.hailed % HAIL_FREEZES.0 == 0 {
                 spell::freeze(foe, by, HAIL_FREEZES.1, false, &mut everyone);
@@ -533,7 +543,7 @@ pub fn tend(
                 });
                 let wall = place.0.blocked(body.at.xz() + way * 0.4, girth);
                 if let Some((other, ..)) = into {
-                    knocks.push((*other, by, way));
+                    knocks.push((*other, by, way, marks.chain_tally.saturating_add(1)));
                 }
                 let stops = into.is_some() || wall || far <= SLIDES.0 * dt;
                 marks.slide = (!stops).then_some((way, far - SLIDES.0 * dt));
@@ -556,7 +566,7 @@ pub fn tend(
         freeze_around(at, ZERO, who, ZERO_FREEZES, &standing, &mut everyone);
         commands.spawn(Field { half: ZERO, ..Field::new(Kind::Zero, who, at, SHOWS, 1.0) });
     }
-    for (other, by, way) in knocks {
+    for (other, by, way, tally) in knocks {
         if everyone.get(other).is_ok_and(|(.., fighter, _)| fighter.marks.rolled) {
             continue;
         }
@@ -567,6 +577,13 @@ pub fn tend(
             && !fighter.tough
         {
             (fighter.marks.slide, fighter.marks.rolled) = (Some((way, SLIDES.1)), true);
+        }
+        // Three set off by the first one.
+        if let Ok((_, body, _, mut fighter, _)) = everyone.get_mut(other) {
+            fighter.marks.chain_tally = tally;
+            if tally == 3 {
+                deeds.write(Deed::new(Combo::Billiards, [by, by], body.at));
+            }
         }
     }
     for (whom, by) in pricked {
@@ -581,6 +598,10 @@ pub fn tend(
         let caught: Vec<(Entity, Vec3)> = spell::within(&standing, at, PUNCH).collect();
         if caught.is_empty() {
             continue;
+        }
+        let health = |who| everyone.get(who).map_or(0.0, |(.., vitals)| vitals.health.max(0.0));
+        if caught.iter().map(|(foe, _)| health(*foe).min(stored * GIVES_BACK)).sum::<f32>() >= GREAT_BLOW {
+            deeds.write(Deed::new(Combo::PunchingBag, [who, who], at));
         }
         for (foe, there) in caught {
             let towards = (there - at).xz().normalize_or_zero();

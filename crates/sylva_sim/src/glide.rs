@@ -307,7 +307,13 @@ fn fly(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
     let mut wanted = lerp(lerp(level, -steep, dive), up, pull);
 
     let draft = draft_at(world, body.at);
-    let rises = draft.map(|draft| RISE * ((draft.top - body.at.y) / EASES).clamp(0.1, 1.0)).or_else(|| (body.lifts && height(world, body, gait.radius) < GALE_HIGH).then_some(RISE));
+    // A column made by a spell rises like any other.
+    let spout = body.spout.filter(|_| draft.is_none());
+    let rises = draft
+        .map(|draft| draft.top)
+        .or(spout.map(|(_, top)| top))
+        .map(|top| RISE * ((top - body.at.y) / EASES).clamp(0.1, 1.0))
+        .or_else(|| (body.lifts && height(world, body, gait.radius) < GALE_HIGH).then_some(RISE));
     if let Some(rises) = rises {
         wanted = rises;
     }
@@ -326,8 +332,8 @@ fn fly(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, dt: f32) {
     body.velocity = Vec3::new(flat.x, vertical, flat.y);
 
     let mut drift = Vec2::ZERO;
-    if let Some(draft) = draft {
-        drift = ((draft.at.xz() - body.at.xz()) * DRAWS).clamp_length_max(DRAWN_MOST);
+    if let Some(middle) = draft.map(|draft| draft.at.xz()).or(spout.map(|(middle, _)| middle)) {
+        drift = ((middle - body.at.xz()) * DRAWS).clamp_length_max(DRAWN_MOST);
     }
     let moves = flat + drift + body.shove;
     body.shove *= (-9.0 * dt).exp();

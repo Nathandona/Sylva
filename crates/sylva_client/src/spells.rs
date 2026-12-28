@@ -24,6 +24,7 @@ use sylva_sim::{
     fight::{Fighter, Side, Vitals},
     foe::Foe,
     frostthorn::Double,
+    gale::{BLADE_HALF, UPDRAFT_HIGH},
     spell::{Dodged, FIRE, FAN_HALF, Field, GUST, Kind, LOTUS, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
@@ -273,14 +274,17 @@ enum Sign {
     Cold,
     Unseen,
     Stored,
+    /// A fire carried by the wind, and the eye of the storm about a hero.
+    Blaze,
+    Eye,
 }
 
 impl Sign {
-    const ALL: [Sign; 14] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open, Sign::Warded, Sign::Asleep, Sign::Drowsy, Sign::Skin, Sign::Stops, Sign::Bark, Sign::Cold, Sign::Unseen, Sign::Stored];
+    const ALL: [Sign; 16] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open, Sign::Warded, Sign::Asleep, Sign::Drowsy, Sign::Skin, Sign::Stops, Sign::Bark, Sign::Cold, Sign::Unseen, Sign::Stored, Sign::Blaze, Sign::Eye];
 
     /// Those a friend can wear: the rest is only shown on enemies.
     fn on_heroes(self) -> bool {
-        matches!(self, Sign::Warded | Sign::Skin | Sign::Stops | Sign::Bark | Sign::Cold | Sign::Unseen | Sign::Stored)
+        matches!(self, Sign::Warded | Sign::Skin | Sign::Stops | Sign::Bark | Sign::Cold | Sign::Unseen | Sign::Stored | Sign::Eye)
     }
 
     fn holds(self, fighter: &Fighter) -> bool {
@@ -302,6 +306,8 @@ impl Sign {
             Sign::Cold => fighter.boons.cold_skin > 0.0,
             Sign::Unseen => fighter.boons.unseen > 0.0,
             Sign::Stored => fighter.boons.stored >= 20.0,
+            Sign::Blaze => marks.blaze > 0.0,
+            Sign::Eye => fighter.boons.eye > 0.0,
         }
     }
 }
@@ -721,6 +727,52 @@ fn appear(
                 }
                 b.circle(&place, at, field.half, 30, Mat::Sprout, 0.12);
             }
+            Kind::Updraft => {
+                let ground = floor(&place, at.x, at.z, at.y);
+                b.circle(&place, at, field.half, 20, Mat::Gale, 0.12);
+                // Strokes of wind that wind their way up, wide apart enough to see through.
+                for i in 0..10 {
+                    let how = How::Turn { radius: 0.0, height: 0.2 + i as f32 * 0.85, phase: i as f32 * 2.4, speed: 6.0 - i as f32 * 0.25 };
+                    let size = if i % 3 == 0 { 2 } else { 1 };
+                    b.shape(&shapes.wind[0][size], how, i as f32 * 0.03, Transform::from_translation(ground));
+                }
+                // Motes and leaves that climb, which say which way it goes.
+                for i in 0..30 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let turn = dice(1) * TAU;
+                    let p = ground + Vec3::new(turn.cos(), 0.0, turn.sin()) * (dice(2).sqrt() * field.half);
+                    let how = How::Climb { far: 4.0 + dice(3) * UPDRAFT_HIGH * 0.55, speed: 0.55 + dice(4) * 0.5, phase: dice(5) };
+                    let mat = [Mat::Flower, Mat::Gale, Mat::LeafLight][i as usize % 3];
+                    b.chip(mat, Vec3::new(0.06, 0.4, 0.06), how, dice(6) * 0.4, p, Quat::from_rotation_y(turn));
+                }
+            }
+            Kind::Stepped => {
+                // Lines of wind left along the way that was crossed.
+                let way = Vec3::new(field.way.x, 0.0, field.way.y);
+                let long = way.length();
+                let along = Quat::from_rotation_arc(Vec3::Z, way.normalize_or(Vec3::Z));
+                let across = Vec3::Y.cross(way.normalize_or(Vec3::Z));
+                for i in 0..(long * 3.0) as i32 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let p = at + way * dice(1) + across * (dice(2) - 0.5) * 0.9 + Vec3::Y * (0.2 + dice(3) * 1.5);
+                    let mat = if i % 3 == 0 { Mat::Flower } else { Mat::Gale };
+                    b.chip(mat, Vec3::new(0.04, 0.04, 0.4 + dice(4) * 0.7), How::Pop, dice(1) * 0.12, p, along);
+                }
+            }
+            Kind::Blade => {
+                // A crescent of wind that flies ahead.
+                let ahead = Vec3::new(field.way.x, 0.0, field.way.y).normalize_or(Vec3::NEG_Z);
+                let across = Vec3::Y.cross(ahead);
+                for i in 0..23 {
+                    let side = i as f32 / 22.0 * 2.0 - 1.0;
+                    let from = at + across * side * BLADE_HALF + ahead * (0.9 - side * side * 0.8) + Vec3::Y * 0.9;
+                    let how = How::Arc { way: ahead * (field.half - 1.0), lag: 0.0 };
+                    let thick = (1.0 - side.abs() * 0.7) * 0.22;
+                    for (mat, back, size) in [(Mat::Flower, 0.0, thick), (Mat::Gale, 0.3, thick * 1.2)] {
+                        b.chip(mat, Vec3::new(0.16, size, size), how, 0.0, from - ahead * back, Quat::from_rotation_arc(Vec3::X, across));
+                    }
+                }
+            }
             Kind::Fan => {
                 // Ice that runs out in rays, each shard a little after the one before it.
                 let ahead = Vec3::new(field.way.x, 0.0, field.way.y).normalize_or(Vec3::NEG_Z);
@@ -816,6 +868,22 @@ fn mark(
             let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::On(who, sign), from: Vec3::ZERO };
             // All of it is placed from the feet of whom it is on, who looks towards -z.
             match sign {
+                Sign::Blaze => {
+                    for i in 0..9 {
+                        let turn = i as f32 * 2.4;
+                        let at = Vec3::new(turn.cos(), 0.0, turn.sin()) * 0.34 * large + Vec3::Y * (0.2 + (i % 4) as f32 * 0.3) * large;
+                        let how = How::Climb { far: 0.6, speed: 1.3 + (i % 3) as f32 * 0.3, phase: i as f32 / 9.0 };
+                        let mat = if i % 2 == 0 { Mat::Flame } else { Mat::Glow };
+                        b.chip(mat, Vec3::new(0.09, 0.2, 0.09), how, 0.0, at, Quat::from_rotation_y(turn));
+                    }
+                }
+                Sign::Eye => {
+                    // Wisps that circle wide and low, so that the hero stays clear.
+                    for i in 0..6 {
+                        let how = How::Turn { radius: 0.85, height: 0.25 + (i % 2) as f32 * 0.35, phase: i as f32 * TAU / 6.0, speed: 5.0 };
+                        b.chip(Mat::Gale, Vec3::new(0.05, 0.05, 0.34), how, 0.0, Vec3::ZERO, Quat::IDENTITY);
+                    }
+                }
                 Sign::Frozen => {
                     // A crust round the feet, and a few crystals up the body: the face stays clear.
                     for i in 0..11 {

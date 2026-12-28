@@ -3,6 +3,8 @@
 
 use crate::{
     newspells::{self, *},
+    book::{Combo, Deed},
+    gale,
     skills::{Skill, Spell},
     Gait, Place,
     frostthorn::{self, HUNGRY, SLOWEST, BRITTLE, ICE_SLOWS},
@@ -121,6 +123,9 @@ const AT_ARMS: f32 = 5.0;
 const REACT_FREEZE: f32 = 0.11;
 /// How long what only shows stays.
 const SHOWS: f32 = 0.5;
+/// For the book: how long a pull counts after it ends, and how close two meteors must fall.
+pub(crate) const PULLED: f32 = 1.0;
+const SHOWER: f32 = 2.0;
 
 /// Shatter: what it hurts the frozen one, those around it, and how far.
 const SHATTERS: f32 = 40.0;
@@ -245,6 +250,29 @@ pub struct Marks {
     /// Where roots are pulling them, and for how long.
     #[serde(skip)]
     pub(crate) hauled: Option<(Vec3, f32)>,
+    /// Seconds left hanging in a column of air, which column caught them last, and whose it was.
+    pub hangs: f32,
+    #[serde(skip)]
+    pub(crate) hung: Option<Entity>,
+    #[serde(skip)]
+    pub(crate) lifted_by: Option<Entity>,
+    /// Seconds left of a fire carried by the wind, and whose wind.
+    pub blaze: f32,
+    #[serde(skip)]
+    pub(crate) blaze_by: Option<Entity>,
+    /// Seconds left of having stood in fire.
+    #[serde(skip)]
+    pub(crate) alight: f32,
+    /// For the book: who pulled them a moment ago, whose meteor struck them, who froze them, and
+    /// how far down a chain of sliding ones they are.
+    #[serde(skip)]
+    pub(crate) pulled: Option<(Entity, f32)>,
+    #[serde(skip)]
+    pub(crate) meteored: Option<(Entity, f32)>,
+    #[serde(skip)]
+    pub(crate) froze_by: Option<Entity>,
+    #[serde(skip)]
+    pub(crate) chain_tally: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -279,6 +307,11 @@ impl Marks {
     /// A gash that goes on bleeding, as brambles leave it.
     pub(crate) fn gashed(&mut self, by: Entity, each_second: f32) {
         (self.bleeding, self.gash, self.cut_by) = (GASHED, each_second, Some(by));
+    }
+
+    /// The bleeding that brambles left, if it still runs: who grew them and what it takes a second.
+    pub(crate) fn wound(&self) -> Option<(Entity, f32)> {
+        self.cut_by.filter(|_| self.bleeding > 0.0).map(|by| (by, self.gash))
     }
 
     /// What being open after a dodge and being brittle ice add to a blow.
@@ -364,6 +397,8 @@ pub enum Flies {
     Charge,
     /// High up with a meteor, and down where it falls.
     Leap,
+    /// Carried on by a step of wind.
+    Step,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,6 +442,12 @@ pub enum Kind {
     Zero,
     /// What the Punching bag gives back, `half` wide.
     Thud,
+    /// A column of rising air, `half` wide.
+    Updraft,
+    /// The trail of a step of wind, from `at` to `at + way`.
+    Stepped,
+    /// The blade of wind of the Storm, from `at` along `way`, `half` long.
+    Blade,
 }
 
 /// What a spell left in the world.
@@ -616,7 +657,7 @@ pub(crate) fn freeze(victim: Entity, by: Entity, seconds: f32, chills: bool, eve
     let held = seconds * cold.long * long;
     let marks = &mut fighter.marks;
     (marks.brittle, marks.patient, marks.billiard) = (cold.brittle, cold.patient, cold.billiard.then_some(by));
-    marks.unspread = false;
+    (marks.unspread, marks.froze_by, marks.chain_tally) = (false, Some(by), 0);
     if fighter.tough {
         let marked = (seconds.min(TOUGH_FROZEN) * cold.long * cold.patience).min(frostthorn::TOUGH_MOST) * long;
         fighter.marks.frozen = marked;
@@ -743,13 +784,17 @@ pub fn cast(
             continue;
         }
         vitals.sap -= spell.cost(skills);
-        let at_hand = weapon == Weapon::Daggers && seed != Seed::Gale || weapon == Weapon::Sword || spell == Spell::Bark;
+        let at_hand = weapon == Weapon::Daggers && (seed != Seed::Gale || spell != Spell::Gale) || weapon == Weapon::Sword || matches!(spell, Spell::Bark | Spell::Step);
         spelled.write(Spelled { by, seed, spell, weapon, at: if at_hand { from } else { at } });
         newspells::begin(&mut everyone, by);
+        if seed == Seed::Gale {
+            gale::blown(by, &mut everyone);
+        }
         if spell.taught_by().is_some() {
             let aimed = Aimed { by, weapon, from, forward, ahead, at, target: target.map(|(target, _)| target), power };
             let leaves = match seed {
                 Seed::Frost | Seed::Thorn => frostthorn::cast(&mut commands, &place, spell, &aimed, &mut everyone, &gaits),
+                Seed::Gale => gale::cast(&mut commands, &place, spell, &aimed, &mut everyone),
                 _ => newspells::cast(&mut commands, spell, &aimed, &mut everyone),
             };
             if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
@@ -759,6 +804,7 @@ pub fn cast(
         }
 
         let flight = |kind, left, to| Flight { kind, age: 0.0, left, from, to, target: target.map(|(target, _)| target), power };
+        let windy = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.wide_wind());
         let mut leaves = None;
         match (weapon, seed) {
             (Weapon::Daggers, Seed::Frost) => {
@@ -802,7 +848,9 @@ pub fn cast(
             }
             (Weapon::Sword, Seed::Ember) => leaves = Some(flight(Flies::Charge, CHARGE.1, from)),
             (Weapon::Sword, Seed::Gale) => {
-                for (foe, there) in within(&foes(&everyone, &gaits), from, SWEEP) {
+                let mut swept = Vec::new();
+                for (foe, there) in within(&foes(&everyone, &gaits), from, SWEEP * windy) {
+                    swept.push(foe);
                     let towards = (there - from).xz().normalize_or(forward);
                     Harm { towards, shove: SWEEP_BLOWN, ..Harm::new(by, Seed::Gale, SWEEP_HURTS * power) }.land(foe, &mut everyone, &mut news);
                     if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
@@ -811,7 +859,8 @@ pub fn cast(
                         fighter.marks.throw(by);
                     }
                 }
-                commands.spawn(Field { half: SWEEP, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
+                gale::carry(by, &swept, &mut everyone);
+                commands.spawn(Field { half: SWEEP * windy, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
             }
             (_, Seed::Frost) => prison(&mut commands, by, at, power, wide, &mut everyone, &gaits, &mut news),
             (_, Seed::Thorn) => {
@@ -821,7 +870,7 @@ pub fn cast(
             }
             (_, Seed::Bloom) => drop(commands.spawn(Field { left: LOTUS_HOLDS * power, half: LOTUS * petals, ..Field::new(Kind::Lotus, by, at, LOTUS_LASTS * petals, power) })),
             (_, Seed::Ember) => drop(commands.spawn(Field::new(Kind::FireSeed, by, at, FALLS, power))),
-            (_, Seed::Gale) => drop(commands.spawn(Field::new(Kind::Whirlwind, by, at, WHIRL_LASTS, power))),
+            (_, Seed::Gale) => drop(commands.spawn(Field { half: WHIRL * windy, ..Field::new(Kind::Whirlwind, by, at, WHIRL_LASTS, power) })),
         }
         if let Some(leaves) = leaves
             && let Ok((_, mut body, _, mut fighter, _)) = everyone.get_mut(by)
@@ -855,6 +904,7 @@ pub fn cast(
             Flies::Charge => body.forward() * CHARGE.0 / CHARGE.1,
             Flies::Dive => ((flight.to - body.at).xz() / flight.left.max(dt)).clamp_length_max(DIVES),
             Flies::Leap | Flies::Drawn => ((flight.to - body.at).xz() / flight.left.max(dt)).clamp_length_max(DIVES),
+            Flies::Step => ((flight.to - body.at).xz() / (flight.left + dt).max(dt)).clamp_length_max(gale::STEP / gale::STEP_TIME),
         });
         if flight.kind == Flies::Leap && flight.age < METEOR_FALLS * 0.9 {
             // An arc that comes down as the rock does.
@@ -869,6 +919,11 @@ pub fn cast(
     for (by, flight, at, forward) in lands {
         match flight.kind {
             Flies::Back | Flies::Leap | Flies::Drawn => {}
+            Flies::Step => {
+                let standing = foes(&everyone, &gaits);
+                let weapon = arms.get(by).map_or(Weapon::Staff, Arms::weapon);
+                gale::stepped(by, &flight, weapon, &mut everyone, &standing, &mut news);
+            }
             Flies::Charge => {
                 // All who stood in the way, then the fire where it ends.
                 let line = (at - flight.from).xz();
@@ -891,9 +946,18 @@ pub fn cast(
                 commands.spawn(frostthorn::aged(Field::brambles(by, flight.from - more, at + more, flight.power), older));
             }
             Flies::Dive => {
-                for (foe, there) in within(&foes(&everyone, &gaits), at, GUST) {
+                let (mut windy, mut more) = (1.0, 1.0);
+                if let Ok((.., mut fighter, _)) = everyone.get_mut(by) {
+                    windy = fighter.wide_wind();
+                    if std::mem::take(&mut fighter.boons.dive) > 0.0 {
+                        more = 1.0 + gale::DIVE_MORE;
+                    }
+                }
+                let mut hit = Vec::new();
+                for (foe, there) in within(&foes(&everyone, &gaits), at, GUST * windy) {
+                    hit.push(foe);
                     let target = flight.target == Some(foe);
-                    let damage = if target { DIVE_HURTS } else { GUST_HURTS };
+                    let damage = if target { DIVE_HURTS * more } else { GUST_HURTS * more };
                     let towards = (there - at).xz().normalize_or(forward);
                     Harm { towards, shove: BLOWN, ..Harm::new(by, Seed::Gale, damage * flight.power) }.land(foe, &mut everyone, &mut news);
                     if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
@@ -902,7 +966,8 @@ pub fn cast(
                         fighter.marks.throw(by);
                     }
                 }
-                commands.spawn(Field::new(Kind::Gust, by, at, SHOWS, flight.power));
+                gale::carry(by, &hit, &mut everyone);
+                commands.spawn(Field { half: GUST * windy, ..Field::new(Kind::Gust, by, at, SHOWS, flight.power) });
             }
         }
     }
@@ -994,15 +1059,19 @@ pub fn resolve(
     mut news: MessageWriter<Struck>,
     mut reacted: MessageWriter<Reacted>,
     mut bursts: MessageWriter<Burst>,
+    mut deeds: MessageWriter<Deed>,
 ) {
     let dt = time.delta_secs();
+    // Those whose wind throws harder, and whose walls hurt more.
+    let knowing = |skill| everyone.iter().filter(|(.., fighter, _)| fighter.knows(skill)).map(|(who, ..)| who).collect::<Vec<Entity>>();
+    let (strong, hard) = (knowing(Skill::StrongWind), knowing(Skill::HardWalls));
     let might = |who: Entity| arms.get(who).map_or(1.0, Arms::might);
     let standing = foes(&everyone, &gaits);
     let (mut heals, mut lost, mut burning) = (Vec::new(), Vec::new(), Vec::new());
     let (mut fires, mut shatters, mut ignites) = (Vec::new(), Vec::new(), Vec::new());
 
     // What is on people.
-    let (mut bleeds, mut slams, mut drinks) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut bleeds, mut slams, mut drinks, mut burns) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (who, mut body, _, mut fighter, vitals) in &mut everyone {
         let fighter = &mut *fighter;
         let marks = &mut fighter.marks;
@@ -1049,8 +1118,14 @@ pub fn resolve(
             *marks = Marks::default();
             continue;
         }
-        for timer in [&mut marks.frozen, &mut marks.mired, &mut marks.lotus, &mut marks.open, &mut marks.asleep, &mut marks.drowsy, &mut marks.dozy, &mut marks.iced] {
+        for timer in [&mut marks.frozen, &mut marks.mired, &mut marks.lotus, &mut marks.open, &mut marks.asleep, &mut marks.drowsy, &mut marks.dozy, &mut marks.iced, &mut marks.hangs, &mut marks.alight] {
             *timer = (*timer - dt).max(0.0);
+        }
+        marks.pulled = marks.pulled.and_then(|(by, left)| (left > dt).then_some((by, left - dt)));
+        marks.meteored = marks.meteored.and_then(|(by, left)| (left > dt).then_some((by, left - dt)));
+        if marks.blaze > 0.0 {
+            marks.blaze = (marks.blaze - dt).max(0.0);
+            burns.push((who, marks.blaze_by.unwrap_or(who), gale::blaze_hurts() * dt));
         }
         if marks.frozen == 0.0 {
             (marks.rolled, marks.unspread, marks.slide) = (false, false, None);
@@ -1064,6 +1139,10 @@ pub fn resolve(
             bleeds.push((who, marks.cut_by.unwrap_or(who), marks.gash * lasted));
         }
         if let Some((by, left)) = marks.thrown {
+            // Thrown this tick: a strong wind carries further.
+            if left == THROWN && strong.contains(&by) && !fighter.tough {
+                body.shove *= gale::STRONG_WIND;
+            }
             marks.thrown = (left > dt).then_some((by, left - dt));
             let speed = body.shove.length();
             if speed > SLAM_SPEED && fighter.side == Side::Foes && !fighter.tough {
@@ -1075,7 +1154,10 @@ pub fn resolve(
                 };
                 if place.0.blocked(body.at.xz() + way * 0.3, girth) || standing.iter().any(into) {
                     marks.thrown = None;
-                    fighter.flinch = STUN;
+                    fighter.flinch = STUN + if hard.contains(&by) { gale::HARD_WALLS.1 } else { 0.0 };
+                    if marks.frozen > 0.0 && marks.froze_by.is_some_and(|froze| froze != by) {
+                        deeds.write(Deed::new(Combo::Avalanche, [by, marks.froze_by.unwrap_or(by)], body.at));
+                    }
                     fighter.swing = None;
                     body.shove = Vec2::ZERO;
                     slams.push((who, by, body.at));
@@ -1097,13 +1179,17 @@ pub fn resolve(
         wear_down(who, by, Seed::Thorn, damage, &mut everyone, &mut news);
         let lost = before - everyone.get(who).map_or(before, |(.., vitals)| vitals.health);
         if everyone.get(by).is_ok_and(|(.., fighter, vitals)| fighter.knows(Skill::HungryBrambles) && !vitals.is_down())
-            && let Ok((.., mut vitals)) = everyone.get_mut(by)
+            && let Ok((.., mut fighter, mut vitals)) = everyone.get_mut(by)
         {
-            vitals.heal(lost * HUNGRY);
+            fighter.boons.drinks(vitals.heal_counted(lost * HUNGRY), by);
         }
     }
+    for (who, by, damage) in burns {
+        wear_down(who, by, Seed::Ember, damage, &mut everyone, &mut news);
+    }
     for (who, by, at) in slams {
-        Harm::new(by, Seed::Gale, SLAMS * might(by)).land(who, &mut everyone, &mut news);
+        let harder = if hard.contains(&by) { gale::HARD_WALLS.0 } else { 1.0 };
+        Harm::new(by, Seed::Gale, SLAMS * might(by) * harder).land(who, &mut everyone, &mut news);
         jolt(who, &mut everyone);
         reacted.write(Reacted { kind: Reaction::Slam, at: at + Vec3::Y, by, victim: Some(who) });
         reward(by, &mut everyone);
@@ -1189,6 +1275,8 @@ pub fn resolve(
                 }
             }
             Kind::Whirlwind => {
+                let width = if field.half > 0.0 { field.half } else { WHIRL };
+                let windy = width / WHIRL;
                 if !field.burning && embers.iter().any(|ember| ember.distance(at) < WHIRL) {
                     field.burning = true;
                     field.lasts = field.lasts.max(field.age + BURNS_ON);
@@ -1196,7 +1284,7 @@ pub fn resolve(
                     reward(by, &mut everyone);
                 }
                 // A bell close by rings the wind apart.
-                for (foe, _) in within(&standing, at, WHIRL + RINGS_AWAY) {
+                for (foe, _) in within(&standing, at, width + RINGS_AWAY) {
                     if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
                         && fighter.answers == Answer::Bell
                         && fighter.marks.frozen == 0.0
@@ -1205,7 +1293,7 @@ pub fn resolve(
                         field.lasts = field.age;
                     }
                 }
-                for (foe, there) in within(&standing, at, PULLS) {
+                for (foe, there) in within(&standing, at, PULLS * windy) {
                     if field.age >= field.lasts {
                         break;
                     }
@@ -1221,16 +1309,32 @@ pub fn resolve(
                     {
                         let gap = (at - there).xz();
                         body.shove = gap.normalize_or_zero() * ((gap.length() - 0.5).max(0.0) * 4.0).min(PULL_SPEED);
+                        if let Ok((.., mut fighter, _)) = everyone.get_mut(foe) {
+                            fighter.marks.pulled = Some((by, PULLED));
+                        }
                     }
                 }
                 let hurts = (WHIRL_HURTS + if field.burning { WHIRL_BURNS } else { 0.0 }) * power * dt;
-                for (foe, _) in within(&standing, at, WHIRL) {
+                let mut held = Vec::new();
+                // Those bleeding from another hero's brambles.
+                let mut thorned: (usize, Option<Entity>) = (0, None);
+                for (foe, _) in within(&standing, at, width) {
+                    held.push(foe);
+                    if let Some((cut_by, _)) = everyone.get(foe).ok().and_then(|(.., fighter, _)| fighter.marks.wound())
+                        && cut_by != by
+                    {
+                        thorned = (thorned.0 + 1, Some(cut_by));
+                    }
                     wear_down(foe, by, if field.burning { Seed::Ember } else { Seed::Gale }, hurts, &mut everyone, &mut news);
                     // On fire, it also reaches the bleeding.
                     if field.burning && everyone.get(foe).is_ok_and(|(_, _, _, fighter, _)| fighter.marks.bleeding > 0.0) {
                         ignites.push((foe, by, at));
                     }
                 }
+                if let (3.., Some(other)) = thorned {
+                    deeds.write(Deed::new(Combo::Thornstorm, [by, other], at));
+                }
+                gale::carry(by, &held, &mut everyone);
             }
             _ => {}
         }
@@ -1255,6 +1359,9 @@ pub fn resolve(
         }
         for (by, rate) in hottest {
             wear_down(*foe, by, Seed::Ember, rate * dt, &mut everyone, &mut news);
+            if let Ok((.., mut fighter, _)) = everyone.get_mut(*foe) {
+                fighter.marks.alight = 0.5;
+            }
             let Ok((_, _, _, fighter, _)) = everyone.get(*foe) else { continue };
             if fighter.marks.bleeding > 0.0 {
                 ignites.push((*foe, by, *at));
@@ -1271,12 +1378,22 @@ pub fn resolve(
         let (caster_at, up, own) = (body.at, !vitals.is_down(), caster.heft(Seed::Ember, vitals));
         let reach = fire.reach * wide;
         let (mut caught, mut twice) = (0, false);
+        let (mut gathered, mut puller, mut shared) = (0, None, None);
         for (foe, at) in within(&standing, fire.at, reach) {
             let Ok((_, _, _, mut fighter, vitals)) = everyone.get_mut(foe) else { continue };
             if vitals.is_down() {
                 continue;
             }
             caught += 1;
+            if let Some((by, _)) = fighter.marks.pulled {
+                (gathered, puller) = (gathered + 1, Some(by));
+            }
+            if matches!(fire.blast, Blasts::Meteor { .. }) {
+                if let Some((other, _)) = fighter.marks.meteored.filter(|(other, _)| *other != fire.by) {
+                    shared = Some(other);
+                }
+                fighter.marks.meteored = Some((fire.by, SHOWER));
+            }
             if fighter.tough {
                 twice |= fighter.marks.blasted.is_some_and(|(by, _)| by == fire.by);
                 fighter.marks.blasted = Some((fire.by, FUSE_AGAIN));
@@ -1293,6 +1410,12 @@ pub fn resolve(
                 _ => fire.damage,
             };
             Harm { towards, shove: 6.0, ..Harm::new(fire.by, Seed::Ember, damage) }.land(foe, &mut everyone, &mut news);
+        }
+        if let (4.., Some(puller)) = (gathered, puller) {
+            deeds.write(Deed::new(Combo::Bomb, [fire.by, puller], fire.at));
+        }
+        if let Some(other) = shared {
+            deeds.write(Deed::new(Combo::MeteorShower, [fire.by, other], fire.at));
         }
         if fuse
             && (caught >= FUSE_FOES || twice)
@@ -1358,6 +1481,9 @@ pub fn resolve(
             continue;
         }
         let spreads = !fighter.marks.unspread;
+        if let Some((cut_by, _)) = fighter.marks.wound().filter(|(cut_by, _)| *cut_by != by) {
+            deeds.write(Deed::new(Combo::WinterGarden, [by, cut_by], at));
+        }
         (fighter.marks.frozen, fighter.held, fighter.chill) = (0.0, 0.0, 0.0);
         Harm::new(by, Seed::Frost, SHATTERS * might(by)).land(who, &mut everyone, &mut news);
         jolt(who, &mut everyone);

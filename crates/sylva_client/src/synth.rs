@@ -44,6 +44,8 @@ sounds! {
     // The spells that are learnt: petals that take wing, a flower that lulls, ground that catches
     // and a rock on its way down.
     Petals: 1, Lull: 1, Cinders: 1, Meteor: 1, Hail: 1, Double: 1, Bark: 1, Grasp: 1,
+    // Gale's two, the blade of the Storm, and a combination found.
+    Step: 1, Spout: 1, Blade: 1, Found: 1,
     KnightFrost: 1, KnightThorn: 1, KnightBloom: 1, KnightEmber: 1, KnightGale: 1, Block: 2, Parry: 1, GuardBreak: 1,
     // Those of the red canyon: the late sting, the ground that breaks, the whirl, pincers and jaws.
     Rattle: 1, Rumble: 1, Whirl: 1, Clack: 1,
@@ -760,6 +762,36 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             w.crackle(70.0, 300.0, 1400.0, env(0.0, 0.3, 0.1), 0.8);
             w.tone(110.0, 60.0, 0.1, env(0.3, 0.004, 0.16), 0.8);
             w.modes(130.0, &WOOD, env(0.3, 0.003, 0.09));
+            w
+        }
+        // Gone and there: a short rush that climbs and is cut off.
+        Snd::Step => {
+            let mut w = wave(0.6);
+            w.hiss(Pass::Band, 500.0, 3600.0, 0.5, env(0.0, 0.14, 0.06), 0.9);
+            w.hiss(Pass::Band, 2400.0, 700.0, 0.4, env(0.16, 0.02, 0.1), 0.5);
+            w
+        }
+        // A wind that starts low and keeps rising.
+        Snd::Spout => {
+            let mut w = wave(2.4);
+            w.hiss(Pass::Band, 180.0, 1400.0, 0.6, env(0.0, 0.7, 0.9), 0.9);
+            w.tone(130.0, 390.0, 1.4, env(0.1, 0.8, 0.5), 0.12);
+            w
+        }
+        // A blade through the air.
+        Snd::Blade => {
+            let mut w = wave(0.7);
+            w.hiss(Pass::Band, 4200.0, 900.0, 0.6, env(0.0, 0.03, 0.18), 1.0);
+            w.modes(880.0, &CHIME, env(0.0, 0.002, 0.1));
+            w
+        }
+        // Four notes that climb and stay: something to remember.
+        Snd::Found => {
+            let mut w = wave(2.6);
+            for (i, note) in [69.0, 73.0, 76.0, 81.0].into_iter().enumerate() {
+                w.pluck(hertz(note), i as f32 * 0.13, 0.9, 0.7, 0.3);
+                w.modes(hertz(note + 12.0), &CHIME, env(i as f32 * 0.13 + 0.01, 0.004, 0.25));
+            }
             w
         }
         Snd::Refused => {

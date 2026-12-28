@@ -32,13 +32,14 @@ use sylva_sim::{
     roster::{Carried, Roster, Seated},
 };
 use sylva_sim::skills::{PER_TREE, PER_WANTED, Skills};
+use sylva_sim::book::{Book, Combo, NAMES_MOST};
 use sylva_worldgen::{HOME, RegionId, Site};
 pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 4;
+const PROTOCOL: u32 = 5;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.
@@ -85,12 +86,14 @@ pub struct Visitor {
     pub bounties: Vec<(u64, [u8; Kind::ALL.len()])>,
     /// The skills taken and the spells on the keys.
     pub skills: Skills,
+    /// The combinations they have found.
+    pub book: Book,
 }
 
 impl Default for Visitor {
     fn default() -> Self {
         let vitals = Vitals::hero(Vec3::ZERO);
-        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new(), bounties: Vec::new(), skills: default() }
+        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new(), bounties: Vec::new(), skills: default(), book: default() }
     }
 }
 
@@ -274,7 +277,15 @@ fn admit(
         let carried = carried(&visitor.grown, visitor.arms.bags, world);
         // What they claim to have taken is checked by the rules, as anyone's is.
         let skills = Skills { away: earned(&visitor.grown, &visitor.bounties, world), spring: 0.0, ..visitor.skills };
-        commands.spawn((skills, player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
+        // Their book, under the name they are known by here.
+        let mut book = visitor.book.clone();
+        book.name = name.clone();
+        book.found.truncate(Combo::ALL.len());
+        for (_, names) in &mut book.found {
+            names.truncate(NAMES_MOST);
+            names.iter_mut().for_each(|name| *name = named(name));
+        }
+        commands.spawn((skills, book, player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
             Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default()));
         answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome { player, world, seed: place.0.terrain.seed } });
     }

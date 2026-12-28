@@ -32,7 +32,8 @@ pub(super) fn install(app: &mut App) {
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
-        .replicate::<sylva_sim::frostthorn::Double>();
+        .replicate::<sylva_sim::frostthorn::Double>()
+        .replicate::<sylva_sim::book::Book>();
     app.init_resource::<Turn>()
         .configure_sets(FixedPostUpdate, Packing.run_if(in_state(ServerState::Running)))
         .add_systems(FixedPostUpdate, (
@@ -122,6 +123,7 @@ news! {
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
     Gave(region::Gave) by,
+    Found(sylva_sim::book::Discovered) by,
     Called(trials::Called) by, Over(trials::Over),
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }

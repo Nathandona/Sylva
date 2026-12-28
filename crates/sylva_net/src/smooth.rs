@@ -122,6 +122,13 @@ pub(super) fn predict(world: &mut World, mut preview: Local<Preview>) {
     let first = place.0.terrain.first_tree();
     if ending::progress(regions, first).open() { place.0.open_gate(first); }
     preview.world.insert_resource(place);
+    // The columns of air that spells raised, which carry the guest's own hero as they do on the host.
+    let columns: Vec<spell::Field> = world.query::<&spell::Field>().iter(world).filter(|field| field.kind == spell::Kind::Updraft).copied().collect();
+    let old: Vec<Entity> = preview.world.query_filtered::<Entity, With<spell::Field>>().iter(&preview.world).collect();
+    old.into_iter().for_each(|column| {
+        preview.world.despawn(column);
+    });
+    preview.world.spawn_batch(columns);
     let mut history = world.resource_mut::<input::History>();
     while history.pending.front().is_some_and(|t| t.0 <= used) { history.pending.pop_front(); }
     let skip = if reset { 0 } else { history.pending.len().saturating_sub(1) };

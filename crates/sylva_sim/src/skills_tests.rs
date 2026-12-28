@@ -75,7 +75,7 @@ fn a_branch_costs_twenty_three_and_opens_row_by_row() {
 
 #[test]
 fn every_branch_that_is_written_is_written_whole() {
-    for seed in [Seed::Bloom, Seed::Ember, Seed::Frost, Seed::Thorn] {
+    for seed in Seed::ALL {
         let count = |row| Skill::of(seed).filter(|skill| skill.row() == row).count();
         assert_eq!([Row::Boost, Row::Change, Row::Spell, Row::Last].map(count), [4, 4, 2, 2]);
     }

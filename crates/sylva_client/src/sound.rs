@@ -27,6 +27,7 @@ use std::{
 };
 use sylva_sim::{
     skills::Spell,
+    book::Discovered,
     trials::{Called, Over},
     shield::{Guarded, Stopped},
     Body, Place, Player,
@@ -350,6 +351,8 @@ fn spell_of(spell: Spell, weapon: Weapon) -> Snd {
         Spell::Double => return Snd::Double,
         Spell::Bark => return Snd::Bark,
         Spell::Roots => return Snd::Grasp,
+        Spell::Step => return Snd::Step,
+        Spell::Updraft => return Snd::Spout,
         _ => {}
     }
     let [staff, blade, knight] = match spell.seed() {
@@ -783,7 +786,13 @@ fn ground(
     tides: Query<&Tide, Added<Tide>>,
     clouds: Query<(Entity, &Cloud)>,
     mut opened: Local<bevy::platform::collections::HashSet<Entity>>,
+    mut discovered: MessageReader<Discovered>,
 ) {
+    for told in discovered.read() {
+        if ears.listener.hero == Some(told.by) {
+            ears.here(Snd::Found, 0.8, 1.0, 3);
+        }
+    }
     // Spores are heard as they are let out, not as the ground starts to glow.
     opened.retain(|which| clouds.contains(*which));
     // Several that open at once are one sound.
@@ -813,6 +822,9 @@ fn ground(
     for field in &fields {
         if field.kind == Kind::Gust {
             ears.at(Snd::DiveLand, field.at, 1.0, 1.0, 3);
+        }
+        if field.kind == Kind::Blade {
+            ears.at(Snd::Blade, field.at, 1.0, 1.0, 3);
         }
     }
     // They all open at once: one is enough.

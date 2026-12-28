@@ -4,8 +4,10 @@ use crate::{
     clouds::Tide,
     fight::{Fighter, Side, Struck, Vitals},
     forest::Spoke,
+    gale::{HANGS_AT, Spout},
     gardener::Gardener,
     glide,
+    spell::Field,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -56,7 +58,9 @@ pub fn step(
     mut bodies: Query<(Entity, &mut Body, &mut Intent, &Gait, Option<&Fighter>, Option<&mut Vitals>)>,
     mut struck: MessageReader<Struck>,
     (tides, spokes, keepers): (Query<&Tide>, Query<&Spoke>, Query<(), With<Gardener>>),
+    fields: Query<&Field>,
 ) {
+    let spouts: Vec<Spout> = fields.iter().filter_map(Spout::of).collect();
     let dt = time.delta_secs();
     let fought: Vec<Entity> = struck.read().flat_map(|hit| [hit.by, hit.victim]).collect();
     for (who, mut body, mut intent, gait, fighter, mut vitals) in &mut bodies {
@@ -77,12 +81,31 @@ pub fn step(
         let penned = tides.iter().any(|tide| tide.home.xz().distance(here) < PEN)
             || spokes.iter().any(|spoke| spoke.stands() && spoke.home.xz().distance(here) < PEN)
             || !keepers.is_empty() && place.0.terrain.last().at(ARENA_AT, 0.0).distance(here) < PEN * 2.0;
-        if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
+        // A column of air: jumps go far in it and the glider rises. Not in a closed arena, whose
+        // walls it would carry one over.
+        let held = spouts.iter().find(|spout| hero && !penned && spout.holds(body.at));
+        body.spout = held.map(|spout| (spout.at.xz(), spout.top()));
+        if held.is_some() {
+            body.lifts = true;
+        }
+        if let Some(fighter) = fighter.filter(|fighter| fighter.marks.hangs > 0.0) {
+            hang(&mut body, fighter.marks.hangs, &place.0, gait.radius, dt);
+        } else if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
             advance(&mut body, &intent, gait, &place.0, careful, dt);
         }
         intent.jump = false;
         intent.roll = false;
     }
+}
+
+/// An enemy that hangs in a column of air: up to its height and there, until it lets go.
+fn hang(body: &mut Body, left: f32, world: &World, radius: f32, dt: f32) {
+    body.before = body.at;
+    (body.velocity, body.shove, body.grounded) = (Vec3::ZERO, Vec2::ZERO, false);
+    let under = floor(world, body.at.xz(), body.at.y, radius);
+    // Down softly at the very end.
+    let wanted = under + HANGS_AT * (left / 0.25).min(1.0);
+    body.at.y = raised(world, body.at, radius, (wanted - body.at.y) * (1.0 - (-8.0 * dt).exp())).max(under);
 }
 
 /// People do not stand inside each other. A roll or a dash slips past.

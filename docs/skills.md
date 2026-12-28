@@ -117,7 +117,7 @@ Five branches, one for each seed. What is planted decides who a hero becomes: pl
 | Boost | Light feet | You run 10% faster for 4 s after a spell |
 | Boost | Thin air | Gale spells cost 10 less sap |
 | Boost | Wide wind | Gale spells reach 20% wider |
-| Change | Slipstream | Friends within 10 m share your speed, and their next roll costs nothing |
+| Change | Slipstream | You and the friends within 10 m run 10% faster after a spell, and their next roll costs nothing (yours when nobody is near) |
 | Change | Tailwind | After a Gale spell your next two rolls cost nothing |
 | Change | Hard walls | An enemy thrown against something suffers three times as much and is stunned 0.6 s longer |
 | Change | Carried fire | What a Gale spell touches passes its cold, fire and bleeding on to the others it touches |
@@ -138,6 +138,13 @@ Found by doing them, then kept in a book on the page of the tree, with who was t
 | Punching bag | Give back 300 in one blow |
 | Meteor shower | Two meteors, from two heroes, touch the same enemy within 2 s |
 | The Gardener's nightmare | Break the balance of the Gardener with a reaction |
+| Winter garden | One hero's brambles cut an enemy that another shatters |
+| Avalanche | One hero's frozen enemy is thrown into something by another's wind |
+| Thorn storm | A whirlwind holds three enemies bleeding from another hero's brambles |
+| Snow globe | Hail falls on an enemy hanging in another hero's updraft |
+| Borrowed wings | Glide on another hero's updraft |
+
+An explosion is any burst of fire. Punching bag counts 300 over all those the blow struck. "Who was there" is everyone who did a part and every hero within 25 m.
 
 ## The page
 On the page of the heart-tree, beside the bag, and to be read anywhere from the pause menu. Five branches of a real tree in blocks, the one in the middle that was planted most, its knots lit when they are taken. Pointing at one says in one or two sentences what it does with the weapon in hand. The three keys stand below, spells are dragged there. A branch that has nothing yet shows only its seed.
@@ -145,5 +152,5 @@ On the page of the heart-tree, beside the bag, and to be read anywhere from the 
 ## Steps
 - [x] Points, the page, the three keys, saves, co-op, with Bloom and Ember whole
 - [x] Frost and Thorn
-- [ ] Gale, the combinations and their book
+- [x] Gale, the combinations and their book
 - [ ] The bots spend points, and each last power is measured alone and in a group
