@@ -60,6 +60,7 @@ mod relief;
 mod remnant;
 mod rest;
 mod roles;
+mod roots;
 mod row;
 mod save;
 mod scene;
@@ -128,7 +129,7 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
         settings,
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
         (poise::PoisePlugin, roles::RolesPlugin, strider::StriderPlugin, spells::SpellsPlugin),
-        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin),
+        (firsttree::FirstTreePlugin, finale::FinalePlugin, gardenerfolk::GardenerfolkPlugin, garden::GardenPlugin, bossbar::BossBarPlugin, glider::GliderPlugin, roots::RootsPlugin),
     ));
 }
 
@@ -174,7 +175,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -289,6 +290,7 @@ fn main() {
                 "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
                 "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
                 "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
+                "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
                 _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
             };
         }
@@ -320,6 +322,11 @@ fn main() {
                 rest.remove(place);
                 capture::install_bare(&mut app, folder);
                 endtry::install(&mut app, rest);
+            } else if let Some(place) = rest.iter().position(|word| word == "roots") {
+                // So have the Roots: `sylva --capture <folder> roots [shot...]`.
+                rest.remove(place);
+                capture::install_bare(&mut app, folder);
+                roots::tries::install(&mut app, rest);
             } else {
                 capture::install(&mut app, folder, rest);
             }

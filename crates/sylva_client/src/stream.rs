@@ -227,9 +227,9 @@ pub(crate) fn sent(meshes: &mut Assets<Mesh>, mesh: Mesh) -> (Handle<Mesh>, Tria
     (meshes.add(mesh), count)
 }
 
-/// The lights of each heart-tree that is shown.
+/// The lights of each heart-tree that is shown, or of a room.
 #[derive(Component)]
-struct Lights(Vec<Vec3>);
+pub(crate) struct Lights(pub Vec<Vec3>);
 
 fn grow(kind: Kind, variant: u32, level: usize) -> Assembly {
     let seed = variant * 13 + 3;
@@ -644,6 +644,15 @@ type Old<'w, 's> = Query<'w, 's, (&'static Mesh3d, &'static Triangles, &'static 
 
 fn follow(mut commands: Commands, mut stream: ResMut<Stream>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>, camera: Single<&Transform, With<Camera3d>>, watched: Res<Watched>, old: Old, fades: Fades) {
     let eye = watched.0.unwrap_or(camera.translation.xz());
+    // Down in the Roots nothing of the land is seen: it is let go, and built again on the way back.
+    if sylva_worldgen::roots::within(eye) {
+        stream.planned = None;
+        stream.waiting.clear();
+        for entity in stream.squares.drain().flat_map(|(_, square)| square.shown) {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
     let moved = stream.planned.map_or(f32::MAX, |planned| planned.distance(eye));
     if moved > JUMP {
         let begun = std::time::Instant::now();

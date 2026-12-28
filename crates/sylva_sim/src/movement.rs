@@ -76,6 +76,7 @@ pub fn step(
         let here = body.at.xz();
         let penned = tides.iter().any(|tide| tide.home.xz().distance(here) < PEN)
             || spokes.iter().any(|spoke| spoke.stands() && spoke.home.xz().distance(here) < PEN)
+            || sylva_worldgen::roots::within(here)
             || !keepers.is_empty() && place.0.terrain.last().at(ARENA_AT, 0.0).distance(here) < PEN * 2.0;
         if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
             advance(&mut body, &intent, gait, &place.0, careful, dt);

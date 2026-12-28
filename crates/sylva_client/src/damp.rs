@@ -48,7 +48,7 @@ fn wrap(v: f32, middle: f32, size: f32) -> f32 {
 /// Each rises slowly from the ground, wandering, and starts again.
 fn drift(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, heroes: Query<(&Player, &Body)>, mut spores: Query<(&mut Spore, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
-    let thick = place.0.terrain.shape(hero.at.x, hero.at.z).hollow > THICK;
+    let thick = place.0.terrain.shape(hero.at.x, hero.at.z).hollow > THICK && !crate::roots::below(hero.at);
     *turn = (*turn + 1) % SPORES;
     let now = time.elapsed_secs_wrapped();
     for (mut spore, mut drawn, mut seen) in &mut spores {

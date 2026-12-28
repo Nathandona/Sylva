@@ -1,6 +1,7 @@
 //! One list for both ends. Replicon holds dependent messages until the
 //! corresponding entity insertions have been applied.
 use super::{lean::{Turn, tell}, *};
+use sylva_sim::roots;
 use bevy_replicon::{server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
 
 /// The one setting of replicon: it sends when told to, and not on every tick.
@@ -28,10 +29,13 @@ pub(super) fn install(app: &mut App) {
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
         .replicate::<mastery::Mastery>().replicate::<sylva_sim::skills::Skills>().replicate::<foe::Foe>()
+        .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>();
+    app.register_required_components::<roots::Knot, Replicated>();
+    app.replicate::<roots::Knot>();
     app.init_resource::<Turn>()
         .configure_sets(FixedPostUpdate, Packing.run_if(in_state(ServerState::Running)))
         .add_systems(FixedPostUpdate, (
@@ -56,8 +60,8 @@ pub(super) fn install(app: &mut App) {
             app.world_mut().entity_mut(id).insert((Signature::from_hash($id), Replicated));
         )*};
     }
-    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6);
-    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>();
+    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6, roots::Delve => 7);
+    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>().replicate::<roots::Delve>();
     // A guest who comes again starts counting their ticks anew, as the host does.
     app.add_systems(OnEnter(ClientState::Connected), |history: Option<ResMut<input::History>>| {
         if let Some(mut history) = history { *history = default(); }
@@ -121,6 +125,6 @@ news! {
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
     Gave(region::Gave) by,
-    Called(trials::Called) by, Over(trials::Over),
+    Called(trials::Called) by, Over(trials::Over), Ended(roots::Ended) who,
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }

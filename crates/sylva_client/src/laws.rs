@@ -74,7 +74,9 @@ fn wrap(v: f32, middle: f32, size: f32) -> f32 {
 fn drift(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, shapes: Res<Shapes>, heroes: Query<(&Player, &Body)>, mut motes: Query<(&mut Mote, &mut Mesh3d, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let terrain = place.0.terrain;
-    let laws: Vec<Law> = terrain.laws(terrain.region(hero.at.xz())).iter().filter(|law| *law != Law::Night).collect();
+    // Down in the rooms, what drifts is what the room is under.
+    let under = place.0.room().filter(|_| crate::roots::below(hero.at)).map_or_else(|| terrain.laws(terrain.region(hero.at.xz())), |room| room.laws);
+    let laws: Vec<Law> = under.iter().filter(|law| *law != Law::Night).collect();
     *turn = (*turn + 1) % MOTES;
     let now = time.elapsed_secs_wrapped();
     for (mut mote, mut mesh, mut drawn, mut seen) in &mut motes {

@@ -400,7 +400,7 @@ mod tests {
             arms.gear = sylva_sim::arms::Gear::worn(weapon);
             for at_root in [false, true] {
                 for points in [0, 23] {
-                    let seen = Seen { trial: Default::default(), arms: &arms, at_root, may_take: at_root, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills, points: [points; 5] };
+                    let seen = Seen { roots: Default::default(), trial: Default::default(), arms: &arms, at_root, may_take: at_root, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills, points: [points; 5] };
                     let mut menu = Menu { page: Some(Page::Skills), at_root, ..default() };
                     let buttons = sheet(&menu, Page::Skills, &seen).buttons.len();
                     for focus in 0..buttons {

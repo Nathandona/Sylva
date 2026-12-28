@@ -103,7 +103,7 @@ fn fall(time: Res<Time>, air: Res<Air>, camera: Single<&Transform, (With<Camera3
     for (block, mut drawn, mut seen) in &mut blocks {
         // A light rain is fewer blocks.
         let share = hash(block.cell.x, block.cell.y, block.cell.z) * 0.75 + 0.05;
-        let shown = air.rain > share && snows == block.snow && !air.above();
+        let shown = air.rain > share && snows == block.snow && !air.above() && !crate::roots::below(around);
         show(&mut seen, shown);
         if !shown {
             continue;
@@ -119,7 +119,7 @@ fn fall(time: Res<Time>, air: Res<Air>, camera: Single<&Transform, (With<Camera3
 }
 
 fn splash(time: Res<Time>, air: Res<Air>, place: Res<Place>, camera: Single<&Transform, (With<Camera3d>, Without<Splash>)>, mut splashes: Query<(&mut Splash, &mut Transform, &mut Visibility)>, mut count: Local<i32>) {
-    let falls = !air.above() && air.falls() != Some(Seed::Frost);
+    let falls = !air.above() && air.falls() != Some(Seed::Frost) && !crate::roots::below(camera.translation);
     // In front of the camera, where they are seen.
     let ahead = camera.forward().xz().normalize_or_zero() * 8.0;
     for (mut splash, mut drawn, mut seen) in &mut splashes {
@@ -145,7 +145,7 @@ fn splash(time: Res<Time>, air: Res<Air>, place: Res<Place>, camera: Single<&Tra
 fn hover(me: Res<crate::Me>, time: Res<Time>, air: Res<Air>, place: Res<Place>, heroes: Query<(&Player, &Body)>, mut flies: Query<(&mut Firefly, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let out = ((air.dark - 1.2) / 0.5).clamp(0.0, 1.0) * (1.0 - air.rain * 3.0).max(0.0);
-    let shown = out > 0.0 && !air.above() && air.falls() != Some(Seed::Frost);
+    let shown = out > 0.0 && !air.above() && air.falls() != Some(Seed::Frost) && !crate::roots::below(hero.at);
     *turn = (*turn + 1) % FIREFLIES;
     for (mut fly, mut drawn, mut seen) in &mut flies {
         show(&mut seen, shown);

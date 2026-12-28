@@ -73,7 +73,7 @@ fn drift(
     let middle = eye + camera.forward().xz().normalize_or_zero() * 14.0;
     // Over a marsh too, lower and on the water.
     let marsh = terrain.character_at(middle) == Character::Marsh;
-    let here = marsh || terrain.biome(terrain.region(middle)) == Biome::CloudSea;
+    let here = !crate::roots::below(camera.translation) && (marsh || terrain.biome(terrain.region(middle)) == Biome::CloudSea);
     for (wisp, mut at, mut seen) in &mut wisps {
         let free = wisp.from + WIND * wisp.pace * time.elapsed_secs();
         let p = middle + (free - middle + AROUND / 2.0).rem_euclid(Vec2::splat(AROUND)) - AROUND / 2.0;

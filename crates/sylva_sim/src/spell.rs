@@ -379,7 +379,7 @@ impl Field {
         self.left / (LOTUS_HOLDS * self.power)
     }
 
-    fn brambles(by: Entity, from: Vec3, to: Vec3, power: f32) -> Self {
+    pub(crate) fn brambles(by: Entity, from: Vec3, to: Vec3, power: f32) -> Self {
         let line = (to - from).xz();
         Self { way: line.normalize_or(Vec2::X), half: line.length() / 2.0, ..Self::new(Kind::Brambles, by, (from + to) / 2.0, WALL_LASTS, power) }
     }

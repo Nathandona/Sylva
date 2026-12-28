@@ -530,7 +530,13 @@ fn turn(
     let (map, drawn_at) = &mut *root;
     let map: &mut Root = map;
     let dt = time.delta_secs().min(0.05);
-    map.fade.go(!menu.is_open(), settings.lively, dt);
+    let under = heroes.iter().any(|(player, body)| *player == me.0 && crate::roots::below(body.at));
+    map.fade.go(!menu.is_open() && !under, settings.lively, dt);
+    // Nothing of the land above lingers over a room.
+    if under {
+        drawn_at.scale = Vec3::ZERO;
+        return;
+    }
     map.fade.paint(&map.ink, &mut huds);
     map.fade.paint(&map.land_ink, &mut huds);
     if map.fade.shown == 0.0 {

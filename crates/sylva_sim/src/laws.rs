@@ -65,6 +65,10 @@ pub struct Risen;
 
 /// The laws that hold at a place: those of its region, and of a trial that is fought there.
 pub fn in_force(place: &Place, trials: &Trials, at: Vec3) -> Laws {
+    // The rooms of the Roots have laws of their own.
+    if let Some(room) = place.0.room().filter(|_| sylva_worldgen::roots::within(at.xz())) {
+        return room.laws;
+    }
     let region = place.0.terrain.region(at.xz());
     let trial = trials.running.as_ref().filter(|trial| trial.region == region).map_or_else(Laws::default, |trial| trial.laws());
     place.0.terrain.laws(region).and(trial)

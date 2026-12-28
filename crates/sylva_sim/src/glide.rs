@@ -281,7 +281,8 @@ fn pull_over(body: &mut Body, world: &World, gait: &Gait, dt: f32) {
 
 /// The draft that holds this point, if any.
 pub fn draft_at(world: &World, p: Vec3) -> Option<sylva_worldgen::drafts::Draft> {
-    world.sites().flat_map(|site| &site.drafts).find(|draft| draft.holds(p)).copied()
+    let rooms = world.room().into_iter().flat_map(|room| &room.drafts);
+    world.sites().flat_map(|site| &site.drafts).chain(rooms).find(|draft| draft.holds(p)).copied()
 }
 
 /// The model: height and speed are one purse. Nose down fills it with speed, nose up spends it, and

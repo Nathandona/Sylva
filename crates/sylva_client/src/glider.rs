@@ -295,7 +295,7 @@ fn rising(
 ) {
     let shapes = shapes.get_or_insert_with(|| [Mat::Flower, Mat::LeafLight].map(|mat| meshes.add(mesh_of(&ribbon(mat)))));
     let eye = camera.translation.xz();
-    let near: Vec<_> = place.0.sites().flat_map(|site| &site.drafts).filter(|draft| draft.at.xz().distance(eye) < SEEN).map(|draft| (draft.at.round().as_ivec3(), *draft)).collect();
+    let near: Vec<_> = place.0.sites().flat_map(|site| &site.drafts).chain(place.0.room().into_iter().flat_map(|room| &room.drafts)).filter(|draft| draft.at.xz().distance(eye) < SEEN).map(|draft| (draft.at.round().as_ivec3(), *draft)).collect();
     hung.retain(|key, root| {
         let stays = near.iter().any(|(other, _)| other == key);
         if !stays {

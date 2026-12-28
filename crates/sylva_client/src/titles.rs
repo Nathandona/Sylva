@@ -28,7 +28,7 @@ impl Face {
         }
     }
 
-    pub fn caps(self) -> f32 {
+    pub const fn caps(self) -> f32 {
         match self {
             Face::Title => 16.0,
             Face::Head => 12.0,

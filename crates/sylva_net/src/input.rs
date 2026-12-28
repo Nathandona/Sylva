@@ -46,7 +46,7 @@ impl History {
 pub(super) fn presses(key: &Intent) -> u64 {
     let flags = [key.jump, key.roll, key.drink, key.attack, key.heavy, key.reach_out];
     let chosen = [key.cast.is_some(), key.plant.is_some(), key.grow.is_some(), key.travel.is_some(),
-        key.hold.is_some(), key.toss.is_some(), key.choose.is_some(), key.lesson.is_some(), key.trial.is_some()];
+        key.hold.is_some(), key.toss.is_some(), key.choose.is_some(), key.lesson.is_some(), key.trial.is_some(), key.roots.is_some()];
     flags.into_iter().chain(chosen).filter(|pressed| *pressed).count() as u64
 }
 
@@ -69,6 +69,7 @@ fn carry(mut next: Intent, left: &Intent) -> Intent {
     next.choose = next.choose.or(left.choose);
     next.lesson = next.lesson.or(left.lesson);
     next.trial = next.trial.or(left.trial);
+    next.roots = next.roots.or(left.roots);
     next
 }
 

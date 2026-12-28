@@ -85,7 +85,7 @@ pub fn stir(
         return;
     }
     // Looked for from the regions the heroes are in, not from all those around.
-    let mut regions: Vec<RegionId> = heroes.iter().map(|hero| place.0.terrain.region(hero.at.xz())).collect();
+    let mut regions: Vec<RegionId> = heroes.iter().filter(|hero| !sylva_worldgen::roots::within(hero.at.xz())).map(|hero| place.0.terrain.region(hero.at.xz())).collect();
     regions.sort_by_key(|region| (region.x, region.y));
     regions.dedup();
     for region in regions {

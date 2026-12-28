@@ -1,13 +1,14 @@
 //! `sylva --monkey <seed>`: presses keys at random without a window, for one minute of
 //! play, to find what makes the game stop. From 100 on, it plays in the sea of clouds,
 //! and from 200 on in the red canyon. From 400 on it plays at the end of the game, in the arena
-//! under the First Tree.
+//! under the First Tree, and from 500 on down in the Roots, where the rooms are won for it often
+//! enough to get deep.
 
 use crate::{camera::Orbit, title};
 use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::time::Duration;
-use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed, Weapon}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::Regions, spell::{Reacted, SAP_MOST}, wear::{Piece, Spot, Wear}};
+use sylva_sim::{Body, Intent, Place, Player, arms::{Arms, Own, Seed, Weapon}, fight::Vitals, finds::{BURNS, Lantern}, foe::Foe, hours::Clock, loot::{Chest, Luck}, region::Regions, roots::{Ask, Delve, Delver, Knot, Run, Stage, mouth_of}, spell::{Reacted, SAP_MOST}, wear::{Piece, Spot, Wear}};
 use sylva_worldgen::{RegionId, noise::hash};
 
 const TICKS: i32 = 60 * 60;
@@ -15,6 +16,8 @@ const TICKS: i32 = 60 * 60;
 /// worlds, never on the title screen.
 const CROSSES: [(i32, bool); 4] = [(100, false), (950, true), (1620, false), (3050, true)];
 const CROSSING: i32 = 180;
+/// Ticks between two rooms of the Roots won for the monkey.
+const WON: i32 = 420;
 
 #[derive(Resource)]
 struct Monkey {
@@ -59,11 +62,13 @@ fn press(
     (chests, mut lanterns): (Query<&Chest>, Query<&mut Lantern>),
     (mut exit, mut reacted): (MessageWriter<AppExit>, MessageReader<Reacted>),
     (mut commands, drawn): (Commands, Query<(), With<Transform>>),
+    (mut delve, mut knots, delvers): (ResMut<Delve>, Query<&mut Vitals, (With<Knot>, Without<Foe>, Without<Player>)>, Query<&Delver>),
     (mut orbit, mut wall): (ResMut<Orbit>, Local<Option<(Vec3, Vec2)>>),
 ) {
     monkey.tick += 1;
     let (seed, tick) = (monkey.seed, monkey.tick);
-    let last = seed >= 400;
+    let last = (400..500).contains(&seed);
+    let below = seed >= 500;
     let dice = |salt: i32| hash(tick, salt, seed);
     keys.clear();
     mouse.clear();
@@ -89,7 +94,8 @@ fn press(
     for (i, key) in menus.into_iter().enumerate() {
         keys.release(key);
         // Anywhere but on the way out of the game.
-        let safe = key != KeyCode::Enter || menu.page != Some(Page::Pause) || menu.focus < 2;
+        // Down in the Roots an arrow of the same tick could still bring it there.
+        let safe = key != KeyCode::Enter || menu.page != Some(Page::Pause) || menu.focus < 2 && seed < 500;
         if safe && dice(60 + i as i32) < if menu.is_open() { 0.1 } else { 0.002 } {
             keys.press(key);
         }
@@ -102,7 +108,15 @@ fn press(
     monkey.crossed.0 += body.gliding as i32;
     monkey.crossed.1 += body.climbing.is_some() as i32;
     let land = place.0.terrain;
+    if below && roots(tick, seed, &land, &place, &mut regions, &mut delve, body, vitals, arms, intent, &delvers, &mut keys) {
+        return;
+    }
+    if below && tick % WON == WON - 1 {
+        foes.iter_mut().for_each(|(_, _, mut vitals)| vitals.health = 0.0);
+        knots.iter_mut().for_each(|mut vitals| vitals.health = 0.0);
+    }
     let away = match seed {
+        _ if below => RegionId::new(0, -1),
         300.. => land.first_hollow(),
         200.. => land.first_canyon(),
         _ => RegionId::new(0, -1),
@@ -124,7 +138,7 @@ fn press(
         println!("monkey {seed}: plants {:?} in the First Tree", Seed::ALL[seed as usize % 5]);
         return;
     }
-    if seed >= 100 && !last && tick == 2 {
+    if seed >= 100 && !last && !below && tick == 2 {
         let heart = land.heart(away) + Vec2::Y * 4.0;
         **body = Body::new(Vec3::new(heart.x, land.surface(heart.x, heart.y) + 0.3, heart.y));
         return;
@@ -132,7 +146,7 @@ fn press(
     // Random blows would fold the leaf at once: now and then it only moves, from high up or at
     // the foot of a cliff, with the jump pressed here and there.
     let window = CROSSES.into_iter().find(|(from, _)| (*from..*from + CROSSING).contains(&tick));
-    if let Some((from, climbs)) = window.filter(|_| !last && !vitals.is_down() && vitals.arriving == 0.0) {
+    if let Some((from, climbs)) = window.filter(|_| !last && !below && !vitals.is_down() && vitals.arriving == 0.0) {
         keys.clear();
         keys.release_all();
         mouse.release_all();
@@ -185,7 +199,7 @@ fn press(
         println!("monkey {seed}: {:?}", reacted.kind);
     }
     // Another world every ten seconds or so: two new ones, then the first again as the title screen.
-    if !last && tick % (TICKS / 5) == 0 && tick < TICKS {
+    if !last && !below && tick % (TICKS / 5) == 0 && tick < TICKS {
         let turn = tick / (TICKS / 5);
         let (next, to_title) = [(48213, false), (90001, false), (7, true), (7, false)][turn as usize - 1];
         println!("monkey {seed}: {} things, then world {next}", drawn.iter().count());
@@ -193,7 +207,7 @@ fn press(
     }
     let root = place.0.around(body.at).heart_tree + Vec3::Z * 2.0;
     // Halfway through, it plants something. The heart-seed comes earlier, to find the board by itself.
-    if !last && tick == TICKS / 4 {
+    if !last && !below && tick == TICKS / 4 {
         arms.hearts = 1;
         Wear::ALL.into_iter().for_each(|wear| { arms.receive(Piece::plain(wear)); });
         Seed::ALL.into_iter().filter(|seed| !arms.found.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| arms.found.toggle(seed));
@@ -213,7 +227,7 @@ fn press(
         *if dice(97) < 0.2 { &mut intent.toss } else { &mut intent.hold } = Some(own);
     }
     // Goes back and forth between two heart-trees.
-    if !last && tick % 900 == 700 && !vitals.is_down() {
+    if !last && !below && tick % 900 == 700 && !vitals.is_down() {
         let ends = [RegionId::new(0, 0), away];
         regions.reached.extend(ends);
         let here = place.0.terrain.region(Vec2::new(body.at.x, body.at.z));
@@ -249,12 +263,12 @@ fn press(
     }
     monkey.beaten += news;
     // Dying is where most happens on the screen: it does not wait for luck.
-    if !vitals.is_down() && vitals.arriving == 0.0 && tick % 400 == 200 {
+    if !vitals.is_down() && vitals.arriving == 0.0 && tick % if below { 1300 } else { 400 } == 200 {
         vitals.health = 0.0;
         monkey.fallen += 1;
     }
     // On to somebody else, or to a chest.
-    if !last && !vitals.is_down() && tick % 400 == 1 {
+    if !last && !below && !vitals.is_down() && tick % 400 == 1 {
         let places: Vec<Vec3> = foes.iter().map(|(_, foe, _)| foe.at).chain(chests.iter().map(|chest| chest.at)).chain(place.0.sites().flat_map(|site| site.finds.iter().map(|find| find.at))).collect();
         if let Some(at) = places.get((dice(90) * places.len() as f32) as usize) {
             **body = Body::new(*at + Vec3::new(1.5, 0.3, 1.5));
@@ -269,4 +283,53 @@ fn press(
         println!("monkey {seed}: still standing");
         exit.write(AppExit::Success);
     }
+}
+
+/// The Roots: the way down is opened and gone into, again after each end, gifts are taken and
+/// now and then one goes home. Says whether this tick was spent on that.
+#[allow(clippy::too_many_arguments)]
+fn roots(tick: i32, seed: i32, land: &sylva_worldgen::Terrain, place: &Place, regions: &mut Regions, delve: &mut Delve, body: &mut Body, vitals: &mut Vitals, arms: &mut Arms, intent: &mut Intent, delvers: &Query<&Delver>, keys: &mut ButtonInput<KeyCode>) -> bool {
+    let dice = |salt: i32| hash(tick, salt, seed);
+    let number = seed as u32 * 7 + tick as u32 / 600;
+    if tick == 2 {
+        crate::endtry::plant(regions, land, 5);
+        crate::endtry::arm(arms, vitals);
+        regions.tamed.insert(land.first_tree());
+        // Each seed starts at another depth, so that all of them are gone through.
+        delve.run = Some(Run::before(number, 1 + (seed as u32 % 4) * 4, vec![0]));
+        return true;
+    }
+    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3].into_iter().enumerate() {
+        keys.release(key);
+        if dice(130 + i as i32) < 0.01 {
+            keys.press(key);
+        }
+    }
+    let Some(run) = &delve.run else {
+        if tick % 200 == 100 && !vitals.is_down() && vitals.arriving == 0.0 {
+            *body = Body::new(mouth_of(land) + Vec3::Y * 0.1);
+            intent.roots = Some(Ask::Enter(number));
+            println!("monkey {seed}: goes down with number {number}");
+            return true;
+        }
+        return false;
+    };
+    let offered = delvers.iter().any(|delver| delver.offer.is_some());
+    if offered && dice(133) < 0.05 {
+        intent.roots = Some(if run.may_leave() && dice(134) < 0.2 { Ask::Leave } else { Ask::Pick((dice(135) * 3.0) as u8) });
+        return true;
+    }
+    if tick % 300 == 0 {
+        println!("monkey {seed}: room {} {:?}", run.depth, run.task);
+    }
+    // What only the feet can do is done for it.
+    if run.stage == Stage::Fight && tick % WON > WON - 120 && !vitals.is_down() && vitals.arriving == 0.0 {
+        if let Some(room) = place.0.room() {
+            let at = sylva_worldgen::roots::at(room.goal(), room.floor(room.goal()));
+            if body.at.distance(at) > 2.0 {
+                *body = Body::new(at + Vec3::Y * 0.1);
+            }
+        }
+    }
+    false
 }

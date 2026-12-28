@@ -38,7 +38,7 @@ pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.
@@ -85,12 +85,14 @@ pub struct Visitor {
     pub bounties: Vec<(u64, [u8; Kind::ALL.len()])>,
     /// The skills taken and the spells on the keys.
     pub skills: Skills,
+    /// The deepest they have been in the Roots.
+    pub deepest: u32,
 }
 
 impl Default for Visitor {
     fn default() -> Self {
         let vitals = Vitals::hero(Vec3::ZERO);
-        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new(), bounties: Vec::new(), skills: default() }
+        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new(), bounties: Vec::new(), skills: default(), deepest: 0 }
     }
 }
 
@@ -275,7 +277,7 @@ fn admit(
         // What they claim to have taken is checked by the rules, as anyone's is.
         let skills = Skills { away: earned(&visitor.grown, &visitor.bounties, world), spring: 0.0, ..visitor.skills };
         commands.spawn((skills, player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
-            Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default()));
+            Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default(), sylva_sim::roots::Deepest(visitor.deepest)));
         answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome { player, world, seed: place.0.terrain.seed } });
     }
 }
