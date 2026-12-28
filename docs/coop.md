@@ -14,8 +14,22 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 - Everything else is drawn a little in the past (about 100 ms) between two known positions, written to `Body::before` and `Body::at`, so drawing does not know the difference.
 - Hits are decided by the host only. Blows of the guest begin on their screen at once when the rules allow it, their effect comes from the host.
 
+## The line
+- A host is reached two ways at once: by its address on the home network (UDP 47631), or by a code of 8 letters and digits, new each time, shown `ABCD-EFGH`. The code is the only secret: the keys are made from it by a hash that is slow on purpose, and a guest proves that they know it.
+- With a code, the home network is searched first (a signed question to every real network card, UDP 47632, never a container or a VPN), which needs no internet. The internet is tried at the same time through `iroh`: a direct path where routers allow it, else its public relays. Their addresses are named in `link.rs`; a player who cannot reach them will need their own.
+- Either way it is one QUIC connection that carries the channels of replicon. A line silent for 5 s is cut (`Loss::Cut`, the only loss worth trying again by itself); another version, a full game and a host who closes are each said.
+- The host speaks 20 times a second and only of what changed (`lean.rs`), messages are squeezed, and foes far from every guest are told of every 15th time.
+- If the campus or hotspot keeps machines from hearing each other, typing the host's address still works where they can reach each other at all.
+
+What a guest receives with four heroes at a camp, 21 foes about (`a_fight_at_a_camp_is_light_on_the_line`):
+
+| | kB/s |
+| --- | --- |
+| Every component, whole, every frame | 712 |
+| Only what changed, in few bytes, 20 a second, squeezed | 38 |
+
 ## Code
-- `crates/sylva_net`: everything about the network, on `bevy_replicon`. The link itself (sockets) is behind one file, because joining through home routers with a code will need another one than the first version.
+- `crates/sylva_net`: everything about the network, on `bevy_replicon`. The link itself (sockets) is behind one module.
 - `sylva_sim` knows nothing of the network. It only gains `serde` on what is sent.
 - `Me` (client) is the `Player` this window belongs to. `Player(0)` is the host, never "me".
 - `SimPlugin` is always there, and its rules rest while the window is a guest. So a window hosts, joins and comes home without starting again.
@@ -39,6 +53,6 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 - [x] Connection: host, join by address, see each other walk and fight, two copies on one computer
 - [x] Rules for a group: scaling, rewards, planting together, menus without a pause
 - [x] Heroes and world saved for host and guests, leaving, losing the connection, coming back
-- [ ] Join with a short code, through home routers
-- [ ] Slow and lossy connections (tested with 150 ms and 5% lost)
+- [x] Join with a short code, on one network or through home routers
+- [x] Slow and lossy connections (tested with 150 ms and 5% lost)
 - [ ] A build for Windows

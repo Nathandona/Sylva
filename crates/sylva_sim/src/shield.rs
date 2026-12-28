@@ -80,6 +80,11 @@ pub struct Shield {
 }
 
 impl Shield {
+    /// See `Fighter::only_shown`.
+    pub(crate) fn forget(&mut self) {
+        self.rest = 0.0;
+    }
+
     pub(crate) fn pass(&mut self, dt: f32) {
         self.wanted = (self.wanted - dt).max(0.0);
         self.ward = (self.ward - dt).max(0.0);

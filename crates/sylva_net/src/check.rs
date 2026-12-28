@@ -13,8 +13,10 @@ pub const WORLD: u64 = 77;
 const HOST: u64 = 5000;
 
 /// Any copy of the game with nothing to draw: host or guest is chosen afterwards.
-fn app(seed: i32) -> App {
+pub(crate) fn app(seed: i32) -> App {
     let mut app = App::new();
+    // Nothing of the tests goes to the internet.
+    app.insert_resource(link::Ways { internet: false, ..default() });
     app.add_plugins((MinimalPlugins, StatesPlugin, SimPlugin, plugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
         .insert_resource(Me(Player(0)))
@@ -31,9 +33,27 @@ fn home_hero(world: &mut World) {
     world.spawn((Player(seat), Body::new(at + Vec3::Z * 2.0), Vitals::hero(at), Arms::hero(), Fighter::new(Side::Heroes), Identity { id: HOST, name: "Ash".into() }));
 }
 
+/// Present while the rules of a host are held still, so that all it has to say is said before
+/// both sides are compared. The network goes on.
+#[derive(Resource)]
+pub struct Held;
+
 /// A host with nothing to draw, its hero on the first road. It listens on a free port.
 pub fn server() -> (App, u16) {
+    server_at(std::net::Ipv4Addr::UNSPECIFIED.into())
+}
+
+/// The same, listening in IPv6 alone: a guest who speaks IPv4 can only reach it through what a
+/// test puts in between, and no quicker path can be found behind its back.
+#[cfg(test)]
+pub(crate) fn far_server() -> (App, u16) {
+    server_at(std::net::Ipv6Addr::LOCALHOST.into())
+}
+
+fn server_at(at: std::net::IpAddr) -> (App, u16) {
     let mut server = app(SEED);
+    server.configure_sets(FixedUpdate, SimSystems.run_if(not(resource_exists::<Held>)));
+    server.world_mut().resource_mut::<link::Ways>().at = at;
     server.finish();
     server.cleanup();
     home_hero(server.world_mut());
@@ -142,6 +162,7 @@ mod tests {
 
     #[test]
     fn a_guest_sees_the_hosts_world_and_hears_it_end() {
+        let _turn = crate::turn();
         let (mut server, port) = server();
         let mut brings = Visitor::default();
         brings.health_most = 160.0;
@@ -150,7 +171,9 @@ mod tests {
         run(&mut server, &mut client, 40);
         assert_eq!(client.world().resource::<Visiting>().0, WORLD);
         // Still, so that everything has arrived.
-        for _ in 0..20 { client.update(); }
+        server.insert_resource(Held);
+        run(&mut server, &mut client, 20);
+        server.world_mut().remove_resource::<Held>();
         let wrong = differences(server.world_mut(), client.world_mut());
         assert!(wrong.is_empty(), "{wrong:?}");
         let (hero, vitals) = server.world_mut().query::<(Entity, &Player, &Vitals)>().iter(server.world())
@@ -158,9 +181,11 @@ mod tests {
         assert_eq!(vitals.health_most, 160.0);
         // A message about a hero speaks of the guest's own entity for it.
         server.world_mut().write_message(risk::Rested { who: hero });
-        server.update();
-        client.update();
-        let event = client.world().resource::<Messages<risk::Rested>>().iter_current_update_messages().next().unwrap();
+        // It leaves with the next word of the host, and takes the time the line takes.
+        let event = (0..30).find_map(|_| {
+            run(&mut server, &mut client, 1);
+            client.world().resource::<Messages<risk::Rested>>().iter_current_update_messages().next().copied()
+        }).expect("the message arrived");
         assert_ne!(event.who, hero);
         assert_eq!(client.world().get::<Player>(event.who), Some(&Player(1)));
         close(server.world_mut());
@@ -178,6 +203,7 @@ mod tests {
 
     #[test]
     fn whoever_leaves_comes_back_to_their_seat_their_place_and_their_things() {
+        let _turn = crate::turn();
         let (mut server, port) = server();
         server.insert_resource(wild::Quiet);
         let brings = Visitor { id: 9, name: "Moss".into(), flasks: 2, ..default() };
@@ -219,6 +245,7 @@ mod tests {
 
     #[test]
     fn a_friend_gets_into_a_world_that_waits_for_its_lone_hero() {
+        let _turn = crate::turn();
         // As when the host reads the code off the board, the game paused behind it.
         let (mut server, port) = server();
         server.world_mut().resource_mut::<Time<Virtual>>().pause();
@@ -230,6 +257,7 @@ mod tests {
 
     #[test]
     fn one_window_can_host_stop_and_join() {
+        let _turn = crate::turn();
         let (mut first, _) = server();
         close(first.world_mut());
         assert_eq!(*first.world().resource::<Line>(), Line::Shut);
@@ -260,6 +288,7 @@ mod tests {
 
     #[test]
     fn another_version_is_turned_away() {
+        let _turn = crate::turn();
         let (mut server, port) = server();
         let mut client = app(7);
         // As if it came from an older build.
@@ -274,6 +303,7 @@ mod tests {
 
     #[test]
     fn nobody_at_the_address_is_no_answer() {
+        let _turn = crate::turn();
         let mut client = app(7);
         client.finish();
         client.cleanup();
@@ -283,8 +313,8 @@ mod tests {
 
     /// Passes packets on to the host, and back, each one late by `delay`.
     fn far(port: u16, delay: Duration) -> u16 {
-        let (near, away) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
-        away.connect(("127.0.0.1", port)).unwrap();
+        let (near, away) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("[::1]:0").unwrap());
+        away.connect(("::1", port)).unwrap();
         near.set_nonblocking(true).unwrap();
         away.set_nonblocking(true).unwrap();
         let listens = near.local_addr().unwrap().port();
@@ -317,7 +347,8 @@ mod tests {
 
     #[test]
     fn far_from_the_host_the_guests_hero_still_moves_at_once() {
-        let (mut server, port) = server();
+        let _turn = crate::turn();
+        let (mut server, port) = far_server();
         server.insert_resource(wild::Quiet);
         let mut client = visitor(far(port, Duration::from_millis(75)), default());
         let start = Instant::now();
@@ -354,6 +385,8 @@ mod tests {
             at = now;
         }
         // The host needs nine ticks to hear of it and answer.
+        let heard = client.world().resource::<link::Reach>().delay;
+        assert!(heard >= Duration::from_millis(140), "the packets took a shorter way: {heard:?}");
         assert!(began.is_some_and(|tick| tick < 4), "began at {began:?}");
         assert!(longest < 0.35, "a jump of {longest} m");
         assert!(at.xz().distance(from.xz()) > 4.0, "went {} m", at.xz().distance(from.xz()));

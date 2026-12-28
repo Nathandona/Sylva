@@ -230,15 +230,15 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux
 - [ ] **Testers other than Nathan: the first two or three already after step 9**, more after the ending
-- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. Works on one computer or a home network ("Invite friends", "Join a friend"), with rules for groups of up to 4. What is left is listed in `docs/coop.md`
-- [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest received about 250 kB/s in a fight, too much for the internet. Not measured or seen yet: the Gardener against a group, a guest while the host plants, the ending. Giving a seed to a friend's tree has no notice or sound
+- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. From the menus ("Invite friends", "Join a friend") with a code, on one network or over the internet, with rules for groups of up to 4. What is left is listed in `docs/coop.md`
+- [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest now receives about 38 kB/s in a fight (`docs/coop.md`). Joining by code was tried only between two processes of one computer, behind a VPN: not yet between two computers, on a campus network, on a phone hotspot or from China. Not measured or seen yet: the Gardener against a group, a guest while the host plants, the ending. Giving a seed to a friend's tree has no notice or sound
 - [ ] Steam page and trailer
 
 ## Plan for the classes
 Decided on 2026-12-26 unless marked as open.
 - **The weapon is the class, and nobody is stuck.** Pick up a staff and you are a mage. Each weapon has its own mastery that grows with use.
 - **Seeds change how a weapon behaves**, up to three at a time. The same seed acts differently on each weapon. Finding them is what makes adventures differ.
-- **A small skill tree per weapon** (about 10 skills, each branch a choice of one out of two), drawn as a voxel tree that grows, opened by feats (step 11). Reset at a heart-tree.
+- **One skill tree with a branch for each seed** (`docs/skills.md`, approved by Nathan on 2026-12-28): planting gives points in the branch of that seed. The feats of each weapon stay as they are.
 - **Changing the kind of weapon happens at heart-trees only**, never in a fight, so choosing one matters and heart-trees are worth coming back to.
 - **Healing is a seed (Bloom) for now.** The healer class comes with co-op.
 

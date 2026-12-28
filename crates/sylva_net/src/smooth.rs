@@ -1,27 +1,16 @@
 use super::*;
-use bevy::ecs::component::Mutable;
-use bevy_replicon::{bytes::Bytes, shared::replication::{deferred_entity::DeferredEntity, registry::{ctx::WriteCtx, rule_fns::RuleFns}}};
 use std::collections::VecDeque;
 
 // Six ticks behind the host. Fill missing samples between two packets.
 const DELAY: usize = 6;
 const SNAP: f32 = 2.0;
+/// How far the guest's count of a blow may run ahead of the host's word, in seconds.
+const AHEAD: f32 = 0.3;
 
 /// What the host last said of a body or of a fighter. The guest draws from it: replication
 /// would otherwise overwrite what is smoothed or predicted, between two ticks.
 #[derive(Component)]
 pub(super) struct Told<C>(pub C);
-
-pub(super) fn keep_told<C: Component<Mutability = Mutable> + Clone>(
-    ctx: &mut WriteCtx, rules: &RuleFns<C>, entity: &mut DeferredEntity, message: &mut Bytes,
-) -> bevy::ecs::error::Result<()> {
-    let told: C = rules.deserialize(ctx, message)?;
-    if !entity.contains::<C>() {
-        entity.insert(told.clone());
-    }
-    entity.insert(Told(told));
-    Ok(())
-}
 
 #[derive(Component, Default)]
 pub(super) struct Trail {
@@ -33,7 +22,21 @@ pub(super) struct Trail {
 pub(super) fn fighters(me: Res<Me>, mut told: Query<(Option<&Player>, Ref<Told<Fighter>>, &mut Fighter)>) {
     for (player, told, mut fighter) in &mut told {
         if player != Some(&me.0) && told.is_changed() {
+            let (swing, since) = (fighter.swing, fighter.since);
             *fighter = told.0.clone();
+            // An enemy's blow is told of in steps: what was filled in between stays.
+            if swing == fighter.swing && since > fighter.since && since - fighter.since < AHEAD {
+                fighter.since = since;
+            }
+        }
+    }
+}
+
+/// The host says less often than a tick how far a blow has got: it goes on in between.
+pub(super) fn swings(me: Res<Me>, mut fighters: Query<(Option<&Player>, Ref<Told<Fighter>>, &mut Fighter, Option<&Arms>)>) {
+    for (player, told, mut fighter, arms) in &mut fighters {
+        if player != Some(&me.0) && !told.is_changed() && fighter.swing.is_some() {
+            fighter.since += arms.map_or(1.0, |arms| arms.gear.speed()) / TICKS_PER_SECOND as f32;
         }
     }
 }

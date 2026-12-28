@@ -1218,7 +1218,7 @@ mod tests {
         let text = "(health_most: 160.0, health: Some(70.0), found: [Frost, Gale], hearts: 1, regions: [((1, 0), Frost)], reached: [(0, 0), (1, 0)], tamed: [(1, 0)], chests: [((1, 0), 2)], read: [(1, 0)], rests: [(1, 0)], rests_in: (1, 0), hunted: [(1, 0)], armed: [(1, 0)], awaited: (3, 4), played: 912.0, flasks: 2, beaten: [((0, 0), 3)], light: Some(((1.0, 2.0, 3.0), 30.0, 1)), deaths: 6, ended: true, feats: (done: 3, picks: [1], counts: [2]), victors: [((1, 0), 0)])";
         let old: Save = ron::from_str(text).unwrap();
         let (hero, land) = old.clone().split(8, "Ash");
-        assert_eq!((hero.id, hero.health_most, hero.health, &hero.found, hero.awaited, hero.flasks, &hero.feats), (8, 160.0, Some(70.0), &old.found, (3, 4), 2, &old.feats));
+        assert_eq!((hero.id, hero.health_most, hero.health, &hero.found, hero.awaited, hero.flasks, &hero.feats), (8, 160.0, Some(70.0), &old.found, (3, 4), 2, &Feats::of(&old.feats.give())));
         assert_eq!((&land.regions, &land.reached, &land.tamed, &land.chests, &land.victors), (&old.regions, &old.reached, &old.tamed, &old.chests, &old.victors));
         assert_eq!((&land.read, &land.rests, &land.hunted, &land.armed, &land.beaten, land.played, land.deaths, land.ended), (&old.read, &old.rests, &old.hunted, &old.armed, &old.beaten, 912.0, 6, true));
         assert_eq!(land.heroes, [Seated { id: 8, seat: 0, name: "Ash".into(), rests: Some((1, 0)), hearts: 1, stood: None }]);

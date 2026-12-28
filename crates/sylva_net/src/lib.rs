@@ -2,10 +2,21 @@
 //! one program: the link is opened and closed while it runs, and what a system does depends on
 //! whether this window is a guest.
 mod input;
-mod link;
+mod lean;
+pub mod link;
 mod replica;
 mod smooth;
 pub mod check;
+#[cfg(test)]
+mod line_tests;
+
+/// The tests that play two copies against the clock take turns: side by side they cannot keep
+/// its pace, and a late frame looks like a bad line.
+#[cfg(test)]
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 use bevy::{ecs::system::SystemState, prelude::*};
 use bevy_replicon::prelude::*;
@@ -21,7 +32,7 @@ use sylva_sim::{
     roster::{Carried, Roster, Seated},
 };
 use sylva_worldgen::{HOME, RegionId, Site};
-pub use link::{Line, Loss, PORT, Where, at_home, close, host, join, plugin};
+pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
@@ -127,6 +138,15 @@ struct Ack(u64);
 #[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
 pub struct Received;
 
+/// Once, at the start, for host and guest alike. Opens nothing.
+pub fn plugin(app: &mut App) {
+    app.add_plugins(replica::replicon());
+    link::plugin(app);
+    app.add_observer(|_: On<ProtocolMismatch>, mut line: ResMut<Line>| *line = Line::Lost(Loss::Version));
+    protocol(app);
+    app.configure_sets(FixedUpdate, SimSystems.run_if(not(resource_exists::<Guest>)));
+}
+
 fn protocol(app: &mut App) {
     app.add_client_message::<Join>(Channel::Ordered)
         .add_client_message::<input::Keys>(Channel::Unreliable)
@@ -143,7 +163,7 @@ fn protocol(app: &mut App) {
         .add_systems(FixedPostUpdate, (acknowledge, fortunes).run_if(in_state(ServerState::Running)))
         .add_systems(OnEnter(ClientState::Connected), greet.run_if(resource_exists::<Guest>))
         .add_systems(PreUpdate, (welcome, smooth::fighters).in_set(Received).run_if(resource_exists::<Guest>))
-        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain().run_if(resource_exists::<Guest>.and_then(in_state(ClientState::Connected))));
+        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others, smooth::swings).chain().run_if(resource_exists::<Guest>.and_then(in_state(ClientState::Connected))));
 }
 
 fn greet(visitor: Res<Visitor>, mut hello: MessageWriter<Join>) {

@@ -89,6 +89,8 @@ pub fn play(hosts: bool) {
     let mut app = App::new();
     app.add_plugins(crate::capture::headless(plugins));
     let (roster, seat) = save::prepare(&files.0, &files.1, journey::card(&root, journey::Shelf::Worlds, 1).id);
+    // Nothing of a check goes to the internet.
+    app.insert_resource(sylva_net::link::Ways { internet: false, ..default() });
     app.insert_resource(roster).insert_resource(Me(seat));
     let mut other = Other { files: files.clone(), ..default() };
     if hosts {
@@ -289,7 +291,12 @@ fn drive_guest(world: &mut World) {
             }
             other.frame += 1;
             let frame = other.frame;
-            if !holding(frame) {
+            if holding(frame) {
+                // Held, but not stopped: what it last saw must still be told.
+                host.world_mut().insert_resource(check::Held);
+                host.update();
+            } else {
+                host.world_mut().remove_resource::<check::Held>();
                 wander(host.world_mut(), Player(0), frame);
                 stir(host.world_mut(), frame);
                 let before = Instant::now();
