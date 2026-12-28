@@ -54,6 +54,23 @@ Health lost counts every wound of the fight, so it passes 100 when flasks are dr
 
 The first hour (60 each), before and after: a new player fell 0.0 then 9.9 times (half of them never, one in ten over 30 times), usual and good 0.0 then 0.0. The elder fell in 6, 5 and 5 minutes before, 13, 8 and 7 after. With the road from a calm start (24 each): 12, 8 and 8 minutes, half of the new players never fall, and one in ten meets the elder over 50 times (the bot never learns, and never leaves to find something better).
 
+## The mushroom hollow
+
+Measured one region out (60 fights; new / usual / good), with `duel only <scene> 1`.
+
+| fight | won % | seconds | health lost % |
+|---|---|---|---|
+| puffball | 100 100 100 | 7 5 5 | 3 0 0 |
+| shellcap | 97 100 100 | 40 11 6 | 1 2 1 |
+| glimmer | 100 100 100 | 4 3 5 | 3 0 0 |
+| elite puffball | 100 100 100 | 24 13 12 | 17 21 23 |
+| elite shellcap | 100 100 100 | 7 4 5 | 6 0 0 |
+| elite glimmer | 100 100 100 | 10 7 10 | 17 5 1 |
+| moth queen | 12 93 97 | 80 76 70 | 231 93 67 |
+| mantis, for comparison | 13 90 100 | 81 77 64 | 231 94 62 |
+
+The bot does not see that a shellcap opens: a new player hits its shell for a long time. It reads a glimmer as any other foe, so the lure is not measured.
+
 ## Targets that numbers did not reach
 
 - **The usual player beats guardians 88 to 100% of the time** (target 45 to 60, too harsh for a first guardian). No blow may take more than 40% of the health, and three flasks give 220% of it. More health lengthens the fight without changing who wins (elder from 3600 to 5200: usual stays near 98).

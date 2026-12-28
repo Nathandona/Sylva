@@ -25,7 +25,7 @@ const SWOOPS: (f32, f32) = (3.6, 8.5);
 const SCALES: f32 = 14.0;
 /// How often a great attack of the moth is the fall of spores once its light is out, and a swoop
 /// rather than scales when it could be either.
-const POURS: f32 = 0.4;
+const POURS: f32 = 0.5;
 const SWOOPS_OFTEN: f32 = 0.6;
 /// How often a shellcap stamps rather than clamps.
 const STAMPS: f32 = 0.35;
@@ -103,7 +103,7 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
         },
         // What a cloud does, each time it bites.
         Attack::Spores => &Blow {
-            windup: 0.0, strike: 0.1, recover: 0.0, shape: Shape::Arc { reach: 0.0, half: PI }, damage: 6.0,
+            windup: 0.0, strike: 0.1, recover: 0.0, shape: Shape::Arc { reach: 0.0, half: PI }, damage: 8.0,
             shove: 0.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.0, staggers: false, breaks: false, charge: 0.0,
         },
         // The cap snaps shut on what is ahead, and stays open long after.
@@ -125,7 +125,7 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
             shove: 4.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.07, staggers: true, breaks: false, charge: 0.0,
         },
         Attack::Buffet => &Blow {
-            windup: 0.85, strike: 0.16, recover: 1.00, shape: Shape::Arc { reach: 3.6, half: 1.4 }, damage: 23.0,
+            windup: 0.85, strike: 0.16, recover: 1.00, shape: Shape::Arc { reach: 3.6, half: 1.4 }, damage: 26.0,
             shove: 15.0, lunge: 4.0, glide: 0.0, stamina: 0.0, freeze: 0.09, staggers: true, breaks: false, charge: 0.0,
         },
         Attack::Swoop => &Blow {
@@ -133,7 +133,7 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
             shove: 11.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.10, staggers: true, breaks: false, charge: 0.0,
         },
         Attack::Scales => &Blow {
-            windup: 1.10, strike: 0.14, recover: 1.10, shape: Shape::Shot { range: 14.0, speed: 9.0 }, damage: 14.0,
+            windup: 1.10, strike: 0.14, recover: 1.10, shape: Shape::Shot { range: 14.0, speed: 9.0 }, damage: 17.0,
             shove: 5.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.06, staggers: true, breaks: false, charge: 0.0,
         },
         // Only the clouds it lets fall hurt.

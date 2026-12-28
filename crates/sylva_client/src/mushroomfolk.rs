@@ -270,7 +270,7 @@ pub fn glimmer_pose(limb: Limb, pose: &Pose) -> Transform {
 pub fn moth_pose(limb: Limb, pose: &Pose) -> Transform {
     let swoops = pose.attack == Some(Attack::Swoop);
     let pours = pose.attack == Some(Attack::Downpour);
-    let buffets = matches!(pose.attack, Some(Attack::Buffet | Attack::Scales));
+    let buffets = matches!(pose.attack, Some(Attack::Buffet | Attack::Backswing | Attack::Scales));
     let float = HOVERS + (pose.t * 2.2).sin() * 0.09 - if swoops { pose.through * 0.75 } else { 0.0 } + if pours { pose.back * 0.5 } else { 0.0 };
     let tip = if swoops { pose.back * 0.45 - pose.through * 1.0 } else { pose.back * 0.3 - pose.through * 0.35 };
     let turn = Quat::from_rotation_x(tip - pose.moving * 0.2 + pose.flinch * 0.45);

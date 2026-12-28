@@ -147,10 +147,10 @@ fn nature(kind: Dweller) -> (Weapon, f32, f32) {
         Dweller::Mantis => (Weapon::Scythes, 2600.0, 180.0),
         // Its own numbers are in `gardener.rs`.
         Dweller::Gardener => (Weapon::Claws, crate::gardener::HEALTH, f32::INFINITY),
-        Dweller::Puffball => (Weapon::Spores, 90.0, 25.0),
+        Dweller::Puffball => (Weapon::Spores, 115.0, 25.0),
         Dweller::Shellcap => (Weapon::Shell, 90.0, 25.0),
-        Dweller::Glimmer => (Weapon::Lure, 85.0, 25.0),
-        Dweller::Moth => (Weapon::Wings, 2500.0, 180.0),
+        Dweller::Glimmer => (Weapon::Lure, 110.0, 25.0),
+        Dweller::Moth => (Weapon::Wings, 2700.0, 180.0),
         Dweller::Strider => (Weapon::Talons, 260.0, f32::MAX),
     }
 }
@@ -384,7 +384,7 @@ pub fn think(
                         Attack::Quake => brain.great = QUAKE_REST * calm,
                         Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
                         Attack::Claw if matches!(*kind, Dweller::Stalker | Dweller::Strider) => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
-                        Attack::Scythe => {
+                        Attack::Scythe | Attack::Buffet => {
                             if brain.roll() < canyon::BACKSWINGS {
                                 (intent.attack, intent.art) = (true, Some(Attack::Backswing));
                             }
