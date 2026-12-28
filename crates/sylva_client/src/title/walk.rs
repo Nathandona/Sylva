@@ -57,6 +57,12 @@ fn kept(file: &Path) -> Fields {
 /// A newer game may add fields to an older save, but all there was has to be there.
 fn same(now: &Fields, before: &Fields) {
     for (name, was) in before {
+        // A newer game may also put a new kind of weapon at the end of the bag.
+        if name == "bag" {
+            let had = was.trim_end_matches("],").trim_end();
+            assert!(now.get(name).is_some_and(|now| now.starts_with(had)), "{name} has lost something");
+            continue;
+        }
         assert_eq!(now.get(name), Some(was), "{name} has changed");
     }
 }
@@ -82,7 +88,7 @@ fn first_is_whole(before: &Before) {
 
 fn steps() -> VecDeque<Step> {
     use Step::*;
-    let leave = || [Tap(KeyCode::Escape), Wait(20), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::Enter), Wait(WAIT)];
+    let leave = || [Tap(KeyCode::Escape), Wait(20), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::Enter), Wait(WAIT)];
     let mut all = VecDeque::from([Wait(60), Check("the last journey is behind the title", |world, _| at(world, true, Some(1), 7)), Choose(Act::Continue), Wait(WAIT), Check("continue", |world, _| {
         at(world, false, Some(1), 7);
         assert_eq!(world.resource::<Front>().glide, 1.0);

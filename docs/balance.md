@@ -1,6 +1,6 @@
 # Balance, measured by a player made of numbers
 
-Nobody can play for now, so difficulty is settled by `bot.rs` (a player) and `bout.rs` (its fights) in `sylva_sim`. Run `cargo run -p sylva_sim --example duel` (`main`), or `matrix`, `weapons`, `seeds`, `blows`, `hour`, `first` (the first guardian against three kinds of gear), `only "elder,camp of 4" <regions>`, `log <scene> <new|usual|good> <regions> <seed> [daggers]`. `--fights N` (200 by default, use 40 for `matrix`). On 4 threads beside other work: `main` about 6 minutes, `matrix --fights 40` about 6 minutes. The test `difficulty_holds` takes under 2 s and only catches large breaks.
+Nobody can play for now, so difficulty is settled by `bot.rs` (a player) and `bout.rs` (its fights) in `sylva_sim`. Run `cargo run -p sylva_sim --example duel` (`main`), or `matrix`, `weapons`, `seeds`, `blows`, `hour`, `first` (the first guardian against three kinds of gear), `only "elder,camp of 4" <regions>`, `log <scene> <new|usual|good> <regions> <seed> [daggers|sword]`. `--fights N` (200 by default, use 40 for `matrix`). On 4 threads beside other work: `main` about 6 minutes, `matrix --fights 40` about 6 minutes. The test `difficulty_holds` takes under 2 s and only catches large breaks.
 
 ## The player
 
@@ -17,7 +17,7 @@ It only writes `Intent`, and sees places, which blow is being wound up and since
 
 ## What the hero is assumed to have
 
-No clothes, 3 flasks, no other help. Half the fights with the staff, half with daggers.
+No clothes, 3 flasks, no other help. A third of the fights with each of the staff, the daggers and the sword and shield (the older tables below were measured with the first two only).
 
 - Start (0 regions): worn weapon (power 10, 1 slot), 100 health, no seed.
 - First guardian (`Kit::glade`): a fine weapon (power 14, 2 slots), Ember and Frost, 100 health. The first chest, on the road, gives a fine weapon and one seed; the two of the glade give a rare weapon one time in two.
@@ -72,6 +72,20 @@ Measured one region out (60 fights; new / usual / good), with `duel only <scene>
 When one of the three is the Wanted of a region (`duel wanted <kind> --fights 40`, one region out, usual player): puffball 44 to 53 s and won 85 to 98%, shellcap 40 to 53 s and 100%, glimmer 32 to 46 s and 95 to 100%.
 
 The bot does not see that a shellcap opens: a new player hits its shell for a long time. It reads a glimmer as any other foe, so the lure is not measured.
+
+## The sword and shield (`weapons`, 60 fights a cell, staff / daggers / sword)
+
+The bot raises the shield before a blow it can stop (0.45, 0.27 or 0.14 s ahead for a new, usual or good player: within 0.2 s is a parry), rolls or jumps from the others, and lets go to strike back.
+
+| mean | won % | seconds | health lost % |
+|---|---|---|---|
+| all scenes, usual, start | 92 / 99 / 98 | 35.5 / 21.8 / 21.6 | 25 / 37 / 37 |
+| all scenes, usual, two regions out | 97 / 98 / 99 | 19.6 / 14.5 / 16.4 | 11 / 19 / 24 |
+| guardians, usual, start | 95 / 92 / 94 | 98 / 63 / 67 | 77 / 115 / 101 |
+| guardians, usual, two regions out | 99 / 85 / 91 | 84 / 71 / 74 | 58 / 122 / 110 |
+| guardians, good, two regions out | 100 / 99 / 96 | 71 / 62 / 66 | 28 / 84 / 73 |
+
+Only the knight's numbers were tuned: cuts 11, 11 and 23, riposte 40, bash 22, a block costs 4 stamina and 0.65 for each point of the blow, a parry fills 55 of the balance bar and the third cut 15. The elder is the one guardian where the sword trails (85 and 73% of usual players win, against 100 and 97 to 100): its quake cannot be stopped and catches a long cut.
 
 ## Targets that numbers did not reach
 

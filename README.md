@@ -6,7 +6,7 @@ The world has no end, and each journey begins somewhere else in it. The old fore
 
 ![Six of the eighteen kinds of region](docs/regions.jpg)
 
-- **Your weapon is your class.** A mage's staff or an assassin's daggers for now, and you can change at any great tree.
+- **Your weapon is your class.** A mage's staff, an assassin's daggers or a knight's sword and shield, each with feats that change how it plays, and you can change at any great tree.
 - **Seeds of magic change how a weapon behaves.** Each of the five also brings a spell, and some react with each other.
 - **Planting changes the land.** Beat the guardian of a region, plant a seed in its great tree, and the whole region changes with it.
 - **Every direction has its reason.** The map tells what the regions around you hold: the seed their guardian keeps, a named enemy that is wanted and what it leaves, and what to beware of.
@@ -42,6 +42,8 @@ Click in the window to look around with the mouse, and press Esc to pause. The a
 | Staff: send roots through the ground (hold to charge) | Right click or K |
 | Daggers: three quick cuts, twice as strong from behind | Left click or J |
 | Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
+| Sword and shield: three weighty cuts that reach wide | Left click or J |
+| Sword and shield: hold the shield up, raise it at the last moment to parry, let go to strike back | Right click or K |
 | Cast the spells of the seeds in your weapon | Q, E, R |
 | Drink from a flask | X |
 | Open a chest, light a gourd, pick up what lies on the ground, or rest at a great tree | F |

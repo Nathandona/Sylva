@@ -171,8 +171,10 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
 The first hour comes before anything else.
 
 ### 11. Sword and shield
-- [ ] Block and parry, which feed sap and balance. Its five spells
-- [ ] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two in a small tree. Reset at a heart-tree
+- [x] Block and parry, which feed sap and balance. Its five spells. Found in chests, as a Wanted prize and in planted regions, taken up at a great tree
+- [ ] Playtest (`cargo run -- --try spells` or `armor`): does the knight feel heavy and safe, is the parry too easy or too strict (`PARRY` in `shield.rs`), can one tell which blows a shield stops
+- [x] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two, on their own page of the pause menu. Choices are changed at a heart-tree. (A list of four for each weapon, not yet a voxel tree)
+- [ ] Playtest: is each feat understood, can it be done without trying too hard, does each change play differently
 
 ### 12. A reason to go there
 - [x] **Seeds spread out**: two in the first region (the first chest on the road and one of the glade, two of Ember, Frost and Thorn by the seed of the world). Every other region's guardian keeps one, always the same: all five within two regions of the start, and the four beside it hold different ones
@@ -180,7 +182,7 @@ The first hour comes before anything else.
 - [x] Heart-trees and waystones tell what the neighbouring regions hold: the guardian's seed, the Wanted and their reward, a danger. Read on the map by pointing at a heart-tree, and the goal line names them after the first planting
 - [x] **Wanted**: a named elite in each region but the first, one of eight odd rules, a lair off the road, a rare piece or weapon for certain, and they do not come back
 - [x] Weapons that only a planted region gives: the first rest at its heart-tree after planting gives one of the kind in hand, with a trait of its seed (Rime, Barbed, Nectar, Sunder, Squall)
-- [ ] Small gap: the prize of a Wanted, or the weapon of a planted region, is lost if one quits before picking it up
+- [x] The prize of a Wanted and the weapon of a planted region wait where they fell until taken
 - [ ] Playtest: is each odd rule seen in time, are the Wanted too easy for a good player, is the choice of a direction felt
 - [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
 - [x] Red canyon, without a seed of its own yet: terraced gorges, arches and towers of rock, a scorpion, a lizard, a whirl and the mantis that opens vents below half health, the looks of all five planted seeds. One neighbour of the first region is always a canyon
@@ -241,7 +243,7 @@ Decided on 2026-12-26 unless marked as open.
 |---|---|---|---|
 | Staff | Mage | Controls space from medium range | now |
 | Daggers | Assassin | Dashes, strikes from behind | now |
-| Sword and shield | Knight | Blocks and parries | later |
+| Sword and shield | Knight | Blocks and parries | now |
 | Dual swords | Blade dancer | Faster the longer it hits without being hit | later |
 | Bow | Hunter | Long range, charged shots, weak spots | later |
 | Bell or flute | Healer | Heals and strengthens, sound waves that push | with co-op |

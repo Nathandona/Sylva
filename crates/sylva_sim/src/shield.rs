@@ -33,7 +33,7 @@ pub const BREATHES: f32 = 0.4;
 /// other (the dot product of the two is under it).
 const COVERS: f32 = -0.25;
 /// Stamina a block costs: this much, and more for each point of the blow's plain damage.
-pub const COSTS: (f32, f32) = (5.0, 0.85);
+pub const COSTS: (f32, f32) = (4.0, 0.65);
 /// Share of a blow felt when there was not the stamina to stop it, and how much longer than a
 /// flinch the hero reels.
 pub const BROKEN: f32 = 0.5;
@@ -41,7 +41,7 @@ const REELS: f32 = 1.6;
 /// What a stop gives: sap, and for a parry how much of the balance bar it fills.
 pub const BLOCK_SAP: f32 = 5.0;
 pub const PARRY_SAP: f32 = 20.0;
-pub const PARRY_BALANCE: f32 = 45.0;
+pub const PARRY_BALANCE: f32 = 55.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stopped {

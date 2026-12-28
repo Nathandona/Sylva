@@ -19,6 +19,7 @@ use crate::{
     reasons,
     risk::{FLASK_HEALS, Flasks},
     spell::{Dodged, Reacted, Returned, Spelled, drawn_by},
+    shield::Guarded,
     wild::Quiet,
 };
 use bevy_app::{App, FixedUpdate};
@@ -70,7 +71,7 @@ impl Scene {
         Self { name: name.into(), foes: foes.to_vec() }
     }
 
-    fn guardian(&self) -> bool {
+    pub fn guardian(&self) -> bool {
         self.foes.iter().any(|who| who.kind().guards())
     }
 }
@@ -425,6 +426,7 @@ impl Bench {
         let mut dodged = MessageCursor::<Dodged>::default();
         let mut returned = MessageCursor::<Returned>::default();
         let mut spelled = MessageCursor::<Spelled>::default();
+        let mut guarded = MessageCursor::<Guarded>::default();
         // Each foe as it was a tick ago: its health, its swing and whether it was down.
         let mut known: HashMap<Entity, (f32, Option<Attack>, f32, bool)> = HashMap::new();
         let flasks_before = setup.carry.map_or(0, |carry| carry.used);
@@ -494,6 +496,11 @@ impl Bench {
             due += returned.read(world.resource::<Messages<Returned>>()).count() as f32 * crate::spell::RETURN_SAP;
             due += reactions.len() as f32 * crate::spell::REACTION_SAP;
             tally.wasted += (due - sap).max(0.0);
+            for told in guarded.read(world.resource::<Messages<Guarded>>()) {
+                if let Some(log) = &mut self.log {
+                    log.push(format!("{time:6.2}  {:?} of {:?}", told.how, told.attack));
+                }
+            }
             for told in spelled.read(world.resource::<Messages<Spelled>>()) {
                 let seed = Seed::ALL.into_iter().find(|seed| *seed == told.seed).map_or("?", |seed| match seed {
                     Seed::Frost => "frost",
@@ -527,7 +534,7 @@ impl Bench {
                         3
                     } else {
                         match blow.map(|hit| hit.attack) {
-                            Some(Attack::Roots | Attack::Dash) => 1,
+                            Some(Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash) => 1,
                             Some(Attack::Spell) => 2,
                             Some(Attack::Blast) if after.me.seeds.contains(&Seed::Ember) => 2,
                             Some(_) => 0,
@@ -743,7 +750,7 @@ pub fn first_hour(bench: &mut Bench, skill: Skill, seed: u32) -> Hour {
             // The first one holds a fine weapon, the others a rare one half of the time. What is
             // stronger is taken whatever its kind.
             let rare = chest > 0 && throw() < 0.5;
-            let kind = if throw() < 0.5 { Weapon::Staff } else { Weapon::Daggers };
+            let kind = Weapon::HELD[((throw() * 3.0) as usize).min(2)];
             let (power, slots) = if rare { (15 + (throw() * 6.0) as u32, 3) } else { (11 + (throw() * 5.0) as u32, 1 + (throw() * 2.0) as usize) };
             if power > kit.power {
                 (kit.weapon, kit.power, kit.slots) = (kind, power, slots);
@@ -787,7 +794,7 @@ mod tests {
     #[test]
     fn difficulty_holds() {
         use Dweller::*;
-        let kits = |f: fn(Weapon) -> Kit| vec![f(Weapon::Staff), f(Weapon::Daggers)];
+        let kits = |f: fn(Weapon) -> Kit| Weapon::HELD.map(f).to_vec();
         let cell = |scene: Scene, skill, kits: Vec<Kit>| Cell { scene, far: 0, kits, skill };
         let pack = groups().remove(2);
         let cells = [

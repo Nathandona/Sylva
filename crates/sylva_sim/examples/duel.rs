@@ -1,8 +1,8 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `matrix`, `weapons`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
-//! `log <scene> <skill> <far> <seed> [daggers]`.
+//! `main` (default), `only <names> <far>`, `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
+//! `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
     arms::{Seed, Weapon},
@@ -14,9 +14,10 @@ use sylva_worldgen::{Dweller, Odd};
 
 const STAFF: Weapon = Weapon::Staff;
 const DAGGERS: Weapon = Weapon::Daggers;
+const SWORD: Weapon = Weapon::Sword;
 
 fn both(far: u32, seeded: bool) -> Vec<Kit> {
-    vec![Kit::at(far, STAFF, seeded), Kit::at(far, DAGGERS, seeded)]
+    Weapon::HELD.map(|weapon| Kit::at(far, weapon, seeded)).to_vec()
 }
 
 /// The first guardian meets the hero of the glade, the others a hero of their distance.
@@ -41,7 +42,7 @@ fn scenes(far: u32) -> Vec<(Scene, Vec<Kit>)> {
     all.extend(groups());
     all.extend(elites());
     let mut all: Vec<(Scene, Vec<Kit>)> = all.into_iter().map(|scene| (scene.clone(), kits(&scene))).collect();
-    all.extend(GUARDIANS.into_iter().map(|kind| (alone(kind), guardian_kits(far, &[STAFF, DAGGERS]))));
+    all.extend(GUARDIANS.into_iter().map(|kind| (alone(kind), guardian_kits(far, &Weapon::HELD))));
     all
 }
 
@@ -100,26 +101,36 @@ fn blows(far: u32, fights: u32, threads: usize) {
     }
 }
 
-/// Staff against daggers, on the same enemies.
-fn weapons(fights: u32, threads: usize) {
+/// The three weapons on the same enemies.
+fn weapons(fights: u32, threads: usize, only: Option<&str>) {
     for far in [0, 2] {
-        let all = scenes(far);
+        let mut all = scenes(far);
+        all.retain(|(scene, _)| only.is_none_or(|parts| parts.split(',').any(|part| scene.name.contains(part))));
         let split = |weapon: Weapon| -> Vec<(Scene, Vec<Kit>)> { all.iter().map(|(scene, kits)| (scene.clone(), kits.iter().filter(|kit| kit.weapon == weapon).cloned().collect())).collect() };
-        let (staff, daggers) = (measure(&cells(&split(STAFF), far), fights, threads), measure(&cells(&split(DAGGERS), far), fights, threads));
-        println!("\n== staff against daggers at distance {far}: won %, seconds, health lost % (staff | daggers), usual and good ==");
+        let each = Weapon::HELD.map(|weapon| measure(&cells(&split(weapon), far), fights, threads));
+        println!("\n== staff | daggers | sword at distance {far}: won %, seconds, health lost %, usual and good ==");
         for (i, (scene, _)) in all.iter().enumerate() {
             let row = |t: &[Tally]| format!("{} {} {}", three(&t[i * 3 + 1..i * 3 + 3], Tally::win), three(&t[i * 3 + 1..i * 3 + 3], Tally::time), three(&t[i * 3 + 1..i * 3 + 3], |t| 100.0 * t.each(t.lost)));
-            println!("{:24} {}  |  {}", scene.name, row(&staff), row(&daggers));
+            println!("{:24} {}", scene.name, each.each_ref().map(|t| row(t)).join("  |  "));
         }
-        let mean = |t: &[Tally], f: &dyn Fn(&Tally) -> f32| (0..all.len()).map(|i| f(&t[i * 3 + 1])).sum::<f32>() / all.len() as f32;
-        println!("mean of the usual player: won {:.0} | {:.0} %, seconds {:.1} | {:.1}", mean(&staff, &Tally::win), mean(&daggers, &Tally::win), mean(&staff, &Tally::time), mean(&daggers, &Tally::time));
+        // All the scenes, then the guardians alone.
+        for (name, from) in [("all", 0), ("guardians", all.iter().position(|(scene, _)| scene.guardian()).unwrap_or(all.len()))] {
+            if from == all.len() {
+                continue;
+            }
+            for (skill, at) in [("usual", 1), ("good", 2)] {
+                let mean = |t: &[Tally], f: &dyn Fn(&Tally) -> f32| (from..all.len()).map(|i| f(&t[i * 3 + at])).sum::<f32>() / (all.len() - from) as f32;
+                let line = |f: &dyn Fn(&Tally) -> f32| each.each_ref().map(|t| format!("{:5.1}", mean(t, f))).join(" | ");
+                println!("mean, {name}, {skill}: won {} %, seconds {}, health lost {} %", line(&Tally::win), line(&Tally::time), line(&|t| 100.0 * t.each(t.lost)));
+            }
+        }
     }
 }
 
 /// The first guardian against a hero straight from the road, from the glade, and one who was lucky.
 fn first(fights: u32, threads: usize) {
     let kits: [(&str, fn(Weapon) -> Kit); 3] = [("elder, from the road", Kit::road), ("elder, from the glade", Kit::glade), ("elder, lucky", Kit::thorough)];
-    let scenes: Vec<_> = kits.into_iter().map(|(name, kit)| (Scene::new(name, &[Who::Plain(Dweller::Elder)]), vec![kit(STAFF), kit(DAGGERS)])).collect();
+    let scenes: Vec<_> = kits.into_iter().map(|(name, kit)| (Scene::new(name, &[Who::Plain(Dweller::Elder)]), Weapon::HELD.map(kit).to_vec())).collect();
     table("the first guardian", &scenes, 0, fights, threads);
 }
 
@@ -129,7 +140,7 @@ const WANTED_KINDS: [Dweller; 11] = [Dweller::Hollow, Dweller::Thistle, Dweller:
 /// Each wanted alone, one region out: every kind with every rule, by the usual player.
 fn wanted(fights: u32, threads: usize, only: Option<&str>) {
     let scenes: Vec<Scene> = WANTED_KINDS.into_iter().flat_map(|kind| Odd::ALL.map(|odd| Scene::new(format!("{} {}", name(kind), format!("{odd:?}").to_lowercase()), &[Who::Wanted(kind, odd)]))).filter(|scene| only.is_none_or(|part| scene.name.contains(part))).collect();
-    let cells: Vec<Cell> = scenes.iter().map(|scene| Cell { scene: scene.clone(), far: 1, kits: vec![Kit::at(1, STAFF, true), Kit::at(1, DAGGERS, true)], skill: Skill::Usual }).collect();
+    let cells: Vec<Cell> = scenes.iter().map(|scene| Cell { scene: scene.clone(), far: 1, kits: Weapon::HELD.map(|weapon| Kit::at(1, weapon, true)).to_vec(), skill: Skill::Usual }).collect();
     let tallies = measure(&cells, fights, threads);
     println!("\n== the wanted at distance 1, usual player ({fights} fights each): won %, seconds, health lost %, hardest blow % ==");
     for (scene, t) in scenes.iter().zip(&tallies) {
@@ -143,7 +154,7 @@ fn seeds(fights: u32, threads: usize) {
     let foes = [alone(Dweller::Hollow), groups()[2].clone(), alone(Dweller::Stalker), alone(Dweller::Elder)];
     let mut scenes = Vec::new();
     for seed in std::iter::once(None).chain(Seed::ALL.map(Some)) {
-        for weapon in [STAFF, DAGGERS] {
+        for weapon in Weapon::HELD {
             let kit = Kit { seeds: seed.into_iter().collect(), power: 14, ..Kit::start(weapon) };
             scenes.extend(foes.iter().map(|scene| (scene.clone(), vec![kit.clone()])));
         }
@@ -152,8 +163,8 @@ fn seeds(fights: u32, threads: usize) {
     let tallies = measure(&cells, fights, threads);
     println!("\n== one seed at a time, good player, power 14: won %, seconds, casts a fight; hollow, 2 hollows+thistle, stalker, elder ==");
     for (i, seed) in std::iter::once(None).chain(Seed::ALL.map(Some)).enumerate() {
-        for (w, weapon) in ["staff", "daggers"].into_iter().enumerate() {
-            let t = &tallies[(i * 2 + w) * 4..][..4];
+        for (w, weapon) in ["staff", "daggers", "sword"].into_iter().enumerate() {
+            let t = &tallies[(i * 3 + w) * 4..][..4];
             let casts: f32 = t.iter().map(|t| t.each(t.casts.values().sum::<u32>() as f32)).sum::<f32>() / 4.0;
             let time = t.iter().map(Tally::time).sum::<f32>();
             println!("{:6} {weapon:8} {}  {}  total {time:5.0} s  casts {casts:.1}", seed.map_or("none".into(), |s| format!("{s:?}").to_lowercase()), three(t, Tally::win), three(t, Tally::time));
@@ -205,7 +216,7 @@ fn main() {
             let pick = |scenes: Vec<(Scene, Vec<Kit>)>, far: u32| scenes.into_iter().filter(|(scene, _)| !scene.foes[0].kind().guards() || home_of(scene.foes[0].kind()) == far).collect::<Vec<_>>();
             table("distance 0", &pick(scenes(0), 0), 0, fights, threads);
             for far in [1, 2] {
-                let guardians: Vec<_> = GUARDIANS.into_iter().filter(|kind| home_of(*kind) == far).map(|kind| (alone(kind), guardian_kits(far, &[STAFF, DAGGERS]))).collect();
+                let guardians: Vec<_> = GUARDIANS.into_iter().filter(|kind| home_of(*kind) == far).map(|kind| (alone(kind), guardian_kits(far, &Weapon::HELD))).collect();
                 table(&format!("guardian at distance {far}"), &guardians, far, fights, threads);
             }
         }
@@ -216,7 +227,7 @@ fn main() {
             let bare: Vec<_> = scenes(far).into_iter().map(|(scene, kits)| (scene, kits.into_iter().map(|kit| Kit { seeds: if far == 0 { vec![Seed::Ember] } else { Vec::new() }, ..kit }).collect())).collect();
             table(&format!("distance {far}, {}", if far == 0 { "with the first seed" } else { "without seeds" }), &bare, far, fights, threads);
         }),
-        "weapons" => weapons(fights, threads),
+        "weapons" => weapons(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         // Some scenes only, by a part of their name.
         "only" => {
             let far = args[2].parse().expect("far");
@@ -232,7 +243,7 @@ fn main() {
         "log" => {
             let (scene, skill, far, seed) = (find(&args[1]), args[2].as_str(), args[3].parse::<u32>().expect("far"), args[4].parse::<u32>().expect("seed"));
             let skill = Skill::ALL.into_iter().find(|s| s.name() == skill).expect("new, usual or good");
-            let weapon = if args.iter().any(|a| a == "daggers") { DAGGERS } else { STAFF };
+            let weapon = if args.iter().any(|a| a == "daggers") { DAGGERS } else if args.iter().any(|a| a == "sword") { SWORD } else { STAFF };
             let kit = if scene.foes[0].kind().guards() { guardian_kits(far, &[weapon]).swap_remove(0) } else { Kit::at(far, weapon, far > 0) };
             let mut bench = Bench::default();
             bench.log = Some(Vec::new());
