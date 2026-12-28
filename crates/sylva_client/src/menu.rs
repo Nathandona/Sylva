@@ -446,6 +446,30 @@ struct Map {
 /// Where the map is on its board, above the five lines about a region.
 const MAP: Vec2 = Vec2::new(0.0, (GROUP + CAPS + 4.0 * LINE + MARGIN - HEADER) / 2.0);
 
+/// Half the space a tree and a smaller sign need on the map.
+const TREE_ROOM: f32 = 11.0;
+const SIGN_ROOM: f32 = 8.0;
+/// How far a crowded sign can move, in gaps between cells.
+const STEPS_ASIDE: i32 = 6;
+
+/// Keep the arrow on the hero. At a heart-tree the signs can be almost on top of one
+/// another. Try the nearest free spot within one sign, never across the map.
+fn pin(taken: &mut Vec<(Vec2, f32)>, at: Vec2, room: f32) -> Vec2 {
+    let clear = |p: Vec2| {
+        ((p - MAP).abs() + room).cmplt(WINDOW / 2.0).all()
+            && taken.iter().all(|(other, size)| (p - *other).abs().max_element() >= room + size)
+    };
+    let mut spot = at.round();
+    if !clear(spot) {
+        let ways = [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X, Vec2::ONE, -Vec2::ONE, Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0)];
+        if let Some(free) = (1..=STEPS_ASIDE).flat_map(|i| ways.map(|way| spot + way * (i as f32 * GAP))).find(|p| clear(*p)) {
+            spot = free;
+        }
+    }
+    taken.push((spot, room));
+    spot
+}
+
 fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[Vec3]) -> Map {
     let (body, vitals) = hero;
     let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
@@ -464,12 +488,20 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
         let share = ((WINDOW / 2.0 - 13.0) / way.abs().max(Vec2::splat(1.0))).min_element();
         signs.push((Sign::Tree, at + (way * share) * Vec2::new(1.0, -1.0) * scale));
     }
+    let mut taken = vec![(MAP, SIGN_ROOM)];
     Map {
         picture: chart.count,
         names: known.iter().map(|(id, heart, _)| (words::land(place.terrain.character(*id)), heart.distance(at))).collect(),
         about: known.iter().map(|(id, ..)| words::about(&place.terrain, regions, found, *id)).collect(),
-        trees: known.into_iter().map(|(id, heart, known)| (id, to_board(heart), known)).collect(),
-        signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).collect(),
+        trees: known.into_iter().map(|(id, heart, known)| (id, pin(&mut taken, to_board(heart), TREE_ROOM), known)).collect(),
+        signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).map(|(sign, p)| {
+            let at = match sign {
+                Sign::Hero(_) => MAP,
+                Sign::Tree => pin(&mut taken, p, TREE_ROOM),
+                _ => pin(&mut taken, p, SIGN_ROOM),
+            };
+            (sign, at)
+        }).collect(),
         here: place.around(body.at).id,
         may: wild::may_travel(place, regions, body, vitals),
         widest: chart.zoom + 1 == ZOOMS.len(),
@@ -1221,6 +1253,20 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use crate::board::assert_spaced;
     use sylva_sim::{arms::{BAG, BAGS, Weapon}, wear::Wear};
+
+    #[test]
+    fn the_hero_and_nearby_places_leave_the_tree_visible() {
+        let mut taken = vec![(MAP, SIGN_ROOM)];
+        pin(&mut taken, MAP, TREE_ROOM);
+        for _ in 0..4 {
+            pin(&mut taken, MAP, SIGN_ROOM);
+        }
+        for (i, (at, room)) in taken.iter().enumerate() {
+            for (other, size) in &taken[..i] {
+                assert!((*at - *other).abs().max_element() >= room + size);
+            }
+        }
+    }
 
     #[test]
     fn everything_fits_on_the_board() {
