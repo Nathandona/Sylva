@@ -2,6 +2,7 @@
 //! lets one tick through whenever something was asked of it.
 
 mod bag;
+mod trial;
 
 pub use bag::{Filter, Sort};
 
@@ -36,6 +37,10 @@ use sylva_sim::{
     wild,
 };
 use sylva_net::Identity;
+use sylva_sim::{
+    group::NEAR,
+    trials::{Hardship, Trials, at_peace, chosen as chosen_hardships, may_be_tried},
+};
 use sylva_worldgen::{Mat, RegionId, World};
 
 pub struct MenuPlugin;
@@ -59,6 +64,8 @@ pub enum Page {
     Tree,
     /// What the heart-seed becomes.
     Grow,
+    /// The hardships of a trial, at a freed heart-tree.
+    Trial,
     /// What was seen of the world, and the way to other heart-trees.
     Map,
     Pause,
@@ -164,6 +171,10 @@ pub struct Menu {
     asked: bool,
     /// The same for the heart-tree, with a heart-seed to plant.
     plants: bool,
+    /// Asked for the board of a trial, whether this tree can be tried, and the hardships chosen.
+    tries: bool,
+    triable: bool,
+    pub trial: u8,
     /// The tree one plants in is the First Tree.
     pub last: bool,
     pub giving: bool,
@@ -272,6 +283,9 @@ enum Act {
     Seed(Seed),
     Socket(usize),
     Travel(RegionId),
+    /// Takes a hardship or gives it up, and calls the guardian.
+    Harden(Hardship),
+    Call,
     Zoom(i32),
     /// Picks what the heart-seed becomes, then plants it.
     Choose(Seed),
@@ -369,6 +383,7 @@ fn size(page: Page) -> Vec2 {
         Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + MARGIN),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
+        Page::Trial => (trial::WIDE, trial::HIGH),
         // As high as what there is to say: `sheet` works it out.
         Page::Invite => (300.0, 200.0),
         Page::Lost => (240.0, HEADER + CAPS + GROUP + BUTTON + MARGIN),
@@ -457,6 +472,7 @@ struct Seen<'a> {
     /// The most health and stamina the hero has.
     hero: (f32, f32),
     mastery: Option<&'a Mastery>,
+    trial: trial::Here,
 }
 
 /// All that the map shows, in points from the middle of the board.
@@ -572,10 +588,13 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         Page::Bag | Page::Tree => {}
         Page::Grow => {
             let top = out.header(width, high, if menu.giving { words::GIVE } else if menu.last { "What will the world become?" } else { "What will this forest become?" });
-            action(&mut out, right, high, 50.0, "Close", Act::Close);
+            let end = action(&mut out, right, high, 50.0, "Close", Act::Close);
+            if menu.triable {
+                action(&mut out, end, high, 50.0, "Trials", Act::Go(Page::Trial));
+            }
             let found = |seed: Seed| seen.arms.found.has(seed);
             // The one that was chosen, or else the one that is pointed at. The first button closes.
-            let shown = menu.sure.or(menu.focus.checked_sub(1).and_then(|i| Seed::ALL.get(i).copied())).unwrap_or(Seed::ALL.into_iter().find(|seed| found(*seed)).unwrap_or(Seed::Frost));
+            let shown = menu.sure.or(menu.focus.checked_sub(1 + menu.triable as usize).and_then(|i| Seed::ALL.get(i).copied())).unwrap_or(Seed::ALL.into_iter().find(|seed| found(*seed)).unwrap_or(Seed::Frost));
             let card = Vec2::new((inner - 4.0 * GAP) / 5.0, 60.0);
             for (i, seed) in Seed::ALL.into_iter().enumerate() {
                 let at = Vec2::new(left + card.x / 2.0 + i as f32 * (card.x + GAP), top - card.y / 2.0);
@@ -609,6 +628,11 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 }
                 None => {}
             }
+        }
+        Page::Trial => {
+            let top = out.header(width, high, "Trial");
+            action(&mut out, right, high, 50.0, "Close", Act::Close);
+            trial::lay(&mut out, menu, seen, top);
         }
         Page::Map => {
             let Some(map) = seen.map else { return out };
@@ -874,6 +898,8 @@ fn at_root(
     }
     menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down() && (menu.giving || regions.awaits(arms, place.0.around(body.at)).is_some());
     menu.last = place.0.around(body.at).id == place.0.terrain.first_tree();
+    menu.triable = near == Some(Near::Tree) && !vitals.is_down() && may_be_tried(&regions, place.0.around(body.at));
+    menu.tries = asked && !menu.plants && menu.triable;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -922,7 +948,11 @@ fn steer(
         }
         None if menu.plants => {
             menu.go(Some(Page::Grow));
-            menu.focus = 1;
+            menu.focus = 1 + menu.triable as usize;
+        }
+        None if menu.tries => {
+            menu.go(Some(Page::Trial));
+            menu.focus = trial::CALL;
         }
         None if bag => {
             menu.go(Some(Page::Bag));
@@ -939,7 +969,7 @@ fn steer(
             Page::Keys | Page::Sound => Some(Page::Settings),
             _ => None,
         }),
-        Some(Page::Bag | Page::Tree | Page::Grow) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
+        Some(Page::Bag | Page::Tree | Page::Grow | Page::Trial) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(Page::Map) if maps => menu.go(None),
         Some(page) => {
             if page == Page::Map && wheel.delta.y != 0.0 {
@@ -1021,6 +1051,7 @@ fn steer(
             }
             menu.go(Some(page));
             menu.focus = match page {
+                Page::Trial => trial::CALL,
                 Page::Bag => HAND,
                 Page::Tree => SHELF,
                 _ => 0,
@@ -1085,7 +1116,13 @@ fn steer(
             }
         }
         // On to the button that plants it.
-        Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + Seed::ALL.len()),
+        Some(Act::Harden(hardship)) => menu.trial = chosen_hardships(menu.trial ^ hardship.bit()),
+        Some(Act::Call) => {
+            let mask = menu.trial;
+            wish(me.0, &mut heroes, |intent, _| intent.trial = Some(mask));
+            menu.go(None);
+        }
+        Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + menu.triable as usize + Seed::ALL.len()),
         Some(Act::Grow(seed)) => {
             wish(me.0, &mut heroes, |intent, _| intent.grow = Some(seed));
             menu.go(None);
@@ -1229,7 +1266,7 @@ fn draw(
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
     heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>, Option<&Identity>)>,
-    (mut chart, place, regions): (ResMut<Chart>, Res<Place>, Res<Regions>),
+    (mut chart, place, regions, trials): (ResMut<Chart>, Res<Place>, Res<Regions>, Res<Trials>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
     leaf: Single<Entity, With<Leaf>>,
@@ -1248,7 +1285,14 @@ fn draw(
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery };
+    let site = place.0.around(body.at);
+    let others = || heroes.iter().map(|(_, _, body, vitals, ..)| (body, vitals));
+    let trial = trial::Here {
+        best: regions.best.get(&(site.id.x, site.id.y)).copied().unwrap_or(0),
+        quiet: trials.running.is_none() && at_peace(site.heart_tree, others(), []),
+        company: others().filter(|(body, vitals)| !vitals.is_down() && body.at.distance(site.heart_tree) <= NEAR).count() > 1,
+    };
+    let seen = Seen { trial, arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery };
     let unit = fine(windows.single().ok().map(|window| window.physical_height() as f32));
     carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
@@ -1477,7 +1521,7 @@ mod tests {
         for door in &doors {
             for page in [Page::Pause, Page::Invite, Page::Lost] {
                 let menu = Menu { page: Some(page), door: door.clone(), ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { trial: default(), arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None });
                 assert_spaced(&sheet, &format!("{page:?}, open {}, guest {}", door.open, door.guest));
             }
         }
@@ -1485,8 +1529,21 @@ mod tests {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
                 let menu = Menu { page: Some(page), giving: focus % 2 == 1, focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { trial: default(), arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_board_of_a_trial_fits_whatever_is_chosen() {
+        let arms = Arms::hero();
+        for (mask, company, quiet) in (0..=u8::MAX).flat_map(|mask| [(mask, false, true), (mask, true, false)]) {
+            for focus in [0, 1, 6, 8, trial::CALL] {
+                let menu = Menu { page: Some(Page::Trial), trial: mask, focus, ..default() };
+                let here = trial::Here { best: mask % 21, quiet, company };
+                let sheet = sheet(&menu, Page::Trial, &Seen { trial: here, arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None });
+                assert_spaced(&sheet, &format!("trial {mask}, {focus}"));
             }
         }
     }
@@ -1500,7 +1557,7 @@ mod tests {
         for tab in 0..Weapon::HELD.len() {
             for mastery in [None, Some(&mastery)] {
                 let menu = Menu { page: Some(Page::Feats), tab, ..default() };
-                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery });
+                let sheet = sheet(&menu, Page::Feats, &Seen { trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery });
                 assert_spaced(&sheet, &format!("feats of {tab}"));
                 assert_eq!(sheet.buttons.len(), 1 + 3 + 8);
                 // The words of a change stay on its button.
@@ -1517,7 +1574,7 @@ mod tests {
     fn what_is_told_of_every_region_fits() {
         let mut arms = Arms::hero();
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
-        let around = || (-3..=3).flat_map(|x| (-3..=3).map(move |y| RegionId::new(x, y)));
+        let around = || (-3..=3).flat_map(|x| (-3..=3).map(move |y| RegionId::new(x, y))).chain((-4..=4).map(|y| RegionId::new(12, y)));
         for world in 0..30 {
             let terrain = sylva_worldgen::Terrain { seed: world };
             for told in [false, true] {
@@ -1532,7 +1589,7 @@ mod tests {
                     for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
                         let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
                         let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
-                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None });
+                        let sheet = sheet(&menu, Page::Map, &Seen { trial: default(), arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None });
                         assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
@@ -1555,7 +1612,7 @@ mod tests {
         arms.gear.slots = 2;
         arms.place(Seed::Frost, 0);
         arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
-        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None });
+        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { trial: default(), arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None });
         app.world_mut().spawn((Player(0), Intent::default(), arms));
         app.insert_resource(Menu { page: Some(Page::Bag), settled: true, buttons: sheet.buttons.clone(), ..default() });
         // Goes down at one place, up at another. Says what was chosen and what was wished for.
@@ -1626,7 +1683,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None });
+                let sheet = sheet(&menu, page, &Seen { trial: default(), arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();

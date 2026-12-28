@@ -29,7 +29,8 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 use std::f32::consts::{PI, TAU};
-use sylva_sim::{Body, Place, Player, arms::Seed, ending::progress, region::Regions};
+use sylva_sim::{
+    trials::{HURRIED, Hardship, Trials, score},Body, Place, Player, arms::Seed, ending::progress, region::Regions};
 use sylva_worldgen::{Assembly, Kind, Mat, Part, Placement, RegionId, Terrain, VoxelModel, noise::hash, terrain::{CLOUD_LEVEL, WATER_LEVEL}, woods::TILE};
 
 pub struct ReliefPlugin;
@@ -147,12 +148,12 @@ struct Plate;
 #[derive(Component)]
 struct Name;
 
-/// A line under the name of the land, and the law it says.
+/// A line under the name of the land, and what it says.
 #[derive(Component)]
-struct Decree(usize, Option<sylva_worldgen::Law>);
+struct Decree(usize, String);
 
-/// As many as a land can have.
-const LAWS: usize = 3;
+/// As many laws as a land can have, and the two lines of a trial.
+const LINES: usize = 5;
 /// From one line under the block to the next.
 const LINE: f32 = 13.0;
 
@@ -470,8 +471,8 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
             map.spawn((Pin(i, None), drawn_with(empty.clone(), &ink), gone));
         }
         map.spawn((Name, drawn_with(empty.clone(), &name_ink), gone));
-        for i in 0..LAWS {
-            map.spawn((Decree(i, None), drawn_with(empty.clone(), &name_ink), gone));
+        for i in 0..LINES {
+            map.spawn((Decree(i, String::new()), drawn_with(empty.clone(), &name_ink), gone));
         }
         map.spawn((Tag::default(), drawn_with(empty.clone(), &ink), gone));
     });
@@ -511,7 +512,7 @@ fn marks(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2) -> Vec<M
 fn turn(
     time: Res<Time<Real>>,
     (me, settings, menu, orbit): (Res<crate::Me>, Res<Settings>, Res<Menu>, Res<Orbit>),
-    (place, regions, chart): (Res<Place>, Res<Regions>, Res<Chart>),
+    (place, regions, chart, trials): (Res<Place>, Res<Regions>, Res<Chart>, Res<Trials>),
     heroes: Query<(&Player, &Body)>,
     (projection, windows): (Single<&Projection, With<Camera3d>>, Query<&Window>),
     mut root: Single<(&mut Root, &mut Transform)>,
@@ -713,7 +714,7 @@ fn turn(
     tag.shown = (tag.shown + dt * if ahead.is_some() { 8.0 } else { -6.0 }).clamp(0.0, 1.0);
     let size = if tag.shown == 0.0 { 0.0 } else { 1.0 };
     // Under the laws of the land, where there are any.
-    let low = under_block - LINE * (1 + terrain.laws(id).len()) as f32 - 2.0 * (1.0 - tag.shown);
+    let low = under_block - LINE * (1 + under_name(&terrain, &trials, id).len()) as f32 - 2.0 * (1.0 - tag.shown);
     **words_at = Transform::from_xyz(centred(letters::width(&tag.says)), low.round(), 3.0).with_scale(Vec3::new(size, size, 0.15 * size));
 }
 
@@ -727,9 +728,22 @@ fn centred(wide: i32) -> f32 {
     (-wide as f32 / 2.0).min(RADIUS + MARGIN - 10.0 - wide as f32).round()
 }
 
-/// The laws of a far land, in a few words under its name.
+/// What stands under the name of the land: its laws in a few words, and while a trial is fought
+/// here its score and the time left.
+fn under_name(terrain: &Terrain, trials: &Trials, id: RegionId) -> Vec<String> {
+    let mut lines: Vec<String> = terrain.laws(id).iter().map(|law| words::law_name(law).into()).collect();
+    if let Some(trial) = trials.running.as_ref().filter(|trial| trial.region == id) {
+        lines.push(format!("Trial of {}", score(trial.hardships)));
+        if trial.has(Hardship::Hurried) {
+            let left = (HURRIED - trial.age).max(0.0) as u32;
+            lines.push(format!("{}:{:02} left", left / 60, left % 60));
+        }
+    }
+    lines
+}
+
 fn decreed(
-    (me, settings, place): (Res<crate::Me>, Res<Settings>, Res<Place>),
+    (me, settings, place, trials): (Res<crate::Me>, Res<Settings>, Res<Place>, Res<Trials>),
     heroes: Query<(&Player, &Body)>,
     mut lines: Query<(&mut Decree, &mut Mesh3d, &mut Transform)>,
     mut carved: ResMut<Carved>,
@@ -737,16 +751,15 @@ fn decreed(
 ) {
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let terrain = place.0.terrain;
-    let laws: Vec<_> = terrain.laws(terrain.region(body.at.xz())).iter().collect();
+    let says = under_name(&terrain, &trials, terrain.region(body.at.xz()));
     for (mut line, mut mesh, mut shown) in &mut lines {
-        let Some(law) = laws.get(line.0).copied() else {
+        let Some(says) = says.get(line.0) else {
             shown.scale = Vec3::ZERO;
             continue;
         };
-        let says = words::law_name(law);
-        if line.1 != Some(law) {
-            line.1 = Some(law);
-            mesh.0 = carved.cut(format!("relief law {says}"), &mut meshes, || inked(letters::line(says, Mat::Ochre)));
+        if line.1 != *says {
+            line.1 = says.clone();
+            mesh.0 = carved.cut(format!("relief under {says}"), &mut meshes, || inked(letters::line(says, Mat::Ochre)));
         }
         let y = under_block(settings.map_corner) - LINE * (line.0 + 1) as f32;
         *shown = Transform::from_xyz(centred(letters::width(says)), y, 3.0).with_scale(Vec3::new(1.0, 1.0, 0.15));

@@ -196,6 +196,36 @@ mod tests {
         assert!(!client.world().contains_resource::<Guest>());
     }
 
+    #[test]
+    fn a_guest_calls_a_trial_and_both_are_in_it() {
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        server.insert_resource(wild::Quiet);
+        let mut client = visitor(port, Visitor::default());
+        run(&mut server, &mut client, 40);
+        let home = server.world().resource::<Place>().0.home().id;
+        let tree = server.world().resource::<Place>().0.home().heart_tree;
+        server.world_mut().resource_mut::<Regions>().tamed.insert(home);
+        let mut heroes = server.world_mut().query::<(&Player, &mut Body, &mut Vitals)>();
+        for (player, mut body, mut vitals) in heroes.iter_mut(server.world_mut()) {
+            *body = Body::new(tree + Vec3::new(player.0 as f32 - 0.5, 0.0, 3.0));
+            vitals.calm = 100.0;
+        }
+        run(&mut server, &mut client, 20);
+        let me = *client.world().resource::<Me>();
+        for (player, mut intent) in client.world_mut().query::<(&Player, &mut Intent)>().iter_mut(client.world_mut()) {
+            if *player == me.0 {
+                intent.trial = Some(0);
+            }
+        }
+        run(&mut server, &mut client, 40);
+        let told = client.world().resource::<trials::Trials>().running.clone().expect("the guest was told");
+        assert_eq!((told.region, told.heroes.len()), (home, 2));
+        assert_eq!(server.world().resource::<trials::Trials>().running.as_ref().map(|trial| trial.region), Some(home));
+        close(client.world_mut());
+        close(server.world_mut());
+    }
+
     fn seat_of(server: &mut App, id: u64) -> Option<(Entity, u8)> {
         server.world_mut().query::<(Entity, &Player, &Identity)>().iter(server.world())
             .find(|(.., who)| who.id == id).map(|(entity, player, _)| (entity, player.0))

@@ -26,6 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sylva_sim::{
+    trials::{Called, Over},
     shield::{Guarded, Stopped},
     Body, Place, Player,
     canyon::Vent,
@@ -470,7 +471,15 @@ fn finds(
     mut travelled: MessageReader<Travelled>,
     mut solved: MessageReader<Solved>,
     mut given: MessageReader<Gave>,
+    (mut called, mut over): (MessageReader<Called>, MessageReader<Over>),
 ) {
+    // A low call, then what came of it.
+    for _ in called.read() {
+        ears.here(Snd::Planted, 0.7, 0.7, 3);
+    }
+    for news in over.read() {
+        ears.here(if news.won { Snd::Reached } else { Snd::Planted }, 0.7, if news.won { 0.9 } else { 0.5 }, 3);
+    }
     // Smaller than a planting: the land stays as it is.
     for news in given.read() {
         ears.here(Snd::Planted, 0.55, 1.25, 3);

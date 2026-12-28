@@ -28,8 +28,8 @@ const LEAVES: f32 = NEAR * 2.5;
 const SWIFT: u32 = 25;
 const LIES: f32 = 6.0;
 /// From these scores the weapon won is rare, and then flawless.
-const RARE: u8 = 8;
-const FLAWLESS: u8 = 14;
+pub const RARE: u8 = 8;
+pub const FLAWLESS: u8 = 14;
 /// Seconds before the guardian comes back by itself.
 const RESTS: f32 = 180.0;
 
@@ -192,6 +192,9 @@ pub(crate) fn begin(
         beaten.resting.remove(lair);
         beaten.down.remove(lair);
     });
+    // Alone there is nobody to help up: it would be points for nothing.
+    let friends = heroes.iter().filter(|(_, _, body, _, vitals, ..)| !vitals.is_down() && body.at.distance(tree) <= NEAR).count();
+    let mask = if friends < 2 { mask & !Hardship::NoHelp.bit() } else { mask };
     let trial = Trial { region: site.id, hardships: mask, age: 0.0, heroes: Vec::new() };
     kept.0.clear();
     let mut taking = Vec::new();
@@ -370,6 +373,14 @@ mod tests {
         assert_eq!(score(u8::MAX), MOST);
         // Where flasks heal nothing, having one is no hardship.
         assert_eq!(score(Hardship::Thirst.bit() | Hardship::OneFlask.bit()), score(Hardship::Thirst.bit()));
+    }
+
+    #[test]
+    fn alone_there_are_no_points_for_going_without_help() {
+        let (mut app, hero, friend, _) = freed();
+        app.world_mut().despawn(friend);
+        ask(&mut app, hero, Hardship::NoHelp.bit());
+        assert_eq!(app.world().resource::<Trials>().running.as_ref().unwrap().hardships, 0);
     }
 
     #[test]

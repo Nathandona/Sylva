@@ -18,6 +18,7 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::TAU;
 use sylva_sim::{
+    trials::may_be_tried,
     fight::Vitals,
     risk::{Flasks, HELP_REACH},
     Body, Place, Player, SimSystems,
@@ -276,7 +277,7 @@ fn hint(
             Some((place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), says.into(), Mat::Malachite))
         }
         Near::Tree => {
-            let says = if regions.may_give(me.0, place.0.around(body.at).id) { "Rest and give a seed" } else if regions.awaits(arms, place.0.around(body.at)).is_some() { "Rest and plant the heart-seed" } else { "Rest" };
+            let says = if regions.may_give(me.0, place.0.around(body.at).id) { "Rest and give a seed" } else if regions.awaits(arms, place.0.around(body.at)).is_some() { "Rest and plant the heart-seed" } else if may_be_tried(&regions, place.0.around(body.at)) { "Rest, trials" } else { "Rest" };
             Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), says.into(), Mat::Sprout))
         }
     });

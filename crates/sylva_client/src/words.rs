@@ -2,6 +2,7 @@
 
 use sylva_sim::{
     mastery::{Feat, Perk},
+    trials::{self, Hardship},
     reasons::{self, Prize},
     region::Regions,
     spell,
@@ -105,6 +106,9 @@ pub fn about(terrain: &Terrain, regions: &Regions, found: Seeds, id: RegionId) -
     if id == terrain.first_tree() {
         lines.push((true, "Every kind of enemy you have met waits here.".into()));
     }
+    if let Some(best) = regions.best.get(&(id.x, id.y)) {
+        lines.push((false, format!("Best trial here: {best} of {}.", trials::MOST)));
+    }
     // The laws of a far land are told before anyone enters it.
     let laws = terrain.laws(id);
     lines.extend(laws.iter().map(|law| (false, decree(law).to_string())));
@@ -160,6 +164,33 @@ pub fn decree(law: Law) -> &'static str {
         Law::Burst => "The fallen burst a moment later.",
         Law::Still => "Breath only returns while you stand still.",
         Law::Restless => "In a fight, the ground rises under whoever stays put.",
+    }
+}
+
+/// What a hardship of a trial is called, and what it means.
+pub fn hardship(hardship: Hardship) -> [&'static str; 2] {
+    match hardship {
+        Hardship::OneFlask => ["One flask", "You begin with one flask."],
+        Hardship::Swift => ["Swift", "The guardian strikes faster."],
+        Hardship::Hurried => ["Time limit", "You have two and a half minutes."],
+        Hardship::NoSpells => ["No spells", "No spell can be cast."],
+        Hardship::NoHelp => ["No helping up", "Nobody can be helped up."],
+        Hardship::Twin => ["Two guardians", "A second guardian comes with it."],
+        Hardship::Thirst => ["Great thirst", "Flasks heal nothing, a perfect dodge does."],
+        Hardship::Still => ["Short breath", "Breath only returns while you stand still."],
+    }
+}
+
+/// What winning a trial of this score gives, where `best` was won before.
+pub fn trial_prize(score: u8, best: u8) -> &'static str {
+    if score <= best {
+        "Only a score above your best gives a weapon."
+    } else if score >= trials::FLAWLESS {
+        "Winning gives each of you a flawless rare weapon."
+    } else if score >= trials::RARE {
+        "Winning gives each of you a rare weapon."
+    } else {
+        "Winning gives each of you a weapon."
     }
 }
 

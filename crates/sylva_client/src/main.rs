@@ -76,6 +76,7 @@ mod synth;
 mod thistle;
 mod tips;
 mod title;
+mod trials;
 mod titles;
 mod wanderer;
 mod weather;
@@ -115,7 +116,7 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
     app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin));
     app.add_plugins((
         look::LookPlugin,
-        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin, laws::FarPlugin),
+        (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin, laws::FarPlugin, trials::TrialsPlugin),
         camera::CameraPlugin,
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
@@ -172,7 +173,7 @@ fn main() {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try far|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -286,6 +287,7 @@ fn main() {
                 "glide" => app.add_systems(PostStartup, glider::try_out.after(save::load)),
                 "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
                 "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
+                "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
                 _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
             };
         }

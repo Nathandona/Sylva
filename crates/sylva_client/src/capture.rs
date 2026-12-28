@@ -302,7 +302,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -838,7 +838,7 @@ fn far_from_draft(land: &Terrain) -> (Vec2, f32) {
 /// What some views need of flasks and lights, once the hero is set.
 fn stake(capture: Res<Capture>, place: Res<Place>, mut heroes: Query<(&mut Flasks, &mut Vitals, &Body, &mut sylva_sim::fight::Fighter), With<Player>>, mut remnants: ResMut<Remnants>) {
     let named = |view: &&View| capture.only.is_empty() || capture.only.iter().any(|name| name == view.name);
-    let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
+    let Some(name) = AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(VIEWS).filter(named).nth(capture.view).map(|view| view.name) else { return };
     let Ok((mut flasks, mut vitals, body, mut fighter)) = heroes.single_mut() else { return };
     flasks.used = 0;
     if name.starts_with("r-") {
@@ -973,7 +973,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name));
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name)).or_else(|| crate::trials::spot(&place.0.terrain, view.name));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -1014,7 +1014,8 @@ fn run(
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
-            "17-map" | "17-map-friend" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" | "f-map" => Some(Page::Map),
+            "17-map" | "17-map-friend" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" | "f-map" | "t-map" => Some(Page::Map),
+            "t-board" => Some(Page::Trial),
             "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
             _ => None,
@@ -1112,6 +1113,26 @@ fn run(
             "88-canyon-map" => {
                 chart.learn(body.at.xz(), 260.0);
                 chart.zoom = 1;
+            }
+            // A tree that was won at before, to read its score.
+            "t-board" | "t-tree" | "t-map" | "t-won" => {
+                regions.tamed.insert(IVec2::ZERO);
+                regions.reached.insert(IVec2::ZERO);
+                regions.best.insert((0, 0), 8);
+                match view.name {
+                    "t-board" => {
+                        use sylva_sim::trials::Hardship;
+                        menu.trial = Hardship::Swift.bit() | Hardship::Thirst.bit() | Hardship::Twin.bit();
+                        menu.point(6);
+                    }
+                    "t-map" => {
+                        chart.learn(body.at.xz(), 150.0);
+                        chart.zoom = 1;
+                        menu.point(3);
+                    }
+                    "t-won" => notices.waiting = [Notice::Tried(true, 12, true)].into(),
+                    _ => {}
+                }
             }
             "f-map" => {
                 chart.learn(body.at.xz(), 150.0);
