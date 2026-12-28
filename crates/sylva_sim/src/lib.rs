@@ -134,10 +134,12 @@ pub struct Intent {
     pub heavy: bool,
     /// Still pressed: holds a heavy attack back.
     pub heavy_held: bool,
-    /// Spell to cast, by the place of its seed: 0, 1 or 2, in the order they were planted.
+    /// Spell to cast, by the place of its seed: 0, 1 or 2, empty ones included.
     pub cast: Option<u8>,
     /// Seed to plant in the weapon, or to take out of it.
     pub plant: Option<arms::Seed>,
+    /// The key that seed is for: 0, 1 or 2. Without one it goes to the first free one, or out.
+    pub socket: Option<u8>,
     /// What the heart-seed becomes, once and for all.
     pub grow: Option<arms::Seed>,
     /// Heart-tree to go to, from another one.

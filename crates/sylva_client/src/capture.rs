@@ -5,7 +5,7 @@
 use crate::{
     chart::Chart,
     camera::{AWAY, Lock, Orbit},
-    menu::{Menu, Page},
+    menu::{Held, Menu, Page},
     notice::{Notice, Notices},
     settings::Settings,
     stream::{Stream, Triangles},
@@ -184,6 +184,9 @@ const VIEWS: &[View] = &[
     View { name: "16-sound", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-bag-empty", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-bag-compare", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-bag-drag", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-bag-seed", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "16-bag-lift", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-clothes", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-silk", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-silk-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
@@ -955,7 +958,7 @@ fn run(
     }
     if frame == 0 {
         menu.page = match view.name {
-            "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" => Some(Page::Bag),
+            "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" | "16-bag-drag" | "16-bag-seed" | "16-bag-lift" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "15-settings" => Some(Page::Settings),
@@ -996,23 +999,23 @@ fn run(
                         arms.plant(seed);
                     }
                 }
-                menu.focus = 9;
+                menu.point(15);
                 menu.fresh = arms.bag[3..].to_vec();
             }
             "16-clothes" => {
                 arms.bag.truncate(1);
                 arms.bag[0].kind = Weapon::Daggers;
                 menu.sort = crate::menu::Sort::New;
-                menu.focus = 12;
+                menu.point(16);
                 menu.fresh_clothes = arms.folded[3..].to_vec();
             }
             // Nothing but what a journey begins with.
             "16-bag-empty" => {
                 **arms = Arms::hero();
-                menu.focus = 1;
+                menu.point(1);
             }
             // A better staff with a knack, pointed at, seeds to carry into it, and clothes on.
-            "16-bag-compare" => {
+            "16-bag-compare" | "16-bag-drag" | "16-bag-seed" | "16-bag-lift" => {
                 let mut luck = Luck::new(8);
                 **arms = Arms::hero();
                 [Seed::Frost, Seed::Ember].into_iter().for_each(|seed| {
@@ -1025,12 +1028,25 @@ fn run(
                 arms.bag.extend((0..5).map(|_| Gear { kind: Weapon::Staff, ..luck.find(0.3, 1) }));
                 [Wear::SilkHat, Wear::BarkCloak, Wear::SilkBoots].into_iter().for_each(|wear| arms.receive(luck.sew(wear, 1.0)));
                 menu.sort = crate::menu::Sort::Power;
-                menu.focus = 10;
+                menu.point(14);
+                match view.name {
+                    // A seed on its way to a key, one that waits for its key, and a weapon pulled out.
+                    "16-bag-drag" => {
+                        menu.point(11);
+                        menu.drag(Held::Seed(Seed::Ember), Vec2::new(36.0, -52.0));
+                    }
+                    "16-bag-seed" => {
+                        menu.point(5);
+                        menu.picked = Some(Seed::Frost);
+                    }
+                    "16-bag-lift" => menu.drag(Held::Own(Own::Gear(3)), Vec2::new(-390.0, 60.0)),
+                    _ => {}
+                }
             }
             "17-notice-wear" => notices.waiting = [Notice::Wear(Piece { gain: 85, charm: Some(Charm::Bramble), ..Piece::plain(Wear::BarkBoots) })].into(),
-            "13-seed" => menu.focus = 8,
-            "13-tree" => menu.focus = 9,
-            "14-pause" | "15-settings" | "16-keys" | "16-sound" => menu.focus = 0,
+            "13-seed" => menu.point(8),
+            "13-tree" => menu.point(14),
+            "14-pause" | "15-settings" | "16-keys" | "16-sound" => menu.point(1),
             // After a walk to the north and a little to the east.
             "17-map" | "17-round" => {
                 for i in 0..12 {
@@ -1039,14 +1055,17 @@ fn run(
                 }
                 chart.fell = Some(Vec3::new(60.0, 0.0, -90.0));
                 regions.reached.extend([IVec2::ZERO, IVec2::new(0, -1)]);
-                menu.focus = 4;
+                menu.point(4);
                 chart.zoom = 3;
             }
             "88-canyon-map" => {
                 chart.learn(body.at.xz(), 260.0);
                 chart.zoom = 1;
             }
-            "17-grow" => (menu.focus, menu.sure) = (3, Some(Seed::Frost)),
+            "17-grow" => {
+                menu.point(3);
+                menu.sure = Some(Seed::Frost);
+            }
             "45-told" => notices.waiting = [Notice::Told].into(),
             "46-told-map" => {
                 chart.learn(body.at.xz(), 150.0);
@@ -1067,7 +1086,8 @@ fn run(
                 arms.bags = 2;
                 let kind = arms.gear.kind;
                 arms.bag.extend((0..31).map(|_| Gear { kind, ..luck.find(0.3, 2) }));
-                (menu.focus, menu.row) = (12, 2);
+                menu.point(20);
+                menu.row = 2;
                 arms.outfit = Outfit::default();
             }
             "17-crowd" => notices.waiting = [Notice::Wear(Piece::plain(Wear::BarkBoots))].into(),

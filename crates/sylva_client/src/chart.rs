@@ -45,10 +45,10 @@ const SIGHT: f32 = 84.0;
 pub const TOLD: f32 = 480.0;
 
 /// Metres to a point of the board, from the closest to the widest.
-pub const ZOOMS: [f32; 5] = [0.8, 1.6, 3.2, 6.4, 12.8];
+pub const ZOOMS: [f32; 5] = [0.55, 1.1, 2.2, 4.4, 8.8];
 /// Size of the map on its board, in points, and of one of its voxels.
-pub const WINDOW: Vec2 = Vec2::new(396.0, 226.0);
-const GRAIN: f32 = 2.0;
+pub const WINDOW: Vec2 = Vec2::new(594.0, 339.0);
+const GRAIN: f32 = 3.0;
 
 #[derive(Resource)]
 pub struct Chart {
@@ -488,7 +488,8 @@ fn keep(mut chart: ResMut<Chart>, time: Res<Time<Real>>, menu: Res<Menu>, title:
 /// Voxels across the small round map, and the metres each one covers.
 const ACROSS: i32 = 37;
 const STEP: f32 = 4.5;
-const ROUND: f32 = ACROSS as f32 * GRAIN;
+const FINER: f32 = 2.0;
+const ROUND: f32 = ACROSS as f32 * FINER;
 
 /// The small round map, and where the land under it was drawn from.
 #[derive(Component, Default)]
@@ -521,7 +522,7 @@ fn rim() -> Assembly {
         }
     });
     let mut out = Assembly::default();
-    out.push(Part::new(model, Vec3::new(wide as f32 / 2.0, wide as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, GRAIN));
+    out.push(Part::new(model, Vec3::new(wide as f32 / 2.0, wide as f32 / 2.0, 0.0), Vec3::ZERO, Quat::IDENTITY, FINER));
     out
 }
 
@@ -583,7 +584,7 @@ fn round(
         });
         map.coming = Some((task, at));
     }
-    let to_map = |p: Vec2| (p - at) * Vec2::new(1.0, -1.0) / STEP * GRAIN;
+    let to_map = |p: Vec2| (p - at) * Vec2::new(1.0, -1.0) / STEP * FINER;
     land.1.scale = if map.from.is_some() { Vec3::ONE } else { Vec3::ZERO };
     // It slides by less than a voxel, which the rim hides.
     land.1.translation = to_map(map.from.unwrap_or(at)).extend(2.0);

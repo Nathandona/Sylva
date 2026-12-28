@@ -390,7 +390,7 @@ fn own_bars(
         bars.changed = 2.5;
     }
     for (Planted(kind), mut drawn) in &mut planted {
-        let within = arms.planted().position(|seed| seed == *kind);
+        let within = arms.socket_of(*kind);
         // Small and still until there is sap enough for its spell.
         let ready = vitals.sap >= spell::cost(*kind);
         let wanted = match within {
@@ -497,8 +497,7 @@ fn spells(
 ) {
     let Some((_, vitals, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
     let ease = 1.0 - (-14.0 * time.delta_secs()).exp();
-    let planted: Vec<Seed> = arms.planted().collect();
-    let ready = |slot: usize| planted.get(slot).is_some_and(|seed| vitals.sap >= spell::cost(*seed));
+    let ready = |slot: usize| arms.in_socket(slot).is_some_and(|seed| vitals.sap >= spell::cost(seed));
     for (Ready(slot), mut drawn) in &mut rings {
         // Pops past its size when the spell becomes ready.
         let wanted = if ready(*slot) { 1.0 } else { 0.0 };
@@ -512,14 +511,14 @@ fn spells(
     let shaken = (time.elapsed_secs() * 70.0).sin() * SHAKE * (bars.refused / SHAKES);
     for (Notch(slot), mut drawn) in &mut notches {
         let [step, _, left, low] = SAP;
-        let at = planted.get(*slot).map(|seed| spell::cost(*seed) / SAP_MOST * PIPS as f32);
+        let at = arms.in_socket(*slot).map(|seed| spell::cost(seed) / SAP_MOST * PIPS as f32);
         *drawn = match at {
             Some(pips) => Transform::from_translation(Vec3::new(left as f32 + pips * step as f32 - 1.0 + shaken, low as f32, 4.0) * VOXEL),
             None => Transform::from_scale(Vec3::ZERO),
         };
     }
     for (entity, Key(slot), mut drawn) in &mut keys {
-        let label = if planted.len() > *slot { labels.short(settings.key(Do::SPELLS[*slot])) } else { String::new() };
+        let label = if arms.in_socket(*slot).is_some() { labels.short(settings.key(Do::SPELLS[*slot])) } else { String::new() };
         if cut[*slot] != label {
             cut[*slot] = label.clone();
             commands.entity(entity).despawn_related::<Children>();

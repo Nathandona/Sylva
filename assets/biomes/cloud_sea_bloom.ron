@@ -68,9 +68,9 @@
         gale: "#cfc4ff",
         cloud: "#ffe9e4",
         // The boards, the same everywhere.
-        lacquer: "#0e1524",
-        lacquer_lit: "#18233a",
-        lacquer_marked: "#1f4a43",
+        lacquer: "#191f1b",
+        lacquer_lit: "#2d3530",
+        lacquer_marked: "#23433d",
         silk: "#eee5cd",
         silk_dim: "#bcc0ab",
         malachite: "#4aa386",

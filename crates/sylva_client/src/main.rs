@@ -68,6 +68,7 @@ mod synth;
 mod thistle;
 mod tips;
 mod title;
+mod titles;
 mod wanderer;
 mod weather;
 mod words;

@@ -194,7 +194,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
-            let help = match arms.planted().position(|other| other == seed) {
+            let help = match arms.socket_of(seed) {
                 Some(slot) => Some((Some(Do::SPELLS[slot.min(2)]), format!("casts it, for {}", words::costs(seed)))),
                 None => key(Do::Bag, "your weapon is full: open your bag"),
             };

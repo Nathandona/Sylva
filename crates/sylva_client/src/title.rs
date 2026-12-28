@@ -4,7 +4,7 @@
 pub mod walk;
 
 use crate::{
-    board::{BETWEEN, BUTTON, CAPS, Carved, GAP, GROUP, HEADER, INSIDE, MARGIN, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, GAP, GROUP, HEADER, MARGIN, PLAIN, Sheet, TITLE, What, fine, hang, head, hung, hung_by, pointed, seen_at, view_of},
     camera::{self, Orbit},
     capture::Capture,
     chart::Chart,
@@ -15,7 +15,7 @@ use crate::{
     look::{HudMaterial, Sky},
     menu::{self, Menu, MenuSystems, Page as MenuPage},
     meshing::mesh_of,
-    rest, save,
+    rest, save, titles::Face,
     settings::{Do, Settings},
     words,
 };
@@ -134,6 +134,11 @@ struct Going {
 
 #[derive(Resource, Default)]
 pub struct Front {
+    /// How large the points of the lacquer boards are (`fine`), what the mouse does to the
+    /// chosen button, and whether a key chose it.
+    unit: f32,
+    down: bool,
+    by_keys: bool,
     root: Option<std::path::PathBuf>,
     page: Page,
     focus: usize,
@@ -557,15 +562,13 @@ fn plaque(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str,
 }
 
 /// A button of the two boards that are not of wood.
-fn small(out: &mut Sheet<Act>, focus: usize, at: Vec2, wide: f32, label: &str, act: Act) {
-    chip(out, focus, at, Vec2::new(wide, BUTTON), label, act);
+fn small(out: &mut Sheet<Act>, at: Vec2, wide: f32, label: &str, act: Act) {
+    chip(out, at, Vec2::new(wide, BUTTON), label, act);
 }
 
-fn chip(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str, act: Act) {
-    let chosen = out.buttons.len() == focus;
-    let (fill, line) = if chosen { (Mat::LacquerMarked, Mat::Gold) } else { (Mat::LacquerLit, Mat::Malachite) };
-    out.add(at.x, at.y, 6.5, What::Card(size, fill, line));
-    out.centred(at.x, at.y - CAPS / 2.0, 1.0, Mat::Silk, label);
+fn chip(out: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
+    out.add(at.x, at.y, 6.3, What::Cell(size, Mat::LacquerLit, PLAIN));
+    out.centred(at.x, at.y - 2.0, 1.0, Mat::Silk, label);
     out.buttons.push((at, size, act));
 }
 
@@ -600,29 +603,30 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             // Three journeys under the header, and why one was sent here when there is no room.
             const CARD: f32 = 42.0;
             let said = if front.full { GROUP + CAPS } else { 0.0 };
+            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
             let size = Vec2::new(420.0, HEADER + 3.0 * CARD + 2.0 * GAP + said + MARGIN);
             out.add(0.0, 0.0, 0.0, What::Wood(size));
             let (left, right) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN);
             let top = out.header(size.x, size.y, "Journeys");
             for (i, card) in front.cards.iter().enumerate() {
                 let (slot, y) = (i + 1, top - CARD / 2.0 - i as f32 * (CARD + GAP));
-                out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, Mat::LacquerMarked));
-                let (words_at, end) = (left + INSIDE, right - INSIDE);
+                out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, 0.6));
+                let (words_at, end) = (left + 10.0, right - 10.0);
                 match card {
                     Some(card) => {
-                        out.text(words_at, y + 2.0, 1.5, Mat::Silk, place_of(card));
+                        out.carve(words_at, y + 4.0, Face::Head, Mat::Silk, place_of(card));
                         let sure = front.sure == Some(slot);
                         let planted = if card.facts.planted == 0 { "nothing planted".into() } else { many(card.facts.planted, "region") + " planted" };
                         let seeds = if card.facts.seeds == 0 { "no seed yet".into() } else { many(card.facts.seeds, "seed") };
                         // Asked twice: the card itself says what the second press does.
                         let line = if sure { "Press again: it is moved aside, not destroyed.".into() } else { format!("{planted}, {seeds}, {}", days_ago(card.played_last)) };
                         out.text(words_at, y - 12.0, 1.0, if sure { Mat::Warn } else { Mat::SilkDim }, line);
-                        small(&mut out, focus, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", Act::Play(slot));
-                        small(&mut out, focus, Vec2::new(end - 29.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
+                        small(&mut out, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", Act::Play(slot));
+                        small(&mut out, Vec2::new(end - 29.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
                     }
                     None => {
-                        out.text(words_at, y - 5.0, 1.5, Mat::SilkDim, "Empty");
-                        small(&mut out, focus, Vec2::new(end - 45.0, y), 90.0, "New journey", Act::Begin(slot));
+                        out.carve(words_at, y - 5.0, Face::Head, Mat::SilkDim, "Empty");
+                        small(&mut out, Vec2::new(end - 45.0, y), 90.0, "New journey", Act::Begin(slot));
                     }
                 }
             }
@@ -630,23 +634,25 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
                 out.centred(0.0, MARGIN - size.y / 2.0, 1.0, Mat::Silk, "All three journeys are taken. Erase one to begin another.");
             }
             // As high as the title beside it.
-            chip(&mut out, focus, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
+            chip(&mut out, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
         }
         Page::New => {
             // The world and the way to another, a word about it, then the way back and the way on.
-            const NUMBER: f32 = 21.0;
-            let size = Vec2::new(300.0, HEADER + NUMBER + BETWEEN + CAPS + GROUP + BUTTON + MARGIN);
+            const NUMBER: f32 = 32.0;
+            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
+            let size = Vec2::new(330.0, HEADER + NUMBER + BETWEEN + CAPS + GROUP + BUTTON + MARGIN);
             out.add(0.0, 0.0, 0.0, What::Wood(size));
             let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
             let top = out.header(size.x, size.y, "New journey");
-            out.text(left, top - NUMBER, 3.0, Mat::Silk, format!("World {}", front.seed));
+            out.carve(left, top - NUMBER, Face::Title, Mat::Silk, "World");
+            out.carve(left + Face::Title.width("World") as f32 + 9.0, top - NUMBER, Face::Number, Mat::Silk, front.seed.to_string());
             out.text(left, top - NUMBER - BETWEEN - CAPS, 1.0, Mat::SilkDim, "Type a number to share a world with a friend.");
-            small(&mut out, focus, Vec2::new(right - 40.0, top - NUMBER / 2.0), 80.0, "Roll another", Act::Roll);
+            small(&mut out, Vec2::new(right - 40.0, top - NUMBER / 2.0), 80.0, "Roll another", Act::Roll);
             const BACK: f32 = 80.0;
             let begin = right - left - BACK - BETWEEN;
             let row = low + BUTTON / 2.0;
-            small(&mut out, focus, Vec2::new(right - begin / 2.0, row), begin, "Begin", Act::Start);
-            small(&mut out, focus, Vec2::new(left + BACK / 2.0, row), BACK, "Back", Act::Back);
+            small(&mut out, Vec2::new(right - begin / 2.0, row), begin, "Begin", Act::Start);
+            small(&mut out, Vec2::new(left + BACK / 2.0, row), BACK, "Back", Act::Back);
         }
     }
     out
@@ -691,20 +697,27 @@ fn steer(
         return;
     }
     let open = open.and_then(|open| open.slot);
-    let buttons = sheet(&front, open).buttons;
+    let unit = fine(windows.single().ok().map(|(window, _)| window.physical_height() as f32));
+    if front.unit != unit {
+        front.unit = unit;
+    }
+    let Sheet { buttons, unit, .. } = sheet(&front, open);
     front.focus = front.focus.min(buttons.len().saturating_sub(1));
     let mut focus = front.focus;
     let ways = [(KeyCode::ArrowUp, Do::Ahead, Vec2::Y), (KeyCode::ArrowDown, Do::Back, Vec2::NEG_Y), (KeyCode::ArrowLeft, Do::Left, Vec2::NEG_X), (KeyCode::ArrowRight, Do::Right, Vec2::X)];
     for (arrow, walk, way) in ways {
         if keys.just_pressed(arrow) || settings.just_pressed(&keys, walk) {
             focus = menu::next(&buttons, focus, way);
+            front.by_keys = true;
         }
     }
-    let over = windows.single().ok().and_then(|(window, _)| Some(pointed(view_of(&projection), WIDE, window.cursor_position()? / window.size())));
+    let over = windows.single().ok().and_then(|(window, _)| Some(pointed(view_of(&projection), WIDE, unit, window.cursor_position()? / window.size())));
     let under = over.and_then(|over| buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all()));
     if stirred {
         focus = under.unwrap_or(focus);
+        front.by_keys = false;
     }
+    front.down = mouse.pressed(MouseButton::Left) && under == Some(focus);
     if focus != front.focus {
         (front.focus, front.sure) = (focus, None);
     }
@@ -834,7 +847,10 @@ fn draw(
         hang(&mut commands, *leaf, &new, board.sheet.as_ref(), &mut carved, &mut meshes, &chips, &board.ink);
         board.sheet = Some(new);
     }
-    **drawn = hung(view_of(&projection), Vec2::new(-460.0 * gone, 0.0), WIDE);
+    let sheet = board.sheet.as_ref();
+    carved.pointed = sheet.and_then(|sheet| sheet.buttons.get(front.focus)).map(|(at, ..)| *at);
+    (carved.down, carved.at_once) = (front.down, front.by_keys);
+    **drawn = hung_by(view_of(&projection), Vec2::new(-460.0 * gone, 0.0), WIDE, sheet.map_or(1.0, |sheet| sheet.unit));
     let shown = (front.page == Page::Main) as i32 as f32;
     // The letters stand out of the plane of the boards, and lean to the edge without this.
     let near = seen_at(14.0);

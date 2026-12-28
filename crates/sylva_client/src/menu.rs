@@ -7,7 +7,7 @@ pub use bag::{Filter, Sort};
 
 use crate::{
     chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
-    board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HEADER, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, FINE, Fade, GAP, GROUP, HEADER, LINE, MARGIN, PLAIN, ROW, Sheet, TITLE, What, fine, hang, head, hung_by, pointed, seen_at, view_of},
     effects::Chips,
     letters,
     look::{BiomeFile, HudMaterial, VEIL_AFTER},
@@ -25,7 +25,7 @@ use sylva_sim::{
     mastery::{Feat, Mastery, Perk},
     ending::progress,
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Own, Rank, Seed, Seeds},
+    arms::{Arms, Gear, Own, Rank, SLOTS_LIMIT, Seed, Seeds},
     fight::Vitals,
     finds::Lantern,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
@@ -66,6 +66,27 @@ pub enum Page {
     Feats,
 }
 
+/// What the mouse has taken hold of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    Own(Own),
+    Seed(Seed),
+}
+
+/// A thing under the pressed mouse. It leaves its cell once it was pulled a little.
+#[derive(Clone, Copy)]
+struct Grip {
+    what: Held,
+    from: Vec2,
+    at: Vec2,
+    up: bool,
+    /// Held there for a picture, by no mouse.
+    posed: bool,
+}
+
+/// Points the mouse moves before a press becomes a drag.
+const PULLS: f32 = 4.0;
+
 #[derive(Resource, Default)]
 pub struct Menu {
     pub page: Option<Page>,
@@ -82,8 +103,20 @@ pub struct Menu {
     pub title: bool,
     /// Asked to leave the journey for the title screen.
     pub leave: bool,
-    /// Something was chosen this frame, and the highlight dips.
+    /// Something was chosen this frame.
     pressed: bool,
+    /// The button the mouse went down on, in the bag: it is chosen when the mouse lets go there.
+    pressing: Option<usize>,
+    /// Whether what is chosen is held down, whether the mouse is over it, and whether a key chose it.
+    down: bool,
+    over: bool,
+    by_keys: bool,
+    grip: Option<Grip>,
+    /// A seed that was clicked, and waits for its key.
+    pub picked: Option<Seed>,
+    /// Where the mouse is while it carries something: out of the bag, or over the hero.
+    outside: bool,
+    on_hero: bool,
     /// The hero stands at the root, where weapons of all kinds can be taken.
     at_root: bool,
     /// Out of a fight for long enough to look for another weapon in the bag.
@@ -140,7 +173,29 @@ impl Menu {
         (self.page, self.focus, self.listens, self.sure) = (page, 0, None, None);
         self.seeks = matches!(page, Some(Page::Bag | Page::Tree));
         (self.row, self.spin) = (0, 0.0);
+        (self.grip, self.picked, self.pressing, self.over, self.down) = (None, None, None, false, false);
         self.buttons.clear();
+    }
+
+    /// What is being dragged.
+    fn held_up(&self) -> Option<Held> {
+        self.grip.filter(|grip| grip.up).map(|grip| grip.what)
+    }
+
+    /// As if the mouse was over this button. For `--capture`.
+    pub fn point(&mut self, focus: usize) {
+        (self.focus, self.over) = (focus, true);
+    }
+
+    /// Takes hold of something, as if it was dragged there. For `--capture`.
+    pub fn drag(&mut self, what: Held, at: Vec2) {
+        self.grip = Some(Grip { what, from: at, at, up: true, posed: true });
+        (self.outside, self.on_hero) = (bag::outside(at), bag::on_hero(at));
+    }
+
+    /// Something can be changed: by a heart-tree, or out of a fight.
+    fn may_change(&self) -> bool {
+        self.at_root || self.settled
     }
 
     /// The place in the bag that is chosen, rows out of view included.
@@ -187,7 +242,9 @@ enum Act {
     Quit,
     /// Holds, puts on or takes off.
     Use(Own),
-    Plant(Seed),
+    /// A seed that was found, and a place for one in the weapon.
+    Seed(Seed),
+    Socket(usize),
     Travel(RegionId),
     Zoom(i32),
     /// Picks what the heart-seed becomes, then plants it.
@@ -217,14 +274,15 @@ enum Act {
 }
 
 /// Buttons of the bag, in their order: the way out, the weapon in hand, what is worn, the seeds,
-/// then everything that is carried.
+/// the places for them, then everything that is carried.
 const HAND: usize = 1;
 const WORN: usize = HAND + 1;
 const SEEDS: usize = WORN + Spot::ALL.len();
-const SHELF: usize = SEEDS + Seed::ALL.len();
-const COLUMNS: usize = 4;
+const SOCKETS: usize = SEEDS + Seed::ALL.len();
+const SHELF: usize = SOCKETS + SLOTS_LIMIT;
+const COLUMNS: usize = 6;
 /// Rows of the bag that are seen at once.
-const ROWS: usize = 5;
+const ROWS: usize = 4;
 /// Buttons of the map before its heart-trees.
 const TREES: usize = 3;
 
@@ -234,10 +292,9 @@ struct Hung {
     page: Option<Page>,
     fade: Fade,
     ink: Handle<HudMaterial>,
-    pane: Handle<HudMaterial>,
     turn: Option<Turn>,
-    /// 1 when a button has just been pressed.
-    press: f32,
+    /// What the mouse carries.
+    carries: Option<Held>,
 }
 
 /// The board turns over, and the next page is on its back.
@@ -249,13 +306,16 @@ struct Turn {
 
 const TURNS_IN: f32 = 0.28;
 
-/// What is on the board. The highlight is not part of it, so that it can slide.
+/// What is on the board. What the mouse carries is not part of it, so that it can move.
 #[derive(Component)]
 struct Leaf;
 
-/// The highlight, and the line of gold under it.
+/// Hangs under the mouse while something is dragged.
 #[derive(Component)]
-struct Mark(bool);
+struct Hand;
+
+/// How far in front of the board that is, in points.
+const HAND_AT: f32 = 60.0;
 
 /// Darkens the world behind the board.
 #[derive(Component)]
@@ -263,17 +323,19 @@ struct Veil;
 
 /// Between the board and what is close to the camera.
 const VEIL_AWAY: f32 = 0.45;
+/// How much of the world it covers.
+const VEILED: f32 = 0.34;
 
 /// How wide and high each board is: as high as what it holds. The bag says its own.
 fn size(page: Page) -> Vec2 {
     let (wide, high) = match page {
-        Page::Bag | Page::Tree => (bag::WIDEST, HIGH),
+        Page::Bag | Page::Tree => (bag::WIDE, bag::HIGH),
         Page::Pause => (224.0, 180.0 + BUTTON + GAP),
         Page::Feats => (440.0, FEATS_HIGH),
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
         Page::Keys => (440.0, 238.0),
-        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, 352.0),
+        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + GROUP + CAPS + 4.0 * LINE + MARGIN),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
     };
@@ -286,8 +348,6 @@ const FEATS_HIGH: f32 = HEADER + BUTTON + GROUP + 4.0 * (CAPS + BETWEEN + BUTTON
 /// The width that must always fit in the window.
 fn wide(page: Option<Page>) -> f32 {
     match page {
-        // The bag takes the whole view, and narrows with it.
-        Some(Page::Bag | Page::Tree) => bag::NARROWEST + 2.0 * MARGIN,
         Some(page) => size(page).x + 20.0,
         None => 460.0,
     }
@@ -296,19 +356,14 @@ fn wide(page: Option<Page>) -> f32 {
 fn spawn(
     mut commands: Commands,
     camera: Single<Entity, With<Camera3d>>,
-    chips: Res<Chips>,
     mut huds: ResMut<Assets<HudMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut veils: ResMut<Assets<StandardMaterial>>,
-    mut carved: ResMut<Carved>,
 ) {
     let ink = huds.add(HudMaterial::default());
-    let pane = carved.pane(&ink, &mut huds);
-    commands.spawn((Stays, Hung { ink: ink.clone(), pane, ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
+    commands.spawn((Stays, Hung { ink, ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
         board.spawn((Leaf, Transform::default(), Visibility::default()));
-        for (under, mat) in [(false, Mat::LacquerMarked), (true, Mat::Gold)] {
-            board.spawn((Mark(under), chips.of(mat), MeshMaterial3d(ink.clone()), Transform::from_scale(Vec3::ZERO), NotShadowCaster));
-        }
+        board.spawn((Hand, Transform::from_scale(Vec3::ZERO), Visibility::default()));
     });
     // Too small to be seen until it is needed, but drawn, so that its shader is ready.
     commands.spawn((
@@ -322,18 +377,20 @@ fn spawn(
     ));
 }
 
-/// A button, which the highlight covers when it is chosen.
+/// From the middle of a block to the foot of the letters on its face, which is a little higher.
+const ON_BLOCK: f32 = -2.0;
+
+/// A button: a block with a word on it.
 fn button(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
-    sheet.add(at.x, at.y, 6.5, What::Card(size, Mat::LacquerLit, Mat::Malachite));
-    sheet.centred(at.x, at.y - CAPS / 2.0, 1.0, Mat::Silk, label);
-    sheet.buttons.push((at, size, act));
+    tab(sheet, at, size, label, false, act);
 }
 
-/// A button that stays lit while it is the one that is chosen.
+/// A button that stays lit while it is the one that is chosen. What cannot be pressed is flat.
 fn tab(sheet: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, lit: bool, act: Act) {
-    let (ground, edge) = if lit { (Mat::Malachite, Mat::Gold) } else { (Mat::LacquerLit, Mat::Malachite) };
-    sheet.add(at.x, at.y, 6.5, What::Card(size, ground, edge));
-    sheet.centred(at.x, at.y - CAPS / 2.0, 1.0, if matches!(act, Act::Look) { Mat::SilkDim } else { Mat::Silk }, label);
+    let (mat, shade) = if lit { (Mat::Malachite, 2.0 * FINE) } else { (Mat::LacquerLit, PLAIN) };
+    let still = matches!(act, Act::Look);
+    sheet.add(at.x, at.y, 6.3, if still { What::Card(size, mat, 0.6 * shade) } else { What::Cell(size, mat, shade) });
+    sheet.centred(at.x, at.y + ON_BLOCK, 1.0, if still { Mat::SilkDim } else { Mat::Silk }, label);
     sheet.buttons.push((at, size, act));
 }
 
@@ -347,15 +404,13 @@ fn action(sheet: &mut Sheet<Act>, right: f32, high: f32, wide: f32, label: &str,
 /// How wide the value of a setting and the name of a key are.
 const VALUE: f32 = 80.0;
 
-/// Something to set, to be read across: its name, what it is at, and a faint line under both.
-/// The whole row is the button, and is lit from edge to edge.
+/// Something to set, to be read across: its name, and what it is at. The whole row is one block.
 fn row(sheet: &mut Sheet<Act>, left: f32, wide: f32, y: f32, label: &str, value: &str, act: Act) {
-    let right = left + wide;
-    sheet.add(left + wide / 2.0, y - ROW / 2.0 + 0.5, 6.3, What::Slab(Vec2::new(wide, 1.0), Mat::LacquerLit));
-    sheet.text(left + GAP, y - CAPS / 2.0, 1.0, Mat::Silk, label);
-    sheet.add(right - VALUE / 2.0, y, 6.5, What::Card(Vec2::new(VALUE, TITLE), Mat::LacquerLit, Mat::Malachite));
-    sheet.centred(right - VALUE / 2.0, y - CAPS / 2.0, 1.0, Mat::Silk, value);
-    sheet.buttons.push((Vec2::new(left + wide / 2.0, y), Vec2::new(wide, BUTTON), act));
+    let (at, size) = (Vec2::new(left + wide / 2.0, y), Vec2::new(wide, BUTTON));
+    sheet.add(at.x, at.y, 6.3, What::Cell(size, Mat::LacquerLit, PLAIN));
+    sheet.text(left + 8.0, y + ON_BLOCK, 1.0, Mat::Silk, label);
+    sheet.centred(left + wide - VALUE / 2.0, y + ON_BLOCK, 1.0, Mat::Gold, value);
+    sheet.buttons.push((at, size, act));
 }
 
 struct Seen<'a> {
@@ -368,8 +423,6 @@ struct Seen<'a> {
     /// The most health and stamina the hero has.
     hero: (f32, f32),
     mastery: Option<&'a Mastery>,
-    /// How wide the view is, in points.
-    wide: f32,
 }
 
 /// All that the map shows, in points from the middle of the board.
@@ -391,13 +444,13 @@ struct Map {
 }
 
 /// Where the map is on its board, above the five lines about a region.
-const MAP: Vec2 = Vec2::new(0.0, 17.0);
+const MAP: Vec2 = Vec2::new(0.0, (GROUP + CAPS + 4.0 * LINE + MARGIN - HEADER) / 2.0);
 
 fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[Vec3]) -> Map {
     let (body, vitals) = hero;
     let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
     let to_board = |p: Vec2| MAP + (p - at) * Vec2::new(1.0, -1.0) / scale;
-    let inside = |p: &Vec2| ((*p - MAP).abs() * 2.0 + 14.0).cmplt(WINDOW).all();
+    let inside = |p: &Vec2| ((*p - MAP).abs() * 2.0 + 20.0).cmplt(WINDOW).all();
     let known: Vec<_> = trees(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
     let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|friend| (Sign::Friend, friend.xz())).collect();
     signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
@@ -408,7 +461,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     let tree = to_board(place.terrain.heart(first));
     if progress(regions, first).planted > 0 && !inside(&tree) {
         let way = tree - MAP;
-        let share = ((WINDOW / 2.0 - 9.0) / way.abs().max(Vec2::splat(1.0))).min_element();
+        let share = ((WINDOW / 2.0 - 13.0) / way.abs().max(Vec2::splat(1.0))).min_element();
         signs.push((Sign::Tree, at + (way * share) * Vec2::new(1.0, -1.0) * scale));
     }
     Map {
@@ -478,21 +531,21 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let Some(map) = seen.map else { return out };
             out.header(width, high, "Map");
             let end = action(&mut out, right, high, 50.0, "Close", Act::Close);
-            let end = action(&mut out, end, high, TITLE, "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
-            action(&mut out, end, high, TITLE, "-", if map.widest { Act::Look } else { Act::Zoom(1) });
-            out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::Malachite));
+            let end = action(&mut out, end, high, 24.0, "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
+            action(&mut out, end, high, 24.0, "-", if map.widest { Act::Look } else { Act::Zoom(1) });
+            out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::LacquerLit));
             out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Path));
             out.add(MAP.x, MAP.y, 6.25, What::Map(map.picture));
             for (id, at, known) in &map.trees {
                 out.add(at.x, at.y, 10.0, match known {
-                    Known::Afar => What::Sign(Sign::Afar, 1.2),
-                    Known::Reached => What::Sign(Sign::Tree, 1.2),
-                    Known::Planted(seed) => What::Kept(*seed, 15.0),
+                    Known::Afar => What::Sign(Sign::Afar, 1.6),
+                    Known::Reached => What::Sign(Sign::Tree, 1.6),
+                    Known::Planted(seed) => What::Kept(*seed, 21.0),
                 });
-                out.buttons.push((*at, Vec2::splat(17.0), Act::Travel(*id)));
+                out.buttons.push((*at, Vec2::splat(24.0), Act::Travel(*id)));
             }
             for (i, (sign, at)) in map.signs.iter().enumerate() {
-                out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.0));
+                out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.4));
             }
             let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
             let chosen = menu.focus.checked_sub(TREES).filter(|i| *i < map.trees.len());
@@ -666,7 +719,7 @@ fn steer(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut moved: MessageReader<CursorMoved>,
     projection: Single<&Projection, With<Camera3d>>,
-    mut heroes: Query<(&Player, &mut Intent)>,
+    mut heroes: Query<(&Player, &mut Intent, &Arms)>,
     (mut chart, wheel, motion): (ResMut<Chart>, Res<AccumulatedMouseScroll>, Option<Res<AccumulatedMouseMotion>>),
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -710,6 +763,8 @@ fn steer(
         }
         None if maps => menu.go(Some(Page::Map)),
         None => {}
+        // The first press only lets go of what is held.
+        Some(_) if escape && (menu.held_up().is_some() || menu.picked.is_some()) => (menu.grip, menu.picked, menu.pressing) = (None, None, None),
         Some(page) if escape => menu.go(match page {
             Page::Settings => Some(Page::Pause),
             Page::Keys | Page::Sound => Some(Page::Settings),
@@ -729,6 +784,7 @@ fn steer(
             let slider = menu.buttons.get(menu.focus).map(|(.., act)| *act).filter(|act| matches!(act, Act::Mouse | Act::Volume(_)));
             for (key, way) in ways {
                 if keys.just_pressed(key) {
+                    menu.by_keys = true;
                     if slider.is_some() && way.x != 0.0 {
                         (chosen, step) = (slider, way.x);
                     } else {
@@ -746,44 +802,45 @@ fn steer(
             // The mouse only takes over when it moves.
             let over = windows.single().ok().and_then(|(window, _)| {
                 let at = window.cursor_position()? / window.size();
-                Some(pointed(view_of(&projection), wide(menu.page), at))
+                Some(pointed(view_of(&projection), wide(menu.page), fine(Some(window.physical_height() as f32)), at))
             });
             let under = over.and_then(|over| menu.buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all()));
-            if moved.read().count() > 0
+            if moved.read().count() > 0 {
+                (menu.by_keys, menu.over) = (false, under.is_some());
+                menu.focus = under.unwrap_or(menu.focus);
+            }
+            let left = (mouse.just_pressed(MouseButton::Left), mouse.pressed(MouseButton::Left), mouse.just_released(MouseButton::Left));
+            menu.down = left.1 && under == Some(menu.focus) && menu.held_up().is_none();
+            if matches!(page, Page::Bag | Page::Tree) {
+                chosen = chosen.or(handle(menu, &mut heroes, &settings, &keys, left, (over, under)));
+                // Dragged around the hero of the bag, they turn.
+                if left.1
+                    && menu.pressing.is_none()
+                    && under.is_none()
+                    && over.is_some_and(|over| ((over - bag::DRAGS.0).abs() * 2.0).cmplt(bag::DRAGS.1).all())
+                    && let Some(motion) = &motion
+                {
+                    menu.spin += motion.delta.x * 0.012;
+                }
+            } else if left.0
                 && let Some(under) = under
             {
                 menu.focus = under;
-            }
-            // Dragged around the hero of the bag, they turn.
-            if matches!(page, Page::Bag | Page::Tree)
-                && mouse.pressed(MouseButton::Left)
-                && under.is_none()
-                && over.is_some_and(|over| ((over - bag::DRAGS.0).abs() * 2.0).cmplt(bag::DRAGS.1).all())
-                && let Some(motion) = &motion
-            {
-                menu.spin += motion.delta.x * 0.012;
-            }
-            let clicked = mouse.just_pressed(MouseButton::Left) && under.is_some();
-            if clicked || keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
-                menu.focus = under.filter(|_| clicked).unwrap_or(menu.focus);
-                chosen = menu.buttons.get(menu.focus).map(|(.., act)| *act);
-                if let (true, Some(over), Some((at, ..))) = (clicked, over, menu.buttons.get(menu.focus)) {
+                chosen = menu.buttons.get(under).map(|(.., act)| *act);
+                if let (Some(over), Some((at, size, _))) = (over, menu.buttons.get(under)) {
                     // The left half of the value lowers it, anywhere else on the row raises it.
-                    let value = at.x + size(page).x / 2.0 - MARGIN - VALUE / 2.0;
+                    let value = at.x + size.x / 2.0 - VALUE / 2.0;
                     step = if (value - VALUE / 2.0..value).contains(&over.x) { -1.0 } else { 1.0 };
                 }
             }
-            let throws = mouse.just_pressed(MouseButton::Right) && under == Some(menu.focus) || keys.just_pressed(KeyCode::KeyX);
-            if matches!(page, Page::Bag | Page::Tree)
-                && throws
-                && let Some((.., Act::Use(own))) = menu.buttons.get(menu.focus)
-            {
-                wish(&mut heroes, |intent| intent.toss = Some(*own));
+            if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
+                menu.by_keys = true;
+                chosen = menu.buttons.get(menu.focus).map(|(.., act)| *act);
             }
         }
     }
     moved.clear();
-    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.at_root || menu.settled || !matches!(act, Act::Use(_) | Act::Plant(_))));
+    menu.pressed = chosen.is_some_and(|act| act != Act::Look && (menu.may_change() || !matches!(act, Act::Use(_) | Act::Seed(_) | Act::Socket(_))));
 
     match chosen {
         None | Some(Act::Look) => {}
@@ -801,31 +858,46 @@ fn steer(
             menu.leave = true;
         }
         Some(Act::Quit) => drop(exit.write(AppExit::Success)),
-        Some(Act::Use(own)) if menu.at_root || menu.settled => {
-            wish(&mut heroes, |intent| intent.hold = Some(own));
-            // The board leaves, to see the hero take a weapon. Clothes have three places to fill.
-            if matches!(own, Own::Gear(_)) {
-                menu.go(None);
-            }
+        // Clicked again, a thing goes back: the bag stays open to try them on.
+        Some(Act::Use(own)) if menu.may_change() => wish(&mut heroes, |intent, _| intent.hold = Some(own)),
+        Some(Act::Seed(seed)) if menu.may_change() => {
+            let mut waits = false;
+            let was = menu.picked;
+            wish(&mut heroes, |intent, arms| {
+                let free = arms.socket_of(seed).is_none() && arms.planted().count() < arms.gear.slots as usize;
+                // With a free place, or a single one, there is nothing to ask.
+                if free || arms.gear.slots <= 1 {
+                    (intent.plant, intent.socket) = (Some(seed), arms.socket_of(seed).is_none().then_some(0).filter(|_| !free));
+                } else {
+                    waits = was != Some(seed);
+                }
+            });
+            menu.picked = waits.then_some(seed);
         }
-        Some(Act::Use(_)) => {}
-        Some(Act::Plant(seed)) if menu.at_root || menu.settled => wish(&mut heroes, |intent| intent.plant = Some(seed)),
-        Some(Act::Plant(_)) => {}
+        Some(Act::Socket(socket)) if menu.may_change() => {
+            let picked = menu.picked.take();
+            wish(&mut heroes, |intent, arms| match picked {
+                Some(seed) => (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)),
+                // What is in it comes out.
+                None => intent.plant = arms.in_socket(socket),
+            });
+        }
+        Some(Act::Use(_) | Act::Seed(_) | Act::Socket(_)) => {}
         Some(Act::Zoom(way)) => chart.zoom = chart.zoom.saturating_add_signed(way as isize).min(ZOOMS.len() - 1),
         Some(Act::Travel(to)) => {
             if menu.leads.contains(&to) {
-                wish(&mut heroes, |intent| intent.travel = Some(to));
+                wish(&mut heroes, |intent, _| intent.travel = Some(to));
                 menu.go(None);
             }
         }
         // On to the button that plants it.
         Some(Act::Choose(seed)) => (menu.sure, menu.focus) = (Some(seed), 1 + Seed::ALL.len()),
         Some(Act::Grow(seed)) => {
-            wish(&mut heroes, |intent| intent.grow = Some(seed));
+            wish(&mut heroes, |intent, _| intent.grow = Some(seed));
             menu.go(None);
         }
         Some(Act::Tab(tab)) => menu.tab = tab,
-        Some(Act::Pick(feat, pick)) => wish(&mut heroes, |intent| intent.choose = Some((feat, pick))),
+        Some(Act::Pick(feat, pick)) => wish(&mut heroes, |intent, _| intent.choose = Some((feat, pick))),
         Some(Act::Mouse) => settings.mouse = ((settings.mouse * 10.0 + step).round() / 10.0).clamp(0.2, 3.0),
         Some(Act::Volume(which)) => {
             let volume = match which {
@@ -872,10 +944,86 @@ fn steer(
 }
 
 /// Like everything else, the menu only writes wishes.
-fn wish(heroes: &mut Query<(&Player, &mut Intent)>, wants: impl FnOnce(&mut Intent)) {
-    if let Some((_, mut intent)) = heroes.iter_mut().find(|(player, _)| **player == Player(0)) {
-        wants(&mut intent);
+fn wish(heroes: &mut Query<(&Player, &mut Intent, &Arms)>, wants: impl FnOnce(&mut Intent, &Arms)) {
+    if let Some((_, mut intent, arms)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) {
+        wants(&mut intent, arms);
     }
+}
+
+/// The mouse in the bag, and the keys that act on what is pointed at. A thing is chosen when the
+/// button is let go over it, because until then it could be dragged: onto a key, onto the hero, or
+/// out of the bag. `left` says whether the button went down, is down, or came up.
+fn handle(menu: &mut Menu, heroes: &mut Query<(&Player, &mut Intent, &Arms)>, settings: &Settings, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
+    let Some(mut arms) = heroes.iter().find(|(player, ..)| **player == Player(0)).map(|(.., arms)| arms.clone()) else { return None };
+    let of = |act: Option<Act>, arms: &Arms| match act? {
+        Act::Use(own) => Some(Held::Own(own)),
+        Act::Seed(seed) => Some(Held::Seed(seed)),
+        Act::Socket(socket) => arms.in_socket(socket).map(Held::Seed),
+        _ => None,
+    };
+    let act = |menu: &Menu, which: Option<usize>| menu.buttons.get(which?).map(|(.., act)| *act);
+    let mut chosen = None;
+    if left.0 {
+        menu.pressing = under;
+        menu.focus = under.unwrap_or(menu.focus);
+        // A click beside what a seed could go to forgets it.
+        if !matches!(act(menu, under), Some(Act::Socket(_) | Act::Seed(_))) {
+            menu.picked = None;
+        }
+        let what = of(act(menu, under), &arms).filter(|_| menu.may_change() && menu.picked.is_none());
+        menu.grip = what.zip(over).map(|(what, over)| Grip { what, from: over, at: over, up: false, posed: false });
+    }
+    if let (Some(grip), Some(over)) = (&mut menu.grip, over) {
+        grip.at = over;
+        grip.up |= over.distance(grip.from) > PULLS;
+        (menu.outside, menu.on_hero) = (bag::outside(over), bag::on_hero(over));
+    }
+    if left.2 {
+        let pressing = menu.pressing.take();
+        match menu.grip.take().filter(|grip| grip.up) {
+            None if pressing.is_some() && pressing == under => chosen = act(menu, under),
+            None => {}
+            Some(grip) => {
+                let mut asked = (None, None, None, None);
+                match (grip.what, act(menu, under)) {
+                    (Held::Seed(seed), Some(Act::Socket(socket))) if arms.in_socket(socket) != Some(seed) => (asked.0, asked.1) = (Some(seed), Some(socket as u8)),
+                    (Held::Seed(seed), _) if menu.outside && arms.seeds.has(seed) => asked.0 = Some(seed),
+                    (Held::Own(own), _) if menu.outside && arms.may_toss(own) => asked.2 = Some(own),
+                    (Held::Own(own @ (Own::Gear(_) | Own::Folded(_))), _) if menu.on_hero => asked.3 = Some(own),
+                    // A piece the hero wears comes off over what is carried.
+                    (Held::Own(own @ Own::Worn(_)), Some(Act::Use(Own::Gear(_) | Own::Folded(_)))) => asked.3 = Some(own),
+                    _ => {}
+                }
+                if asked != (None, None, None, None) {
+                    wish(heroes, |intent, _| (intent.plant, intent.socket, intent.toss, intent.hold) = asked);
+                }
+            }
+        }
+    }
+    if !left.1 && !menu.grip.is_some_and(|grip| grip.posed) {
+        (menu.grip, menu.pressing) = (None, None);
+    }
+    let focused = act(menu, Some(menu.focus));
+    if keys.just_pressed(KeyCode::KeyX)
+        && let Some(Act::Use(own)) = focused
+    {
+        wish(heroes, |intent, _| intent.toss = Some(own));
+    }
+    // The key of a spell, over a seed: that is its key from now on.
+    let seed = menu.picked.or(match of(focused, &arms) {
+        Some(Held::Seed(seed)) => Some(seed),
+        _ => None,
+    });
+    if let Some(seed) = seed.filter(|_| menu.may_change()) {
+        for (socket, key) in Do::SPELLS.into_iter().enumerate().take(arms.gear.slots as usize) {
+            if settings.just_pressed(keys, key) {
+                arms.place(seed, socket);
+                menu.picked = None;
+                wish(heroes, |intent, _| (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)));
+            }
+        }
+    }
+    chosen
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -889,7 +1037,8 @@ fn draw(
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
     leaf: Single<Entity, With<Leaf>>,
-    mut marks: Query<(&Mark, &mut Transform), Without<Hung>>,
+    mut hand: Single<(Entity, &mut Transform), (With<Hand>, Without<Hung>)>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     mut carved: ResMut<Carved>,
     mut meshes: ResMut<Assets<Mesh>>,
     chips: Res<Chips>,
@@ -903,10 +1052,10 @@ fn draw(
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
-    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery, wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
+    let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery };
+    let unit = fine(windows.single().ok().map(|window| window.physical_height() as f32));
     carved.spin = menu.spin;
     let (lively, dt) = (settings.lively, time.delta_secs().min(0.05));
-    let mut jumps = !lively;
 
     if let Some(turn) = &mut board.turn {
         turn.age += dt / TURNS_IN;
@@ -950,6 +1099,7 @@ fn draw(
             menu.focus = new.buttons.len() - 1;
             new = sheet(&menu, page, &seen);
         }
+        new.unit = unit;
         // The new page listens at once, even if it is still being turned.
         if menu.buttons != new.buttons {
             menu.buttons.clone_from(&new.buttons);
@@ -970,44 +1120,52 @@ fn draw(
         let on_edge = board.turn.as_ref().is_some_and(|turn| turn.age < 0.5);
         if !on_edge && board.sheet.as_ref() != Some(&new) {
             let same = board.sheet.as_ref().filter(|_| lively && board.turn.is_none());
-            jumps |= same.is_none();
             hang(&mut commands, *leaf, &new, same, &mut carved, &mut meshes, &chips, &board.ink);
             board.sheet = Some(new);
         }
     } else if board.sheet.is_some() && board.fade.shown == 0.0 {
         commands.entity(*leaf).despawn_related::<Children>();
         (board.sheet, board.page, board.turn) = (None, None, None);
-        marks.iter_mut().for_each(|(_, mut mark)| mark.scale = Vec3::ZERO);
     }
     if board.turn.as_ref().is_some_and(|turn| turn.age >= 1.0) {
         board.turn = None;
     }
 
-    // The highlight belongs to the page that is seen.
-    board.press = if menu.pressed && lively { 1.0 } else { board.press * (-16.0 * dt).exp() };
+    // The light belongs to the page that is seen, and to what can be chosen on it.
     let on_edge = board.turn.as_ref().is_some_and(|turn| turn.age < 0.5);
-    if let Some((at, size, _)) = menu.buttons.get(menu.focus).filter(|_| menu.is_open() && !on_edge) {
-        let near = if jumps { 1.0 } else { 1.0 - (-34.0 * dt).exp() };
-        let shrink = seen_at(7.4);
-        // Inside the line of what it covers.
-        let size = *size - 2.0 - board.press * 4.0;
-        for (mark, mut drawn) in &mut marks {
-            let (at, size) = match mark.0 {
-                false => (*at, size),
-                // A tab is underlined already.
-                true => (*at - Vec2::Y * (size.y / 2.0 - 1.0), Vec2::new((size.x - 8.0).max(0.0), 1.5)),
-            };
-            let z = if mark.0 { 7.7 } else { 7.4 };
-            let (at, size) = ((at * shrink).extend(z), (size * shrink).extend(1.0));
-            drawn.translation = drawn.translation.lerp(at, near);
-            drawn.scale = drawn.scale.lerp(size, near.max(if menu.pressed { 1.0 } else { 0.0 }));
+    if menu.is_open() {
+        let lit = menu.buttons.get(menu.focus).filter(|(.., act)| (menu.over || menu.by_keys) && !on_edge && *act != Act::Look);
+        carved.pointed = lit.map(|(at, ..)| *at);
+        (carved.down, carved.at_once) = (menu.down, menu.by_keys || !lively);
+    } else if board.sheet.is_some() {
+        carved.pointed = None;
+    }
+
+    // What is carried hangs under the mouse, in front of everything.
+    let held = menu.held_up();
+    if board.carries != held {
+        board.carries = held;
+        commands.entity(hand.0).despawn_related::<Children>();
+        let what = match held {
+            Some(Held::Seed(seed)) => Some(What::Kept(seed, 25.0)),
+            Some(Held::Own(own)) => bag::lifted(arms, own),
+            None => None,
+        };
+        if let Some(what) = what {
+            let mut out = Sheet::<()> { unit, ..default() };
+            out.add(0.0, 0.0, 0.0, what);
+            hang(&mut commands, hand.0, &out, None, &mut carved, &mut meshes, &chips, &board.ink);
         }
     }
+    let near = seen_at(HAND_AT * unit);
+    *hand.1 = match menu.grip.filter(|grip| grip.up) {
+        Some(grip) => Transform::from_translation((grip.at * near).extend(HAND_AT)).with_scale(Vec3::splat(near)),
+        None => Transform::from_scale(Vec3::ZERO),
+    };
 
     board.fade.go(menu.is_open(), lively, dt);
     board.fade.paint(&board.ink, &mut huds);
-    board.fade.paint(&board.pane, &mut huds);
-    **drawn = hung(view_of(&projection), Vec2::ZERO, wide(board.page));
+    **drawn = hung_by(view_of(&projection), Vec2::ZERO, wide(board.page), unit);
     drawn.scale *= if board.sheet.is_some() { board.fade.size() } else { 0.0 };
     if let Some(turn) = &board.turn {
         // Mostly drawn narrower: a real turn this close to the eye would leave the screen.
@@ -1029,8 +1187,8 @@ fn veil(
     mut inks: ResMut<Assets<StandardMaterial>>,
     mut last: Local<f32>,
 ) {
-    // The bag takes the whole view, and the world steps further back.
-    let shade = board.fade.shown * if matches!(board.page, Some(Page::Bag | Page::Tree)) { 0.72 } else { 0.55 };
+    // Only a little: the hero is still out there.
+    let shade = board.fade.shown * VEILED;
     let shade = if shade < 0.004 { 0.0 } else { shade };
     if shade == *last {
         return;
@@ -1057,6 +1215,7 @@ fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use crate::board::assert_spaced;
     use sylva_sim::{arms::{BAG, BAGS, Weapon}, wear::Wear};
 
@@ -1092,23 +1251,10 @@ mod tests {
         };
         for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
-                let filter = [Filter::All, Filter::Weapons, Filter::Clothes, Filter::Seeds][focus % 4];
+                let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
                 let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
-                // A window of 16:9, and one of 16:10.
-                let width = if focus % 2 == 0 { 640.0 } else { 576.0 };
-                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None, wide: width });
+                let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
-                for (at, what) in &sheet.things {
-                    // The words about a thing end above the numbers of the hero.
-                    if let What::Text(text, ..) = what
-                        && matches!(page, Page::Bag | Page::Tree)
-                        && at.x > 96.0
-                        && at.y > -150.0
-                    {
-                        let table = ["Now", "With it", "Light hit", "Heavy hit", "Health", "Stamina", "Stamina a second", "Roll cost", "Damage taken"];
-                        assert!(at.y > bag::TABLE || table.contains(&text.as_str()) || text.chars().all(|c| !c.is_alphabetic()), "{focus}: {text} at {at}");
-                    }
-                }
             }
         }
     }
@@ -1122,7 +1268,7 @@ mod tests {
         for tab in 0..Weapon::HELD.len() {
             for mastery in [None, Some(&mastery)] {
                 let menu = Menu { page: Some(Page::Feats), tab, ..default() };
-                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery, wide: 640.0 });
+                let sheet = sheet(&menu, Page::Feats, &Seen { arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery });
                 assert_spaced(&sheet, &format!("feats of {tab}"));
                 assert_eq!(sheet.buttons.len(), 1 + 3 + 8);
                 // The words of a change stay on its button.
@@ -1154,12 +1300,68 @@ mod tests {
                     for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
                         let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
                         let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
-                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None, wide: 576.0 });
+                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None });
                         assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
             }
         }
+    }
+
+    /// Presses, pulls and lets go, as a hand would.
+    #[test]
+    fn the_mouse_drags_and_clicks() {
+        let mut app = App::new();
+        app.init_resource::<Settings>().init_resource::<ButtonInput<KeyCode>>();
+        let mut arms = Arms::hero();
+        for seed in [Seed::Frost, Seed::Ember] {
+            if !arms.found.has(seed) {
+                arms.found.toggle(seed);
+            }
+        }
+        arms.gear.slots = 2;
+        arms.place(Seed::Frost, 0);
+        arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
+        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None });
+        app.world_mut().spawn((Player(0), Intent::default(), arms));
+        app.insert_resource(Menu { page: Some(Page::Bag), settled: true, buttons: sheet.buttons.clone(), ..default() });
+        // Goes down at one place, up at another. Says what was chosen and what was wished for.
+        let mut pull = |from: Vec2, to: Vec2, key: Option<KeyCode>| {
+            let chosen = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let says = chosen.clone();
+            app.world_mut().run_system_once(move |mut menu: ResMut<Menu>, mut heroes: Query<(&Player, &mut Intent, &Arms)>, settings: Res<Settings>| {
+                heroes.iter_mut().for_each(|(_, mut intent, _)| *intent = Intent::default());
+                let none = ButtonInput::default();
+                let mut keys = ButtonInput::default();
+                key.into_iter().for_each(|key| keys.press(key));
+                let under = |menu: &Menu, over: Vec2| menu.buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all());
+                let mut act = None;
+                for (at, left, keys) in [(from, (true, true, false), &none), (to, (false, true, false), &none), (to, (false, false, true), &keys)] {
+                    let under = under(&menu, at);
+                    menu.focus = under.unwrap_or(menu.focus);
+                    act = act.or(handle(&mut menu, &mut heroes, &settings, keys, left, (Some(at), under)));
+                }
+                *says.lock().unwrap() = act;
+            }).unwrap();
+            let intent = app.world_mut().query::<&Intent>().single(app.world()).unwrap().clone();
+            let act = *chosen.lock().unwrap();
+            (act, intent.plant, intent.socket, intent.toss, intent.hold)
+        };
+        let at = |button: usize| sheet.buttons[button].0;
+        let (frost, ember) = (SEEDS + Seed::Frost as usize, SEEDS + Seed::Ember as usize);
+        let hero = bag::DRAGS.0;
+        let nothing = (None, None, None, None, None);
+        assert_eq!(pull(at(SHELF), at(SHELF), None), (Some(Act::Use(Own::Gear(0))), None, None, None, None), "a click");
+        assert_eq!(pull(at(SHELF), at(SHELF + 1), None), nothing, "let go over another cell");
+        assert_eq!(pull(at(SHELF), hero, None).4, Some(Own::Gear(0)), "onto the hero");
+        assert_eq!(pull(at(SHELF), Vec2::new(-400.0, 0.0), None).3, Some(Own::Gear(0)), "out of the bag");
+        assert_eq!(pull(at(ember), at(SOCKETS + 1), None), (None, Some(Seed::Ember), Some(1), None, None), "onto a key");
+        assert_eq!(pull(at(SOCKETS), at(SOCKETS + 1), None), (None, Some(Seed::Frost), Some(1), None, None), "from key to key");
+        assert_eq!(pull(at(SOCKETS), Vec2::new(400.0, 0.0), None), (None, Some(Seed::Frost), None, None, None), "out of the weapon");
+        assert_eq!(pull(at(ember), Vec2::new(400.0, 0.0), None), nothing, "one that is not in it");
+        assert_eq!(pull(at(HAND), Vec2::new(400.0, 0.0), None).3, None, "never without a weapon");
+        let pressed = pull(at(frost), at(frost), Some(Settings::default().key(Do::SPELLS[1])));
+        assert_eq!((pressed.1, pressed.2), (Some(Seed::Frost), Some(1)), "its key, over a seed");
     }
 
     /// Opens the bag, takes the better staff, changes a key, and leaves without attacking.
@@ -1176,9 +1378,9 @@ mod tests {
             .init_resource::<AccumulatedMouseScroll>()
             .add_systems(Update, steer);
         app.world_mut().spawn((Camera3d::default(), Projection::default()));
-        let hero = app.world_mut().spawn((Player(0), Intent::default())).id();
         let mut arms = Arms::hero();
         arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
+        let hero = app.world_mut().spawn((Player(0), Intent::default(), arms.clone())).id();
         app.world_mut().resource_mut::<Menu>().settled = true;
         let mut press = |key: KeyCode| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -1190,7 +1392,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, wide: 640.0 });
+                let sheet = sheet(&menu, page, &Seen { arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();
@@ -1216,8 +1418,10 @@ mod tests {
         press(KeyCode::ArrowLeft);
         assert_eq!(press(KeyCode::KeyX).4, Some(Own::Gear(0)));
         let taken = press(KeyCode::Enter);
-        assert_eq!((taken.0, taken.3), (None, Some(Own::Gear(0))));
-        assert!(taken.2, "the key that closes the board does nothing else");
+        assert_eq!((taken.0, taken.3), (Some(Page::Bag), Some(Own::Gear(0))), "the bag stays open, to try another");
+        let closed = press(KeyCode::KeyI);
+        assert_eq!(closed.0, None);
+        assert!(closed.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
         for _ in 0..4 {
             press(KeyCode::ArrowDown);

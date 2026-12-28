@@ -316,7 +316,7 @@ pub fn handle(
         if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && !intent.reach_out {
             continue;
         }
-        let (plant, hold, toss) = (intent.plant.take(), intent.hold.take(), intent.toss.take());
+        let (plant, socket, hold, toss) = (intent.plant.take(), intent.socket.take(), intent.hold.take(), intent.toss.take());
         let reaches = std::mem::take(&mut intent.reach_out);
         if vitals.is_down() || vitals.arriving > 0.0 {
             continue;
@@ -326,7 +326,10 @@ pub fn handle(
         // Nobody changes in the middle of a fight: weapons, clothes or seeds.
         let free = fighter.swing.is_none() && (at_root || vitals.calm >= SETTLED);
         if let Some(seed) = plant.filter(|seed| free && arms.found.has(*seed)) {
-            arms.plant(seed);
+            match socket {
+                Some(socket) => arms.place(seed, socket as usize),
+                None => arms.plant(seed),
+            }
         }
         match hold.filter(|_| free) {
             Some(Own::Gear(which)) if arms.bag.get(which).is_some_and(|gear| at_root || gear.kind == arms.weapon()) => arms.hold(which),

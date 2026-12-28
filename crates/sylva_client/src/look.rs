@@ -543,9 +543,8 @@ impl Material for SkyMaterial {
     }
 }
 
-/// Sorts what hangs before the eye after the sky: first the veil, then the panes on it.
+/// Sorts the veil, which hangs before the eye, after the sky.
 pub const VEIL_AFTER: f32 = 100.0;
-const PANE_AFTER: f32 = 101.0;
 
 /// For bars and marks, which light must not change.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
@@ -555,8 +554,6 @@ pub struct HudMaterial {
     /// How much of it has gone, 0 to 1, in the first number. Boards come and go this way.
     #[uniform(1)]
     pub gone: Vec4,
-    /// The panes of the boards let the world show through. See `board.rs`.
-    pub blend: bool,
 }
 
 impl Material for HudMaterial {
@@ -576,14 +573,6 @@ impl Material for HudMaterial {
         false
     }
 
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.blend { AlphaMode::Blend } else { AlphaMode::Opaque }
-    }
-
-    /// The sky is drawn last of all that is see-through, so panes ask to come after it.
-    fn depth_bias(&self) -> f32 {
-        if self.blend { PANE_AFTER } else { 0.0 }
-    }
 }
 
 #[derive(Resource)]

@@ -253,13 +253,13 @@ pub struct Arms {
     pub folded: Vec<Piece>,
     /// Larger bags received so far.
     pub bags: usize,
-    /// When each was planted, compared to the others.
-    planted: [u32; Seed::ALL.len()],
+    /// The socket of each, for those that are planted.
+    sockets: [usize; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), bags: 0, planted: default_order() }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), bags: 0, sockets: std::array::from_fn(|i| i) }
     }
 
     /// What a hero sets out with.
@@ -329,30 +329,61 @@ impl Arms {
         }
     }
 
-    /// Seeds planted, the oldest first.
+    /// Seeds in the weapon, in the order of their keys.
     pub fn planted(&self) -> impl Iterator<Item = Seed> {
         let mut all: Vec<Seed> = Seed::ALL.into_iter().filter(|seed| self.seeds.has(*seed)).collect();
-        all.sort_by_key(|seed| self.planted[*seed as usize]);
+        all.sort_by_key(|seed| self.sockets[*seed as usize]);
         all.into_iter()
     }
 
-    /// Plants a seed that was found, or takes it out. A full weapon gives up its oldest one.
-    pub fn plant(&mut self, seed: Seed) {
-        if !self.found.has(seed) {
-            return;
-        }
-        self.seeds.toggle(seed);
-        if self.seeds.has(seed) {
-            self.planted[seed as usize] = self.planted.iter().max().map_or(1, |last| last + 1);
-            self.fit();
-        }
+    /// The socket a seed is in, which is also its key: 0, 1 or 2.
+    pub fn socket_of(&self, seed: Seed) -> Option<usize> {
+        self.seeds.has(seed).then(|| self.sockets[seed as usize])
     }
 
-    /// Takes out what the weapon has no room for.
+    pub fn in_socket(&self, socket: usize) -> Option<Seed> {
+        Seed::ALL.into_iter().find(|seed| self.socket_of(*seed) == Some(socket))
+    }
+
+    /// Plants a seed that was found in the first free socket, or takes it out. A full weapon gives
+    /// up the last one.
+    pub fn plant(&mut self, seed: Seed) {
+        if self.seeds.has(seed) {
+            self.seeds.toggle(seed);
+            return;
+        }
+        let free = (0..self.gear.slots).find(|socket| self.in_socket(*socket).is_none());
+        self.place(seed, free.unwrap_or(self.gear.slots.saturating_sub(1)));
+    }
+
+    /// Puts a seed that was found in this very socket. If it was in another one, the two seeds
+    /// trade places.
+    pub fn place(&mut self, seed: Seed, socket: usize) {
+        if !self.found.has(seed) || socket >= self.gear.slots {
+            return;
+        }
+        let was = self.socket_of(seed);
+        if let Some(other) = self.in_socket(socket).filter(|other| *other != seed) {
+            match was {
+                Some(was) => self.sockets[other as usize] = was,
+                None => self.seeds.toggle(other),
+            }
+        }
+        if was.is_none() {
+            self.seeds.toggle(seed);
+        }
+        self.sockets[seed as usize] = socket;
+    }
+
+    /// Another weapon may hold fewer: what has no socket any more moves to a free one, or out.
     fn fit(&mut self) {
-        let over = self.planted().count().saturating_sub(self.gear.slots);
-        let out: Vec<Seed> = self.planted().take(over).collect();
-        out.into_iter().for_each(|seed| self.seeds.toggle(seed));
+        let over: Vec<Seed> = self.planted().filter(|seed| self.sockets[*seed as usize] >= self.gear.slots).collect();
+        for seed in over {
+            match (0..self.gear.slots).find(|socket| self.in_socket(*socket).is_none()) {
+                Some(free) => self.sockets[seed as usize] = free,
+                None => self.seeds.toggle(seed),
+            }
+        }
     }
 
     /// Takes a weapon out of the bag and puts the one in hand in its place.
@@ -379,10 +410,6 @@ impl Arms {
     pub fn might(&self) -> f32 {
         self.gear.power as f32 / PLAIN as f32
     }
-}
-
-fn default_order() -> [u32; Seed::ALL.len()] {
-    std::array::from_fn(|i| i as u32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -781,19 +808,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_full_weapon_gives_up_its_oldest_seed() {
+    fn a_seed_stays_on_its_key() {
         let mut arms = Arms::hero();
         arms.plant(Seed::Frost);
         assert_eq!(arms.planted().count(), 0, "not found yet");
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
-        arms.gear.slots = 2;
+        arms.gear.slots = 3;
         [Seed::Bloom, Seed::Frost, Seed::Thorn].into_iter().for_each(|seed| arms.plant(seed));
-        assert_eq!(arms.planted().collect::<Vec<_>>(), [Seed::Frost, Seed::Thorn]);
-        // The daggers in the bag only hold one.
+        let keys = |arms: &Arms| [0, 1, 2].map(|socket| arms.in_socket(socket));
+        assert_eq!(keys(&arms), [Some(Seed::Bloom), Some(Seed::Frost), Some(Seed::Thorn)]);
+        // Taken out, it leaves its key empty, and the others stay on theirs.
+        arms.plant(Seed::Bloom);
+        assert_eq!(keys(&arms), [None, Some(Seed::Frost), Some(Seed::Thorn)]);
+        // Two seeds trade places, and one that comes from outside takes the place of the other.
+        arms.place(Seed::Thorn, 1);
+        assert_eq!(keys(&arms), [None, Some(Seed::Thorn), Some(Seed::Frost)]);
+        arms.place(Seed::Gale, 2);
+        assert_eq!(keys(&arms), [None, Some(Seed::Thorn), Some(Seed::Gale)]);
+        arms.place(Seed::Gale, 3);
+        assert_eq!(arms.socket_of(Seed::Gale), Some(2), "there is no fourth");
+        // The daggers in the bag only hold one: the first moves in, the other has no room.
         arms.hold(0);
-        assert_eq!((arms.weapon(), arms.planted().collect::<Vec<_>>()), (Weapon::Daggers, vec![Seed::Thorn]));
-        arms.plant(Seed::Thorn);
-        assert_eq!(arms.planted().count(), 0);
+        assert_eq!((arms.weapon(), arms.gear.slots), (Weapon::Daggers, 1));
+        assert_eq!(keys(&arms), [Some(Seed::Thorn), None, None]);
+        // Full: the last one gives way.
+        arms.plant(Seed::Ember);
+        assert_eq!(arms.planted().collect::<Vec<_>>(), [Seed::Ember]);
     }
 
     #[test]

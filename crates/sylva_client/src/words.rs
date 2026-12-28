@@ -511,27 +511,6 @@ pub const CARVED: [&str; 6] = [
     "Walk towards the oldest tree, and bring more than one kind of seed.",
 ];
 
-/// What the spell of a seed is, in a few words, for the sockets of the bag.
-pub fn spell_short(seed: Seed, weapon: Weapon) -> &'static str {
-    match (seed, weapon) {
-        (Seed::Frost, Weapon::Sword) => "Ice fan",
-        (Seed::Thorn, Weapon::Sword) => "Bramble ring",
-        (Seed::Bloom, Weapon::Sword) => "Lotus guard",
-        (Seed::Ember, Weapon::Sword) => "Fire charge",
-        (Seed::Gale, Weapon::Sword) => "Great sweep",
-        (Seed::Frost, Weapon::Daggers) => "Ice leap",
-        (Seed::Frost, _) => "Closing ice",
-        (Seed::Thorn, Weapon::Daggers) => "Bramble dash",
-        (Seed::Thorn, _) => "Bramble wall",
-        (Seed::Bloom, Weapon::Daggers) => "Lotus mark",
-        (Seed::Bloom, _) => "Great lotus",
-        (Seed::Ember, Weapon::Daggers) => "Clinging fire",
-        (Seed::Ember, _) => "Falling fire",
-        (Seed::Gale, Weapon::Daggers) => "Diving wind",
-        (Seed::Gale, _) => "Whirlwind",
-    }
-}
-
 /// One thing that changes from what the hero is to what they would be, and whether it is for the
 /// better. The numbers come from the rules, so that the bag cannot tell anything else.
 pub fn differences(now: &Arms, then: &Arms) -> Vec<(bool, String)> {

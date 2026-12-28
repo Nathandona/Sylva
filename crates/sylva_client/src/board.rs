@@ -1,6 +1,7 @@
 //! Boards of dark lacquer that hang in front of the camera, with pale letters on them. Menus and
 //! notices are both made of a `Sheet`: a list of things and where they are, in points. The view
-//! is always 360 points high, and a board is only built again when its sheet changes.
+//! is always 360 points high, and a board is only built again when its sheet changes. What can be
+//! chosen is a thick block (`What::Cell`): it lights up under the mouse and sinks when pressed.
 
 use crate::{
     chart::{Sign, drawn},
@@ -13,8 +14,10 @@ use crate::{
     look::HudMaterial,
     meshing::mesh_of,
     seeds::seed_shape,
+    titles::Face,
     wanderer::shown,
 };
+use std::f32::consts::{PI, TAU};
 use bevy::{
     asset::RenderAssetUsages,
     light::NotShadowCaster,
@@ -29,7 +32,7 @@ pub struct BoardPlugin;
 
 impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Carved>().add_systems(Update, (turn, pop));
+        app.init_resource::<Carved>().add_systems(Update, (turn, pop, touch));
     }
 }
 
@@ -37,6 +40,17 @@ impl Plugin for BoardPlugin {
 const AWAY: f32 = 0.42;
 pub const HIGH: f32 = 360.0;
 /// Half of the view is this high, one metre away. See `camera.rs`.
+///
+/// Menus are drawn finer: exactly two pixels to a point at 1080p. Letters are only sharp when a
+/// point is a whole number of pixels, so other windows take the closest one. Says how large such
+/// a point is beside one of the 360.
+pub fn fine(pixels: Option<f32>) -> f32 {
+    let pixels = pixels.filter(|high| *high >= 540.0).unwrap_or(1080.0);
+    // Below 810 pixels a whole number would be too small to read, or too large to fit.
+    let each = if pixels < 810.0 { pixels / 540.0 } else { (pixels / 540.0).round() };
+    each * HIGH / pixels
+}
+
 fn point(view: Vec2) -> f32 {
     view.y * AWAY * 2.0 / HIGH
 }
@@ -50,11 +64,20 @@ pub fn seen_at(z: f32) -> f32 {
     1.0 - z / EYE
 }
 
+/// How dark or light a colour of the biome is laid, as a share of it.
+pub type Shade = f32;
+/// A cell at rest, one that is empty, and one of a rare or a fine thing, whose colour is laid dark.
+pub const PLAIN: Shade = 1.0;
+pub const RARE: Shade = 0.13;
+pub const FINE: Shade = 0.18;
+/// How much lighter a cell gets under the mouse, and the lit edge and the underside of a block.
+const LIT: f32 = 1.3;
+const EDGE: f32 = 1.75;
+const UNDER: f32 = 0.38;
+
 // One spacing for every board, in points.
 /// From the edge of a board to anything on it, the same on all four sides.
 pub const MARGIN: f32 = 12.0;
-/// The same inside the panes of the bag, which stand close to each other.
-pub const INSIDE: f32 = 10.0;
 /// Between cells, between panes and buttons side by side, and between groups.
 pub const GAP: f32 = 4.0;
 pub const BETWEEN: f32 = 6.0;
@@ -97,11 +120,15 @@ pub enum What {
     Wear(Piece, f32),
     Folded(Piece, f32),
     Unworn(Wear, f32),
-    /// The board itself, around its middle: lacquer with a thin line and cut corners. Menus let
-    /// the world show through it a little.
+    /// Large letters, from their left end.
+    Carve(Face, String, Mat),
+    /// The board itself, around its middle: a thick slab of lacquer with stepped corners.
     Wood(Vec2),
-    /// A smaller piece on a board: its size, what fills it, and the line around it.
-    Card(Vec2, Mat, Mat),
+    /// A block on a board that is only there to be looked at.
+    Card(Vec2, Mat, Shade),
+    /// A block that can be chosen. It stands around the middle of its button, lights up when that
+    /// one is pointed at, and what stands on it sinks with it when pressed.
+    Cell(Vec2, Mat, Shade),
     /// The hero, so many points high, who turns a little. See `Carved::spin`.
     Hero(Gear, Outfit, f32),
     /// One small board of finer wood, for the title screen.
@@ -123,11 +150,13 @@ pub struct Sheet<A> {
     pub buttons: Vec<(Vec2, Vec2, A)>,
     /// Where it hangs, in points from the middle of the view, for one that hangs away from it.
     pub from_middle: Vec2,
+    /// How large its points are beside those of the view. See `fine`.
+    pub unit: f32,
 }
 
 impl<A> Default for Sheet<A> {
     fn default() -> Self {
-        Self { things: Vec::new(), buttons: Vec::new(), from_middle: Vec2::ZERO }
+        Self { things: Vec::new(), buttons: Vec::new(), from_middle: Vec2::ZERO, unit: 1.0 }
     }
 }
 
@@ -149,12 +178,18 @@ impl<A> Sheet<A> {
         self.text((x - letters::width(&text) as f32 * size / 2.0).round(), y, size, mat, text);
     }
 
-    /// The top of a board of this size: its name at the left and a line under it. What is chosen
-    /// from there stands at the right, `TITLE` high, around `head`. Says where the rest begins.
+    /// Large letters, which stand on `y`, to the right of `x`.
+    pub fn carve(&mut self, x: f32, y: f32, face: Face, mat: Mat, text: impl Into<String>) {
+        let text = text.into();
+        if !text.trim().is_empty() {
+            self.add(x, y, 8.2, What::Carve(face, text, mat));
+        }
+    }
+
+    /// The top of a board of this size: its name at the left. What is chosen from there stands at
+    /// the right, `TITLE` high, around `head`. Says where the rest begins.
     pub fn header(&mut self, wide: f32, high: f32, title: &str) -> f32 {
-        let top = high / 2.0 - MARGIN;
-        self.text(MARGIN - wide / 2.0, top - TITLE, 2.0, Mat::Silk, title);
-        self.add(0.0, top - TITLE - BETWEEN - 0.5, 6.5, What::Slab(Vec2::new(wide - 2.0 * MARGIN, 1.0), Mat::Malachite));
+        self.carve(MARGIN - wide / 2.0, high / 2.0 - MARGIN - Face::Title.caps(), Face::Title, Mat::Silk, title);
         high / 2.0 - HEADER
     }
 
@@ -162,9 +197,8 @@ impl<A> Sheet<A> {
     pub fn keycap(&mut self, left: f32, y: f32, label: &str) -> f32 {
         let wide = key_wide(label);
         let middle = left + wide / 2.0;
-        self.add(middle, y, 6.5, What::Slab(Vec2::new(wide, KEY), Mat::Malachite));
-        self.add(middle, y + 0.5, 7.0, What::Slab(Vec2::new(wide - 2.0, KEY - 3.0), Mat::Silk));
-        self.centred(middle, y - 3.0, 1.0, Mat::Ink, label);
+        self.add(middle, y, 6.5, What::Card(Vec2::new(wide, KEY), Mat::Silk, 0.82));
+        self.centred(middle, y - 2.0, 1.0, Mat::Ink, label);
         wide
     }
 
@@ -182,10 +216,20 @@ impl<A> Sheet<A> {
 #[derive(Resource, Default)]
 pub struct Carved {
     shapes: HashMap<String, Handle<Mesh>>,
-    /// For the boards that let the world show through: the ink of their panes, by that of the rest.
-    panes: HashMap<AssetId<HudMaterial>, Handle<HudMaterial>>,
     /// How far the hero on a board was turned by hand, in radians.
     pub spin: f32,
+    /// The middle of the button that is pointed at, whether it is held down, and whether a key
+    /// chose it: keys are answered at once, the mouse with a short light.
+    pub pointed: Option<Vec2>,
+    pub down: bool,
+    pub at_once: bool,
+    /// How far each cell is lit, 0 to 1.
+    lit: HashMap<IVec2, f32>,
+}
+
+/// A cell by its middle, in halves of a point.
+fn key(at: Vec2) -> IVec2 {
+    (at * 2.0).round().as_ivec2()
 }
 
 impl Carved {
@@ -198,98 +242,164 @@ impl Carved {
         self.shapes.insert(name.into(), mesh);
     }
 
-    /// Lets the world show through the boards hung with this ink. Says what their panes are drawn
-    /// with, which has to fade with them.
-    pub fn pane(&mut self, ink: &Handle<HudMaterial>, huds: &mut Assets<HudMaterial>) -> Handle<HudMaterial> {
-        let mut glass = HudMaterial::default();
-        (glass.gone.y, glass.blend) = (1.0, true);
-        let pane = huds.add(glass);
-        self.panes.insert(ink.id(), pane.clone());
-        pane
+    fn block(&mut self, block: Block, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        self.shapes.entry(format!("{block:?}")).or_insert_with(|| meshes.add(block.shape())).clone()
     }
 }
 
-/// Points of the board that are cut from its corners, and from those of what lies on it.
-const CUT: i32 = 6;
-const SMALL_CUT: i32 = 3;
-/// How much shows through the band around a pane, and how wide it is. The middle is solid: seeing
-/// through all of a pane cost 2 ms a frame.
-const THROUGH_RIM: f32 = 0.2;
-const RIM: i32 = 3;
-/// Points of gold along each edge from a corner of a board.
-const GILT: i32 = 10;
+/// Steps of light from a cell at rest to one that is pointed at. Each is a shape of its own, so
+/// that no ink has to change.
+const STEPS: u8 = 4;
+/// How far a block is pressed into its board.
+const SINKS: f32 = 2.0;
 
-/// A flat piece with stepped corners and a line of one point around it, made of one strip for each
-/// row that differs. Each corner of a strip says in `uv_b.y` how much shows through.
-/// A pane comes in two shapes, the see-through band (`glass`) and all the rest.
-fn plate(size: Vec2, fill: Mat, line: Mat, pane: bool, glass: bool) -> Mesh {
-    let (wide, high) = (size.x.round() as i32, size.y.round() as i32);
-    let cut = if pane { CUT } else { SMALL_CUT };
-    let inset = |row: i32| (cut - row.min(high - 1 - row)).max(0);
-    let (mut positions, mut surface, mut motion, mut indices) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new(), Vec::<[f32; 2]>::new(), Vec::<u32>::new());
-    let mut quad = |x: (i32, i32), y: (i32, i32), z: f32, mat: Mat, through: f32| {
-        if x.1 <= x.0 || y.1 <= y.0 || pane && (through > 0.0) != glass {
-            return;
-        }
-        let first = positions.len() as u32;
-        for (x, y) in [(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)] {
-            positions.push([x as f32 - wide as f32 / 2.0, y as f32 - high as f32 / 2.0, z]);
-            surface.push([mat as u8 as f32, 1.0]);
-            motion.push([0.5, through]);
-        }
-        indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
-    };
-    // Rows that are alike are drawn at once.
-    let shape = |row: i32| {
-        let rim = pane && (row < RIM || row >= high - RIM);
-        let near = inset((row - 1).max(0)).max(inset((row + 1).min(high - 1)));
-        let end = row == 0 || row == high - 1;
-        let gilt = pane && row.min(high - 1 - row) < cut + GILT;
-        (inset(row), rim, near, end, gilt, if gilt || end { row } else { -1 })
-    };
-    let mut row = 0;
-    while row < high {
-        let like = shape(row);
-        let mut to = row + 1;
-        while to < high && shape(to) == like {
-            to += 1;
-        }
-        let (in_by, rim, near, end, ..) = like;
-        let (from, until) = (in_by, wide - in_by);
-        if !pane {
-            quad((from, until), (row, to), 0.0, fill, 0.0);
-        } else if rim {
-            quad((from, until), (row, to), 0.0, fill, THROUGH_RIM);
-        } else {
-            quad((from, RIM), (row, to), 0.0, fill, THROUGH_RIM);
-            quad((RIM, wide - RIM), (row, to), 0.0, fill, 0.0);
-            quad((wide - RIM, until), (row, to), 0.0, fill, THROUGH_RIM);
-        }
-        // The line: a point at each side, as wide as the step it has to join, the whole row at the ends.
-        let step = (near - in_by).max(1);
-        let spans = if end { vec![(from, until)] } else { vec![(from, from + step), (until - step, until)] };
-        let gilt = |x: i32| pane && x.min(wide - 1 - x) + row.min(high - 1 - row) < cut + GILT;
-        for (a, b) in spans {
-            let mut x = a;
-            while x < b {
-                let gold = gilt(x);
-                let mut next = x + 1;
-                while next < b && gilt(next) == gold {
-                    next += 1;
-                }
-                quad((x, next), (row, to), 0.4, if gold { Mat::Gold } else { line }, 0.0);
-                x = next;
-            }
-        }
-        row = to;
+/// A thick slab seen from the front, a little from above: its face with stepped corners, the edge
+/// at the top that takes the light, and its underside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Block {
+    size: IVec2,
+    mat: Mat,
+    shade: Shade,
+    /// How far it is lit, in `STEPS`.
+    lit: u8,
+    down: bool,
+    /// How long and how many the steps of its corners are, and how thick it is.
+    step: i32,
+    steps: i32,
+    thick: i32,
+}
+
+impl Block {
+    fn cell(size: Vec2, mat: Mat, shade: Shade) -> Self {
+        Self { size: size.round().as_ivec2(), mat, shade, lit: 0, down: false, step: 2, steps: 1, thick: 3 }
     }
-    let normals = vec![[0.0, 0.0, 1.0]; positions.len()];
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, surface)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, motion)
-        .with_inserted_indices(Indices::U32(indices))
+
+    fn board(size: Vec2) -> Self {
+        Self { size: size.round().as_ivec2(), mat: Mat::Lacquer, shade: PLAIN, lit: 0, down: false, step: 3, steps: 2, thick: 4 }
+    }
+
+    /// Rows of the face, from its foot to its top.
+    fn face(&self) -> (i32, i32) {
+        let sinks = if self.down { SINKS as i32 } else { 0 };
+        (self.thick - sinks, self.size.y - sinks)
+    }
+
+    /// How much is cut from both ends of a row of the face.
+    fn cut(&self, row: i32) -> Option<i32> {
+        let (foot, top) = self.face();
+        (foot..top).contains(&row).then(|| (self.steps - (row - foot).min(top - 1 - row) / self.step).max(0) * self.step)
+    }
+
+    fn shape(&self) -> Mesh {
+        let wide = self.size.x;
+        let shade = self.shade * (1.0 + LIT * self.lit as f32 / STEPS as f32);
+        let (mut positions, mut surface, mut motion, mut indices) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new(), Vec::<[f32; 2]>::new(), Vec::<u32>::new());
+        let middle = self.size.as_vec2() / 2.0;
+        let mut quad = |x: (i32, i32), y: (i32, i32), z: f32, shade: f32| {
+            if x.1 <= x.0 || y.1 <= y.0 {
+                return;
+            }
+            let first = positions.len() as u32;
+            for (x, y) in [(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)] {
+                positions.push([x as f32 - middle.x, y as f32 - middle.y, z]);
+                // What `hud.wesl` makes of it is this share of the colour.
+                surface.push([self.mat as u8 as f32, (shade - 0.72) / 0.28]);
+                motion.push([0.5, 0.0]);
+            }
+            indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+        };
+        // Its underside is the same shape, further down.
+        let under = |row: i32| (1..=self.thick).filter_map(|up| self.cut(row + up)).min();
+        let of = |row: i32| (self.cut(row), under(row), self.cut(row + 1));
+        let mut row = 0;
+        while row < self.size.y {
+            let like = of(row);
+            let to = (row + 1..self.size.y).find(|next| of(*next) != like).unwrap_or(self.size.y);
+            let (face, under, above) = like;
+            if let Some(cut) = under.filter(|cut| face.is_none_or(|face| *cut < face)) {
+                quad((cut, wide - cut), (row, to), 0.0, shade * UNDER);
+            }
+            if let Some(cut) = face {
+                quad((cut, wide - cut), (row, to), 0.2, shade);
+                match above {
+                    // The top row, and the treads of the steps.
+                    None => quad((cut, wide - cut), (to - 1, to), 0.4, shade * EDGE),
+                    Some(above) => {
+                        quad((cut, above), (to - 1, to), 0.4, shade * EDGE);
+                        quad((wide - above, wide - cut), (to - 1, to), 0.4, shade * EDGE);
+                    }
+                }
+            }
+            row = to;
+        }
+        let normals = vec![[0.0, 0.0, 1.0]; positions.len()];
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, surface)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, motion)
+            .with_inserted_indices(Indices::U32(indices))
+    }
+}
+
+/// A block that can be chosen, by the middle of its button.
+#[derive(Component)]
+struct Lights(IVec2, Block);
+
+/// Stands on a block: where, and how it is turned at rest.
+#[derive(Component)]
+struct On {
+    cell: IVec2,
+    at: Vec3,
+    turned: Quat,
+    /// Something to take, which turns around while it is pointed at: how far it has.
+    spun: Option<f32>,
+}
+
+/// Seconds for a cell to light up and to go dark, and radians a second of what turns on it.
+const LIGHTS: f32 = 0.09;
+const DARKENS: f32 = 0.16;
+const SPINS: f32 = 1.9;
+
+/// Answers the mouse: light, a press, and the thing itself, seen from all around.
+fn touch(time: Res<Time<Real>>, mut carved: ResMut<Carved>, mut meshes: ResMut<Assets<Mesh>>, mut cells: Query<(&mut Lights, &mut Mesh3d)>, mut things: Query<(&mut On, &mut Transform)>) {
+    let dt = time.delta_secs().min(0.05);
+    let carved = &mut *carved;
+    let pointed = carved.pointed.map(key);
+    if let Some(cell) = pointed {
+        carved.lit.entry(cell).or_insert(0.0);
+    }
+    let at_once = carved.at_once;
+    carved.lit.retain(|cell, lit| {
+        let on = Some(*cell) == pointed;
+        *lit = if at_once { on as u8 as f32 } else { (*lit + if on { dt / LIGHTS } else { -dt / DARKENS }).clamp(0.0, 1.0) };
+        on || *lit > 0.0
+    });
+    for (mut lights, mut mesh) in &mut cells {
+        let lit = (carved.lit.get(&lights.0).copied().unwrap_or(0.0) * STEPS as f32).round() as u8;
+        let block = Block { lit, down: carved.down && Some(lights.0) == pointed, ..lights.1 };
+        if block != lights.1 {
+            lights.1 = block;
+            mesh.0 = carved.block(block, &mut meshes);
+        }
+    }
+    for (mut on, mut drawn) in &mut things {
+        let here = Some(on.cell) == pointed;
+        let y = on.at.y - if here && carved.down { SINKS } else { 0.0 };
+        if drawn.translation.y != y {
+            drawn.translation.y = y;
+        }
+        let Some(spun) = on.spun.filter(|spun| here || *spun != 0.0) else { continue };
+        // Left alone, it goes back the shorter way.
+        let next = if here {
+            spun + dt * SPINS
+        } else {
+            let short = (spun + PI).rem_euclid(TAU) - PI;
+            if short.abs() < 0.02 { 0.0 } else { short * (-14.0 * dt).exp() }
+        };
+        on.spun = Some(next);
+        drawn.rotation = Quat::from_rotation_y(next) * on.turned;
+    }
 }
 
 /// How much of a board is there. It fades in while it grows a little, quickly, because menus are
@@ -394,14 +504,25 @@ fn outline(mut shape: Assembly) -> Assembly {
 pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Option<&Sheet<A>>, carved: &mut Carved, meshes: &mut Assets<Mesh>, chips: &Chips, ink: &Handle<HudMaterial>) {
     commands.entity(root).despawn_related::<Children>();
     // Menus say few different things, but nobody knows which.
-    if carved.shapes.len() > 400 {
+    if carved.shapes.len() > 900 {
         carved.shapes.retain(|name, _| name == What::MAP);
     }
-    let pane = carved.panes.get(&ink.id()).cloned();
+    // Blocks, by their middle: what stands on one moves with it.
+    let blocks: Vec<(Vec2, Vec2)> = sheet.things.iter().filter_map(|(at, what)| if let What::Cell(size, ..) = what { Some((at.truncate(), *size)) } else { None }).collect();
     for (at, what) in &sheet.things {
+        let block = match what {
+            What::Wood(size) => Some(Block::board(*size)),
+            What::Card(size, mat, shade) => Some(Block::cell(*size, *mat, *shade)),
+            What::Cell(size, mat, shade) => {
+                let lit = carved.lit.get(&key(at.truncate())).copied().unwrap_or(0.0);
+                Some(Block { lit: (lit * STEPS as f32).round() as u8, ..Block::cell(*size, *mat, *shade) })
+            }
+            _ => None,
+        };
+        let block = block.map(|block| (block, carved.block(block, meshes)));
         let mut flat = |name: String, shape: &dyn Fn() -> Mesh| Mesh3d(carved.shapes.entry(name).or_insert_with(|| meshes.add(shape())).clone());
         let mut place = Transform::from_translation(*at);
-        let true_size = seen_at(at.z);
+        let true_size = seen_at(at.z * sheet.unit);
         // Seen from the eye, which is before the middle of the view and not of this board.
         let in_view = (at.truncate() + sheet.from_middle) * true_size - sheet.from_middle;
         place.translation = in_view.extend(at.z);
@@ -430,8 +551,8 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 place.scale = Vec3::splat(*size);
                 cut!(format!("sign {sign:?}"), || drawn(*sign))
             }
-            What::Wood(size) => flat(format!("pane {size}"), &|| plate(*size, Mat::Lacquer, Mat::Malachite, true, false)),
-            What::Card(size, fill, line) => flat(format!("card {size} {fill:?} {line:?}"), &|| plate(*size, *fill, *line, false, false)),
+            What::Wood(_) | What::Card(..) | What::Cell(..) => Mesh3d(block.as_ref().expect("cut above").1.clone()),
+            What::Carve(face, text, mat) => cut!(format!("{face:?} {mat:?} {text}"), || face.line(text, *mat)),
             What::Hero(gear, outfit, high) => {
                 place.scale = Vec3::splat(*high);
                 sways = true;
@@ -449,7 +570,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 cut!("heart-seed".into(), || heart_seed(1.0))
             }
             What::Kept(seed, high) => {
-                place.scale = Vec3::new(1.0, 1.0, 0.3) * (high / 21.0);
+                place.scale = Vec3::splat(high / 21.0);
                 cut!(format!("seed {seed:?}"), || seed_shape(*seed, 1.0))
             }
             What::Shade(seed, high) => {
@@ -462,7 +583,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
                 cut!(format!("wear {:?} {:?}", piece.wear, piece.charm), || clothes::shown(*piece))
             }
             What::Folded(piece, high) => {
-                place.scale = Vec3::new(1.0, 1.0, 0.2) * *high;
+                place.scale = Vec3::splat(*high);
                 cut!(format!("wear {:?} {:?}", piece.wear, piece.charm), || clothes::shown(*piece))
             }
             What::Unworn(wear, high) => {
@@ -471,8 +592,7 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
             }
             What::Item(gear, high) => {
                 let staff = gear.kind == sylva_sim::arms::Weapon::Staff;
-                // Nearly flat, or what is close to the eye would lean out of its cell.
-                place.scale = Vec3::new(1.0, 1.0, 0.25) * (high / if staff { 1.9 } else { 1.0 });
+                place.scale = Vec3::splat(high / if staff { 1.9 } else { 1.0 });
                 place.rotation = Quat::from_rotation_z(if staff { -0.72 } else { 0.0 });
                 cut!(format!("{:?} {:?} {:?}", gear.kind, gear.rank, gear.knack), || shown(gear))
             }
@@ -484,13 +604,15 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
             }
         };
         place.scale *= true_size;
-        if let What::Wood(size) = what {
-            let band = flat(format!("glass {size}"), &|| plate(*size, Mat::Lacquer, Mat::Malachite, true, true));
-            commands.spawn((band, MeshMaterial3d(pane.as_ref().unwrap_or(ink).clone()), place, NotShadowCaster, ChildOf(root)));
-        }
         let mut thing = commands.spawn((mesh, MeshMaterial3d(ink.clone()), place, NotShadowCaster, ChildOf(root)));
         if sways {
             thing.insert(Sways);
+        }
+        if let (What::Cell(..), Some((block, _))) = (what, block) {
+            thing.insert(Lights(key(at.truncate()), block));
+        } else if let Some((cell, _)) = blocks.iter().find(|(middle, size)| at.z > 6.5 && ((at.truncate() - *middle).abs() * 2.0).cmple(*size).all()) {
+            let spun = matches!(what, What::Item(..) | What::Folded(..) | What::Kept(..)).then_some(0.0);
+            thing.insert(On { cell: key(*cell), at: place.translation, turned: place.rotation, spun });
         }
         if let Some(turns) = turns {
             thing.insert(turns);
@@ -506,14 +628,19 @@ pub fn hang<A>(commands: &mut Commands, root: Entity, sheet: &Sheet<A>, old: Opt
 /// Where a board hangs in the camera's space, `at` points from the middle of the view. In a narrow
 /// window it shrinks, so that `wide` points always fit.
 pub fn hung(view: Vec2, at: Vec2, wide: f32) -> Transform {
-    let point = point(view);
+    hung_by(view, at, wide, 1.0)
+}
+
+/// The same for a sheet with points of another size.
+pub fn hung_by(view: Vec2, at: Vec2, wide: f32, unit: f32) -> Transform {
+    let point = point(view) * unit;
     let fits = (view.x * AWAY * 2.0 / point / wide).min(1.0);
     Transform::from_translation((at * point * fits).extend(-AWAY)).with_scale(Vec3::splat(point * fits))
 }
 
 /// From a place in the window, 0 to 1 from its top left, to points from the middle of the board.
-pub fn pointed(view: Vec2, wide: f32, at: Vec2) -> Vec2 {
-    let point = point(view);
+pub fn pointed(view: Vec2, wide: f32, unit: f32, at: Vec2) -> Vec2 {
+    let point = point(view) * unit;
     let fits = (view.x * AWAY * 2.0 / point / wide).min(1.0);
     (at * 2.0 - 1.0) * Vec2::new(view.x, -view.y) * AWAY / (point * fits)
 }
@@ -549,11 +676,8 @@ pub fn assert_spaced<A>(sheet: &Sheet<A>, about: &str) {
         .iter()
         .filter_map(|(at, what)| match what {
             What::Wood(size) => Some((rect(*at, *size), match size.y {
-                // The line under the panes of the bag, and the board of a tip.
-                high if high <= 20.0 => Vec2::new(INSIDE, 3.0),
+                // The board of a tip.
                 high if high <= 40.0 => Vec2::new(MARGIN, 7.0),
-                // Panes of the bag.
-                high if high == 310.0 => Vec2::splat(INSIDE),
                 _ => Vec2::splat(MARGIN),
             })),
             _ => None,
@@ -575,12 +699,19 @@ pub fn assert_spaced<A>(sheet: &Sheet<A>, about: &str) {
                 held(part, what);
                 texts.push((part, words));
             }
-            What::Slab(size, _) | What::Card(size, ..) => held(rect(*at, *size), what),
+            What::Carve(face, words, _) => {
+                let part = Rect::new(at.x, at.y, at.x + face.width(words) as f32, at.y + face.caps());
+                held(part, what);
+                texts.push((part, words));
+            }
+            What::Slab(size, _) | What::Card(size, ..) | What::Cell(size, ..) => held(rect(*at, *size), what),
             _ => {}
         }
     }
     for (at, size, _) in &sheet.buttons {
-        held(rect(at.extend(0.0), *size), &"a button");
+        // What can be pressed around a word reaches further than the word, but stays on the board.
+        let part = rect(at.extend(0.0), *size);
+        assert!(boards.iter().any(|(board, _)| board.inflate(-2.0).contains(part.min) && board.inflate(-2.0).contains(part.max)), "{about}: a button at {part:?} is too close to an edge");
     }
     for (i, (one, words)) in texts.iter().enumerate() {
         for (other, more) in &texts[i + 1..] {

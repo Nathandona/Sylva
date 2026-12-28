@@ -242,8 +242,10 @@ struct Save {
     #[serde(skip_serializing_if = "Option::is_none")]
     health: Option<f32>,
     found: Vec<Name>,
-    /// The oldest first.
+    /// In the order of their keys.
     planted: Vec<Name>,
+    /// The key of each: 0, 1 or 2. Older files do not say.
+    sockets: Vec<u8>,
     /// All that was known of weapons before they could be found.
     #[serde(skip_serializing)]
     held: Held,
@@ -317,7 +319,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), owed: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), owed: Vec::new() }
     }
 }
 
@@ -329,6 +331,7 @@ impl Save {
             health: (vitals.health < vitals.health_most).then(|| vitals.health.max(1.0)),
             found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name_of).collect(),
             planted: arms.planted().filter_map(name_of).collect(),
+            sockets: arms.planted().filter_map(|seed| arms.socket_of(seed)).map(|socket| socket as u8).collect(),
             hand: Some(Tool::of(&arms.gear)),
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
@@ -480,9 +483,11 @@ impl Save {
                 arms.found.toggle(seed);
             }
         }
-        for seed in self.planted.iter().copied().filter_map(seed_of) {
-            if !arms.seeds.has(seed) {
-                arms.plant(seed);
+        for (i, seed) in self.planted.iter().enumerate().filter_map(|(i, name)| Some((i, seed_of(*name)?))) {
+            match self.sockets.get(i) {
+                Some(socket) => arms.place(seed, *socket as usize),
+                None if !arms.seeds.has(seed) => arms.plant(seed),
+                None => {}
             }
         }
         vitals.health_most = if self.health_most.is_finite() { self.health_most.clamp(100.0, HEALTH_LIMIT) } else { 100.0 };

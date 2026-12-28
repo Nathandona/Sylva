@@ -716,7 +716,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.patience = EARLY;
         }
         let casts = fighter.side == Side::Heroes && Weapon::HELD.contains(&arms.weapon());
-        if let Some(seed) = slot.filter(|_| casts).and_then(|slot| arms.planted().nth(slot as usize)) {
+        if let Some(seed) = slot.filter(|_| casts).and_then(|slot| arms.in_socket(slot as usize)) {
             if vitals.sap < spell::cost(seed) {
                 refused.write(Refused { by: entity, why: Why::Sap });
             } else {
