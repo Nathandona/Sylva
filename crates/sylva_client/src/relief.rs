@@ -84,6 +84,8 @@ const SIGNS: usize = 10;
 const FAR_TREES: usize = 3;
 /// From the edge of the view to the block.
 const MARGIN: f32 = 12.0;
+/// Space at the right edge for the map, including the signs on its rim.
+pub(crate) const CORNER: f32 = 2.0 * (RADIUS + MARGIN);
 /// Without the land only the signs and the north stand in a smaller ring.
 const BARE: f32 = 0.6;
 /// How long one must be in another land before its name changes.
