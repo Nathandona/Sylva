@@ -2,45 +2,62 @@
 //! and `--monkey coop` start them with and compare them by.
 use super::*;
 use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
+use sylva_sim::roster::Roster;
 use bevy_replicon::shared::server_entity_map::ServerEntityMap;
 use std::time::Duration;
 
 const STEP: Duration = Duration::from_nanos(16_666_667);
 pub const SEED: i32 = 2024;
+/// The id of the host's world, and of the host's hero.
+pub const WORLD: u64 = 77;
+const HOST: u64 = 5000;
 
+/// Any copy of the game with nothing to draw: host or guest is chosen afterwards.
 fn app(seed: i32) -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin))
+    app.add_plugins((MinimalPlugins, StatesPlugin, SimPlugin, plugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
+        .insert_resource(Me(Player(0)))
         .insert_resource(Place(sylva_worldgen::World::new(seed)));
     app
 }
 
+/// The host's own hero, who has a seat in the world.
 fn home_hero(world: &mut World) {
     let at = world.resource::<Place>().0.home().steps[0].at;
-    world.spawn((Player(0), Body::new(at + Vec3::Z * 2.0), Vitals::hero(at), Arms::hero(), Fighter::new(Side::Heroes)));
+    let mut roster = world.resource_mut::<Roster>();
+    roster.world = WORLD;
+    let seat = roster.seat(HOST, "Ash").expect("the first").seat;
+    world.spawn((Player(seat), Body::new(at + Vec3::Z * 2.0), Vitals::hero(at), Arms::hero(), Fighter::new(Side::Heroes), Identity { id: HOST, name: "Ash".into() }));
 }
 
 /// A host with nothing to draw, its hero on the first road. It listens on a free port.
 pub fn server() -> (App, u16) {
     let mut server = app(SEED);
-    server.add_plugins(SimPlugin);
-    let port = host(&mut server, 0, SEED).unwrap();
-    home_hero(server.world_mut());
     server.finish();
     server.cleanup();
+    home_hero(server.world_mut());
+    let port = open(server.world_mut());
     (server, port)
+}
+
+/// Opens a world on any free port.
+pub fn open(world: &mut World) -> u16 {
+    host(world, Some(0)).expect("a free port");
+    match world.resource::<Line>() {
+        Line::Open { port, .. } => *port,
+        line => panic!("not open: {line:?}"),
+    }
 }
 
 /// The same fight without the network, to know what the network costs.
 pub fn alone() -> App {
     let mut app = app(SEED);
-    app.add_plugins(SimPlugin);
-    home_hero(app.world_mut());
-    home_hero(app.world_mut());
-    app.world_mut().query::<&mut Player>().iter_mut(app.world_mut()).skip(1).for_each(|mut player| player.0 = 1);
     app.finish();
     app.cleanup();
+    home_hero(app.world_mut());
+    let at = app.world().resource::<Place>().0.home().steps[0].at;
+    app.world_mut().spawn((Player(1), Body::new(at), Vitals::hero(at), Arms::hero(), Fighter::new(Side::Heroes)));
     app
 }
 
@@ -48,11 +65,17 @@ pub fn alone() -> App {
 /// other numbers, so that nothing can agree by luck.
 pub fn visitor(port: u16, brings: Visitor) -> App {
     let mut client = app(7);
-    join(&mut client, &format!("127.0.0.1:{port}"), brings).unwrap();
-    for _ in 0..23 { client.world_mut().spawn_empty(); }
     client.finish();
     client.cleanup();
+    for _ in 0..23 { client.world_mut().spawn_empty(); }
+    again(&mut client, port, brings);
     client
+}
+
+/// The same window sets out once more.
+pub fn again(client: &mut App, port: u16, brings: Visitor) {
+    client.insert_resource(brings);
+    join(client.world_mut(), Where::Direct(([127, 0, 0, 1], port).into())).expect("an address");
 }
 
 /// Everything that differs between a host and a guest, once the host has been still for long
@@ -87,6 +110,12 @@ pub fn differences(server: &mut World, client: &mut World) -> Vec<String> {
         }
     }
     for (remote, local) in map {
+        // Something may still name a hero who has left. The guest makes an empty place for that
+        // name, which is nothing left behind.
+        let empty = |world: &World, entity: Entity| world.get_entity(entity).is_ok_and(|entity| entity.archetype().component_count() == 0);
+        if server.get_entity(remote).is_err() && empty(client, local) {
+            continue;
+        }
         if server.get_entity(remote).is_err() || client.get_entity(local).is_err() {
             wrong.push(format!("{remote} stays behind"));
         }
@@ -116,8 +145,10 @@ mod tests {
         let (mut server, port) = server();
         let mut brings = Visitor::default();
         brings.health_most = 160.0;
+        brings.health = 160.0;
         let mut client = visitor(port, brings);
         run(&mut server, &mut client, 40);
+        assert_eq!(client.world().resource::<Visiting>().0, WORLD);
         // Still, so that everything has arrived.
         for _ in 0..20 { client.update(); }
         let wrong = differences(server.world_mut(), client.world_mut());
@@ -132,24 +163,122 @@ mod tests {
         let event = client.world().resource::<Messages<risk::Rested>>().iter_current_update_messages().next().unwrap();
         assert_ne!(event.who, hero);
         assert_eq!(client.world().get::<Player>(event.who), Some(&Player(1)));
-        stop(server.world_mut());
+        close(server.world_mut());
         assert_eq!(server.world_mut().query::<&Player>().iter(server.world()).count(), 1);
         run(&mut server, &mut client, 30);
-        assert_eq!(client.world().resource::<Left>().0, "The host ended the game.");
+        assert_eq!(*client.world().resource::<Line>(), Line::Lost(Loss::Ended));
+        close(client.world_mut());
+        assert!(!client.world().contains_resource::<Guest>());
+    }
+
+    fn seat_of(server: &mut App, id: u64) -> Option<(Entity, u8)> {
+        server.world_mut().query::<(Entity, &Player, &Identity)>().iter(server.world())
+            .find(|(.., who)| who.id == id).map(|(entity, player, _)| (entity, player.0))
+    }
+
+    #[test]
+    fn whoever_leaves_comes_back_to_their_seat_their_place_and_their_things() {
+        let (mut server, port) = server();
+        server.insert_resource(wild::Quiet);
+        let brings = Visitor { id: 9, name: "Moss".into(), flasks: 2, ..default() };
+        let mut client = visitor(port, brings.clone());
+        run(&mut server, &mut client, 40);
+        let (hero, seat) = seat_of(&mut server, 9).expect("joined");
+        assert_eq!(seat, 1);
+        // They carry a heart-seed, stand somewhere and lose the line.
+        let at = server.world().get::<Body>(hero).unwrap().at + Vec3::new(1.5, 0.0, -1.0);
+        *server.world_mut().get_mut::<Body>(hero).unwrap() = Body::new(at);
+        server.world_mut().get_mut::<Arms>(hero).unwrap().hearts = 1;
+        run(&mut server, &mut client, 3);
+        close(client.world_mut());
+        run(&mut server, &mut client, 30);
+        assert!(seat_of(&mut server, 9).is_none(), "their hero stayed behind");
+        let kept = server.world().resource::<Roster>().of(9).unwrap().clone();
+        assert_eq!((kept.seat, kept.hearts, kept.name.as_str()), (1, 1, "Moss"));
+        // Another comes in between, and takes a seat of their own.
+        let mut other = visitor(port, Visitor { id: 10, name: "Fern".into(), ..default() });
+        run(&mut server, &mut other, 40);
+        assert_eq!(seat_of(&mut server, 10).map(|(_, seat)| seat), Some(2), "never the seat of one who is away");
+        // Meanwhile their window has been at home, in a land of its own.
+        client.world_mut().insert_resource(Place(sylva_worldgen::World::new(7)));
+        again(&mut client, port, brings.clone());
+        run(&mut server, &mut client, 40);
+        assert_eq!(client.world().resource::<Place>().0.terrain.seed, SEED, "the friend's land, again");
+        let (hero, seat) = seat_of(&mut server, 9).expect("back");
+        assert_eq!(seat, 1);
+        assert!(server.world().get::<Body>(hero).unwrap().at.distance(at) < 0.6, "not where they stood");
+        assert_eq!(server.world().get::<Arms>(hero).unwrap().hearts, 1);
+        assert_eq!(server.world().get::<risk::Flasks>(hero).unwrap().used, 2);
+        assert_eq!(server.world().resource::<Roster>().hearts(), 0, "carried, not stored as well");
+        // The same hero cannot be there twice.
+        let mut twin = visitor(port, brings);
+        run(&mut server, &mut twin, 40);
+        assert_eq!(*twin.world().resource::<Line>(), Line::Lost(Loss::Full));
+        assert_eq!(server.world_mut().query::<&Player>().iter(server.world()).count(), 3);
+    }
+
+    #[test]
+    fn a_friend_gets_into_a_world_that_waits_for_its_lone_hero() {
+        // As when the host reads the code off the board, the game paused behind it.
+        let (mut server, port) = server();
+        server.world_mut().resource_mut::<Time<Virtual>>().pause();
+        server.update();
+        let mut client = visitor(port, Visitor { id: 9, ..default() });
+        run(&mut server, &mut client, 60);
+        assert!(seat_of(&mut server, 9).is_some(), "kept at the door by the pause");
+    }
+
+    #[test]
+    fn one_window_can_host_stop_and_join() {
+        let (mut first, _) = server();
+        close(first.world_mut());
+        assert_eq!(*first.world().resource::<Line>(), Line::Shut);
+        first.update();
+        let port = open(first.world_mut());
+        let mut client = visitor(port, default());
+        run(&mut first, &mut client, 40);
+        assert_eq!(*client.world().resource::<Line>(), Line::Joined);
+        // The window that was a guest now hosts, and the one that hosted visits it.
+        close(client.world_mut());
+        close(first.world_mut());
+        client.world_mut().insert_resource(Me(Player(0)));
+        let mine: Vec<Entity> = client.world_mut().query_filtered::<Entity, With<Body>>().iter(client.world()).collect();
+        mine.into_iter().for_each(|entity| { let _ = client.world_mut().try_despawn(entity); });
+        client.world_mut().insert_resource(Roster::default());
+        client.world_mut().insert_resource(region::Regions::default());
+        home_hero(client.world_mut());
+        let port = open(client.world_mut());
+        let guests: Vec<Entity> = first.world_mut().query_filtered::<Entity, With<Body>>().iter(first.world()).collect();
+        guests.into_iter().for_each(|entity| { let _ = first.world_mut().try_despawn(entity); });
+        again(&mut first, port, default());
+        run(&mut client, &mut first, 40);
+        assert_eq!(*first.world().resource::<Line>(), Line::Joined);
+        for _ in 0..20 { first.update(); }
+        let wrong = differences(client.world_mut(), first.world_mut());
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     #[test]
     fn another_version_is_turned_away() {
         let (mut server, port) = server();
         let mut client = app(7);
-        join(&mut client, &format!("127.0.0.1:{port}"), default()).unwrap();
         // As if it came from an older build.
         client.world_mut().resource_mut::<ProtocolHasher>().add_custom("older");
         client.finish();
         client.cleanup();
+        again(&mut client, port, default());
         run(&mut server, &mut client, 60);
-        assert_eq!(client.world().resource::<Left>().0, "You and the host need the same version of Sylva.");
+        assert_eq!(*client.world().resource::<Line>(), Line::Lost(Loss::Version));
         assert_eq!(server.world_mut().query::<&Player>().iter(server.world()).count(), 1);
+    }
+
+    #[test]
+    fn nobody_at_the_address_is_no_answer() {
+        let mut client = app(7);
+        client.finish();
+        client.cleanup();
+        join(client.world_mut(), Where::Code("ABCD".into())).unwrap();
+        assert_eq!(*client.world().resource::<Line>(), Line::Lost(Loss::NoAnswer));
     }
 
     /// Passes packets on to the host, and back, each one late by `delay`.

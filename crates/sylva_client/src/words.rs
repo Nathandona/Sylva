@@ -696,3 +696,18 @@ pub fn perk(perk: Perk) -> &'static str {
         Perk::ParryMends => "Parries heal recent wounds",
     }
 }
+
+/// Names offered to a new hero.
+pub const NAMES: [&str; 12] = ["Wren", "Moss", "Ash", "Fern", "Sorrel", "Linden", "Teasel", "Alder", "Juniper", "Thrush", "Hazel", "Rowan"];
+
+/// One sentence for each way a visit can end or fail.
+pub fn lost(loss: sylva_net::Loss) -> &'static str {
+    use sylva_net::Loss;
+    match loss {
+        Loss::NoAnswer => "Nobody answered there.",
+        Loss::Full => "That world is full, or your hero is in it already.",
+        Loss::Version => "You and your friend need the same version of Sylva.",
+        Loss::Ended => "Your friend closed the world.",
+        Loss::Cut => "The connection was lost.",
+    }
+}

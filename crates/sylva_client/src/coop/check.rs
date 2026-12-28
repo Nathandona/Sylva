@@ -1,13 +1,15 @@
 //! `sylva --monkey coop`: the real game and a second copy with nothing to draw, on this computer,
-//! with random keys. First the game is the guest, then it is the host, and the guest leaves and
-//! comes back. Now and then the host holds still, and both sides are compared.
+//! with random keys. First the game is the guest: it wins something in the other's world, goes
+//! home, comes back and is sent home when that world closes. Then it is the host, and the guest
+//! leaves and comes back. Now and then the host holds still, and both sides are compared. Heroes
+//! and worlds are real files, in a folder of their own that is thrown away.
 
-use super::{hosting, looking};
-use crate::{menu::{Menu, Page}, settings::{Do, Settings}};
+use super::{Ask, Session};
+use crate::{journey, menu::{Menu, Page}, save, settings::{Do, Settings}};
 use bevy::{app::ScheduleRunnerPlugin, input::InputSystems, prelude::*, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
-use std::{process::Command, time::{Duration, Instant}};
-use sylva_net::{Left, Me, Visitor, check};
-use sylva_sim::{Body, Intent, Place, Player, SimSystems, arms::{Seed, Weapon}, fight::Vitals, foe::Foe, spell::SAP_MOST};
+use std::{path::PathBuf, process::Command, time::{Duration, Instant}};
+use sylva_net::{Identity, Line, Loss, Me, Visiting, Visitor, Where, check};
+use sylva_sim::{Body, Intent, Place, Player, SimSystems, arms::{Arms, Seed, Weapon}, fight::Vitals, foe::Foe, spell::SAP_MOST};
 use sylva_worldgen::noise::hash;
 
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -16,14 +18,17 @@ const BETWEEN: u32 = 6 * 60;
 const RESTS: u32 = 60;
 const HOLDS: u32 = 40;
 /// Comparisons of a visit.
-const GUEST_ROUNDS: u32 = 4;
+const GUEST_ROUNDS: u32 = 2;
 const HOST_ROUNDS: u32 = 2;
 
-/// The two halves, each in a process of its own: an app is built to be a host or a guest.
+/// The two halves, each in a process of its own, with a folder of saves of its own.
 pub fn run() {
     let exe = std::env::current_exe().expect("this program has a path");
     for half in ["coop-guest", "coop-host"] {
-        let done = Command::new(&exe).args(["--monkey", half]).status().expect("the game starts again");
+        let folder = std::env::temp_dir().join(format!("sylva-{half}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let done = Command::new(&exe).args(["--monkey", half]).env("XDG_DATA_HOME", &folder).env("APPDATA", &folder).status().expect("the game starts again");
+        let _ = std::fs::remove_dir_all(&folder);
         if !done.success() {
             eprintln!("{half} failed");
             std::process::exit(1);
@@ -48,13 +53,22 @@ struct Other {
     frame: u32,
     visit: u32,
     clock: Option<Instant>,
+    /// Frames spent waiting for the other side.
+    waited: u32,
+    /// The hero and the world of this window, on disk.
+    files: (PathBuf, PathBuf),
+    /// One's own world as it was on the way out: a visit must not change it.
+    own: Option<Vec<u8>>,
 }
+
+/// What the host of a visit gives its guest, to be found again at home.
+const WON: [Seed; 3] = [Seed::Frost, Seed::Ember, Seed::Thorn];
 
 fn visitor() -> Visitor {
     let mut brings = Visitor::default();
     brings.arms.gear.slots = 3;
     brings.arms.gear.kind = Weapon::Staff;
-    for seed in [Seed::Frost, Seed::Ember, Seed::Thorn] {
+    for seed in WON {
         brings.arms.found.toggle(seed);
         brings.arms.plant(seed);
     }
@@ -63,27 +77,30 @@ fn visitor() -> Visitor {
 }
 
 pub fn play(hosts: bool) {
+    // Never the real saves.
+    let root = journey::root().filter(|root| root.starts_with(std::env::temp_dir())).expect("run `--monkey coop`, which gives each half a folder of its own");
+    let made = journey::new_hero(&root, 1, "Monkey").and_then(|()| journey::new_world(&root, 1, journey::FIRST_SEED));
+    made.expect("a hero and a world");
+    let seed = journey::card(&root, journey::Shelf::Worlds, 1).seed;
+    let open = journey::Open { hero: Some(1), world: Some(1), seed };
+    let files = journey::files(&root, open).expect("both were just made");
+
     let plugins = DefaultPlugins.set(AssetPlugin { file_path: crate::assets_dir().to_string_lossy().into_owned(), ..default() });
     let mut app = App::new();
     app.add_plugins(crate::capture::headless(plugins));
-    let mut other = Other::default();
-    app.insert_resource(Me(Player(0)));
+    let (roster, seat) = save::prepare(&files.0, &files.1, journey::card(&root, journey::Shelf::Worlds, 1).id);
+    app.insert_resource(roster).insert_resource(Me(seat));
+    let mut other = Other { files: files.clone(), ..default() };
     if hosts {
-        app.add_plugins(sylva_sim::SimPlugin);
-        other.port = sylva_net::host(&mut app, 0, check::SEED).expect("a free port");
-        hosting(&mut app);
         app.configure_sets(FixedUpdate, SimSystems.run_if(not(resource_exists::<Held>)));
     } else {
         let (server, port) = check::server();
         other.port = port;
         other.app = Some(server);
         other.alone = Some(check::alone());
-        sylva_net::join(&mut app, &format!("127.0.0.1:{port}"), visitor()).expect("an address");
-        looking(&mut app);
     }
-    let open = crate::journey::Open { slot: None, seed: if hosts { check::SEED } else { crate::journey::FIRST_SEED } };
     crate::game(&mut app, open, crate::chart::ChartPlugin { file: None, keeps: false }, crate::settings::SettingsPlugin { remembered: false, keeps: false });
-    app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+    app.add_plugins((save::SavePlugin { keeps: true, files: Some(files) }, ScheduleRunnerPlugin::run_loop(Duration::ZERO)))
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
     app.add_systems(PostStartup, move |mut commands: Commands, cameras: Query<Entity, With<Camera3d>>| {
@@ -95,7 +112,14 @@ pub fn play(hosts: bool) {
     // In place of the hands on the keyboard, after what reads the real one.
     .add_systems(PreUpdate, press.after(InputSystems));
     if hosts {
-        app.add_systems(Last, drive_host);
+        app.add_systems(PostStartup, (|world: &mut World| {
+            sylva_net::host(world, Some(0)).expect("a free port");
+            let Line::Open { port, .. } = world.resource::<Line>() else { panic!("the world is not open") };
+            let port = *port;
+            world.non_send_mut::<Other>().port = port;
+        })
+        .after(save::load))
+        .add_systems(Last, drive_host);
     } else {
         app.add_systems(First, drive_guest);
     }
@@ -155,6 +179,7 @@ fn press(other: NonSend<Other>, mut keys: ResMut<ButtonInput<KeyCode>>, mut mous
             keys.press(key);
         }
     }
+    // Not opened to more friends, nor closed.
     if menu.page == Some(Page::Pause) && menu.focus >= 2 {
         keys.release(KeyCode::Space);
         keys.clear_just_pressed(KeyCode::Space);
@@ -219,61 +244,150 @@ fn pace(other: &mut Other) {
     std::thread::sleep((start + FRAME * other.frame).saturating_duration_since(Instant::now()));
 }
 
+/// The hero of the guest, as the host has them.
+fn guest_of(host: &mut World) -> Option<Mut<'_, Arms>> {
+    host.query_filtered::<(&Player, &mut Arms), With<Identity>>().iter_mut(host).find(|(player, _)| player.0 != 0).map(|(_, arms)| arms)
+}
+
+fn found(arms: &Arms) -> bool {
+    WON.iter().all(|seed| arms.found.has(*seed))
+}
+
 /// The window is the guest, the host is beside it.
 fn drive_guest(world: &mut World) {
     let mut other = world.remove_non_send::<Other>().expect("put there");
     pace(&mut other);
     let mut host = other.app.take().expect("put there");
-    let joined = world.resource::<Me>().0 != Player(u8::MAX);
+    let there = world.contains_resource::<Visiting>();
     let end = BETWEEN * GUEST_ROUNDS;
-    if !joined {
-        host.update();
-        assert!(other.clock.expect("set").elapsed() < Duration::from_secs(10), "never joined");
-    } else if other.frame < end {
-        other.frame += 1;
-        let frame = other.frame;
-        if !holding(frame) {
-            wander(host.world_mut(), Player(0), frame);
-            stir(host.world_mut(), frame);
-            let before = Instant::now();
-            host.update();
-            other.cost.0 += before.elapsed();
-            let alone = other.alone.as_mut().expect("put there");
-            wander(alone.world_mut(), Player(0), frame);
-            wander(alone.world_mut(), Player(1), frame);
-            stir(alone.world_mut(), frame);
-            let before = Instant::now();
-            alone.update();
-            other.cost.1 += before.elapsed();
-            other.cost.2 += 1;
-            let (received, sent) = sylva_net::traffic(world);
-            other.traffic.0 += received / 1000.0;
-            other.traffic.1 += sent / 1000.0;
-            other.traffic.2 += 1;
+    let ask = |world: &mut World, ask: Ask| world.resource_mut::<Session>().ask = Some(ask);
+    let fail = |world: &mut World, why: &str| {
+        println!("{why}");
+        world.write_message(AppExit::error());
+    };
+    let join = Ask::Join { hero: Some(1), to: Where::Direct(([127, 0, 0, 1], other.port).into()) };
+    // The stages: 0 sets out, 1 first visit, 2 on the way home, 3 second visit, 5 the line is cut,
+    // 4 the world closes.
+    match other.visit {
+        0 => {
+            ask(world, join);
+            (other.visit, other.frame) = (1, 0);
         }
-        if phase(frame) == BETWEEN - 1 {
-            let sent = sylva_net::presses(world);
-            if !compare(host.world_mut(), world, sent, &format!("guest, {} s", frame / 60)) {
-                world.write_message(AppExit::error());
+        1 | 3 if !there && other.frame == 0 => {
+            host.update();
+            other.waited += 1;
+            if other.waited > 600 {
+                fail(world, "never got in");
             }
         }
-        if frame == end {
-            let (with, without, frames) = other.cost;
-            let ms = |time: Duration| time.as_secs_f64() * 1000.0 / frames as f64;
-            println!("Host frame: {:.3} ms of rules and network with the guest, {:.3} ms of rules alone.", ms(with), ms(without));
-            let samples = other.traffic.2.max(1) as f64;
-            println!("The guest receives {:.1} kB/s and sends {:.1} kB/s.", other.traffic.0 / samples, other.traffic.1 / samples);
-            sylva_net::stop(host.world_mut());
+        visit @ (1 | 3) => {
+            if other.frame == 0 {
+                (other.waited, other.clock) = (0, None);
+                if visit == 1 {
+                    other.own = std::fs::read(&other.files.1).ok();
+                }
+            }
+            other.frame += 1;
+            let frame = other.frame;
+            if !holding(frame) {
+                wander(host.world_mut(), Player(0), frame);
+                stir(host.world_mut(), frame);
+                let before = Instant::now();
+                host.update();
+                other.cost.0 += before.elapsed();
+                let alone = other.alone.as_mut().expect("put there");
+                wander(alone.world_mut(), Player(0), frame);
+                wander(alone.world_mut(), Player(1), frame);
+                stir(alone.world_mut(), frame);
+                let before = Instant::now();
+                alone.update();
+                other.cost.1 += before.elapsed();
+                other.cost.2 += 1;
+                let (received, sent) = sylva_net::traffic(world);
+                other.traffic.0 += received / 1000.0;
+                other.traffic.1 += sent / 1000.0;
+                other.traffic.2 += 1;
+            }
+            if frame == 30 {
+                match guest_of(host.world_mut()) {
+                    Some(mut arms) if visit == 1 => {
+                        arms.gear = visitor().arms.gear.clone();
+                        for seed in WON {
+                            if !arms.found.has(seed) {
+                                arms.found.toggle(seed);
+                                arms.plant(seed);
+                            }
+                        }
+                    }
+                    Some(arms) if !found(&arms) => fail(world, "the guest came back without what they had won"),
+                    Some(_) => println!("guest: came back with what was won"),
+                    None => fail(world, "the host has no hero for the guest"),
+                }
+            }
+            if phase(frame) == BETWEEN - 1 {
+                let sent = sylva_net::presses(world);
+                if !compare(host.world_mut(), world, sent, &format!("guest, visit {}, {} s", visit / 2 + 1, frame / 60)) {
+                    world.write_message(AppExit::error());
+                }
+            }
+            if frame == end {
+                (other.visit, other.frame, other.waited) = (visit + 1, 0, 0);
+                if visit == 1 {
+                    ask(world, Ask::GoHome);
+                } else {
+                    let (with, without, frames) = other.cost;
+                    let ms = |time: Duration| time.as_secs_f64() * 1000.0 / frames as f64;
+                    println!("Host frame: {:.3} ms of rules and network with the guest, {:.3} ms of rules alone.", ms(with), ms(without));
+                    let samples = other.traffic.2.max(1) as f64;
+                    println!("The guest receives {:.1} kB/s and sends {:.1} kB/s.", other.traffic.0 / samples, other.traffic.1 / samples);
+                    // As if the line had gone: the window is to find its way back by itself.
+                    other.visit = 5;
+                    world.insert_resource(Line::Lost(Loss::Cut));
+                }
+            }
         }
-    } else {
-        other.frame += 1;
-        host.update();
-        if let Some(left) = world.get_resource::<Left>() {
-            println!("The host left: {}", left.0);
-            world.write_message(if left.0 == "The host ended the game." { AppExit::Success } else { AppExit::error() });
-        } else if other.frame > end + 120 {
-            println!("The guest did not hear the host leave");
-            world.write_message(AppExit::error());
+        5 => {
+            host.update();
+            other.waited += 1;
+            let boarded = world.resource::<Menu>().page == Some(Page::Lost);
+            if other.waited == 2 && !boarded {
+                fail(world, "a cut line was not told");
+            }
+            let back = !boarded && there && *world.resource::<Line>() == Line::Joined;
+            if other.waited > 2 && back && heroes(host.world_mut()) == 2 {
+                if guest_of(host.world_mut()).is_some_and(|arms| found(&arms)) {
+                    println!("guest: found the way back after the line was cut");
+                    sylva_net::close(host.world_mut());
+                    (other.visit, other.waited) = (4, 0);
+                } else {
+                    fail(world, "came back from a cut line without what they had");
+                }
+            } else if other.waited > 1800 {
+                fail(world, "never found the way back");
+            }
+        }
+        visit => {
+            host.update();
+            other.waited += 1;
+            // A moment for the news to travel.
+            if other.waited > 30 && !there {
+                let kept = save::visitor(&other.files.0);
+                if !found(&kept.arms) {
+                    fail(world, "what was won is not in the hero's file");
+                } else if std::fs::read(&other.files.1).ok() != other.own {
+                    fail(world, "a visit wrote into one's own world");
+                } else if visit == 2 {
+                    assert_eq!(heroes(host.world_mut()), 1, "a guest's hero stayed behind");
+                    println!("guest: home, with what was won in the hero's file and nothing in the world");
+                    ask(world, join);
+                    (other.visit, other.frame, other.waited) = (3, 0, 0);
+                } else {
+                    println!("guest: sent home when the world closed");
+                    world.write_message(AppExit::Success);
+                }
+            } else if other.waited > 600 {
+                fail(world, "never got home");
+            }
         }
     }
     other.app = Some(host);
@@ -288,6 +402,10 @@ fn drive_host(world: &mut World) {
     match other.app.take() {
         None if other.frame == 0 || other.frame > end + 30 => {
             if other.visit == 2 {
+                sylva_net::close(world);
+                save::keep_now(world);
+                let seats = save::prepare(&other.files.0, &other.files.1, 0).0.heroes.len();
+                assert_eq!(seats, 2, "the guest has one place in the world, however often they come");
                 println!("The guest left twice, and the host plays on.");
                 world.write_message(AppExit::Success);
             } else {
@@ -324,7 +442,7 @@ fn drive_host(world: &mut World) {
             if frame < end {
                 other.app = Some(guest);
             } else {
-                sylva_net::leave(guest.world_mut());
+                sylva_net::close(guest.world_mut());
                 guest.update();
             }
         }

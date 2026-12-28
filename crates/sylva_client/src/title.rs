@@ -1,20 +1,23 @@
 //! The title screen: the glade of the last journey seen at rest, the name of the game carved over
-//! a few hanging boards, the three journeys, and the way into the world and back.
+//! a few hanging boards, the heroes and the worlds, the way to a friend's, and the way into a world
+//! and back.
 
 pub mod walk;
 
 use crate::{
-    board::{BETWEEN, BUTTON, CAPS, Carved, FINE, GAP, GROUP, HEADER, MARGIN, PLAIN, Sheet, TITLE, What, fine, hang, head, hung, hung_by, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, FINE, GAP, GROUP, HEADER, LINE, MARGIN, PLAIN, Sheet, TITLE, What, fine, hang, head, hung, hung_by, pointed, seen_at, view_of},
     camera::{self, Orbit},
     capture::Capture,
     chart::Chart,
     relief::CompassSystems,
     effects::Chips,
-    journey::{self, AtTitle, Open, SLOTS},
+    journey::{self, AtTitle, Open, SLOTS, Shelf},
+    coop::{self, Ask, Session},
+    clipboard,
     look::{HudMaterial, Sky},
     menu::{self, Menu, MenuSystems, Page as MenuPage},
     meshing::mesh_of,
-    rest, save, titles::Face,
+    rest, save::{self, HeroFacts, WorldFacts}, titles::Face,
     settings::{Do, Settings},
     words,
 };
@@ -86,32 +89,61 @@ impl Plugin for TitlePlugin {
 enum Page {
     #[default]
     Main,
-    Journeys,
-    New,
+    Heroes,
+    NewHero,
+    Worlds,
+    NewWorld,
+    Join,
+    Reaching,
+}
+
+impl Page {
+    /// Something is typed on it, so that letters are not keys.
+    fn types(self) -> bool {
+        matches!(self, Page::NewHero | Page::NewWorld | Page::Join)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act {
     Continue,
-    New,
-    Journeys,
+    Play,
+    Friend,
     Settings,
     Quit,
-    Play(usize),
-    Erase(usize),
-    Begin(usize),
+    Choose(usize),
+    NewHero(usize),
+    EraseHero(usize),
+    World(usize),
+    NewWorld(usize),
+    EraseWorld(usize),
+    Rename,
+    Create,
     Roll,
     Start,
+    As(usize),
+    Paste,
+    Connect,
+    Cancel,
     Back,
 }
 
-/// A journey as the boards tell it.
+/// A hero as the boards tell them.
+#[derive(Clone, Debug)]
+struct Hero {
+    facts: HeroFacts,
+}
+
+/// A world as the boards tell it.
 #[derive(Clone, Copy, Debug)]
-struct Card {
-    facts: save::Facts,
+struct Land {
+    facts: WorldFacts,
     seed: i32,
     played_last: u64,
 }
+
+/// The longest code or address that can be typed.
+const CODE_MOST: usize = 40;
 
 /// What comes once the view is covered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -135,7 +167,8 @@ struct Going {
 
 #[derive(Resource, Default)]
 pub struct Front {
-    reason: Option<String>,
+    /// Why one is back here, after a visit.
+    reason: Option<&'static str>,
     /// How large the points of the lacquer boards are (`fine`), what the mouse does to the
     /// chosen button, and whether a key chose it.
     unit: f32,
@@ -144,15 +177,19 @@ pub struct Front {
     root: Option<std::path::PathBuf>,
     page: Page,
     focus: usize,
-    /// Asked once to erase this one.
-    sure: Option<usize>,
-    cards: [Option<Card>; SLOTS],
-    /// The slot and the world of the journey that is being made.
+    /// Asked once to erase this one: a hero, or a world.
+    sure: Option<Act>,
+    heroes: [Option<Hero>; SLOTS],
+    worlds: [Option<Land>; SLOTS],
+    /// The hero who was chosen, and the slot of what is being made.
+    hero: usize,
     slot: usize,
+    name: String,
     seed: i32,
     typed: bool,
-    /// Sent to the journeys because they are all taken.
-    full: bool,
+    code: String,
+    /// A new hero is on the way to a friend, not to a world of their own.
+    for_friend: bool,
     /// 0 on the title screen, 1 in the game.
     glide: f32,
     /// The hour of the title screen, which stands still.
@@ -167,18 +204,26 @@ pub struct Front {
 }
 
 impl Front {
-    /// What `sound.rs` listens to: the page, the chosen board, whether erasing was asked once, the
-    /// world of a new journey, and whether the voxels are on their way.
+    /// What `sound.rs` listens to: the page, the chosen board, whether erasing was asked once, what
+    /// is typed, and whether the voxels are on their way.
     pub fn heard(&self) -> (u8, usize, bool, i32, bool) {
-        (self.page as u8, self.focus, self.sure.is_some(), self.seed, self.going.is_some_and(|going| !going.done))
+        let typed = self.seed.wrapping_add((self.name.len() + 32 * self.code.len()) as i32);
+        (self.page as u8, self.focus, self.sure.is_some(), typed, self.going.is_some_and(|going| !going.done))
     }
 
     /// Reads again what there is on disk.
     fn read(&mut self) {
         let Some(root) = &self.root else { return };
-        self.cards = std::array::from_fn(|i| {
+        self.heroes = std::array::from_fn(|i| {
             let slot = i + 1;
-            journey::taken(root, slot).then(|| Card { facts: save::facts(&journey::save_file(root, slot)), seed: journey::seed(root, slot), played_last: journey::played_last(root, slot) })
+            journey::taken(root, Shelf::Heroes, slot).then(|| Hero { facts: save::hero_facts(&journey::hero_file(root, slot)) })
+        });
+        self.worlds = std::array::from_fn(|i| {
+            let slot = i + 1;
+            journey::taken(root, Shelf::Worlds, slot).then(|| {
+                let card = journey::card(root, Shelf::Worlds, slot);
+                Land { facts: save::world_facts(&journey::world_file(root, slot)), seed: card.seed, played_last: card.played_last }
+            })
         });
     }
 
@@ -186,20 +231,46 @@ impl Front {
         (self.page, self.focus, self.sure) = (page, 0, None);
     }
 
-    /// To the page of a new journey, or to the journeys when there is no room.
-    fn new_journey(&mut self, slot: Option<usize>) {
-        match slot.or_else(|| self.cards.iter().position(Option::is_none).map(|i| i + 1)) {
-            Some(slot) => {
-                (self.slot, self.seed, self.typed, self.full) = (slot, journey::roll(journey::now() ^ std::process::id() as u64), false, false);
-                self.go(Page::New);
-                // Begin is what most want.
-                self.focus = 1;
-            }
-            None => {
-                self.go(Page::Journeys);
-                self.full = true;
-            }
-        }
+    /// The first hero there is, if `wanted` is not one.
+    fn hero_near(&self, wanted: Option<usize>) -> Option<usize> {
+        let is = |slot: usize| (1..=SLOTS).contains(&slot) && self.heroes[slot - 1].is_some();
+        wanted.filter(|slot| is(*slot)).or_else(|| (1..=SLOTS).find(|slot| is(*slot)))
+    }
+
+    /// To a page where a hero or a world is picked, on the one played last.
+    fn pick(&mut self, page: Page, open: Option<Open>, settings: &Settings) {
+        self.go(page);
+        let wanted = match page {
+            Page::Heroes => self.hero_near(open.and_then(|open| open.hero)).map(Act::Choose),
+            _ => open.and_then(|open| open.world).map(Act::World),
+        };
+        let _ = settings;
+        self.focus = sheet(self, open).buttons.iter().position(|(.., act)| Some(*act) == wanted).unwrap_or(0);
+    }
+
+    fn new_hero(&mut self, slot: usize) {
+        let dice = journey::fresh_id();
+        (self.slot, self.name, self.typed) = (slot, journey::suggest(dice).into(), false);
+        self.go(Page::NewHero);
+        // Create is what most want.
+        self.focus = 2;
+    }
+
+    fn new_world(&mut self, slot: usize) {
+        (self.slot, self.seed, self.typed) = (slot, journey::roll(journey::now() ^ std::process::id() as u64), false);
+        self.go(Page::NewWorld);
+        self.focus = 2;
+    }
+
+    fn join_page(&mut self, open: Option<Open>) {
+        let Some(hero) = self.hero_near(Some(self.hero).filter(|hero| *hero > 0).or(open.and_then(|open| open.hero))) else {
+            self.for_friend = true;
+            return self.new_hero(1);
+        };
+        self.hero = hero;
+        self.go(Page::Join);
+        let sheet = sheet(self, open);
+        self.focus = sheet.buttons.iter().position(|(.., act)| *act == Act::Connect).unwrap_or(0);
     }
 }
 
@@ -302,9 +373,13 @@ fn spawn(
     mut meshes: ResMut<Assets<Mesh>>,
     mut front: ResMut<Front>,
     title: Option<Res<AtTitle>>,
+    session: Res<Session>,
 ) {
     front.read();
-    front.reason = std::env::var("SYLVA_RETURN").ok();
+    // Started to join: the boards say so from the first frame.
+    if matches!(session.ask, Some(Ask::Join { .. })) {
+        front.go(Page::Reaching);
+    }
     front.glide = if title.is_some() { 0.0 } else { 1.0 };
     let ink = huds.add(HudMaterial::default());
     commands.spawn((Stays, Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
@@ -361,8 +436,12 @@ fn pose(
 ) {
     if let Some(capture) = &capture {
         let page = capture.current().and_then(|(view, _)| match view.name {
-            "title-journeys" => Some(Page::Journeys),
-            "title-new" => Some(Page::New),
+            "title-heroes" => Some(Page::Heroes),
+            "title-newhero" => Some(Page::NewHero),
+            "title-worlds" => Some(Page::Worlds),
+            "title-new" => Some(Page::NewWorld),
+            "title-join" => Some(Page::Join),
+            "title-reach" => Some(Page::Reaching),
             name => name.starts_with("title").then_some(Page::Main),
         });
         match page {
@@ -370,19 +449,11 @@ fn pose(
                 commands.insert_resource(AtTitle);
                 commands.insert_resource(Quiet);
                 foes.iter().for_each(|foe| commands.entity(foe).despawn());
-                if front.page != page || title.is_none() {
+                let refused = capture.current().is_some_and(|(view, _)| view.name == "title-refused");
+                if front.page != page || title.is_none() || refused != front.reason.is_some() {
                     front.settled = false;
-                    let facts = |rests_in, planted, seeds, played, weapon, power| save::Facts { rests_in, planted, seeds, played, weapon, power };
-                    front.cards = [
-                        Some(Card { facts: facts((0, 0), 1, 3, 4300.0, Weapon::Staff, 12), seed: 7, played_last: journey::now() }),
-                        Some(Card { facts: facts((0, -1), 4, 5, 19000.0, Weapon::Daggers, 27), seed: 48213, played_last: journey::now() - 200_000 }),
-                        None,
-                    ];
-                    front.go(page);
-                    (front.glide, front.slot, front.seed) = (0.0, 3, 48213);
-                    if page == Page::New {
-                        front.focus = 1;
-                    }
+                    pretend(&mut front, page);
+                    front.reason = refused.then(|| words::lost(sylva_net::Loss::Full));
                 }
             }
             None => {
@@ -409,6 +480,31 @@ fn pose(
     clock.played = front.hour;
     // Nothing can hurt them here.
     vitals.health = vitals.health_most;
+}
+
+/// Why one is back, or why nothing happened, on a small board that hangs from `top`.
+fn said(out: &mut Sheet<Act>, x: f32, top: f32, wide: f32, reason: &str) {
+    let room = wide - 2.0 * MARGIN;
+    let lines = crate::letters::wrap(reason, room as i32);
+    let high = 2.0 * MARGIN + (lines.len() - 1) as f32 * LINE + CAPS;
+    out.add(x, top - high / 2.0, 0.0, What::Wood(Vec2::new(wide, high)));
+    for (i, line) in lines.into_iter().enumerate() {
+        out.centred(x, top - MARGIN - CAPS - i as f32 * LINE, 1.0, Mat::Silk, line);
+    }
+}
+
+/// Heroes and worlds that are only there for pictures.
+fn pretend(front: &mut Front, page: Page) {
+    let hero = |name: &str, weapon, power, seeds| Some(Hero { facts: HeroFacts { name: name.into(), weapon, power, seeds } });
+    front.heroes = [hero("Wren", Weapon::Staff, 12, 3), hero("Moss", Weapon::Daggers, 27, 5), hero("Juniper", Weapon::Sword, 9, 0), None, None, None];
+    let land = |rests_in, planted, seed, ago| Some(Land { facts: WorldFacts { rests_in, planted, played: 4300.0 }, seed, played_last: journey::now() - ago });
+    front.worlds = [land((0, 0), 1, 7, 0), land((0, -1), 4, 48213, 200_000), None, None, None, None];
+    front.go(page);
+    (front.glide, front.slot, front.hero, front.seed) = (0.0, 3, 1, 48213);
+    (front.name, front.code) = ("Sorrel".into(), "KMPT-7QXA".into());
+    if matches!(page, Page::NewHero | Page::NewWorld) {
+        front.focus = 2;
+    }
 }
 
 /// How much stands between the camera and what it should see: trunks and their crowns close to
@@ -516,15 +612,6 @@ fn tuck(
     }
 }
 
-fn time_of(seconds: f64) -> Option<String> {
-    let minutes = (seconds / 60.0) as u64;
-    match (minutes / 60, minutes % 60) {
-        (0, 0) => None,
-        (0, minutes) => Some(format!("{minutes} min")),
-        (hours, minutes) => Some(format!("{hours} h {minutes:02}")),
-    }
-}
-
 fn days_ago(then: u64) -> String {
     match journey::now().saturating_sub(then) / 86_400 {
         _ if then == 0 => "not yet played".into(),
@@ -538,25 +625,36 @@ fn many(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }
 
-fn place_of(card: &Card) -> &'static str {
-    let id = RegionId::new(card.facts.rests_in.0, card.facts.rests_in.1);
-    words::land(Terrain { seed: card.seed }.character(id))
+fn place_of(land: &Land) -> &'static str {
+    let id = RegionId::new(land.facts.rests_in.0, land.facts.rests_in.1);
+    words::land(Terrain { seed: land.seed }.character(id))
 }
 
-/// Where the hero is, for how long, and with what.
-fn short(card: &Card) -> String {
-    let weapon = words::kind(card.facts.weapon);
-    let parts = [Some(place_of(card).into()), time_of(card.facts.played), Some(format!("{weapon} {}", card.facts.power))];
-    parts.into_iter().flatten().collect::<Vec<String>>().join(", ")
+fn of_hero(hero: &Hero) -> String {
+    let mut weapon = words::kind(hero.facts.weapon).to_string();
+    weapon[..1].make_ascii_uppercase();
+    let seeds = (hero.facts.seeds > 0).then(|| many(hero.facts.seeds, "seed"));
+    std::iter::once(format!("{weapon} {}", hero.facts.power)).chain(seeds).collect::<Vec<_>>().join(", ")
 }
 
-/// A button of the two boards that are not of wood.
+fn of_world(land: &Land) -> String {
+    let planted = (land.facts.planted > 0).then(|| many(land.facts.planted, "region") + " planted");
+    std::iter::once(format!("World {}", land.seed)).chain(planted).chain([days_ago(land.played_last)]).collect::<Vec<_>>().join(", ")
+}
+
+/// A button of the boards that are not of wood.
 fn small(out: &mut Sheet<Act>, at: Vec2, wide: f32, label: &str, act: Act) {
     chip(out, at, Vec2::new(wide, BUTTON), label, act);
 }
 
 fn chip(out: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
-    out.add(at.x, at.y, 6.3, What::Cell(size, Mat::LacquerLit, PLAIN));
+    lit(out, at, size, label, false, act);
+}
+
+/// A button that stays lit while it is the one chosen.
+fn lit(out: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, on: bool, act: Act) {
+    let (mat, shade) = if on { (Mat::Malachite, 2.0 * FINE) } else { (Mat::LacquerLit, PLAIN) };
+    out.add(at.x, at.y, 6.3, What::Cell(size, mat, shade));
     out.centred(at.x, at.y - 2.0, 1.0, Mat::Silk, label);
     out.buttons.push((at, size, act));
 }
@@ -567,20 +665,62 @@ fn wide(page: Page, unit: f32) -> f32 {
     if page == Page::Main { WIDE / unit } else { WIDE }
 }
 
-fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
+/// A place to type in: what is there, large, with where the next letter goes.
+fn field(out: &mut Sheet<Act>, at: Vec2, wide: f32, typed: &str, empty: &str) {
+    const HIGH: f32 = 26.0;
+    out.add(at.x, at.y, 6.3, What::Card(Vec2::new(wide, HIGH), Mat::LacquerLit, 0.6));
+    if typed.is_empty() {
+        out.centred(at.x, at.y - 2.0, 1.0, Mat::SilkDim, empty);
+    } else {
+        let text = format!("{typed}_");
+        // As large as fits.
+        let size = if crate::letters::width(&text) as f32 * 2.0 + 12.0 <= wide { 2.0 } else { 1.0 };
+        out.centred(at.x, at.y - 3.5 * size, size, Mat::Silk, text);
+    }
+}
+
+/// How wide the boards of heroes and worlds are, and how high each of them.
+const SHELVES: f32 = 420.0;
+const CARD: f32 = 42.0;
+
+/// The six heroes, or the six worlds.
+fn shelf(out: &mut Sheet<Act>, title: &str, sure: Option<Act>, cards: [Option<(String, String)>; SLOTS], play: fn(usize) -> Act, new: (&str, fn(usize) -> Act), erase: fn(usize) -> Act) {
+    let size = Vec2::new(SHELVES, HEADER + SLOTS as f32 * (CARD + GAP) - GAP + MARGIN);
+    out.add(0.0, 0.0, 0.0, What::Wood(size));
+    let (left, right) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN);
+    let top = out.header(size.x, size.y, title);
+    for (i, card) in cards.into_iter().enumerate() {
+        let (slot, y) = (i + 1, top - CARD / 2.0 - i as f32 * (CARD + GAP));
+        out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, 0.6));
+        let (words_at, end) = (left + 10.0, right - 10.0);
+        match card {
+            Some((name, line)) => {
+                out.carve(words_at, y + 4.0, Face::Head, Mat::Silk, name);
+                let asked = sure == Some(erase(slot));
+                out.text(words_at, y - 12.0, 1.0, Mat::SilkDim, line);
+                small(out, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", play(slot));
+                small(out, Vec2::new(end - 29.0, y), 58.0, if asked { "Sure?" } else { "Erase" }, erase(slot));
+            }
+            None => small(out, Vec2::new(0.0, y), 110.0, new.0, new.1(slot)),
+        }
+    }
+    chip(out, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
+}
+
+fn sheet(front: &Front, open: Option<Open>) -> Sheet<Act> {
     let mut out = Sheet::default();
+    out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
     match front.page {
         Page::Main => {
-            let going = open.and_then(|slot| front.cards.get(slot - 1)).copied().flatten();
-            let going = going.or_else(|| front.cards.iter().flatten().next().copied());
-            let mut entries: Vec<(&str, Act)> = vec![("New journey", Act::New), ("Journeys", Act::Journeys), ("Settings", Act::Settings), ("Quit", Act::Quit)];
-            if going.is_none() {
-                entries[0].0 = "Begin a journey";
-            }
+            let going = open.and_then(|open| {
+                let hero = front.heroes.get(open.hero?.checked_sub(1)?)?.as_ref()?;
+                let land = front.worlds.get(open.world?.checked_sub(1)?)?.as_ref()?;
+                Some(format!("{}, {}", hero.facts.name, place_of(land)))
+            });
+            let entries = [("Play", Act::Play), ("Join a friend", Act::Friend), ("Settings", Act::Settings), ("Quit", Act::Quit)];
             // One board under the name, of the same blocks as every other.
             const ENTRY: f32 = 22.0;
             const LARGE: f32 = 42.0;
-            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
             let first = if going.is_some() { LARGE + GAP } else { 0.0 };
             let size = Vec2::new(250.0, 2.0 * MARGIN + first + entries.len() as f32 * (ENTRY + GAP) - GAP);
             let (x, top) = ((COLUMN / out.unit).round(), (UNDER_NAME / out.unit).round());
@@ -599,77 +739,83 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             for (i, (_, act)) in entries.iter().enumerate() {
                 block(y - first - i as f32 * (ENTRY + GAP), ENTRY, (Mat::LacquerLit, PLAIN), *act);
             }
-            if let Some(card) = going {
+            if let Some(line) = going {
                 out.carve(left, y - 19.0, Face::Head, Mat::Silk, "Continue");
-                out.text(left, y - 33.0, 1.0, Mat::Silk, short(&card));
+                out.text(left, y - 33.0, 1.0, Mat::Silk, line);
                 y -= first;
             }
             for (label, _) in entries {
                 out.text(left, y - ENTRY / 2.0 - 2.0, 1.0, Mat::Silk, label);
                 y -= ENTRY + GAP;
             }
-            if let Some(reason) = &front.reason {
-                let wide = crate::letters::width(reason) as f32;
-                let y = top - size.y - GROUP - ENTRY / 2.0;
-                out.add(x, y, 0.0, What::Wood(Vec2::new(wide + 2.0 * MARGIN, ENTRY)));
-                out.text((x - wide / 2.0).round(), y - 2.0, 1.0, Mat::Silk, reason.clone());
+            if let Some(reason) = front.reason {
+                said(&mut out, x, top - size.y - GROUP, size.x, reason);
             }
         }
-        Page::Journeys => {
-            // Three journeys under the header, and why one was sent here when there is no room.
-            const CARD: f32 = 42.0;
-            let said = if front.full { GROUP + CAPS } else { 0.0 };
-            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
-            let size = Vec2::new(420.0, HEADER + 3.0 * CARD + 2.0 * GAP + said + MARGIN);
-            out.add(0.0, 0.0, 0.0, What::Wood(size));
-            let (left, right) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN);
-            let top = out.header(size.x, size.y, "Journeys");
-            for (i, card) in front.cards.iter().enumerate() {
-                let (slot, y) = (i + 1, top - CARD / 2.0 - i as f32 * (CARD + GAP));
-                out.add(0.0, y, 6.2, What::Card(Vec2::new(right - left, CARD), Mat::LacquerLit, 0.6));
-                let (words_at, end) = (left + 10.0, right - 10.0);
-                match card {
-                    Some(card) => {
-                        out.carve(words_at, y + 4.0, Face::Head, Mat::Silk, place_of(card));
-                        let sure = front.sure == Some(slot);
-                        let planted = (card.facts.planted > 0).then(|| many(card.facts.planted, "region") + " planted");
-                        let seeds = (card.facts.seeds > 0).then(|| many(card.facts.seeds, "seed"));
-                        let facts: Vec<String> = planted.into_iter().chain(seeds).chain([days_ago(card.played_last)]).collect();
-                        // Asked twice: the card itself says what the second press does.
-                        let line = if sure { "Press again to erase it.".into() } else { facts.join(", ") };
-                        out.text(words_at, y - 12.0, 1.0, if sure { Mat::Warn } else { Mat::SilkDim }, line);
-                        small(&mut out, Vec2::new(end - 58.0 - BETWEEN - 26.0, y), 52.0, "Play", Act::Play(slot));
-                        small(&mut out, Vec2::new(end - 29.0, y), 58.0, if sure { "Sure?" } else { "Erase" }, Act::Erase(slot));
-                    }
-                    None => {
-                        out.carve(words_at, y - 5.0, Face::Head, Mat::SilkDim, "Empty");
-                        small(&mut out, Vec2::new(end - 45.0, y), 90.0, "New journey", Act::Begin(slot));
-                    }
-                }
-            }
-            if front.full {
-                out.centred(0.0, MARGIN - size.y / 2.0, 1.0, Mat::Silk, "Erase one to begin another.");
-            }
-            // As high as the title beside it.
-            chip(&mut out, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
+        Page::Heroes => {
+            let cards = std::array::from_fn(|i| front.heroes[i].as_ref().map(|hero| (hero.facts.name.clone(), of_hero(hero))));
+            shelf(&mut out, "Heroes", front.sure, cards, Act::Choose, ("New hero", Act::NewHero), Act::EraseHero);
         }
-        Page::New => {
-            // The world and the way to another, a word about it, then the way back and the way on.
-            const NUMBER: f32 = 32.0;
-            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
-            let size = Vec2::new(330.0, HEADER + NUMBER + BETWEEN + CAPS + GROUP + BUTTON + MARGIN);
+        Page::Worlds => {
+            let cards = std::array::from_fn(|i| front.worlds[i].as_ref().map(|land| (place_of(land).to_string(), of_world(land))));
+            shelf(&mut out, "Worlds", front.sure, cards, Act::World, ("New world", Act::NewWorld), Act::EraseWorld);
+        }
+        Page::NewHero => {
+            const NAMED: f32 = 26.0;
+            let size = Vec2::new(330.0, HEADER + NAMED + GROUP + BUTTON + MARGIN);
             out.add(0.0, 0.0, 0.0, What::Wood(size));
             let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
-            let top = out.header(size.x, size.y, "New journey");
+            let top = out.header(size.x, size.y, "New hero");
+            field(&mut out, Vec2::new(0.0, top - NAMED / 2.0), right - left, &front.name, "Name");
+            const BACK: f32 = 80.0;
+            let row = low + BUTTON / 2.0;
+            let half = (right - left - BACK - 2.0 * BETWEEN) / 2.0;
+            small(&mut out, Vec2::new(left + BACK / 2.0, row), BACK, "Back", Act::Back);
+            small(&mut out, Vec2::new(left + BACK + BETWEEN + half / 2.0, row), half, "Another name", Act::Rename);
+            small(&mut out, Vec2::new(right - half / 2.0, row), half, "Create", Act::Create);
+        }
+        Page::NewWorld => {
+            const NUMBER: f32 = 32.0;
+            let size = Vec2::new(330.0, HEADER + NUMBER + GROUP + BUTTON + MARGIN);
+            out.add(0.0, 0.0, 0.0, What::Wood(size));
+            let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
+            let top = out.header(size.x, size.y, "New world");
             out.carve(left, top - NUMBER, Face::Title, Mat::Silk, "World");
             out.carve(left + Face::Title.width("World") as f32 + 9.0, top - NUMBER, Face::Number, Mat::Silk, front.seed.to_string());
-            out.text(left, top - NUMBER - BETWEEN - CAPS, 1.0, Mat::SilkDim, "Type a number to change it.");
-            small(&mut out, Vec2::new(right - 40.0, top - NUMBER / 2.0), 80.0, "Roll another", Act::Roll);
             const BACK: f32 = 80.0;
-            let begin = right - left - BACK - BETWEEN;
             let row = low + BUTTON / 2.0;
-            small(&mut out, Vec2::new(right - begin / 2.0, row), begin, "Begin", Act::Start);
+            let half = (right - left - BACK - 2.0 * BETWEEN) / 2.0;
             small(&mut out, Vec2::new(left + BACK / 2.0, row), BACK, "Back", Act::Back);
+            small(&mut out, Vec2::new(left + BACK + BETWEEN + half / 2.0, row), half, "Roll another", Act::Roll);
+            small(&mut out, Vec2::new(right - half / 2.0, row), half, "Begin", Act::Start);
+        }
+        Page::Join => {
+            // Who goes, then where.
+            const FIELD: f32 = 26.0;
+            let heroes: Vec<(usize, &Hero)> = front.heroes.iter().enumerate().filter_map(|(i, hero)| Some((i + 1, hero.as_ref()?))).collect();
+            let rows = heroes.len().div_ceil(3).max(1) as f32;
+            let size = Vec2::new(SHELVES, HEADER + rows * (BUTTON + GAP) - GAP + GROUP + FIELD + GROUP + BUTTON + MARGIN);
+            out.add(0.0, 0.0, 0.0, What::Wood(size));
+            let (left, right, low) = (MARGIN - size.x / 2.0, size.x / 2.0 - MARGIN, MARGIN - size.y / 2.0);
+            let top = out.header(size.x, size.y, "Join a friend");
+            let third = (right - left - 2.0 * GAP) / 3.0;
+            for (i, (slot, hero)) in heroes.iter().enumerate() {
+                let at = Vec2::new(left + third / 2.0 + (i % 3) as f32 * (third + GAP), top - BUTTON / 2.0 - (i / 3) as f32 * (BUTTON + GAP));
+                lit(&mut out, at, Vec2::new(third, BUTTON), &hero.facts.name, *slot == front.hero, Act::As(*slot));
+            }
+            let y = top - rows * (BUTTON + GAP) + GAP - GROUP - FIELD / 2.0;
+            field(&mut out, Vec2::new(0.0, y), right - left, &front.code, "Code or address");
+            let row = low + BUTTON / 2.0;
+            let half = (right - left - BETWEEN) / 2.0;
+            small(&mut out, Vec2::new(left + half / 2.0, row), half, "Paste", Act::Paste);
+            small(&mut out, Vec2::new(right - half / 2.0, row), half, "Join", Act::Connect);
+            chip(&mut out, Vec2::new(right - 29.0, head(size.y)), Vec2::new(58.0, TITLE), "Back", Act::Back);
+        }
+        Page::Reaching => {
+            let size = Vec2::new(250.0, HEADER + BUTTON + MARGIN);
+            out.add(0.0, 0.0, 0.0, What::Wood(size));
+            out.header(size.x, size.y, "Joining");
+            small(&mut out, Vec2::new(0.0, MARGIN - size.y / 2.0 + BUTTON / 2.0), size.x - 2.0 * MARGIN, "Cancel", Act::Cancel);
         }
     }
     out
@@ -682,7 +828,7 @@ fn steer(
     mouse: Res<ButtonInput<MouseButton>>,
     mut typed: MessageReader<KeyboardInput>,
     mut moved: MessageReader<CursorMoved>,
-    (settings, open, time): (Res<Settings>, Option<Res<Open>>, Res<Time<Real>>),
+    (settings, open, time, mut session): (Res<Settings>, Option<Res<Open>>, Res<Time<Real>>, ResMut<Session>),
     mut front: ResMut<Front>,
     mut menu: ResMut<Menu>,
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
@@ -713,7 +859,7 @@ fn steer(
     if menu.is_open() || front.going.is_some() || !menu::closed_but_title(&menu) {
         return;
     }
-    let open = open.and_then(|open| open.slot);
+    let open = open.map(|open| *open);
     let unit = fine(windows.single().ok().map(|(window, _)| window.physical_height() as f32));
     if front.unit != unit {
         front.unit = unit;
@@ -721,9 +867,11 @@ fn steer(
     let Sheet { buttons, unit, .. } = sheet(&front, open);
     front.focus = front.focus.min(buttons.len().saturating_sub(1));
     let mut focus = front.focus;
+    let types = front.page.types();
     let ways = [(KeyCode::ArrowUp, Do::Ahead, Vec2::Y), (KeyCode::ArrowDown, Do::Back, Vec2::NEG_Y), (KeyCode::ArrowLeft, Do::Left, Vec2::NEG_X), (KeyCode::ArrowRight, Do::Right, Vec2::X)];
     for (arrow, walk, way) in ways {
-        if keys.just_pressed(arrow) || settings.just_pressed(&keys, walk) {
+        // Where something is typed, letters are only letters.
+        if keys.just_pressed(arrow) || !types && settings.just_pressed(&keys, walk) {
             focus = menu::next(&buttons, focus, way);
             front.by_keys = true;
         }
@@ -738,104 +886,218 @@ fn steer(
     if focus != front.focus {
         (front.focus, front.sure) = (focus, None);
     }
-    if front.page == Page::New {
-        for key in typed.iter().filter(|key| key.state.is_pressed()) {
-            match &key.logical_key {
-                Key::Character(text) => {
-                    for digit in text.chars().filter_map(|c| c.to_digit(10)) {
-                        // The first figure typed replaces what was rolled.
-                        let before = if front.typed { front.seed } else { 0 };
-                        if before < 100_000 {
-                            (front.seed, front.typed) = (before * 10 + digit as i32, true);
-                        }
-                    }
-                }
-                Key::Backspace => (front.seed, front.typed) = (front.seed / 10, true),
-                _ => {}
-            }
-        }
+    let control = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let mut paste = types && control && keys.just_pressed(KeyCode::KeyV);
+    for key in typed.iter().filter(|key| types && !control && key.state.is_pressed()) {
+        front.type_in(&key.logical_key);
     }
     let clicked = mouse.just_pressed(MouseButton::Left) && under.is_some();
-    let pressed = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) || settings.just_pressed(&keys, Do::Reach);
+    let pressed = keys.just_pressed(KeyCode::Enter) || !types && (keys.just_pressed(KeyCode::Space) || settings.just_pressed(&keys, Do::Reach));
     let act = if keys.just_pressed(KeyCode::Escape) {
-        (front.page != Page::Main).then_some(Act::Back)
+        match front.page {
+            Page::Main => None,
+            Page::Reaching => Some(Act::Cancel),
+            _ => Some(Act::Back),
+        }
     } else if clicked || pressed {
         buttons.get(under.filter(|_| clicked).unwrap_or(front.focus)).map(|(.., act)| *act)
     } else {
         None
     };
-    let Some(act) = act else { return };
     let go = |open: Option<Open>, then: Then| Some(Going { open, then, age: 0.0, done: false });
+    let root = front.root.clone();
+    if act.is_some() && act != Some(Act::Paste) {
+        front.reason = None;
+    }
+    // Into the world of the journey that is open, or first into another.
+    let mut enter = None;
     match act {
-        Act::Continue => match open {
-            Some(slot) => {
-                if let Some(root) = &front.root
-                    && let Err(error) = journey::visit(root, slot)
-                {
-                    warn!("could not note which journey is played: {error}");
-                }
-                commands.remove_resource::<AtTitle>();
-                commands.remove_resource::<Quiet>();
-                menu.title = false;
-                menu.swallow();
-            }
-            None => {}
-        },
-        Act::New => front.new_journey(None),
-        Act::Journeys => {
-            front.full = false;
-            front.go(Page::Journeys);
+        None => {}
+        Some(Act::Continue) => enter = open,
+        Some(Act::Play) => {
+            front.for_friend = false;
+            front.pick(Page::Heroes, open, &settings);
         }
-        Act::Settings => menu.go(Some(MenuPage::Settings)),
-        Act::Quit => drop(exit.write(AppExit::Success)),
-        Act::Back => front.go(Page::Main),
-        Act::Begin(slot) => front.new_journey(Some(slot)),
-        Act::Roll => {
+        Some(Act::Friend) => front.join_page(open),
+        Some(Act::Settings) => menu.go(Some(MenuPage::Settings)),
+        Some(Act::Quit) => drop(exit.write(AppExit::Success)),
+        Some(Act::Back) => match front.page {
+            Page::Worlds => front.pick(Page::Heroes, open, &settings),
+            Page::NewHero if front.for_friend => front.go(Page::Main),
+            Page::NewHero => front.pick(Page::Heroes, open, &settings),
+            Page::NewWorld => front.pick(Page::Worlds, open, &settings),
+            _ => front.go(Page::Main),
+        },
+        Some(Act::Choose(slot)) => {
+            front.hero = slot;
+            front.pick(Page::Worlds, open, &settings);
+        }
+        Some(Act::NewHero(slot)) => front.new_hero(slot),
+        Some(Act::Rename) => {
+            let before = front.name.clone();
+            let mut dice = journey::fresh_id();
+            while journey::suggest(dice) == before {
+                dice = dice.wrapping_add(1);
+            }
+            (front.name, front.typed) = (journey::suggest(dice).into(), false);
+        }
+        Some(Act::Create) => {
+            if let Some(root) = &root {
+                match journey::new_hero(root, front.slot, &front.name) {
+                    Ok(()) => {
+                        front.read();
+                        front.hero = front.slot;
+                        match front.for_friend {
+                            true => front.join_page(open),
+                            false => front.pick(Page::Worlds, open, &settings),
+                        }
+                        front.for_friend = false;
+                    }
+                    Err(error) => warn!("could not make a hero: {error}"),
+                }
+            }
+        }
+        Some(Act::NewWorld(slot)) => front.new_world(slot),
+        Some(Act::Roll) => {
             front.seed = journey::roll(journey::now() ^ (front.seed as u64) << 20);
             front.typed = false;
         }
-        Act::Play(slot) => {
-            let Some(card) = front.cards[slot - 1] else { return };
-            if let Some(root) = &front.root
-                && let Err(error) = journey::visit(root, slot)
-            {
-                warn!("could not note which journey is played: {error}");
-            }
-            let another = (open != Some(slot)).then_some(Open { slot: Some(slot), seed: card.seed });
-            front.going = go(another, Then::Play);
-        }
-        Act::Start => {
-            let (slot, seed) = (front.slot, front.seed);
-            let Some(root) = front.root.clone() else { return };
-            match journey::begin(&root, slot, seed) {
-                Ok(()) => front.going = go(Some(Open { slot: Some(slot), seed }), Then::Arrive),
-                Err(error) => warn!("could not begin a journey: {error}"),
+        Some(Act::World(slot)) => {
+            if let Some(land) = front.worlds[slot - 1] {
+                enter = Some(Open { hero: Some(front.hero), world: Some(slot), seed: land.seed });
             }
         }
-        Act::Erase(slot) if front.sure != Some(slot) => front.sure = Some(slot),
-        Act::Erase(slot) => {
-            let Some(root) = front.root.clone() else { return };
-            if let Err(error) = journey::erase(&root, slot) {
-                warn!("could not move the journey aside: {error}");
+        Some(Act::Start) => {
+            if let Some(root) = &root {
+                let (slot, seed) = (front.slot, front.seed);
+                match journey::new_world(root, slot, seed) {
+                    Ok(()) => {
+                        if let Err(error) = journey::visit(root, Some(front.hero), Some(slot)) {
+                            warn!("could not note what is played: {error}");
+                        }
+                        front.going = go(Some(Open { hero: Some(front.hero), world: Some(slot), seed }), Then::Arrive);
+                    }
+                    Err(error) => warn!("could not begin a world: {error}"),
+                }
             }
-            front.sure = None;
-            front.full = false;
-            front.read();
-            // The world behind was that of the journey that is gone.
-            if open == Some(slot) {
-                let next = journey::last(&root);
-                let seed = next.map_or(journey::FIRST_SEED, |slot| journey::seed(&root, slot));
-                front.going = go(Some(Open { slot: next, seed }), Then::Title(Page::Journeys));
+        }
+        Some(act @ (Act::EraseHero(_) | Act::EraseWorld(_))) if front.sure != Some(act) => front.sure = Some(act),
+        Some(act @ (Act::EraseHero(slot) | Act::EraseWorld(slot))) => {
+            if let Some(root) = &root {
+                let shelf = if matches!(act, Act::EraseHero(_)) { Shelf::Heroes } else { Shelf::Worlds };
+                if let Err(error) = journey::erase(root, shelf, slot) {
+                    warn!("could not move it aside: {error}");
+                }
+                front.sure = None;
+                front.read();
+                // What stood behind the title is gone.
+                let gone = open.is_some_and(|open| if shelf == Shelf::Heroes { open.hero == Some(slot) } else { open.world == Some(slot) });
+                if gone {
+                    let (hero, world) = journey::last(root);
+                    let seed = world.map_or(journey::FIRST_SEED, |slot| journey::card(root, Shelf::Worlds, slot).seed);
+                    front.going = go(Some(Open { hero, world, seed }), Then::Title(front.page));
+                }
             }
+        }
+        Some(Act::As(slot)) => front.hero = slot,
+        Some(Act::Paste) => paste = true,
+        Some(Act::Connect) => {
+            if let Some(to) = coop::way(&front.code) {
+                session.ask = Some(Ask::Join { hero: Some(front.hero), to });
+                front.go(Page::Reaching);
+            }
+        }
+        Some(Act::Cancel) => session.ask = Some(Ask::GoHome),
+    }
+    // Only a real window has a clipboard: nothing without one may read the user's.
+    if paste && front.page == Page::Join && windows.single().is_ok() && let Some(text) = clipboard::get() {
+        front.code = text.trim().chars().filter(|c| !c.is_whitespace()).take(CODE_MOST).collect();
+        front.reason = None;
+    }
+    let Some(there) = enter else { return };
+    if let Some(root) = &root
+        && let Err(error) = journey::visit(root, there.hero, there.world)
+    {
+        warn!("could not note what is played: {error}");
+    }
+    let same = open == Some(there);
+    if same && act == Some(Act::Continue) {
+        commands.remove_resource::<AtTitle>();
+        commands.remove_resource::<Quiet>();
+        menu.title = false;
+        menu.swallow();
+    } else {
+        front.going = go((!same).then_some(there), Then::Play);
+    }
+}
+
+impl Front {
+    /// A key on a page where something is typed.
+    fn type_in(&mut self, key: &Key) {
+        match (self.page, key) {
+            (Page::NewWorld, Key::Character(text)) => {
+                for digit in text.chars().filter_map(|c| c.to_digit(10)) {
+                    // The first figure typed replaces what was rolled.
+                    let before = if self.typed { self.seed } else { 0 };
+                    if before < 100_000 {
+                        (self.seed, self.typed) = (before * 10 + digit as i32, true);
+                    }
+                }
+            }
+            (Page::NewWorld, Key::Backspace) => (self.seed, self.typed) = (self.seed / 10, true),
+            (Page::NewHero, Key::Character(_) | Key::Space | Key::Backspace) => {
+                if !self.typed {
+                    self.name.clear();
+                    self.typed = true;
+                }
+                match key {
+                    Key::Backspace => drop(self.name.pop()),
+                    Key::Space if !self.name.is_empty() => self.name.push(' '),
+                    Key::Character(text) => self.name.extend(text.chars().filter(char::is_ascii_alphanumeric)),
+                    _ => {}
+                }
+                self.name.truncate(sylva_net::NAME_MOST);
+            }
+            (Page::Join, Key::Character(text)) => {
+                self.code.extend(text.chars().filter(|c| c.is_ascii_alphanumeric() || ".:-[]".contains(*c)));
+                self.code.truncate(CODE_MOST);
+            }
+            (Page::Join, Key::Backspace) => drop(self.code.pop()),
+            _ => {}
         }
     }
 }
 
-/// From the pause menu: the journey is saved, and comes back as the title screen.
-fn leave(mut front: ResMut<Front>, mut menu: ResMut<Menu>, open: Option<Res<Open>>) {
-    if std::mem::take(&mut menu.leave) && front.going.is_none() {
+/// From the pause menu: all is saved, and one's own world comes back as the title screen.
+fn leave(mut front: ResMut<Front>, mut menu: ResMut<Menu>, mut session: ResMut<Session>, open: Option<Res<Open>>) {
+    if !std::mem::take(&mut menu.leave) || front.going.is_some() {
+        return;
+    }
+    if session.away() {
+        session.ask = Some(Ask::GoHome);
+    } else {
         front.going = open.map(|open| Going { open: Some(*open), then: Then::Title(Page::Main), age: 0.0, done: false });
     }
+}
+
+/// Into a friend's world, which has just been laid behind the boards.
+pub fn enter(world: &mut World) {
+    if let Some(mut front) = world.get_resource_mut::<Front>() {
+        front.going = Some(Going { open: None, then: Then::Play, age: 0.0, done: false });
+    } else {
+        world.remove_resource::<AtTitle>();
+        world.remove_resource::<Quiet>();
+        world.resource_mut::<Menu>().title = false;
+    }
+}
+
+/// Home again after a visit, with a word about why if there is one to say.
+pub fn back(world: &mut World, said: Option<&'static str>) {
+    world.resource_mut::<Menu>().title = true;
+    let Some(mut front) = world.get_resource_mut::<Front>() else { return };
+    front.read();
+    front.go(Page::Main);
+    (front.reason, front.glide, front.settled, front.going) = (said, 0.0, false, None);
 }
 
 /// Hangs the boards of the title screen, which leave to the left on the way into the world.
@@ -859,7 +1121,9 @@ fn draw(
         drawn.scale = Vec3::ZERO;
         return;
     }
-    let new = sheet(&front, open.and_then(|open| open.slot));
+    // Pictures have no files: as if the first of each was played last.
+    let pictured = front.root.is_none().then_some(Open { hero: Some(1), world: Some(1), seed: 0 });
+    let new = sheet(&front, pictured.or(open.map(|open| *open)));
     if board.sheet.as_ref() != Some(&new) {
         hang(&mut commands, *leaf, &new, board.sheet.as_ref(), &mut carved, &mut meshes, &chips, &board.ink);
         board.sheet = Some(new);
@@ -915,7 +1179,7 @@ pub struct Deaf;
 /// journey.
 pub fn turn_over(world: &mut World, seed: i32, to_title: bool) {
     let then = if to_title { Then::Title(Page::Main) } else { Then::Arrive };
-    world.resource_mut::<Front>().going = Some(Going { open: Some(Open { slot: None, seed }), then, age: 0.0, done: false });
+    world.resource_mut::<Front>().going = Some(Going { open: Some(Open { hero: None, world: None, seed }), then, age: 0.0, done: false });
 }
 
 /// Behind the voxels, one world gives way to another.
@@ -931,13 +1195,17 @@ fn switch(world: &mut World) {
     }
     let Some(going) = world.resource::<Front>().going.filter(|going| !going.done && going.age >= COVERS) else { return };
     if !world.contains_resource::<AtTitle>() {
+        // Guests are sent home first, so that their part is written with the rest.
+        if going.open.is_some() || matches!(going.then, Then::Title(_)) {
+            sylva_net::close(world);
+        }
         save::keep_now(world);
         world.resource_mut::<Chart>().flush();
-        let left = world.resource::<Front>().root.clone().zip(world.get_resource::<Open>().and_then(|open| open.slot));
-        if let Some((root, slot)) = left
-            && let Err(error) = journey::visit(&root, slot)
+        let left = world.resource::<Front>().root.clone().zip(world.get_resource::<Open>().copied());
+        if let Some((root, open)) = left
+            && let Err(error) = journey::visit(&root, open.hero, open.world)
         {
-            warn!("could not note when the journey was left: {error}");
+            warn!("could not note when the world was left: {error}");
         }
     }
     let title = matches!(going.then, Then::Title(_));
@@ -968,6 +1236,7 @@ fn switch(world: &mut World) {
             front.arrives = going.then == Then::Arrive;
             // Looking the way the hero looks.
             let mut heroes = world.query::<(&Player, &Body)>();
+            let me = world.resource::<crate::Me>().0;
             let yaw = heroes.iter(world).find(|(player, _)| **player == me).map(|(_, body)| body.yaw);
             if let Some(yaw) = yaw {
                 let mut orbit = world.resource_mut::<Orbit>();
@@ -981,47 +1250,73 @@ fn switch(world: &mut World) {
 mod tests {
     use super::*;
 
-    fn card() -> Card {
-        Card { facts: save::Facts { rests_in: (0, 0), planted: 2, seeds: 1, played: 4320.0, weapon: Weapon::Staff, power: 9 }, seed: 7, played_last: journey::now() }
+    fn full() -> Front {
+        let mut front = Front::default();
+        pretend(&mut front, Page::Main);
+        front.heroes = std::array::from_fn(|_| Some(Hero { facts: HeroFacts { name: "Wwwwwwwwwwwwww".into(), weapon: Weapon::Daggers, power: 90, seeds: 5 } }));
+        front.worlds = std::array::from_fn(|i| Some(Land { facts: WorldFacts { rests_in: (i as i32, 0), planted: 6, played: 9000.0 }, seed: 99_999, played_last: 0 }));
+        front
     }
 
+    const OPEN: Option<Open> = Some(Open { hero: Some(1), world: Some(1), seed: 7 });
+
     #[test]
-    fn continue_is_first_and_says_which() {
-        let front = Front { cards: [None, Some(card()), None], ..default() };
-        let sheet = sheet(&front, Some(2));
+    fn continue_is_first_and_says_who_goes_where() {
+        let mut front = Front::default();
+        pretend(&mut front, Page::Main);
+        let sheet = sheet(&front, OPEN);
         assert_eq!(sheet.buttons[0].2, Act::Continue);
-        // The first glade has one of the calm characters, by the seed of the world.
         let home = words::land(Terrain { seed: 7 }.character(IVec2::ZERO));
-        assert_eq!(short(&card()), format!("{home}, 1 h 12, staff 9"));
+        assert!(sheet.things.iter().any(|(_, what)| *what == What::Text(format!("Wren, {home}"), 1.0, Mat::Silk)));
         assert_eq!(sheet.buttons.len(), 5);
         let empty = self::sheet(&Front::default(), None);
-        assert_eq!((empty.buttons[0].2, empty.buttons.len()), (Act::New, 4));
+        assert_eq!((empty.buttons[0].2, empty.buttons.len()), (Act::Play, 4));
     }
 
     #[test]
-    fn a_full_shelf_leads_to_the_journeys() {
-        let mut front = Front { cards: [Some(card()); 3], ..default() };
-        front.new_journey(None);
-        assert_eq!((front.page, front.full), (Page::Journeys, true));
-        front.cards[1] = None;
-        front.new_journey(None);
-        assert_eq!((front.page, front.slot), (Page::New, 2));
+    fn typing_names_and_codes() {
+        let mut front = Front { page: Page::NewHero, name: "Wren".into(), ..default() };
+        for key in ["A", "s", "h", "!"] {
+            front.type_in(&Key::Character(key.into()));
+        }
+        assert_eq!(front.name, "Ash", "the first letter replaces the one that was offered");
+        front.page = Page::Join;
+        for key in ["1", "9", "2", ".", "x", " "] {
+            front.type_in(&Key::Character(key.into()));
+        }
+        front.type_in(&Key::Backspace);
+        assert_eq!(front.code, "192.");
+    }
+
+    #[test]
+    fn a_friend_is_joined_with_the_hero_played_last() {
+        let mut front = full();
+        front.hero = 0;
+        front.join_page(Some(Open { hero: Some(4), world: None, seed: 7 }));
+        assert_eq!((front.page, front.hero), (Page::Join, 4));
+        let mut none = Front::default();
+        none.join_page(None);
+        assert_eq!((none.page, none.for_friend), (Page::NewHero, true));
     }
 
     #[test]
     fn the_name_and_the_boards_can_be_cut() {
-        let long = Card { facts: save::Facts { planted: 6, seeds: 5, ..card().facts }, played_last: 0, ..card() };
-        for (page, sure, full) in [(Page::Main, None, false), (Page::Journeys, None, false), (Page::Journeys, Some(1), false), (Page::Journeys, None, true), (Page::New, None, false)] {
-            let front = Front { page, sure, full, seed: 999_999, cards: [Some(long), Some(card()), (full).then_some(card())], ..default() };
-            crate::board::assert_spaced(&sheet(&front, Some(1)), "title");
-        }
-        (0..NAME.len()).for_each(|i| assert!(!letter(i).parts.is_empty()));
-        for page in [Page::Main, Page::Journeys, Page::New] {
-            let front = Front { page, cards: [Some(card()), Some(card()), None], full: true, ..default() };
-            let sheet = sheet(&front, Some(1));
-            for (at, size, _) in sheet.buttons {
-                assert!((at.abs() + size / 2.0).cmple(Vec2::new(wide(page, sheet.unit) / 2.0, 180.0 / sheet.unit)).all(), "{page:?}");
+        let pages = [Page::Main, Page::Heroes, Page::NewHero, Page::Worlds, Page::NewWorld, Page::Join, Page::Reaching];
+        for page in pages {
+            let mut fronts = [full(), Front::default(), Front::default()];
+            pretend(&mut fronts[1], page);
+            fronts[0].page = page;
+            (fronts[0].seed, fronts[0].code, fronts[0].name) = (999_999, "W".repeat(CODE_MOST), "Wwwwwwwwwwwwww".into());
+            fronts[0].reason = Some(words::lost(sylva_net::Loss::Full));
+            fronts[2].page = page;
+            for front in &fronts {
+                let sheet = sheet(front, OPEN);
+                crate::board::assert_spaced(&sheet, &format!("{page:?}"));
+                for (at, size, _) in sheet.buttons {
+                    assert!((at.abs() + size / 2.0).cmple(Vec2::new(wide(page, sheet.unit) / 2.0, 180.0 / sheet.unit)).all(), "{page:?}");
+                }
             }
         }
+        (0..NAME.len()).for_each(|i| assert!(!letter(i).parts.is_empty()));
     }
 }

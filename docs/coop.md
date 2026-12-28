@@ -18,7 +18,14 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 - `crates/sylva_net`: everything about the network, on `bevy_replicon`. The link itself (sockets) is behind one file, because joining through home routers with a code will need another one than the first version.
 - `sylva_sim` knows nothing of the network. It only gains `serde` on what is sent.
 - `Me` (client) is the `Player` this window belongs to. `Player(0)` is the host, never "me".
-- A guest does not run `SimPlugin`'s rules, only those listed above.
+- `SimPlugin` is always there, and its rules rest while the window is a guest. So a window hosts, joins and comes home without starting again.
+
+## What is whose
+- A **hero** belongs to the player: weapons, bag, clothes, seeds and how far they grew, health, flasks, feats. A guest writes theirs on their own computer from what the host says, regularly, on leaving and when the line is cut.
+- A **world** belongs to its host: the seed, what was planted, chests, waystones, the clock, and for each hero who came, by the id in their file, where they rest, their light, their heart-seeds and what is still owed to them. So four seats at a time, and any number of friends over the years.
+- A guest keeps no map of a friend's world, and never writes into a world.
+- Whoever drops is taken out of the world. A guest whose line is cut tries again by itself for 30 seconds, and comes back where they stood.
+- A hero who is in the world cannot join it twice.
 
 ## A group in the world
 - Fights scale with the heroes who are near, not with those in the world. More enemies and more blows to answer first, a little health second, never long health bars. One hero alone meets exactly what they meet today.
@@ -31,7 +38,7 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 ## Steps
 - [x] Connection: host, join by address, see each other walk and fight, two copies on one computer
 - [x] Rules for a group: scaling, rewards, planting together, menus without a pause
-- [ ] Heroes and world saved for host and guests, leaving, losing the connection, coming back
+- [x] Heroes and world saved for host and guests, leaving, losing the connection, coming back
 - [ ] Join with a short code, through home routers
 - [ ] Slow and lossy connections (tested with 150 ms and 5% lost)
 - [ ] A build for Windows

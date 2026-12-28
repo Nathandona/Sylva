@@ -1,53 +1,122 @@
-//! A host runs the usual simulation. A guest only sends keys and draws its replica.
+//! A host runs the usual simulation. A guest only sends keys and draws its replica. Both live in
+//! one program: the link is opened and closed while it runs, and what a system does depends on
+//! whether this window is a guest.
 mod input;
 mod link;
 mod replica;
 mod smooth;
 pub mod check;
 
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemState, prelude::*};
 use bevy_replicon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sylva_sim::{*, arms::Arms, fight::{Fighter, Side, Vitals}, mastery::Mastery};
-pub use link::{PORT, leave};
+use sylva_sim::{
+    *,
+    arms::{Arms, BAGS, Seed as Kind},
+    fight::{Fighter, Side, Vitals},
+    loot::{Luck, SPARED},
+    mastery::Mastery,
+    region::Regions,
+    risk::Flasks,
+    roster::{Carried, Roster, Seated},
+};
+use sylva_worldgen::{HOME, RegionId, Site};
+pub use link::{Line, Loss, PORT, Where, at_home, close, host, join, plugin};
 
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
+/// Friends in one world, beside the host.
+const GUESTS: usize = 3;
+/// The longest name anybody carries, in letters.
+pub const NAME_MOST: usize = 14;
 
 #[derive(Resource, Clone, Copy)]
 pub struct Me(pub Player);
 
-/// Present in a guest's app: it runs none of the rules and saves nothing.
+/// Present while this window is a guest: it runs none of the rules.
 #[derive(Resource)]
-pub struct Guest(Visitor);
+pub struct Guest;
 
-/// What a guest brings along from their own journey.
-#[derive(Clone, Serialize, Deserialize)]
+/// The host's world, by its own id: what grew there is told apart from what grew elsewhere.
+#[derive(Resource)]
+pub struct Visiting(pub u64);
+
+/// Who a hero is, the same in every world.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Identity {
+    pub id: u64,
+    pub name: String,
+}
+
+/// How long a hero has awaited a weapon and a stalker's gift: rolled by the host, kept with the
+/// hero.
+#[derive(Component, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fortune(pub u32, pub u32);
+
+/// What a guest brings along: their hero.
+#[derive(Resource, Clone, Serialize, Deserialize)]
 pub struct Visitor {
+    pub id: u64,
+    pub name: String,
     pub arms: Arms,
     pub health_most: f32,
+    pub health: f32,
+    /// Empty flasks.
+    pub flasks: u8,
     pub mastery: Mastery,
+    pub awaited: (u32, u32),
+    /// How far each seed grew in each world, by its id, and how large a bag they earned.
+    pub grown: Vec<(u64, [u8; Kind::ALL.len()])>,
 }
 
 impl Default for Visitor {
     fn default() -> Self {
-        Self { arms: Arms::hero(), health_most: Vitals::hero(Vec3::ZERO).health_most, mastery: default() }
+        let vitals = Vitals::hero(Vec3::ZERO);
+        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new() }
     }
 }
 
-#[derive(Resource)]
-pub struct Left(pub &'static str);
+/// What a hero brings from every world but this one.
+pub fn carried(grown: &[(u64, [u8; Kind::ALL.len()])], bags: usize, world: u64) -> Carried {
+    let mut out = Carried { bags: bags.min(BAGS) as u8, ..default() };
+    for (_, trees) in grown.iter().filter(|(id, _)| *id != world) {
+        for (all, more) in out.grown.iter_mut().zip(trees) {
+            *all = all.saturating_add(*more).min(4);
+        }
+    }
+    out
+}
 
-#[derive(Resource, Serialize, Deserialize)]
-pub struct Seed(pub i32);
+/// A name as it may be shown: letters of the game, and not too long.
+pub fn named(name: &str) -> String {
+    let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ' ').take(NAME_MOST).collect();
+    let name = name.trim();
+    if name.is_empty() { "Wren".into() } else { name.into() }
+}
+
+/// Writes into the roster what the world keeps of a hero who is here: where they rest and the
+/// heart-seeds they carry.
+pub fn note(seated: &mut Seated, arms: &Arms, vitals: &Vitals, place: &Place, regions: &Regions) {
+    seated.hearts = arms.hearts;
+    let at = vitals.returns_to();
+    let region = place.0.terrain.region(at.xz());
+    if regions.reached.contains(&region) {
+        seated.rests = Some((region.x, region.y));
+    }
+}
 
 #[derive(Message, Serialize, Deserialize)]
 struct Join(Visitor);
 
 #[derive(Message, Serialize, Deserialize)]
-struct Welcome(Player);
+struct Welcome {
+    player: Player,
+    world: u64,
+    /// The seed of the land, which the guest lays for itself.
+    seed: i32,
+}
 
 #[derive(Component)]
 struct Owner(Entity);
@@ -58,79 +127,116 @@ struct Ack(u64);
 #[derive(SystemSet, Hash, Debug, PartialEq, Eq, Clone)]
 pub struct Received;
 
-fn protocol(app: &mut App, host: bool) {
-    app.add_plugins(RepliconPlugins)
-        .add_client_message::<Join>(Channel::Ordered)
+fn protocol(app: &mut App) {
+    app.add_client_message::<Join>(Channel::Ordered)
         .add_client_message::<input::Keys>(Channel::Unreliable)
         .add_server_message::<Welcome>(Channel::Ordered)
         .replicate::<Ack>()
-        .replicate_resource::<Seed>();
+        .replicate::<Identity>()
+        .replicate::<Fortune>();
     app.world_mut().resource_mut::<ProtocolHasher>().add_custom((env!("CARGO_PKG_VERSION"), PROTOCOL));
-    replica::install(app, host);
+    replica::install(app);
+    app.init_resource::<input::History>()
+        .configure_sets(PreUpdate, Received.after(ClientSystems::Receive))
+        .add_systems(PreUpdate, (admit, input::receive).chain().after(ServerSystems::Receive).run_if(in_state(ServerState::Running)))
+        .add_systems(FixedUpdate, input::play.before(SimSystems).run_if(in_state(ServerState::Running)))
+        .add_systems(FixedPostUpdate, (acknowledge, fortunes).run_if(in_state(ServerState::Running)))
+        .add_systems(OnEnter(ClientState::Connected), greet.run_if(resource_exists::<Guest>))
+        .add_systems(PreUpdate, (welcome, smooth::fighters).in_set(Received).run_if(resource_exists::<Guest>))
+        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain().run_if(resource_exists::<Guest>.and_then(in_state(ClientState::Connected))));
 }
 
-/// Install after SimPlugin. Port zero asks the OS for a free port.
-pub fn host(app: &mut App, port: u16, seed: i32) -> Result<u16, Box<dyn std::error::Error>> {
-    protocol(app, true);
-    app.insert_resource(Me(Player(0))).insert_resource(Seed(seed))
-        .add_systems(PreUpdate, (admit, input::receive).chain().after(ServerSystems::Receive))
-        .add_systems(FixedUpdate, input::play.before(SimSystems))
-        .add_systems(FixedPostUpdate, acknowledge);
-    link::open(app, Err(port))
+fn greet(visitor: Res<Visitor>, mut hello: MessageWriter<Join>) {
+    hello.write(Join(visitor.clone()));
 }
 
-pub fn join(app: &mut App, address: &str, visitor: Visitor) -> Result<(), Box<dyn std::error::Error>> {
-    protocol(app, false);
-    app.insert_resource(Me(Player(u8::MAX))).insert_resource(Guest(visitor))
-        .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
-        .init_resource::<loot::Luck>()
-        .init_resource::<input::History>()
-        .add_observer(|_: On<ProtocolMismatch>, mut commands: Commands| {
-            commands.insert_resource(Left("You and the host need the same version of Sylva."));
-        })
-        .add_systems(OnEnter(ClientState::Connected), |guest: Res<Guest>, mut hello: MessageWriter<Join>| {
-            hello.write(Join(guest.0.clone()));
-        })
-        .add_systems(PreUpdate, (welcome, smooth::fighters).after(ClientSystems::Receive).in_set(Received))
-        .add_systems(FixedUpdate, (input::send, smooth::predict, smooth::others).chain());
-    link::open(app, Ok(address.parse()?))?;
-    Ok(())
+/// The host's part of a hero who is leaving, written down before the hero goes.
+fn depart(world: &mut World, hero: Entity) {
+    let mut state = SystemState::<(Query<(&Identity, &Arms, &Vitals, &Body)>, ResMut<Roster>, Res<Place>, Res<Regions>)>::new(world);
+    if let Ok((heroes, mut roster, place, regions)) = state.get_mut(world)
+        && let Ok((who, arms, vitals, body)) = heroes.get(hero)
+        && let Some(seated) = roster.heroes.iter_mut().find(|seated| seated.id == who.id)
+    {
+        note(seated, arms, vitals, &place, &regions);
+        seated.stood = Some(body.at);
+    }
+    world.despawn(hero);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn admit(
-    mut commands: Commands, mut arrivals: MessageReader<FromClient<Join>>,
-    clients: Query<(), With<AuthorizedClient>>, heroes: Query<(Entity, &Player, &Body, Option<&Owner>)>,
-    mut answers: MessageWriter<ToClients<Welcome>>, mut close: MessageWriter<DisconnectRequest>,
+    mut commands: Commands,
+    mut arrivals: MessageReader<FromClient<Join>>,
+    clients: Query<(), With<AuthorizedClient>>,
+    heroes: Query<(Entity, &Player, &Body, &Arms, &Vitals, Option<&Identity>, Option<&Owner>)>,
+    me: Res<Me>,
+    (mut roster, mut luck, place, regions): (ResMut<Roster>, ResMut<Luck>, Res<Place>, Res<Regions>),
+    mut answers: MessageWriter<ToClients<Welcome>>,
+    mut close: MessageWriter<DisconnectRequest>,
 ) {
-    let mut taken = Vec::new();
+    let mut here: Vec<(Entity, u64)> = Vec::new();
     let mut home = None;
-    for (id, player, body, owner) in &heroes {
+    let mut inside: Vec<u64> = Vec::new();
+    for (id, player, body, arms, vitals, who, owner) in &heroes {
         if let Some(owner) = owner {
             if !clients.contains(owner.0) {
+                // Whoever drops does not stay as a punching bag.
+                if let Some(seated) = who.and_then(|who| roster.heroes.iter_mut().find(|seated| seated.id == who.id)) {
+                    note(seated, arms, vitals, &place, &regions);
+                    seated.stood = Some(body.at);
+                }
                 commands.entity(id).despawn();
-            } else {
-                taken.push((owner.0, player.0));
+                continue;
             }
-        } else if player.0 == 0 {
+            here.push((owner.0, who.map_or(0, |who| who.id)));
+        } else if *player == me.0 {
             home = Some(body.at);
         }
+        inside.extend(who.map(|who| who.id));
     }
     for request in arrivals.read() {
         let Some(client) = request.client_id.entity() else { continue };
-        if !clients.contains(client) || taken.iter().any(|(id, _)| *id == client) { continue }
-        let Some(n) = (1..=3).find(|n| !taken.iter().any(|(_, i)| i == n)) else { continue };
+        if !clients.contains(client) || here.iter().any(|(id, _)| *id == client) { continue }
         let visitor = &request.message.0;
-        let (Some(at), Some(arms), Some(mastery), true) = (home, input::equipment(&visitor.arms), input::learnt(&visitor.mastery), visitor.health_most.is_finite()) else {
+        let sane = visitor.health_most.is_finite() && visitor.health.is_finite();
+        let (Some(at), Some(arms), Some(mastery), true) = (home, input::equipment(&visitor.arms), input::learnt(&visitor.mastery), sane) else {
             close.write(DisconnectRequest { client });
             continue;
         };
-        taken.push((client, n));
+        // A hero who is already in the world cannot come twice.
+        if here.len() >= GUESTS || inside.contains(&visitor.id) {
+            close.write(DisconnectRequest { client });
+            continue;
+        }
+        let name = named(&visitor.name);
+        let world = roster.world;
+        let Some(seated) = roster.seat(visitor.id, &name) else {
+            close.write(DisconnectRequest { client });
+            continue;
+        };
+        let player = Player(seated.seat);
+        // Where they stood when the line was lost, else where they rest, else beside the host.
+        let rests = seated.rests.map(|(x, z)| RegionId::new(x, z)).filter(|id| regions.reached.contains(id));
+        let rests = rests.map(|id| if id == HOME { place.0.home().spawn } else { Site::new(place.0.terrain, id).spawn });
+        let at = seated.stood.take().unwrap_or_else(|| rests.unwrap_or(at));
         let mut vitals = Vitals::hero(at);
         vitals.health_most = visitor.health_most.clamp(vitals.health_most, HEALTH_MOST);
-        vitals.health = vitals.health_most;
-        commands.spawn((Player(n), Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals,
-            Owner(client), input::Queue::default(), Ack::default()));
-        answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome(Player(n)) });
+        vitals.health = visitor.health.clamp(1.0, vitals.health_most);
+        if let Some(rests) = rests {
+            vitals.return_to(rests);
+        }
+        let mut arms = arms;
+        arms.hearts = std::mem::take(&mut seated.hearts);
+        let awaited = (visitor.awaited.0, visitor.awaited.1.min(SPARED));
+        luck.resume_for(player, awaited);
+        let mut flasks = Flasks::default();
+        flasks.used = visitor.flasks.min(flasks.most);
+        here.push((client, visitor.id));
+        inside.push(visitor.id);
+        let carried = carried(&visitor.grown, visitor.arms.bags, world);
+        commands.spawn((player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
+            Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default()));
+        answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome { player, world, seed: place.0.terrain.seed } });
     }
 }
 
@@ -140,13 +246,18 @@ fn acknowledge(mut heroes: Query<(&input::Queue, &mut Ack)>) {
     }
 }
 
-/// The host ends the session: the guests are told, and their heroes leave the world. Returning
-/// to the title ends it, even if a different journey is opened later in the same process.
-pub fn stop(world: &mut World) {
-    link::close(world);
+fn fortunes(luck: Res<Luck>, mut heroes: Query<(&Player, &mut Fortune)>) {
+    for (player, mut fortune) in &mut heroes {
+        let (dry, spared) = luck.awaited_for(*player);
+        fortune.set_if_neq(Fortune(dry, spared));
+    }
+}
+
+/// Every guest's hero leaves the world, with what is theirs written down.
+fn send_home(world: &mut World) {
     let gone: Vec<Entity> = world.query_filtered::<Entity, With<Owner>>().iter(world).collect();
     for hero in gone {
-        world.despawn(hero);
+        depart(world, hero);
     }
 }
 
@@ -157,15 +268,20 @@ pub fn traffic(world: &World) -> (f64, f64) {
 
 /// Keys pressed by guests since they joined, as used by the host or as sent by this guest.
 pub fn presses(world: &mut World) -> u64 {
-    match world.get_resource::<input::History>() {
-        Some(history) => history.presses,
-        None => world.query::<&input::Queue>().iter(world).map(|queue| queue.presses).sum(),
+    if world.contains_resource::<Guest>() {
+        world.resource::<input::History>().presses
+    } else {
+        world.query::<&input::Queue>().iter(world).map(|queue| queue.presses).sum()
     }
 }
 
-fn welcome(mut me: ResMut<Me>, mut replies: MessageReader<Welcome>, seed: Option<Res<Seed>>, mut place: ResMut<Place>) {
-    if let Some(seed) = seed && place.0.terrain.seed != seed.0 {
-        place.0 = sylva_worldgen::World::new(seed.0);
+fn welcome(mut commands: Commands, mut me: ResMut<Me>, mut line: ResMut<Line>, mut replies: MessageReader<Welcome>, mut place: ResMut<Place>) {
+    for reply in replies.read() {
+        if place.0.terrain.seed != reply.seed {
+            place.0 = sylva_worldgen::World::new(reply.seed);
+        }
+        me.0 = reply.player;
+        commands.insert_resource(Visiting(reply.world));
+        *line = Line::Joined;
     }
-    for reply in replies.read() { me.0 = reply.0; }
 }

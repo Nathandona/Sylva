@@ -1,10 +1,11 @@
 //! `sylva --monkey title`: plays the title screen from the first key to the last without a window,
 //! with real files, and stops at the first thing that is not as it should be. It writes and erases
-//! journeys, so it only runs on a folder that was given to it.
+//! heroes and worlds, so it only runs on a folder that was given to it.
 
 use super::*;
 use bevy::{app::ScheduleRunnerPlugin, input::{ButtonState, InputSystems}, render::render_resource::TextureFormat, time::TimeUpdateStrategy};
 use std::{collections::{BTreeMap, VecDeque}, fs, path::{Path, PathBuf}, time::Duration};
+use sylva_net::Line;
 use sylva_sim::arms::{Arms, Seed};
 
 /// Frames for one world to give way to another, and to see what goes on being written after.
@@ -24,7 +25,11 @@ enum Step {
 /// What there was on disk at the start.
 struct Before {
     root: PathBuf,
-    save: Fields,
+    /// The first hero and the first world, as the old save became them.
+    hero: Fields,
+    world: Fields,
+    seed: i32,
+    /// Every file of the game of old.
     old: Vec<(PathBuf, Vec<u8>)>,
 }
 
@@ -67,9 +72,9 @@ fn same(now: &Fields, before: &Fields) {
     }
 }
 
-fn at(world: &mut World, title: bool, slot: Option<usize>, seed: i32) {
+fn at(world: &mut World, title: bool, hero: Option<usize>, land: Option<usize>, seed: i32) {
     assert_eq!(world.contains_resource::<AtTitle>(), title, "on the title screen");
-    assert_eq!(*world.resource::<Open>(), Open { slot, seed });
+    assert_eq!(*world.resource::<Open>(), Open { hero, world: land, seed });
     assert_eq!(world.resource::<Place>().0.terrain.seed, seed);
     assert!(world.resource::<Front>().going.is_none(), "still on the way");
     assert_eq!(world.query::<&Player>().iter(world).count(), 1, "heroes");
@@ -83,29 +88,49 @@ fn fresh(world: &mut World) {
 }
 
 fn first_is_whole(before: &Before) {
-    same(&kept(&journey::save_file(&before.root, 1)), &before.save);
+    same(&kept(&journey::hero_file(&before.root, 1)), &before.hero);
+    same(&kept(&journey::world_file(&before.root, 1)), &before.world);
+}
+
+fn old_is_untouched(before: &Before) {
+    for (file, bytes) in &before.old {
+        assert!(fs::read(file).unwrap() == *bytes, "{} has changed", file.display());
+    }
 }
 
 fn steps() -> VecDeque<Step> {
     use Step::*;
-    let leave = || [Tap(KeyCode::Escape), Wait(20), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::ArrowDown), Tap(KeyCode::Enter), Wait(WAIT)];
-    let mut all = VecDeque::from([Wait(60), Check("the last journey is behind the title", |world, _| at(world, true, Some(1), 7)), Choose(Act::Continue), Wait(WAIT), Check("continue", |world, _| {
-        at(world, false, Some(1), 7);
+    const FIRST: Option<usize> = Some(1);
+    const SECOND: Option<usize> = Some(2);
+    // Down the pause menu to its ways out, of which leaving stands on the left.
+    let leave = || {
+        let mut steps = vec![Tap(KeyCode::Escape), Wait(20)];
+        steps.extend((0..6).map(|_| Tap(KeyCode::ArrowDown)));
+        steps.extend([Tap(KeyCode::Enter), Wait(WAIT)]);
+        steps
+    };
+    let mut all = VecDeque::from([Wait(60), Check("the last world is behind the title", |world, before| at(world, true, FIRST, FIRST, before.seed)), Choose(Act::Continue), Wait(WAIT), Check("continue", |world, before| {
+        at(world, false, FIRST, FIRST, before.seed);
         assert_eq!(world.resource::<Front>().glide, 1.0);
     })]);
     all.extend(leave());
     all.extend([
         Check("leave to the title", |world, before| {
-            at(world, true, Some(1), 7);
+            at(world, true, FIRST, FIRST, before.seed);
             first_is_whole(before);
         }),
-        Choose(Act::New),
+        Choose(Act::Play),
+        Choose(Act::NewHero(2)),
+        Type("Ash"),
+        Choose(Act::Create),
+        Choose(Act::NewWorld(2)),
         Type("90001"),
         Choose(Act::Start),
         Wait(WAIT * 2),
-        Check("a new journey", |world, before| {
-            at(world, false, Some(2), 90001);
+        Check("a new hero in a new world", |world, before| {
+            at(world, false, SECOND, SECOND, 90001);
             fresh(world);
+            assert_eq!(save::hero_facts(&journey::hero_file(&before.root, 2)).name, "Ash");
             first_is_whole(before);
         }),
         Hold(KeyCode::KeyW, 200),
@@ -113,64 +138,111 @@ fn steps() -> VecDeque<Step> {
     ]);
     all.extend(leave());
     all.extend([
-        Check("leave the new journey", |world, before| {
-            at(world, true, Some(2), 90001);
-            assert_eq!(journey::seed(&before.root, 2), 90001);
+        Check("leave the new world", |world, before| {
+            at(world, true, SECOND, SECOND, 90001);
+            assert_eq!(journey::card(&before.root, Shelf::Worlds, 2).seed, 90001);
             assert!(journey::map_file(&before.root, 2).exists(), "what was seen is kept");
         }),
-        Choose(Act::Journeys),
-        Choose(Act::Play(1)),
+        // Friends are invited, and the door is closed again.
+        Choose(Act::Continue),
         Wait(WAIT),
-        Check("back into the first journey", |world, before| {
-            at(world, false, Some(1), 7);
-            first_is_whole(before);
-        }),
+        Tap(KeyCode::Escape),
+        Wait(20),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::Enter),
+        Wait(40),
+        Check("the world is open", |world, _| assert!(matches!(world.resource::<Line>(), Line::Open { .. }))),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::ArrowDown),
+        Tap(KeyCode::Enter),
+        Wait(40),
+        Check("and closed again", |world, _| assert_eq!(*world.resource::<Line>(), Line::Shut)),
+        Tap(KeyCode::Escape),
+        Wait(20),
     ]);
     all.extend(leave());
     all.extend([
-        Check("leave it again", |world, before| {
-            at(world, true, Some(1), 7);
-            first_is_whole(before);
-        }),
-        Choose(Act::Journeys),
-        Choose(Act::Erase(2)),
-        Check("one press erases nothing", |_, before| assert!(journey::taken(&before.root, 2))),
-        Choose(Act::Erase(2)),
+        Check("leave after inviting", |world, _| at(world, true, SECOND, SECOND, 90001)),
+        // Nobody answers there, and one gives up.
+        Choose(Act::Friend),
+        Type("127.0.0.1:9"),
+        Choose(Act::Connect),
+        Wait(40),
+        Check("on the way to a friend", |world, _| assert_eq!(world.resource::<Front>().page, Page::Reaching)),
+        Choose(Act::Cancel),
         Wait(WAIT),
-        Check("erase the other journey", |world, before| {
-            at(world, true, Some(1), 7);
-            assert!(!journey::taken(&before.root, 2) && before.root.join("erased-1/journey.ron").exists());
+        Check("given up, and home", |world, before| {
+            at(world, true, SECOND, SECOND, 90001);
+            assert_eq!(*world.resource::<Line>(), Line::Shut);
             first_is_whole(before);
         }),
-        Choose(Act::Erase(1)),
-        Choose(Act::Erase(1)),
-        Wait(LONG),
-        Check("erase the journey behind the title", |world, before| {
-            at(world, true, None, 7);
-            assert!(!before.root.join("journey-1").exists(), "written again after it was erased");
-            same(&kept(&before.root.join("erased-2/save.ron")), &before.save);
+        Choose(Act::Play),
+        Choose(Act::EraseHero(2)),
+        Check("one press erases nothing", |_, before| assert!(journey::taken(&before.root, Shelf::Heroes, 2))),
+        Choose(Act::EraseHero(2)),
+        Wait(WAIT),
+        Check("erase the other hero", |world, before| {
+            at(world, true, FIRST, SECOND, 90001);
+            assert!(!journey::taken(&before.root, Shelf::Heroes, 2) && before.root.join("erased-1/hero.ron").exists());
+            first_is_whole(before);
         }),
-        Tap(KeyCode::Escape),
-        Choose(Act::New),
+        Choose(Act::Choose(1)),
+        Choose(Act::EraseWorld(2)),
+        Choose(Act::EraseWorld(2)),
+        Wait(WAIT),
+        Check("erase the world behind the title", |world, before| {
+            at(world, true, FIRST, FIRST, before.seed);
+            assert!(before.root.join("erased-2/world.ron").exists());
+            first_is_whole(before);
+        }),
+        Choose(Act::EraseWorld(1)),
+        Choose(Act::EraseWorld(1)),
+        Wait(LONG),
+        Check("erase the last world", |world, before| {
+            at(world, true, FIRST, None, journey::FIRST_SEED);
+            assert!(!journey::taken(&before.root, Shelf::Worlds, 1), "written again after it was erased");
+            same(&kept(&before.root.join("erased-3/world.ron")), &before.world);
+        }),
+        Choose(Act::NewWorld(1)),
         Choose(Act::Start),
         Wait(WAIT * 2),
-        Check("begin again from nothing", |world, before| {
-            let seed = journey::seed(&before.root, 1);
-            at(world, false, Some(1), seed);
-            fresh(world);
-            for (file, bytes) in &before.old {
-                assert!(fs::read(file).unwrap() == *bytes, "{} has changed", file.display());
-            }
+        Check("the first hero begins another world", |world, before| {
+            let seed = journey::card(&before.root, Shelf::Worlds, 1).seed;
+            at(world, false, FIRST, FIRST, seed);
+            same(&kept(&journey::hero_file(&before.root, 1)), &before.hero);
+            old_is_untouched(before);
         }),
     ]);
     all
 }
 
+/// The files of the game of old, which are only ever copied.
+fn of_old(folder: &Path, top: bool, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        if top && (["heroes", "worlds", "index.ron", "migrated.ron", "settings.ron"].contains(&name.as_str()) || name.starts_with("erased-")) {
+            continue;
+        }
+        if path.is_dir() {
+            of_old(&path, false, out);
+        } else if let Ok(bytes) = fs::read(&path) {
+            out.push((path, bytes));
+        }
+    }
+}
+
 pub fn install(app: &mut App, root: PathBuf) {
     app.add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO)).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)));
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
-    let old = ["save.ron", "map.ron"].map(|name| root.join(name)).into_iter().filter_map(|file| Some((file.clone(), fs::read(&file).ok()?))).collect();
-    let before = Before { save: kept(&journey::save_file(&root, 1)), root, old };
+    let mut old = Vec::new();
+    of_old(&root, true, &mut old);
+    let (hero, world) = (kept(&journey::hero_file(&root, 1)), kept(&journey::world_file(&root, 1)));
+    let seed = journey::card(&root, Shelf::Worlds, 1).seed;
+    let before = Before { hero, world, seed, root, old };
     app.insert_resource(Walk { before, steps: steps(), down: Vec::new(), tries: 0 })
         .add_systems(PostStartup, move |mut commands: Commands, cameras: Query<Entity, With<Camera3d>>| {
             for camera in &cameras {
@@ -239,7 +311,7 @@ fn walk(world: &mut World) {
             }
             Some(Step::Choose(act)) => {
                 let front = world.resource::<Front>();
-                let buttons = sheet(front, world.resource::<Open>().slot).buttons;
+                let buttons = sheet(front, Some(*world.resource::<Open>())).buttons;
                 let to = buttons.iter().position(|(.., other)| *other == act).unwrap_or_else(|| panic!("{act:?} is not on {:?}", front.page));
                 let code = if front.focus == to { KeyCode::Enter } else { towards(&buttons, front.focus, to) };
                 walk.tries += 1;

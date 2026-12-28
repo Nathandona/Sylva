@@ -224,12 +224,13 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
 ### 16. Share it
-- [x] Title screen, three journeys with a world of their own, and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
+- [x] Title screen, heroes and worlds apart (six of each), and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
+- [x] Playing together from the menus: join a friend, invite friends, names, coming back after a cut line (not tried with two real windows: typing, pasting and copying a code were not tried either)
 - [ ] First few minutes that teach the game, and hero customisation
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux
 - [ ] **Testers other than Nathan: the first two or three already after step 9**, more after the ending
-- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. Works on one computer or a home network (`--host`, `--join`), with rules for groups of up to 4. What is left is listed in `docs/coop.md`
+- [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. Works on one computer or a home network ("Invite friends", "Join a friend"), with rules for groups of up to 4. What is left is listed in `docs/coop.md`
 - [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest received about 250 kB/s in a fight, too much for the internet. Not measured or seen yet: the Gardener against a group, a guest while the host plants, the ending. Giving a seed to a friend's tree has no notice or sound
 - [ ] Steam page and trailer
 

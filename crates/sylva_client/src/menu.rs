@@ -6,6 +6,8 @@ mod bag;
 pub use bag::{Filter, Sort};
 
 use crate::{
+    clipboard,
+    coop::{Ask, Session},
     chart::{self, Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
     board::{BETWEEN, BUTTON, CAPS, Carved, FINE, Fade, GAP, GROUP, HEADER, LINE, MARGIN, PLAIN, ROW, Sheet, TITLE, What, fine, hang, head, hung_by, pointed, seen_at, view_of},
     effects::Chips,
@@ -33,6 +35,7 @@ use sylva_sim::{
     wear::{Piece, Spot},
     wild,
 };
+use sylva_net::Identity;
 use sylva_worldgen::{Mat, RegionId, World};
 
 pub struct MenuPlugin;
@@ -64,6 +67,24 @@ pub enum Page {
     Sound,
     /// Mastery: what was done with each weapon, and the changes to choose from.
     Feats,
+    /// The world is open to friends: how to reach it, and who is there.
+    Invite,
+    /// The line to a friend's world was lost, and is being tried again.
+    Lost,
+}
+
+/// What `coop.rs` says of the line, for the boards that show it.
+#[derive(Clone, Default, PartialEq)]
+pub struct Door {
+    /// In a friend's world, or on the way there.
+    pub guest: bool,
+    /// Names of the others who are here.
+    pub friends: Vec<String>,
+    pub open: bool,
+    pub code: Option<String>,
+    /// Where friends of the same home network find this world.
+    pub address: Option<String>,
+    pub failed: bool,
 }
 
 /// What the mouse has taken hold of.
@@ -97,6 +118,9 @@ pub struct Menu {
     listens: Option<Do>,
     /// The mouse belonged to the game before the menu opened.
     had_mouse: bool,
+    /// The mouse was handed to the menu. A board may be opened from outside `steer`.
+    freed: bool,
+    pub door: Door,
     /// Closed this very frame: the click that did it must not also attack.
     just_closed: bool,
     /// The title screen has the keys, and only lends its settings page.
@@ -162,7 +186,8 @@ impl Menu {
 
     /// Keeps nothing of the hero that was.
     pub fn forget(&mut self) {
-        *self = Menu { title: self.title, ..default() };
+        let door = std::mem::take(&mut self.door);
+        *self = Menu { title: self.title, freed: self.freed, had_mouse: self.had_mouse, door, ..default() };
     }
 
     /// The click or the key that did something else must not also attack.
@@ -270,6 +295,11 @@ enum Act {
     Tab(usize),
     /// Takes a change of mastery: the feat, and 0 for neither, 1 or 2.
     Pick(u8, u8),
+    /// The code of this world, or its address, for a friend.
+    Copy,
+    CloseWorld,
+    /// Gives up on a friend's world.
+    GoHome,
     /// Only there to be looked at.
     Look,
 }
@@ -339,6 +369,9 @@ fn size(page: Page) -> Vec2 {
         Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + MARGIN),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
+        // As high as what there is to say: `sheet` works it out.
+        Page::Invite => (300.0, 200.0),
+        Page::Lost => (240.0, HEADER + CAPS + GROUP + BUTTON + MARGIN),
     };
     Vec2::new(wide, high)
 }
@@ -433,6 +466,8 @@ struct Map {
     trees: Vec<(RegionId, Vec2, Known)>,
     /// Friends, the hero, and where they were beaten.
     signs: Vec<(Sign, Vec2)>,
+    /// The names of friends, by their signs.
+    tags: Vec<(String, Vec2)>,
     /// The region the hero is in, and whether they can leave for another one.
     here: RegionId,
     may: bool,
@@ -471,7 +506,7 @@ fn pin(taken: &mut Vec<(Vec2, f32)>, at: Vec2, room: f32) -> Vec2 {
     spot
 }
 
-fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[Vec3]) -> Map {
+fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[(Vec3, String)]) -> Map {
     let (body, vitals) = hero;
     let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
     // On the ground as it is drawn, the hero's being in the middle.
@@ -480,7 +515,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     let reach = WINDOW.length() * 0.75 * scale;
     let inside = |p: &Vec2| ((*p - MAP).abs() * 2.0 + 20.0).cmplt(WINDOW).all();
     let known: Vec<_> = trees(&place.terrain, regions, chart, at, reach).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
-    let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|friend| (Sign::Friend, friend.xz())).collect();
+    let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|(friend, _)| (Sign::Friend, friend.xz())).collect();
     signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
     signs.extend(places(&place.terrain, regions, chart, at, reach).into_iter().map(|spot| (spot.sign, spot.at.xz())));
     signs.push((facing(body.yaw), at));
@@ -494,7 +529,9 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
         edge = Some((Sign::Tree, MAP + way * share));
     }
     let mut taken = vec![(MAP, SIGN_ROOM)];
+    let tags = friends.iter().map(|(friend, name)| (name.clone(), to_board(friend.xz()))).filter(|(_, p)| inside(p)).collect();
     Map {
+        tags,
         picture: chart.count,
         names: known.iter().map(|(id, heart, _)| (words::land(place.terrain.character(*id)), heart.distance(at))).collect(),
         about: known.iter().map(|(id, ..)| words::about(&place.terrain, regions, found, *id)).collect(),
@@ -520,7 +557,13 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         bag::lay(&mut out, menu, seen, page == Page::Tree);
         return out;
     }
-    let Vec2 { x: width, y: high } = size(page);
+    let Vec2 { x: width, y: mut high } = size(page);
+    let door = &menu.door;
+    match page {
+        Page::Pause if !door.guest => high += BUTTON + GAP,
+        Page::Invite => high = invite_high(door),
+        _ => {}
+    }
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(width, high)));
     // The edges of everything on the board.
     let (left, right, low) = (MARGIN - width / 2.0, width / 2.0 - MARGIN, MARGIN - high / 2.0);
@@ -587,6 +630,12 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (i, (sign, at)) in map.signs.iter().enumerate() {
                 out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.4));
             }
+            for (name, at) in &map.tags {
+                let (wide, y) = (letters::width(name) as f32, at.y + SIGN_ROOM + 4.0);
+                out.add(at.x, y, 14.0, What::Card(Vec2::new(wide + 2.0 * BETWEEN, CAPS + 2.0 * GAP), Mat::Lacquer, PLAIN));
+                // Above its own card, where `centred` would hide it under.
+                out.add((at.x - wide / 2.0).round(), (y - CAPS / 2.0).round(), 15.0, What::Text(name.clone(), 1.0, Mat::Silk));
+            }
             let chosen = menu.focus.checked_sub(TREES).filter(|i| *i < map.trees.len());
             if let Some(((id, at, known), (name, far))) = chosen.and_then(|i| map.trees.get(i).zip(map.names.get(i))) {
                 // A card beside the tree: its land, what it holds, and whether one can go.
@@ -614,15 +663,64 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
         Page::Pause => {
             let top = out.header(width, high, "Paused");
             let pitch = BUTTON + GAP;
-            for (i, (label, act)) in [("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Feats", Act::Go(Page::Feats)), ("Settings", Act::Go(Page::Settings))].into_iter().enumerate() {
+            let mut ways = vec![("Continue", Act::Close), ("Bag", Act::Go(Page::Bag)), ("Map", Act::Go(Page::Map)), ("Feats", Act::Go(Page::Feats)), ("Settings", Act::Go(Page::Settings))];
+            if !door.guest {
+                ways.insert(4, ("Invite friends", Act::Go(Page::Invite)));
+            }
+            let count = ways.len() as f32;
+            for (i, (label, act)) in ways.into_iter().enumerate() {
                 button(&mut out, Vec2::new(0.0, top - BUTTON / 2.0 - i as f32 * pitch), Vec2::new(inner, BUTTON), label, act);
             }
             // The two ways out, a group apart, as wide together as the others.
-            let row = top - 5.0 * pitch + GAP - GROUP - BUTTON / 2.0;
+            let row = top - count * pitch + GAP - GROUP - BUTTON / 2.0;
             let half = (inner - BETWEEN) / 2.0;
             for (x, label, act) in [(left + half / 2.0, "Leave to title", Act::Leave), (right - half / 2.0, "Quit the game", Act::Quit)] {
                 button(&mut out, Vec2::new(x, row), Vec2::new(half, BUTTON), label, act);
             }
+        }
+        Page::Invite => {
+            let top = out.header(width, high, "Invite friends");
+            action(&mut out, right, high, 50.0, "Back", Act::Go(Page::Pause));
+            if !door.open {
+                out.centred(0.0, top - CAPS, 1.0, Mat::SilkDim, if door.failed { "The world could not be opened." } else { "Opening" });
+                return out;
+            }
+            let mut y = top;
+            // The code, or without one the address at home, large enough to be read out.
+            if let Some((big, scale)) = shown(door) {
+                if door.code.is_none() {
+                    out.centred(0.0, y - CAPS, 1.0, Mat::SilkDim, "Same network");
+                    y -= CAPS + GROUP;
+                }
+                y -= scale * CAPS;
+                out.centred(0.0, y, scale, Mat::Gold, big);
+                y -= GROUP + BUTTON / 2.0;
+                button(&mut out, Vec2::new(0.0, y), Vec2::new(80.0, BUTTON), "Copy", Act::Copy);
+                y -= BUTTON / 2.0 + GROUP;
+            } else {
+                out.centred(0.0, y - CAPS, 1.0, Mat::SilkDim, "No home network found.");
+                y -= CAPS + GROUP;
+            }
+            if let (Some(_), Some(address)) = (&door.code, &door.address) {
+                y -= CAPS;
+                out.centred(0.0, y, 1.0, Mat::SilkDim, format!("Same network: {address}"));
+                y -= GROUP;
+            }
+            // Who is there, one under the other.
+            if !door.friends.is_empty() {
+                for name in &door.friends {
+                    y -= CAPS;
+                    out.centred(0.0, y, 1.0, Mat::Silk, name.clone());
+                    y -= BETWEEN;
+                }
+                y += BETWEEN - GROUP;
+            }
+            button(&mut out, Vec2::new(0.0, y - BUTTON / 2.0), Vec2::new(inner, BUTTON), "Close to friends", Act::CloseWorld);
+        }
+        Page::Lost => {
+            let top = out.header(width, high, "Connection lost");
+            out.centred(0.0, top - CAPS, 1.0, Mat::SilkDim, "Trying again.");
+            button(&mut out, Vec2::new(0.0, low + BUTTON / 2.0), Vec2::new(inner, BUTTON), "Cancel", Act::GoHome);
         }
         Page::Feats => {
             let top = out.header(width, high, "Feats");
@@ -711,6 +809,28 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     out
 }
 
+/// What a friend is given: the code, or else the address at home, and how large it is written.
+fn shown(door: &Door) -> Option<(String, f32)> {
+    door.code.clone().map(|code| (code, 3.0)).or_else(|| door.address.clone().map(|address| (address, 2.0)))
+}
+
+/// The same steps as the board that invites goes down by.
+fn invite_high(door: &Door) -> f32 {
+    if !door.open {
+        return HEADER + CAPS + MARGIN;
+    }
+    let big = match shown(door) {
+        Some((_, scale)) => scale * CAPS + GROUP + BUTTON + GROUP + if door.code.is_none() { CAPS + GROUP } else { 0.0 },
+        None => CAPS + GROUP,
+    };
+    let at_home = if door.code.is_some() && door.address.is_some() { CAPS + GROUP } else { 0.0 };
+    let friends = match door.friends.len() {
+        0 => 0.0,
+        there => there as f32 * (CAPS + BETWEEN) - BETWEEN + GROUP,
+    };
+    HEADER + big + at_home + friends + BUTTON + MARGIN
+}
+
 /// The closest button in a direction.
 pub fn next<A>(buttons: &[(Vec2, Vec2, A)], focus: usize, way: Vec2) -> usize {
     let Some((from, ..)) = buttons.get(focus) else { return 0 };
@@ -768,7 +888,7 @@ fn steer(
     projection: Single<&Projection, With<Camera3d>>,
     mut heroes: Query<(&Player, &mut Intent, &Arms)>,
     (mut chart, wheel, motion): (ResMut<Chart>, Res<AccumulatedMouseScroll>, Option<Res<AccumulatedMouseMotion>>),
-    mut exit: MessageWriter<AppExit>,
+    (mut exit, mut session): (MessageWriter<AppExit>, Option<ResMut<Session>>),
 ) {
     let menu = &mut *menu;
     let was = menu.page;
@@ -810,10 +930,12 @@ fn steer(
         }
         None if maps => menu.go(Some(Page::Map)),
         None => {}
+        // Nothing but giving up leaves this one.
+        Some(Page::Lost) if escape => chosen = Some(Act::GoHome),
         // The first press only lets go of what is held.
         Some(_) if escape && (menu.held_up().is_some() || menu.picked.is_some()) => (menu.grip, menu.picked, menu.pressing) = (None, None, None),
         Some(page) if escape => menu.go(match page {
-            Page::Settings => Some(Page::Pause),
+            Page::Settings | Page::Invite => Some(Page::Pause),
             Page::Keys | Page::Sound => Some(Page::Settings),
             _ => None,
         }),
@@ -892,6 +1014,11 @@ fn steer(
     match chosen {
         None | Some(Act::Look) => {}
         Some(Act::Go(page)) => {
+            if page == Page::Invite
+                && let Some(session) = &mut session
+            {
+                session.ask = Some(Ask::Invite);
+            }
             menu.go(Some(page));
             menu.focus = match page {
                 Page::Bag => HAND,
@@ -900,6 +1027,26 @@ fn steer(
             };
         }
         Some(Act::Close) => menu.go(None),
+        // Only a real window has a clipboard.
+        Some(Act::Copy) => {
+            if windows.single().is_ok()
+                && let Some((text, _)) = shown(&menu.door)
+            {
+                clipboard::set(&text);
+            }
+        }
+        Some(Act::CloseWorld) => {
+            if let Some(session) = &mut session {
+                session.ask = Some(Ask::Shut);
+            }
+            menu.go(Some(Page::Pause));
+        }
+        Some(Act::GoHome) => {
+            if let Some(session) = &mut session {
+                session.ask = Some(Ask::GoHome);
+            }
+            menu.go(None);
+        }
         Some(Act::Leave) => {
             menu.go(None);
             menu.leave = true;
@@ -977,11 +1124,12 @@ fn steer(
         menu.go(None);
     }
     menu.just_closed = was.is_some() && !menu.is_open();
-    if was.is_some() == menu.is_open() {
+    if menu.freed == menu.is_open() {
         return;
     }
     // The mouse goes to the menu, then back to the game if it had it.
     let Ok((_, mut cursor)) = windows.single_mut() else { return };
+    menu.freed = menu.is_open();
     if menu.is_open() {
         menu.had_mouse = cursor.grab_mode != CursorGrabMode::None;
         (cursor.grab_mode, cursor.visible) = (CursorGrabMode::None, true);
@@ -1080,7 +1228,7 @@ fn draw(
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     (settings, labels): (Res<Settings>, Res<Labels>),
-    heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>)>,
+    heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>, Option<&Identity>)>,
     (mut chart, place, regions): (ResMut<Chart>, Res<Place>, Res<Regions>),
     projection: Single<&Projection, With<Camera3d>>,
     mut board: Single<(&mut Hung, &mut Transform)>,
@@ -1093,10 +1241,10 @@ fn draw(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (board, drawn) = &mut *board;
-    let Some((_, arms, body, vitals, mastery)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    let Some((_, arms, body, vitals, mastery, _)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let map = (menu.page == Some(Page::Map)).then(|| {
         chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
-        let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != me.0).map(|(_, _, friend, _, _)| friend.at).collect();
+        let friends: Vec<(Vec3, String)> = heroes.iter().filter(|(player, ..)| **player != me.0).map(|(_, _, friend, _, _, who)| (friend.at, who.map_or_else(String::new, |who| who.name.clone()))).collect();
         map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
@@ -1321,8 +1469,18 @@ mod tests {
             trees: known.into_iter().enumerate().map(|(i, known)| (RegionId::new(i as i32, 0), Vec2::ZERO, known)).collect(),
             names: vec![("Sea of clouds", 3120.0); 3],
             about: vec![vec![(false, "Its guardian keeps Bloom, which you have.".into()); 4]; 3],
+            tags: vec![("Wren".into(), Vec2::new(60.0, 0.0))],
             ..default()
         };
+        let full = Door { guest: false, friends: vec!["Wwwwwwwwwwwwww".into(); 3], open: true, code: Some("KMPT-7QXA".into()), address: Some("192.168.100.200:65535".into()), failed: false };
+        let doors = [full.clone(), Door { code: None, friends: Vec::new(), ..full.clone() }, Door { address: None, code: None, ..full.clone() }, Door { guest: true, ..default() }, Door { failed: true, ..default() }];
+        for door in &doors {
+            for page in [Page::Pause, Page::Invite, Page::Lost] {
+                let menu = Menu { page: Some(page), door: door.clone(), ..default() };
+                let sheet = sheet(&menu, page, &Seen { arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None });
+                assert_spaced(&sheet, &format!("{page:?}, open {}, guest {}", door.open, door.guest));
+            }
+        }
         for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
@@ -1499,7 +1657,7 @@ mod tests {
         assert_eq!(closed.0, None);
         assert!(closed.2, "the key that closes the board does nothing else");
         assert_eq!(press(KeyCode::Escape).0, Some(Page::Pause));
-        for _ in 0..4 {
+        for _ in 0..5 {
             press(KeyCode::ArrowDown);
         }
         assert_eq!(press(KeyCode::Enter).0, Some(Page::Settings));
@@ -1514,7 +1672,7 @@ mod tests {
         assert!(press(KeyCode::Escape).0.is_none());
         // Back to the settings, then to the volumes, which left and right change.
         press(KeyCode::Escape);
-        for _ in 0..4 {
+        for _ in 0..5 {
             press(KeyCode::ArrowDown);
         }
         press(KeyCode::Enter);

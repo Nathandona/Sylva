@@ -43,7 +43,8 @@ impl Plugin for NoticePlugin {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
-    Guest,
+    /// A friend came, or else went.
+    Friend(Tag, bool),
     Seed(Seed),
     Gear(Gear),
     Fruit,
@@ -72,6 +73,26 @@ pub enum Notice {
     Goal(Goal, i32),
     /// Came near the one who is wanted in this region of the world of this seed.
     Wanted(i32, RegionId),
+}
+
+/// A hero's name, small enough to be passed around.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tag {
+    letters: [u8; sylva_net::NAME_MOST],
+    long: u8,
+}
+
+impl Tag {
+    pub fn new(name: &str) -> Self {
+        let mut letters = [0; sylva_net::NAME_MOST];
+        let name = sylva_net::named(name);
+        letters[..name.len()].copy_from_slice(name.as_bytes());
+        Self { letters, long: name.len() as u8 }
+    }
+
+    pub fn name(&self) -> &str {
+        std::str::from_utf8(&self.letters[..self.long as usize]).unwrap_or("")
+    }
 }
 
 #[derive(Resource, Default)]
@@ -198,7 +219,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         return line(&words::goal(goal, &Terrain { seed }));
     }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
-        Notice::Guest => return line("You are a guest. Nothing you do here will be saved."),
+        Notice::Friend(tag, came) => return line(&format!("{} {}", tag.name(), if came { "is here." } else { "has left." })),
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
             let help = match arms.socket_of(seed) {

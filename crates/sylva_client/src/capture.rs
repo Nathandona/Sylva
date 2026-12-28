@@ -29,6 +29,7 @@ use bevy::{
 };
 use std::f32::consts::{PI, TAU};
 use std::{any::TypeId, path::PathBuf, time::Duration};
+use sylva_net::{Identity, Line};
 use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, Terrain, World, woods::{Kind, RANGE}};
 use sylva_sim::{
     mastery::{Feat, Mastery},
@@ -150,8 +151,13 @@ const HEAVIEST: &str = "18-notice-gear";
 const VIEWS: &[View] = &[
     // The title screen and its pages, drawn by `title.rs` from where the hero rests.
     View { name: "title", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
-    View { name: "title-journeys", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-heroes", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "title-new", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-newhero", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-worlds", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-join", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-reach", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "title-refused", at: Vec2::new(0.0, 0.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "1-spawn", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "2-bridge", at: Vec2::new(-2.0, -9.5), yaw: -0.25, pitch: -0.06, distance: AWAY, walk: Vec2::new(0.0, -1.0) },
     View { name: "3-heart-tree", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: 0.22, distance: 5.0, walk: Vec2::new(0.0, -0.6) },
@@ -179,6 +185,11 @@ const VIEWS: &[View] = &[
     View { name: "13-seed", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "13-tree", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "14-pause", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "14-friend", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "14-invite", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "14-invite-code", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "14-lost", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-map-friend", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "15-settings", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-keys", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "16-sound", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -334,7 +345,7 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play, stake, feats).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake, feats, company).chain().after(crate::camera::command_hero));
 }
 
 /// A knight with some feats done and some changes taken, for the page that shows them.
@@ -349,6 +360,31 @@ fn feats(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut 
         (mastery.done, menu.tab) = (1 << Feat::Parries as u16 | 1 << Feat::Wall as u16, 2);
         mastery.picks[Feat::Parries as usize] = 2;
         (mastery.counts[Feat::Answer as usize], mastery.counts[Feat::Giant as usize]) = (0, 0);
+    }
+}
+
+/// A friend beside the hero, and the world open to more, for the views of playing together.
+fn company(mut commands: Commands, capture: Res<Capture>, heroes: Query<&Body, Without<Identity>>, mut friend: Local<Option<Entity>>) {
+    let view = Capture::views(&capture.only).nth(capture.view).map_or("", |view| view.name);
+    let wanted = matches!(view, "14-friend" | "14-invite" | "14-invite-code" | "17-map-friend");
+    match (*friend, wanted) {
+        (None, true) => {
+            let Some(body) = heroes.iter().next() else { return };
+            // To the right, and a step ahead: in front of the camera, and on the map beside the hero.
+            let at = body.at + if view == "17-map-friend" { Vec3::new(70.0, 0.0, -40.0) } else { Vec3::new(1.4, 0.0, -1.6) };
+            let identity = Identity { id: 2, name: "Moss".into() };
+            *friend = Some(commands.spawn((Player(1), Body::new(at), Vitals::hero(at), Arms::hero(), sylva_sim::fight::Fighter::new(sylva_sim::fight::Side::Heroes), identity)).id());
+        }
+        (Some(there), false) => {
+            commands.entity(there).despawn();
+            *friend = None;
+        }
+        _ => {}
+    }
+    match view {
+        "14-invite" => commands.insert_resource(Line::Open { code: None, port: sylva_net::PORT }),
+        "14-invite-code" => commands.insert_resource(Line::Open { code: Some("KMPT-7QXA".into()), port: sylva_net::PORT }),
+        _ => commands.insert_resource(Line::Shut),
     }
 }
 
@@ -830,7 +866,8 @@ fn run(
     mut commands: Commands,
     mut capture: ResMut<Capture>,
     mut orbit: ResMut<Orbit>,
-    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), With<Player>>,
+    // Not the friend of the views of playing together.
+    mut hero: Single<(&mut Body, &mut Intent, &mut Vitals, &mut Arms), (With<Player>, Without<Identity>)>,
     (mut menu, mut notices, mut settings): (ResMut<Menu>, ResMut<Notices>, ResMut<Settings>),
     (place, stream, mut chart, mut regions, mut clock, mut usual): (Res<Place>, Res<Stream>, ResMut<Chart>, ResMut<Regions>, ResMut<Clock>, Local<Option<Clock>>),
     (time, mut tame, passes): (Res<Time<Real>>, ResMut<Tame>, Res<DiagnosticsStore>),
@@ -972,10 +1009,12 @@ fn run(
             "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" | "16-bag-drag" | "16-bag-seed" | "16-bag-lift" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
+            "14-invite" | "14-invite-code" => Some(Page::Invite),
+            "14-lost" => Some(Page::Lost),
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
-            "17-map" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" => Some(Page::Map),
+            "17-map" | "17-map-friend" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" => Some(Page::Map),
             "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
             _ => None,
@@ -1058,8 +1097,9 @@ fn run(
             "13-seed" => menu.point(8),
             "13-tree" => menu.point(14),
             "14-pause" | "15-settings" | "16-keys" | "16-sound" => menu.point(1),
+            "14-invite" | "14-invite-code" | "14-lost" => menu.point(0),
             // After a walk to the north and a little to the east.
-            "17-map" | "17-round" => {
+            "17-map" | "17-map-friend" | "17-round" => {
                 for i in 0..12 {
                     chart.learn(Vec2::new((i as f32 * 0.5).sin() * 60.0, i as f32 * -45.0), 90.0);
                     chart.learn(Vec2::new(i as f32 * 38.0, (i as f32 * 0.6).cos() * 30.0), 70.0);

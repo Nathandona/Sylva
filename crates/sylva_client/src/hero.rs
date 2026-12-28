@@ -296,6 +296,7 @@ pub enum Limb {
 pub fn spawn(
     mut commands: Commands,
     place: Res<sylva_sim::Place>,
+    me: Res<crate::Me>,
     ink: Res<Ink>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut orbit: ResMut<Orbit>,
@@ -305,9 +306,9 @@ pub fn spawn(
     let at = home.start;
     let yaw = home.steps.first().map_or(0.0, |first| sylva_sim::movement::heading((first.at - at).xz()));
     orbit.yaw = yaw;
-    let id = commands.spawn((crate::journey::Bound, Player(0), Body { yaw, ..Body::new(at) },
+    let id = commands.spawn((crate::journey::Bound, me.0, Body { yaw, ..Body::new(at) },
         Arms::hero(), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
-    dress(&mut commands, &ink, &mut meshes, id, Player(0), at, yaw);
+    dress(&mut commands, &ink, &mut meshes, id, me.0, at, yaw);
 }
 
 fn friends(
@@ -323,7 +324,8 @@ fn friends(
 
 pub fn dye(mut shape: Assembly, player: Player) -> Assembly {
     use sylva_worldgen::{Mat, VoxelModel};
-    let (light, dark) = match player.0 {
+    // Four cloaks, by the seat in the world.
+    let (light, dark) = match player.0 % 4 {
         1 => (Mat::Ochre, Mat::Earth),
         2 => (Mat::Cloud, Mat::Rock),
         3 => (Mat::LeafLight, Mat::LeafDark),

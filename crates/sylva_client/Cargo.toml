@@ -13,6 +13,8 @@ path = "src/main.rs"
 sylva_worldgen = { path = "../sylva_worldgen" }
 sylva_sim = { path = "../sylva_sim" }
 sylva_net = { path = "../sylva_net" }
+# Pasting a friend's code and copying one's own. Already in the lock file, through Bevy.
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 

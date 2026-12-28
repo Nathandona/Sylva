@@ -4,10 +4,12 @@ use super::*;
 use bevy::ecs::entity::EntityMapper;
 use bevy_replicon::shared::{server_entity_map::ServerEntityMap, replication::registry::{receive_fns::default_remove, rule_fns::{default_serialize, default_deserialize}}};
 
-pub(super) fn install(app: &mut App, host: bool) {
+/// The same in every copy: a program is host or guest at run time, so both ends are set up, and
+/// what only one does waits for it.
+pub(super) fn install(app: &mut App) {
     macro_rules! objects {
         ($($kind:ty),*) => {$(
-            if host { app.register_required_components::<$kind, Replicated>(); }
+            app.register_required_components::<$kind, Replicated>();
             app.replicate::<$kind>();
         )*};
     }
@@ -28,7 +30,7 @@ pub(super) fn install(app: &mut App, host: bool) {
             let id = app.world().resource_entity::<$kind>().unwrap();
             let mut resource = app.world_mut().entity_mut(id);
             resource.insert(Signature::from_hash($id));
-            if host { resource.insert(Replicated); }
+            resource.insert(Replicated);
         )*};
     }
     shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5);
@@ -44,11 +46,10 @@ pub(super) fn install(app: &mut App, host: bool) {
         if let Some((friend, _)) = &mut flasks.helping { *friend = ctx.get_mapped(*friend); }
         Ok(flasks)
     }));
-    if !host {
-        app.set_receive_fns::<Body>(smooth::keep_told::<Body>, default_remove::<Body>)
-            .set_receive_fns::<Fighter>(smooth::keep_told::<Fighter>, default_remove::<Fighter>);
-    }
-    messages(app, host);
+    // A host receives nothing, so these only ever run for a guest.
+    app.set_receive_fns::<Body>(smooth::keep_told::<Body>, default_remove::<Body>)
+        .set_receive_fns::<Fighter>(smooth::keep_told::<Fighter>, default_remove::<Fighter>);
+    messages(app);
 }
 
 // A shot can already be gone. Never invent an entity for a message or use
@@ -62,18 +63,15 @@ macro_rules! news {
         #[derive(Message, Serialize, Deserialize, Clone, Copy)]
         enum News { $($name($kind)),* }
 
-        fn messages(app: &mut App, host: bool) {
+        fn messages(app: &mut App) {
             app.add_server_message::<News>(Channel::Ordered);
-            if host {
-                $(app.add_systems(FixedPostUpdate, |mut events: MessageReader<$kind>, mut out: MessageWriter<ToClients<News>>| {
-                    for event in events.read() {
-                        out.write(ToClients { targets: SendTargets::CLIENTS_ONLY, message: News::$name(*event) });
-                    }
-                });)*
-            } else {
-                $(app.add_message::<$kind>();)*
-                app.add_systems(PreUpdate, deliver.after(ClientSystems::Receive));
-            }
+            $(app.add_message::<$kind>();
+            app.add_systems(FixedPostUpdate, (|mut events: MessageReader<$kind>, mut out: MessageWriter<ToClients<News>>| {
+                for event in events.read() {
+                    out.write(ToClients { targets: SendTargets::CLIENTS_ONLY, message: News::$name(*event) });
+                }
+            }).run_if(in_state(ServerState::Running)));)*
+            app.add_systems(PreUpdate, deliver.after(ClientSystems::Receive).run_if(resource_exists::<Guest>));
         }
 
         #[allow(unused_mut)]

@@ -11,6 +11,7 @@ use crate::{
     fight::{Struck, Vitals},
     foe::Foe,
     ground::Sprout,
+    roster::Carried,
     wild::Lair,
 };
 use bevy_ecs::prelude::*;
@@ -102,7 +103,8 @@ impl Regions {
         self.offers.get(&(region.x, region.y)).and_then(|gifts| gifts.get(&player.0)) == Some(&None)
     }
 
-    fn depth(&self, player: Player, seed: Seed) -> usize {
+    /// In how many trees of this world this seed grows for this hero.
+    pub fn depth(&self, player: Player, seed: Seed) -> usize {
         self.planted.iter().filter(|(id, land)| {
             self.offers.get(id).map_or(**land == seed, |gifts| gifts.get(&player.0) == Some(&Some(seed)))
         }).count()
@@ -177,16 +179,18 @@ pub fn adapt(
     mut commands: Commands,
     regions: Res<Regions>,
     mut place: ResMut<Place>,
-    mut everyone: Query<(&mut Arms, &Body, Has<Foe>, Option<&Player>)>,
+    mut everyone: Query<(&mut Arms, &Body, Has<Foe>, Option<&Player>, Option<Ref<Carried>>)>,
     lotuses: Query<(Entity, &Lotus)>,
     sprouts: Query<(Entity, &Sprout)>,
 ) {
-    for (mut arms, body, foe, player) in everyone.iter_mut().filter(|(arms, ..)| regions.is_changed() || arms.is_added()) {
+    for (mut arms, body, foe, player, carried) in everyone.iter_mut().filter(|(arms, .., carried)| regions.is_changed() || arms.is_added() || carried.as_ref().is_some_and(|carried| carried.is_changed())) {
         if !foe {
+            // What grew elsewhere stays with the hero, and so does a bag that was once larger.
+            let carried = carried.map_or_else(Carried::default, |carried| *carried);
             if let Some(player) = player {
-                Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.depth(*player, seed)));
+                Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.depth(*player, seed) + carried.grown[seed as usize] as usize));
             }
-            arms.bags = regions.freed().min(BAGS);
+            arms.bags = regions.freed().max(carried.bags as usize).min(BAGS);
         } else if let Some(seed @ (Seed::Frost | Seed::Thorn | Seed::Gale)) = regions.planted(place.0.terrain.region(body.at.xz()))
             && !arms.seeds.has(seed)
         {
@@ -297,6 +301,17 @@ pub(crate) mod tests {
         let foe = app.world_mut().spawn(foe(kind, home, 3)).remove::<Brain>().id();
         app.update();
         (app, hero, foe)
+    }
+
+    #[test]
+    fn what_grew_in_other_worlds_stays_with_the_hero() {
+        let (mut app, hero, _) = scene(Dweller::Hollow);
+        let mut grown = [0; Seed::ALL.len()];
+        grown[Seed::Ember as usize] = 1;
+        app.world_mut().entity_mut(hero).insert(Carried { grown, bags: 2 });
+        app.update();
+        let arms = app.world().get::<Arms>(hero).unwrap();
+        assert_eq!((arms.seeds.trees(Seed::Ember), arms.seeds.trees(Seed::Frost), arms.bags), (1, 0, 2));
     }
 
     fn grow(app: &mut App, hero: Entity, seed: Seed) -> Option<Seed> {

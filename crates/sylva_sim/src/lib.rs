@@ -31,6 +31,7 @@ pub mod packs;
 pub mod reasons;
 pub mod region;
 pub mod risk;
+pub mod roster;
 pub mod mastery;
 pub mod shield;
 pub mod spell;
@@ -69,6 +70,7 @@ impl Plugin for SimPlugin {
             .add_message::<wild::Fell>()
             .add_message::<wild::Travelled>()
             .init_resource::<region::Regions>()
+            .init_resource::<roster::Roster>()
             .init_resource::<hours::Clock>()
             .init_resource::<risk::Beaten>()
             .init_resource::<risk::Remnants>()

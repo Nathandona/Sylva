@@ -160,6 +160,18 @@ impl Luck {
         (self.dry, self.spared)
     }
 
+    /// The same two counters for one hero among several.
+    pub fn awaited_for(&self, player: Player) -> (u32, u32) {
+        if self.first.is_none_or(|first| first == player) {
+            return self.awaited();
+        }
+        self.friends.get(&player.0).map_or((0, SPARED), Self::awaited)
+    }
+
+    pub fn resume_for(&mut self, player: Player, awaited: (u32, u32)) {
+        self.of(player).resume(awaited);
+    }
+
     pub fn resume(&mut self, (dry, spared): (u32, u32)) {
         (self.dry, self.spared) = (dry, spared.min(SPARED));
     }
@@ -444,13 +456,15 @@ pub fn leave(
     mut commands: Commands,
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
-    (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
+    (place, mut regions, remnants, roster): (Res<Place>, ResMut<Regions>, Res<Remnants>, Option<Res<crate::roster::Roster>>),
     foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight)>,
     heroes: Query<(Entity, &Player, &Body, &Arms)>,
     fallen: Query<&Fallen>,
 ) {
     let mut hearts = heroes.iter().map(|(.., arms)| arms.hearts as usize).sum::<usize>()
-        + fallen.iter().filter(|f| f.gift == Gift::HeartSeed).count() + remnants.hearts() as usize;
+        + fallen.iter().filter(|f| f.gift == Gift::HeartSeed).count() + remnants.hearts() as usize
+        // Those who are away keep theirs: none is given twice.
+        + roster.map_or(0, |roster| roster.hearts() as usize);
     for hit in news.read().filter(|hit| hit.deadly) {
         let Ok((Foe(kind), body, elite, wanted, fight)) = foes.get(hit.victim) else { continue };
         // What the wanted leave is their prize, in `reasons.rs`.

@@ -10,6 +10,7 @@ mod capture;
 mod cast;
 mod chart;
 mod chest;
+mod clipboard;
 mod cloth;
 mod clothes;
 mod countries;
@@ -50,6 +51,7 @@ mod monkey;
 mod swap;
 mod mushroomfolk;
 mod music;
+mod names;
 mod notice;
 mod poise;
 mod relief;
@@ -107,6 +109,9 @@ fn give_memory_back() {
 
 /// Everything of the game that draws and listens, whoever runs the rules.
 fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings: settings::SettingsPlugin) {
+    // The rules and the line are always there: a window may host, join and come home without
+    // closing. The rules rest while it is a guest.
+    app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin));
     app.add_plugins((
         look::LookPlugin,
         (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin),
@@ -172,33 +177,45 @@ fn main() {
         None => None,
     };
 
-    // A journey is only kept in a game that is played: --try reads the last one and writes nothing,
-    // pictures and tests read none.
+    // A hero and a world are only kept in a game that is played: --try reads the last ones and
+    // writes nothing, pictures and tests read none.
     if walks && std::env::var_os("XDG_DATA_HOME").is_none_or(|folder| folder.is_empty()) {
-        eprintln!("--monkey title writes and erases journeys: set XDG_DATA_HOME to a folder with a copy of a save");
+        eprintln!("--monkey title writes and erases heroes and worlds: set XDG_DATA_HOME to a folder with a copy of a save");
         std::process::exit(2);
     }
+    let join = join.map(|address| match coop::way(&address) {
+        Some(to @ sylva_net::Where::Direct(_)) => to,
+        _ => {
+            eprintln!("Could not join {address:?}. Use --join 127.0.0.1:{}.", sylva_net::PORT);
+            std::process::exit(2)
+        }
+    });
     let real = folder.is_none() || walks;
-    let plays = real && tried.is_none() && join.is_none();
+    let plays = real && tried.is_none();
     let root = real.then(journey::root).flatten();
     if plays
         && let Some(root) = &root
         && let Err(error) = journey::migrate(root)
     {
-        eprintln!("the old save could not be copied into a journey: {error}");
+        eprintln!("the old save could not be copied: {error}");
     }
-    let slot = root.as_deref().filter(|_| tried.as_deref() != Some("new")).and_then(journey::last);
-    let slot = if host.is_some() && slot.is_none() && let Some(root) = &root {
-        journey::begin(root, 1, journey::FIRST_SEED).map_err(|err| eprintln!("Could not start the host journey: {err}")).ok().map(|_| 1)
-    } else { slot };
-    let journey_file = |file: fn(&std::path::Path, usize) -> PathBuf| root.as_deref().zip(slot).map(|(root, slot)| file(root, slot));
-    // Before the first save of all, the one of old is read where it lies.
-    let saved = journey_file(journey::save_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("save.ron")).flatten());
-    let map = journey_file(journey::map_file).or_else(|| (tried.as_deref() != Some("new") && !plays).then(|| save::file("map.ron")).flatten());
+    let (mut hero, mut world) = root.as_deref().filter(|_| tried.as_deref() != Some("new")).map_or((None, None), journey::last);
+    // Hosting and joining from the command line need no screen to choose on.
+    if let Some(root) = &root {
+        let made = |result: std::io::Result<()>| result.map_err(|error| eprintln!("could not begin: {error}")).ok().map(|()| 1);
+        if hero.is_none() && (host.is_some() || join.is_some()) {
+            hero = made(journey::new_hero(root, 1, journey::suggest(journey::fresh_id())));
+        }
+        if world.is_none() && host.is_some() {
+            world = made(journey::new_world(root, 1, journey::FIRST_SEED));
+        }
+    }
     // Pictures and tests can be taken in another world.
     let asked = std::env::var("SYLVA_SEED").ok().filter(|_| !real).and_then(|seed| seed.parse().ok());
-    // A guest reads their hero from their journey, and then has none to write into.
-    let open = journey::Open { slot: slot.filter(|_| join.is_none()), seed: root.as_deref().zip(slot).map_or(asked.unwrap_or(journey::FIRST_SEED), |(root, slot)| journey::seed(root, slot)) };
+    let seed = root.as_deref().zip(world).map_or(asked.unwrap_or(journey::FIRST_SEED), |(root, slot)| journey::card(root, journey::Shelf::Worlds, slot).seed);
+    let open = journey::Open { hero, world, seed };
+    let files = root.as_deref().and_then(|root| journey::files(root, open));
+    let map = root.as_deref().zip(world).map(|(root, slot)| journey::map_file(root, slot));
 
     let plugins = DefaultPlugins.set(AssetPlugin {
         file_path: assets_dir().to_string_lossy().into_owned(),
@@ -219,32 +236,23 @@ fn main() {
             ..default()
         }));
     }
-    app.insert_resource(Me(sylva_sim::Player(0)));
+    // Which player the hero of this window is: the seat they have in this world.
+    let mut me = sylva_sim::Player(0);
+    if let Some((hero, land)) = &files {
+        let id = root.as_deref().zip(world).map_or(0, |(root, slot)| journey::card(root, journey::Shelf::Worlds, slot).id);
+        let (roster, seat) = save::prepare(hero, land, id);
+        app.insert_resource(roster);
+        me = seat;
+    }
+    app.insert_resource(Me(me));
     if together {
         coop::picture(&mut app);
-    } else if let Some(address) = &join {
-        if let Err(err) = sylva_net::join(&mut app, address, save::visiting(saved.as_deref())) {
-            eprintln!("Could not join {address}: {err}. Use --join 127.0.0.1:47631.");
-            return;
-        }
-        coop::visiting(&mut app);
-    } else {
-        app.add_plugins(sylva_sim::SimPlugin);
-        if let Some(port) = host {
-            match sylva_net::host(&mut app, port, open.seed) {
-                Ok(port) => {
-                    println!("Hosting Sylva on UDP port {port}");
-                    coop::hosting(&mut app);
-                }
-                Err(err) => { eprintln!("Could not host the game: {err}"); return }
-            }
-        }
     }
     game(
         &mut app,
         open,
-        chart::ChartPlugin { file: map.filter(|_| real && join.is_none()), keeps: plays },
-        settings::SettingsPlugin { remembered: folder.is_none(), keeps: join.is_none() },
+        chart::ChartPlugin { file: map, keeps: plays },
+        settings::SettingsPlugin { remembered: folder.is_none(), keeps: true },
     );
     // Pictures are taken in silence. The monkey hears nothing, but what it would have heard is mixed and timed.
     if folder.is_none() || monkey.is_some() {
@@ -254,12 +262,23 @@ fn main() {
         // Every game finds something else.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
         app.insert_resource(sylva_sim::loot::Luck::new(now));
-        // Without the save, everything starts over, and the save stays as it is.
-        if join.is_none() && tried.as_deref() != Some("new") {
-            app.add_plugins(save::SavePlugin { keeps: plays, file: saved });
-        }
+        // Without the files, everything starts over, and they stay as they are.
+        app.add_plugins(save::SavePlugin { keeps: plays, files });
         if plays {
             app.add_plugins(title::TitlePlugin { root: root.clone(), opens: host.is_none() });
+        }
+        if let Some(to) = join {
+            app.insert_resource(coop::Session::asking(coop::Ask::Join { hero, to }));
+        }
+        if let Some(port) = host {
+            app.add_systems(PostStartup, (move |world: &mut World| match sylva_net::host(world, Some(port)) {
+                Ok(()) => println!("Hosting Sylva on UDP port {port}"),
+                Err(error) => {
+                    eprintln!("Could not host the game: {error}");
+                    world.write_message(AppExit::error());
+                }
+            })
+            .after(save::load));
         }
         if let Some(tried) = tried {
             match tried.as_str() {

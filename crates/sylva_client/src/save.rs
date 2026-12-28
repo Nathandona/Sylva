@@ -1,10 +1,13 @@
-//! Remembers what the hero has earned between two games. One small text file, written again
-//! whenever something is gained. Only the game that hosts the hero saves.
+//! Remembers what heroes have earned and what became of worlds, between two games. A hero is
+//! one small text file and a world another, written again whenever something is gained. The host
+//! writes its hero and its world. A guest writes only their own hero, from what the host says of
+//! them, and no world at all.
 
-use crate::journey;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fs, io, path::{Path, PathBuf}};
+use crate::journey;
+use sylva_net::{Fortune, Identity, Me, Visiting, Visitor};
 use sylva_sim::{
     loot::Gift,
     mastery::Mastery,
@@ -17,6 +20,7 @@ use sylva_sim::{
     spell::SAP_MOST,
     region::Regions,
     risk::{Beaten, Flasks, Remnant, Remnants},
+    roster::{Roster, Seated},
     wear::{Charm, Piece, Wear},
     wild::Lair,
 };
@@ -25,19 +29,18 @@ use sylva_worldgen::{HOME, RegionId, Site};
 /// With `--try`, the hero comes with everything they have, but nothing that happens is kept.
 pub struct SavePlugin {
     pub keeps: bool,
-    /// The save of the journey that is loaded, if there is one.
-    pub file: Option<PathBuf>,
+    /// The files of the hero and the world that are loaded, if there are any.
+    pub files: Option<(PathBuf, PathBuf)>,
 }
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        if let Some(file) = self.file.clone() {
-            app.insert_resource(Slot { file, last: None });
+        if let Some((hero, world)) = self.files.clone() {
+            app.insert_resource(Slot::new(hero, Some(world)));
         }
         app.add_systems(PostStartup, load.run_if(resource_exists::<Slot>));
         if self.keeps {
             app.add_systems(Update, keep.after(SimSystems).run_if(resource_exists::<Slot>.and_then(not(resource_exists::<journey::AtTitle>))));
-            keep_on_closing(app);
         }
     }
 }
@@ -317,6 +320,25 @@ struct Save {
     offers: Vec<((i32, i32), u8, Option<Name>)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     order: Vec<(i32, i32)>,
+    /// The hero: who they are, how far each seed grew in each world by its id, and the largest
+    /// bag they earned.
+    #[serde(skip_serializing_if = "is_zero_id")]
+    id: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    grown: Vec<(u64, [u8; Seed::ALL.len()])>,
+    #[serde(skip_serializing_if = "is_zero")]
+    bags: u8,
+    /// The world: what it keeps of each hero who came, and the lights of all of them by seat.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    heroes: Vec<Seated>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lights: Vec<(u8, (f32, f32, f32), f32, u32)>,
+}
+
+fn is_zero_id(id: &u64) -> bool {
+    *id == 0
 }
 
 fn is_nought(count: &u32) -> bool {
@@ -325,7 +347,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -354,6 +376,50 @@ impl Save {
     fn mastering(mut self, mastery: Option<&Mastery>) -> Self {
         self.feats = mastery.map(Feats::of).unwrap_or_default();
         self
+    }
+
+    /// What goes with the hero, wherever they go.
+    fn hero_part(&self) -> Self {
+        let mut out = Self::default();
+        out.take_hero(self);
+        out
+    }
+
+    fn take_hero(&mut self, from: &Self) {
+        (self.id, self.name, self.health_most, self.health) = (from.id, from.name.clone(), from.health_most, from.health);
+        (self.found, self.planted, self.sockets, self.held) = (from.found.clone(), from.planted.clone(), from.sockets.clone(), from.held);
+        (self.hand, self.bag, self.rested) = (from.hand, from.bag.clone(), from.rested);
+        (self.wardrobe, self.clothes, self.feats) = (from.wardrobe.clone(), from.clothes.clone(), from.feats.clone());
+        (self.awaited, self.flasks, self.grown, self.bags) = (from.awaited, from.flasks, from.grown.clone(), from.bags);
+    }
+
+    /// What stays in the world.
+    fn world_part(&self) -> Self {
+        Self {
+            regions: self.regions.clone(), reached: self.reached.clone(), tamed: self.tamed.clone(), chests: self.chests.clone(), read: self.read.clone(),
+            rests: self.rests.clone(), hunted: self.hunted.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
+            offers: self.offers.clone(), owed: self.owed.clone(), order: self.order.clone(), deaths: self.deaths, ended: self.ended, played: self.played,
+            beaten: self.beaten.clone(), heroes: self.heroes.clone(), lights: self.lights.clone(), ..default()
+        }
+    }
+
+    /// A save from before heroes and worlds were apart, cut in two. The one hero there was sits
+    /// first, with the heart-seeds, the light and the place of rest they had.
+    fn split(self, id: u64, name: &str) -> (Self, Self) {
+        let mut save = self.moved();
+        // What a file of old only implies (the weapon in hand, clothes without numbers) is written
+        // out, as the newer files do not say it in the old way.
+        let (mut arms, mut vitals) = (Arms::hero(), Vitals::hero(Vec3::ZERO));
+        save.give(&mut arms, &mut vitals);
+        let mut mine = Save::of(&arms, &vitals).hero_part();
+        (mine.id, mine.name, mine.bags) = (id, name.into(), arms.bags as u8);
+        (mine.feats, mine.awaited, mine.flasks) = (save.feats.clone(), save.awaited, save.flasks);
+        let rests = save.rests.contains(&save.rests_in) || save.reached.contains(&save.rests_in);
+        save.heroes = vec![Seated { id, seat: 0, name: name.into(), rests: rests.then_some(save.rests_in), hearts: save.hearts, stood: None }];
+        if let Some((at, sap, hearts)) = save.light {
+            save.lights = vec![(0, at, sap, hearts)];
+        }
+        (mine, save.world_part())
     }
 
     /// From when the world was one clearing.
@@ -444,17 +510,18 @@ impl Save {
         self.flasks = flasks.used;
         self.beaten = beaten.down.iter().map(|lair| ((lair.region.x, lair.region.y), lair.which)).collect();
         self.beaten.sort_unstable();
-        self.light = remnants.0.get(&0).map(|light| ((light.at.x, light.at.y, light.at.z), light.sap, light.hearts));
+        self.lights = remnants.0.iter().map(|(seat, light)| (*seat, (light.at.x, light.at.y, light.at.z), light.sap, light.hearts)).collect();
         self
     }
 
     fn resume(&self, flasks: &mut Flasks, beaten: &mut Beaten, remnants: &mut Remnants) {
         flasks.used = self.flasks;
         beaten.down.extend(self.beaten.iter().map(|((x, z), which)| Lair { region: RegionId::new(*x, *z), which: *which }));
-        if let Some(((x, y, z), sap, hearts)) = self.light
-            && [x, y, z, sap].iter().all(|value| value.is_finite())
-        {
-            remnants.0.insert(0, Remnant { at: Vec3::new(x, y, z), sap: sap.clamp(0.0, SAP_MOST), hearts: hearts.min(HEARTS_LIMIT) });
+        let old = self.light.map(|(at, sap, hearts)| (0, at, sap, hearts));
+        for (seat, (x, y, z), sap, hearts) in self.lights.iter().copied().chain(old) {
+            if [x, y, z, sap].iter().all(|value| value.is_finite()) {
+                remnants.0.insert(seat, Remnant { at: Vec3::new(x, y, z), sap: sap.clamp(0.0, SAP_MOST), hearts: hearts.min(HEARTS_LIMIT) });
+            }
         }
     }
 
@@ -465,7 +532,7 @@ impl Save {
         arms.gear = hand;
         // Before anything goes into it.
         let freed: std::collections::HashSet<_> = self.tamed.iter().chain(self.regions.iter().map(|(id, _)| id)).collect();
-        arms.bags = freed.len().min(BAGS);
+        arms.bags = freed.len().max(self.bags as usize).min(BAGS);
         for gear in self.bag.iter().map(|tool| tool.gear()) {
             if arms.has_room(gear.kind) {
                 arms.bag.push(gear);
@@ -511,52 +578,129 @@ impl Save {
     }
 }
 
-/// Health alone is not worth a write at every blow, so whatever closes the game writes once more.
-fn keep_on_closing(app: &mut App) {
-    app.add_systems(Last, keep_now.run_if(on_message::<AppExit>.and_then(not(resource_exists::<journey::AtTitle>))));
-}
-
 #[derive(Resource)]
 pub struct Slot {
-    file: PathBuf,
-    last: Option<Save>,
+    hero: PathBuf,
+    /// None for a guest, who writes no world.
+    world: Option<PathBuf>,
+    /// The hero and the world as they were last written or read.
+    last: (Save, Save),
+    /// Write even if nothing seems to have changed.
+    force: bool,
 }
 
-/// Loads another journey into the hero that was just made, or none.
-pub fn open(world: &mut World, file: Option<PathBuf>) {
+impl Slot {
+    pub fn new(hero: PathBuf, world: Option<PathBuf>) -> Self {
+        let kept = read::<Save>(&hero).hero_part();
+        let land = world.as_deref().map(|world| read::<Save>(world)).unwrap_or_default();
+        Self { hero, world, last: (kept, land), force: false }
+    }
+}
+
+/// Loads another hero and world into what was just made, or none.
+pub fn open(world: &mut World, files: Option<(PathBuf, PathBuf)>) {
     world.remove_resource::<Slot>();
-    if let Some(file) = file {
-        world.insert_resource(Slot { file, last: None });
+    if let Some((hero, land)) = files {
+        world.insert_resource(Slot::new(hero, Some(land)));
         if world.run_system_once(load).is_err() {
             error!("the journey could not be loaded");
         }
     }
 }
 
-/// Writes all there is to write, the time included, before the journey is left.
+/// The hero of a visit: written from what the host says of them, and no world with it.
+pub fn visit(world: &mut World, hero: Option<PathBuf>) {
+    world.remove_resource::<Slot>();
+    if let Some(hero) = hero {
+        world.insert_resource(Slot::new(hero, None));
+    }
+}
+
+/// Who sits where in this world, and the seat of this hero in it: it says which `Player` the
+/// hero of this window is. A hero who was never here takes the next seat.
+pub fn prepare(hero: &Path, world: &Path, id: u64) -> (Roster, Player) {
+    let kept = read::<Save>(hero);
+    let mut roster = Roster { world: id, heroes: read::<Save>(world).heroes };
+    let seat = roster.seat(kept.id, &kept.name).map_or(0, |seated| seated.seat);
+    (roster, Player(seat))
+}
+
+/// Writes all there is to write, the time included, before the hero or the world is left.
 pub fn keep_now(world: &mut World) {
     if let Some(mut slot) = world.get_resource_mut::<Slot>() {
-        slot.last = None;
+        slot.force = true;
         let _ = world.run_system_once(keep);
     }
 }
 
-/// What the title screen says of a journey.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Facts {
-    pub rests_in: (i32, i32),
-    pub planted: usize,
-    pub seeds: usize,
-    pub played: f64,
+/// What the title screen says of a hero.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeroFacts {
+    pub name: String,
     pub weapon: Weapon,
     pub power: u32,
+    pub seeds: usize,
 }
 
-/// A journey with nothing saved yet reads as one that has just begun.
-pub fn facts(file: &Path) -> Facts {
-    let save = read::<Save>(file).moved();
+/// And of a world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldFacts {
+    /// The region someone last rested in, by their seat.
+    pub rests_in: (i32, i32),
+    pub planted: usize,
+    pub played: f64,
+}
+
+/// A hero with nothing saved yet reads as one who has just begun.
+pub fn hero_facts(file: &Path) -> HeroFacts {
+    let save = read::<Save>(file);
     let hand = save.hand.map_or(Gear::worn(weapon(save.held)), Tool::gear);
-    Facts { rests_in: save.rests_in, planted: save.regions.len(), seeds: save.found.len(), played: save.played.max(0.0), weapon: hand.kind, power: hand.power }
+    HeroFacts { name: sylva_net::named(&save.name), weapon: hand.kind, power: hand.power, seeds: save.found.len() }
+}
+
+pub fn world_facts(file: &Path) -> WorldFacts {
+    let save = read::<Save>(file);
+    let rests_in = save.heroes.iter().find_map(|hero| hero.rests).unwrap_or(save.rests_in);
+    WorldFacts { rests_in, planted: save.regions.len(), played: save.played.max(0.0) }
+}
+
+/// A new hero, with a name and an id that never changes.
+pub fn create(file: &Path, id: u64, name: &str) -> io::Result<()> {
+    write(file, &Save { id, name: sylva_net::named(name), ..default() })
+}
+
+/// The id and the name in a hero's file.
+pub fn identity(file: &Path) -> (u64, String) {
+    let save = read::<Save>(file);
+    (save.id, sylva_net::named(&save.name))
+}
+
+/// Writes the hero and world of an old journey in their two files. The old file stays as it is,
+/// and one that cannot be understood is kept beside the new ones.
+pub fn convert(old: &Path, hero: &Path, id: u64, name: &str) -> io::Result<Vec<u8>> {
+    let text = fs::read_to_string(old).ok();
+    let save = text.as_deref().and_then(|text| ron::from_str::<Save>(text).ok());
+    if save.is_none() && let Some(text) = &text {
+        write_text(&hero.with_file_name("old.broken.ron"), text)?;
+    }
+    let (mine, land) = save.unwrap_or_default().split(id, name);
+    write(hero, &mine)?;
+    ron::ser::to_string_pretty(&land, default()).map(String::into_bytes).map_err(io::Error::other)
+}
+
+/// What a hero brings to a friend's world. Never repairs or moves the file.
+pub fn visitor(file: &Path) -> Visitor {
+    let mut visitor = Visitor::default();
+    let Some(save) = fs::read_to_string(file).ok().and_then(|text| ron::from_str::<Save>(&text).ok()) else { return visitor };
+    let save = save.moved();
+    let mut vitals = Vitals::hero(Vec3::ZERO);
+    save.give(&mut visitor.arms, &mut vitals);
+    (visitor.id, visitor.name) = (save.id, sylva_net::named(&save.name));
+    (visitor.health_most, visitor.health) = (vitals.health_most, vitals.health);
+    (visitor.flasks, visitor.awaited) = (save.flasks, save.awaited);
+    visitor.grown = save.grown.clone();
+    visitor.mastery = save.feats.give();
+    visitor
 }
 
 /// Where one of the game's files goes.
@@ -593,7 +737,10 @@ pub fn read<T: DeserializeOwned + Default>(file: &Path) -> T {
 
 /// Writes beside the old file, then swaps them: a crash cannot leave half a save.
 pub fn write(file: &Path, save: &impl Serialize) -> io::Result<()> {
-    let text = ron::ser::to_string_pretty(save, default()).map_err(io::Error::other)?;
+    write_text(file, &ron::ser::to_string_pretty(save, default()).map_err(io::Error::other)?)
+}
+
+pub fn write_text(file: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -602,66 +749,137 @@ pub fn write(file: &Path, save: &impl Serialize) -> io::Result<()> {
     fs::rename(fresh, file)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn load(
     mut slot: ResMut<Slot>,
-    mut heroes: Query<(&Player, &mut Arms, &mut Vitals, &mut Body)>,
+    me: Res<Me>,
+    mut heroes: Query<(Entity, &Player, &mut Arms, &mut Vitals, &mut Body, &mut Flasks)>,
     place: Res<Place>,
     mut luck: ResMut<Luck>,
     mut regions: ResMut<Regions>,
     mut clock: ResMut<Clock>,
-    (mut flasks, mut beaten, mut remnants): (Query<(&Player, &mut Flasks)>, ResMut<Beaten>, ResMut<Remnants>),
-    mut tally: ResMut<Tally>,
+    (mut beaten, mut remnants, mut tally, mut roster): (ResMut<Beaten>, ResMut<Remnants>, ResMut<Tally>, ResMut<Roster>),
     mut commands: Commands,
-    players: Query<(Entity, &Player)>,
 ) {
-    let Some((_, mut arms, mut vitals, mut body)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
-    let save = read::<Save>(&slot.file).moved();
-    save.give(&mut arms, &mut vitals);
-    save.lay(&mut regions, &mut luck);
-    let mastery = save.feats.give();
-    if let Some((hero, _)) = players.iter().find(|(_, player)| **player == Player(0)) {
-        commands.entity(hero).insert(mastery.clone());
+    let Some((entity, _, mut arms, mut vitals, mut body, mut flasks)) = heroes.iter_mut().find(|(_, player, ..)| **player == me.0) else { return };
+    let (Some(file), hero) = (slot.world.clone(), read::<Save>(&slot.hero)) else { return };
+    let land = read::<Save>(&file).moved();
+    // A file from before heroes and worlds were apart holds both.
+    let mut save = land.clone();
+    save.take_hero(&hero);
+    save.moved().give(&mut arms, &mut vitals);
+    // Heart-seeds are the world's: theirs come out of the roster while they are here.
+    roster.heroes.clone_from(&land.heroes);
+    let id = hero.id;
+    let seat = roster.seat(id, &hero.name);
+    let (mut hearts, mut rests) = (0, None);
+    if let Some(seated) = seat {
+        hearts = std::mem::take(&mut seated.hearts);
+        rests = seated.rests;
     }
-    let Some((_, mut flasks)) = flasks.iter_mut().find(|(player, _)| **player == Player(0)) else { return };
-    save.resume(&mut flasks, &mut beaten, &mut remnants);
+    arms.hearts = hearts.min(HEARTS_LIMIT);
+    land.lay(&mut regions, &mut luck);
+    luck.resume_for(me.0, (hero.awaited.0, hero.awaited.1.min(SPARED)));
+    let mastery = hero.feats.give();
+    let carried = sylva_net::carried(&hero.grown, hero.bags as usize, roster.world);
+    let name = sylva_net::named(&hero.name);
+    commands.entity(entity).insert((mastery, carried, Identity { id, name }, Fortune(hero.awaited.0, hero.awaited.1)));
+    land.resume(&mut flasks, &mut beaten, &mut remnants);
+    flasks.used = hero.flasks;
     // The land has risen since some lights were left: none stays inside the rock.
     for light in remnants.0.values_mut() {
         light.at.y = light.at.y.max(place.0.terrain.surface(light.at.x, light.at.z));
     }
-    *tally = Tally { deaths: save.deaths, ended: save.ended };
-    clock.played = if save.played.is_finite() { save.played.max(0.0) } else { 0.0 };
-    let rests_in = RegionId::new(save.rests_in.0, save.rests_in.1);
-    if rests_in != HOME && regions.reached.contains(&rests_in) {
-        body.at = Site::new(place.0.terrain, rests_in).spawn;
+    *tally = Tally { deaths: land.deaths, ended: land.ended };
+    clock.played = if land.played.is_finite() { land.played.max(0.0) } else { 0.0 };
+    let rests = rests.map(|(x, z)| RegionId::new(x, z)).filter(|id| *id != HOME && regions.reached.contains(id));
+    if let Some(rests) = rests {
+        body.at = Site::new(place.0.terrain, rests).spawn;
         vitals.return_to(body.at);
     } else if regions.reached.contains(&HOME) {
         // Whoever has been to the first tree no longer sets out from the start of the journey.
         body.at = place.0.home().spawn;
         vitals.return_to(body.at);
     }
-    slot.last = Some(Save { rests_in: save.rests_in, played: clock.played, ..Save::of(&arms, &vitals).with(&regions, &luck).risking(&flasks, &beaten, &remnants).counting(&tally).mastering(Some(&mastery)) });
+    slot.last = (hero, Save { played: clock.played, ..land });
+    slot.force = false;
 }
 
-fn keep(mut slot: ResMut<Slot>, (beaten, remnants, tally): (Res<Beaten>, Res<Remnants>, Res<Tally>), heroes: Query<(&Player, &Arms, &Vitals, &Flasks, Option<&Mastery>)>, place: Res<Place>, luck: Res<Luck>, regions: Res<Regions>, clock: Res<Clock>) {
-    let Some((_, arms, vitals, flasks, mastery)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
-    let rests_in = place.0.terrain.region(vitals.returns_to().xz());
-    let mut now = Save { rests_in: (rests_in.x, rests_in.y), played: slot.last.as_ref().map_or(0.0, |last| last.played), ..Save::of(arms, vitals).with(&regions, &luck).risking(flasks, &beaten, &remnants).counting(&tally).mastering(mastery) };
-    // The time alone is written once a minute, and health waits for it or for something gained.
-    let health = now.health;
-    now.health = slot.last.as_ref().map_or(health, |last| last.health);
-    if slot.last.as_ref() == Some(&now) && (clock.played - now.played).abs() < 60.0 {
+type Kept<'a> = (&'a Player, &'a Arms, &'a Vitals, &'a Flasks, Option<&'a Mastery>, Option<&'a Identity>, Option<&'a Fortune>);
+
+#[allow(clippy::too_many_arguments)]
+fn keep(
+    mut slot: ResMut<Slot>,
+    me: Res<Me>,
+    (beaten, remnants, tally, roster): (Res<Beaten>, Res<Remnants>, Res<Tally>, Res<Roster>),
+    heroes: Query<Kept>,
+    place: Res<Place>,
+    luck: Res<Luck>,
+    regions: Res<Regions>,
+    clock: Res<Clock>,
+    visiting: Option<Res<Visiting>>,
+) {
+    let Some((_, arms, vitals, flasks, mastery, _, fortune)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    // A guest writes a hero only once the host has said where they are.
+    if slot.world.is_none() && visiting.is_none() {
         return;
     }
-    (now.played, now.health) = (clock.played, health);
-    if let Err(error) = write(&slot.file, &now) {
-        warn!("could not save to {}: {error}", slot.file.display());
+    let force = std::mem::take(&mut slot.force);
+    let world = visiting.as_ref().map_or(roster.world, |visiting| visiting.0);
+
+    let mut hero = Save::of(arms, vitals).mastering(mastery).hero_part();
+    let was = &slot.last.0;
+    (hero.id, hero.name) = (was.id, was.name.clone());
+    hero.flasks = flasks.used;
+    hero.awaited = match slot.world {
+        Some(_) => luck.awaited_for(me.0),
+        None => fortune.map_or(was.awaited, |fortune| (fortune.0, fortune.1)),
+    };
+    hero.grown = was.grown.clone();
+    hero.grown.retain(|(id, _)| *id != world);
+    let trees = Seed::ALL.map(|seed| regions.depth(me.0, seed).min(4) as u8);
+    if trees.iter().any(|trees| *trees > 0) {
+        hero.grown.push((world, trees));
     }
-    slot.last = Some(now);
+    hero.bags = was.bags.max(arms.bags as u8);
+    // Health waits for something gained, or for the end.
+    let health = hero.health;
+    if !force {
+        hero.health = was.health;
+    }
+    if force || hero != slot.last.0 {
+        hero.health = health;
+        if let Err(error) = write(&slot.hero, &hero) {
+            warn!("could not save to {}: {error}", slot.hero.display());
+        }
+        slot.last.0 = hero;
+    }
+
+    let Some(file) = slot.world.clone() else { return };
+    let mut there = roster.heroes.clone();
+    for (_, arms, vitals, _, _, who, _) in &heroes {
+        if let Some(seated) = who.and_then(|who| there.iter_mut().find(|seated| seated.id == who.id)) {
+            sylva_net::note(seated, arms, vitals, &place, &regions);
+        }
+    }
+    let mut land = Save::default().with(&regions, &luck).risking(flasks, &beaten, &remnants).counting(&tally).world_part();
+    land.heroes = there;
+    // The time alone is written once a minute.
+    land.played = slot.last.1.played;
+    if !force && land == slot.last.1 && (clock.played - land.played).abs() < 60.0 {
+        return;
+    }
+    land.played = clock.played;
+    if let Err(error) = write(&file, &land) {
+        warn!("could not save to {}: {error}", file.display());
+    }
+    slot.last.1 = land;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sylva_sim::roster::Carried;
     use sylva_sim::wear::Spot;
 
     fn hero() -> (Arms, Vitals) {
@@ -796,21 +1014,32 @@ mod tests {
         assert!(arms.other().is_some());
     }
 
-    /// The rules a save needs, without anybody playing.
+    /// The rules a save needs, without anybody playing. A new hero is made if there is none.
     fn game(folder: &Path) -> App {
+        play(folder.join("hero.ron"), folder.join("world.ron"))
+    }
+
+    fn play(hero_file: PathBuf, world_file: PathBuf) -> App {
+        if !hero_file.exists() {
+            create(&hero_file, 41, "Wren").unwrap();
+        }
+        // Each world has an id of its own.
+        let id = if world_file.ends_with("away.ron") { 10 } else { 9 };
+        let (roster, me) = prepare(&hero_file, &world_file, id);
         let mut app = App::new();
-        app.insert_resource(Slot { file: folder.join("save.ron"), last: None })
+        app.insert_resource(Slot::new(hero_file, Some(world_file)))
             .insert_resource(Place(sylva_worldgen::World::new(7)))
+            .insert_resource(roster)
+            .insert_resource(Me(me))
             .init_resource::<Luck>()
             .init_resource::<Regions>()
             .init_resource::<Beaten>()
             .init_resource::<Remnants>()
             .init_resource::<Tally>()
             .init_resource::<Clock>()
-            .add_systems(Startup, |mut commands: Commands| drop(commands.spawn((Player(0), hero(), Body::new(Vec3::ZERO)))))
+            .add_systems(Startup, move |mut commands: Commands| drop(commands.spawn((me, hero(), Body::new(Vec3::ZERO)))))
             .add_systems(PostStartup, (load, sylva_sim::wild::furnish).chain())
             .add_systems(Update, keep);
-        keep_on_closing(&mut app);
         app.update();
         app
     }
@@ -819,7 +1048,6 @@ mod tests {
     fn a_second_game_starts_where_the_first_ended() {
         let folder = folder("games");
         let mut first = game(&folder);
-        assert!(!folder.join("save.ron").exists(), "nothing to save yet");
         let world = first.world_mut();
         world.query::<&mut Arms>().single_mut(world).unwrap().found.toggle(Seed::Thorn);
         let mut vitals = world.query::<&mut Vitals>().single_mut(world).unwrap();
@@ -875,10 +1103,9 @@ mod tests {
     #[test]
     fn closing_the_game_heals_nothing() {
         let folder = folder("health");
-        let file = folder.join("save.ron");
+        let file = folder.join("hero.ron");
         let health = |app: &mut App| app.world_mut().query::<&Vitals>().single(app.world()).unwrap().health;
         let hurt = |app: &mut App, left: f32| app.world_mut().query::<&mut Vitals>().single_mut(app.world_mut()).unwrap().health = left;
-
         let mut first = game(&folder);
         first.world_mut().query::<&mut Arms>().single_mut(first.world_mut()).unwrap().hearts = 1;
         first.update();
@@ -886,9 +1113,7 @@ mod tests {
         hurt(&mut first, 30.0);
         first.update();
         assert_eq!(fs::read_to_string(&file).unwrap(), written, "a blow alone writes nothing");
-        first.world_mut().write_message(AppExit::Success);
-        first.update();
-
+        keep_now(first.world_mut());
         let mut second = game(&folder);
         assert_eq!(health(&mut second), 30.0);
         // Left for the title while down.
@@ -910,6 +1135,8 @@ mod tests {
         };
         // As it was written when the world was one clearing.
         fs::write(folder.join("save.ron"), "(health_most: 100.0, opened: [0, 1, 2], heart: true, region: Some(Bloom))").unwrap();
+        let land = convert(&folder.join("save.ron"), &folder.join("hero.ron"), 41, "Wren").unwrap();
+        fs::write(folder.join("world.ron"), land).unwrap();
         // Each still holds a seed and a piece of clothing that were not taken.
         let mut first = game(&folder);
         assert_eq!(open(&mut first), [false, false, false]);
@@ -926,17 +1153,75 @@ mod tests {
         assert_eq!(second.world().resource::<Regions>().planted(HOME), Some(Seed::Bloom));
         fs::remove_dir_all(&folder).unwrap();
     }
-}
 
-/// Read only what a visitor brings along. Never repair or move the original.
-pub fn visiting(file: Option<&Path>) -> sylva_net::Visitor {
-    let mut visitor = sylva_net::Visitor::default();
-    if let Some(save) = file.and_then(|file| fs::read_to_string(file).ok()).and_then(|text| ron::from_str::<Save>(&text).ok()) {
-        let save = save.moved();
-        let mut vitals = Vitals::hero(Vec3::ZERO);
-        save.give(&mut visitor.arms, &mut vitals);
-        visitor.health_most = vitals.health_most;
-        visitor.mastery = save.feats.give();
+    #[test]
+    fn a_hero_takes_their_things_to_another_world_and_leaves_the_worlds_things() {
+        let folder = folder("travel");
+        let (hero_file, home, away) = (folder.join("hero.ron"), folder.join("home.ron"), folder.join("away.ron"));
+        let mut first = play(hero_file.clone(), home.clone());
+        let world = first.world_mut();
+        let mut arms = world.query::<&mut Arms>().single_mut(world).unwrap();
+        arms.found.toggle(Seed::Ember);
+        arms.bag.push(Gear { power: 14, ..Gear::worn(Weapon::Sword) });
+        arms.hearts = 2;
+        world.resource_mut::<Regions>().plant(HOME, Seed::Ember);
+        first.update();
+        let mut second = play(hero_file.clone(), away.clone());
+        let world = second.world_mut();
+        let arms = world.query::<&Arms>().single(world).unwrap();
+        assert!(arms.found.has(Seed::Ember) && arms.bag.iter().any(|gear| gear.power == 14));
+        assert_eq!((arms.hearts, world.resource::<Regions>().planted(HOME)), (0, None));
+        // What grew at home stays grown.
+        assert_eq!(world.query::<&Carried>().single(world).unwrap().grown[Seed::Ember as usize], 1);
+        second.update();
+        let mut third = play(hero_file, home);
+        let world = third.world_mut();
+        assert_eq!(world.query::<&Arms>().single(world).unwrap().hearts, 2, "they waited at home");
+        assert_eq!(world.query::<&Carried>().single(world).unwrap().grown, [0; Seed::ALL.len()], "and are not counted twice");
+        fs::remove_dir_all(folder).unwrap();
     }
-    visitor
+
+    #[test]
+    fn a_guest_writes_their_hero_and_no_world() {
+        let folder = folder("guest");
+        let file = folder.join("hero.ron");
+        create(&file, 12, "Fern").unwrap();
+        let mut app = App::new();
+        app.insert_resource(Slot::new(file.clone(), None))
+            .insert_resource(Place(sylva_worldgen::World::new(7)))
+            .init_resource::<Roster>()
+            .insert_resource(Me(Player(2)))
+            .init_resource::<Luck>()
+            .init_resource::<Regions>()
+            .init_resource::<Beaten>()
+            .init_resource::<Remnants>()
+            .init_resource::<Tally>()
+            .init_resource::<Clock>()
+            .add_systems(Update, keep);
+        let (mut arms, vitals) = hero();
+        arms.found.toggle(Seed::Gale);
+        arms.hearts = 1;
+        app.world_mut().spawn((Player(2), arms, vitals, Fortune(4, 2)));
+        app.update();
+        assert!(hero_facts(&file).seeds == 0, "nothing before the host has spoken");
+        app.insert_resource(Visiting(77));
+        app.update();
+        let kept = read::<Save>(&file);
+        assert_eq!((kept.id, kept.name.as_str(), kept.found, kept.awaited), (12, "Fern", vec![Name::Gale], (4, 2)));
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "a guest wrote more than their hero");
+        assert_eq!(kept.hearts, 0, "heart-seeds belong to the world");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn nothing_of_a_save_is_lost_between_hero_and_world() {
+        let text = "(health_most: 160.0, health: Some(70.0), found: [Frost, Gale], hearts: 1, regions: [((1, 0), Frost)], reached: [(0, 0), (1, 0)], tamed: [(1, 0)], chests: [((1, 0), 2)], read: [(1, 0)], rests: [(1, 0)], rests_in: (1, 0), hunted: [(1, 0)], armed: [(1, 0)], awaited: (3, 4), played: 912.0, flasks: 2, beaten: [((0, 0), 3)], light: Some(((1.0, 2.0, 3.0), 30.0, 1)), deaths: 6, ended: true, feats: (done: 3, picks: [1], counts: [2]), victors: [((1, 0), 0)])";
+        let old: Save = ron::from_str(text).unwrap();
+        let (hero, land) = old.clone().split(8, "Ash");
+        assert_eq!((hero.id, hero.health_most, hero.health, &hero.found, hero.awaited, hero.flasks, &hero.feats), (8, 160.0, Some(70.0), &old.found, (3, 4), 2, &old.feats));
+        assert_eq!((&land.regions, &land.reached, &land.tamed, &land.chests, &land.victors), (&old.regions, &old.reached, &old.tamed, &old.chests, &old.victors));
+        assert_eq!((&land.read, &land.rests, &land.hunted, &land.armed, &land.beaten, land.played, land.deaths, land.ended), (&old.read, &old.rests, &old.hunted, &old.armed, &old.beaten, 912.0, 6, true));
+        assert_eq!(land.heroes, [Seated { id: 8, seat: 0, name: "Ash".into(), rests: Some((1, 0)), hearts: 1, stood: None }]);
+        assert_eq!(land.lights, [(0, (1.0, 2.0, 3.0), 30.0, 1)]);
+    }
 }
