@@ -168,6 +168,8 @@ const VIEWS: &[View] = &[
     View { name: "n-spring", at: Vec2::ZERO, yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
     View { name: "n-pair", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
     View { name: "n-root", at: Vec2::ZERO, yaw: 0.0, pitch: -0.2, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "w-east", at: Vec2::ZERO, yaw: 0.0, pitch: -0.22, distance: 9.0, walk: Vec2::ZERO },
+    View { name: "w-north", at: Vec2::ZERO, yaw: 0.0, pitch: -0.22, distance: 9.0, walk: Vec2::ZERO },
     View { name: "n-goal", at: Vec2::ZERO, yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "9-elder", at: Vec2::new(5.0, -35.0), yaw: -0.46, pitch: 0.02, distance: 4.4, walk: Vec2::ZERO },
     View { name: "10-rest", at: Vec2::new(-1.7, 0.9), yaw: 0.1, pitch: -0.2, distance: 3.6, walk: Vec2::ZERO },
@@ -211,6 +213,8 @@ View { name: "40-camp", at: Vec2::new(1.0, 4.5), yaw: 0.0, pitch: -0.25, distanc
     View { name: "44-smoke", at: Vec2::new(10.0, 80.0), yaw: 0.0, pitch: 0.2, distance: AWAY, walk: Vec2::ZERO },
     View { name: "40-camp-night", at: Vec2::new(1.0, 4.5), yaw: 0.0, pitch: -0.25, distance: AWAY, walk: Vec2::ZERO },
     View { name: "45-told", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "46-told-region", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "46-told-other", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "46-told-map", at: Vec2::new(0.0, 6.0), yaw: 0.0, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
 View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distance: AWAY, walk: Vec2::ZERO },
     View { name: "51-road", at: Vec2::new(33.0, -207.0), yaw: 3.1, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -917,7 +921,7 @@ fn run(
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
-            "17-map" | "46-told-map" | "88-canyon-map" | "m-map" => Some(Page::Map),
+            "17-map" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" => Some(Page::Map),
             "17-grow" => Some(Page::Grow),
             _ => None,
         };
@@ -1007,6 +1011,14 @@ fn run(
                 chart.learn(body.at.xz(), 150.0);
                 chart.zoom = 1;
                 regions.read.insert(IVec2::ZERO);
+            }
+            // A neighbour's heart-tree pointed at, to read what its region holds.
+            "46-told-region" | "46-told-other" => {
+                chart.learn(body.at.xz(), 150.0);
+                chart.zoom = 3;
+                regions.reached.insert(IVec2::ZERO);
+                regions.read.insert(IVec2::ZERO);
+                menu.focus = if view.name == "46-told-region" { 4 } else { 5 };
             }
             "17-notice" => notices.waiting = [Notice::Seed(Seed::Ember)].into(),
             "12-large" => {

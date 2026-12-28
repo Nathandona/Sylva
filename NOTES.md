@@ -161,7 +161,7 @@ Nathan cannot play for now and asked to go on by measuring. Cube World, the clos
    - [x] No clear line between two of them (Nathan): the passage from one to the next is long and irregular, in the world as on the map. The lines of the map are gone
    - [ ] Playtest: is each known at a glance, is the landmark seen and walked to, does a border still show?
    - [ ] Then rarer places on the road: a merchant, a lone warrior to duel, a buried temple, a sleeping giant
-3. [ ] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
+3. [x] **A reason to go somewhere**: step 12, seeds spread out and neighbours that say what they hold
 4. [ ] **The mushroom hollow** (step 15), the first new biome, dark and glowing
    - [x] The land, its three kinds of region (great caps one can climb, lantern pools, coral terraces), within two regions of every start
    - [x] The puffball, the shellcap, the glimmer and the moth queen, their elites, sounds and music, the looks of the five planted seeds (tuned by bot, `docs/balance.md`)
@@ -175,11 +175,13 @@ The first hour comes before anything else.
 - [ ] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two in a small tree. Reset at a heart-tree
 
 ### 12. A reason to go there
-- [ ] **Seeds spread out**: two in the first clearing (Ember and Frost), the others from guardians and hunters of other regions
+- [x] **Seeds spread out**: two in the first region (the first chest on the road and one of the glade, two of Ember, Frost and Thorn by the seed of the world). Every other region's guardian keeps one, always the same: all five within two regions of the start, and the four beside it hold different ones
 - [ ] The clearing stops being a test zone: the first chest and the root move away from the spawn
-- [ ] Heart-trees and waystones tell what the neighbouring regions hold: a seed, a rare hat, a danger. The player chooses a direction for a reason
-- [ ] **Wanted**: a named elite in each region, with one odd rule and one certain reward
-- [ ] Weapons that only a planted region gives
+- [x] Heart-trees and waystones tell what the neighbouring regions hold: the guardian's seed, the Wanted and their reward, a danger. Read on the map by pointing at a heart-tree, and the goal line names them after the first planting
+- [x] **Wanted**: a named elite in each region but the first, one of eight odd rules, a lair off the road, a rare piece or weapon for certain, and they do not come back
+- [x] Weapons that only a planted region gives: the first rest at its heart-tree after planting gives one of the kind in hand, with a trait of its seed (Rime, Barbed, Nectar, Sunder, Squall)
+- [ ] Small gap: the prize of a Wanted, or the weapon of a planted region, is lost if one quits before picking it up
+- [ ] Playtest: is each odd rule seen in time, are the Wanted too easy for a good player, is the choice of a direction felt
 - [ ] Two biomes, one at a time, each with its enemies, guardian and a seed or two: red canyon, then mushroom hollow
 - [x] Red canyon, without a seed of its own yet: terraced gorges, arches and towers of rock, a scorpion, a lizard, a whirl and the mantis that opens vents below half health, the looks of all five planted seeds. One neighbour of the first region is always a canyon
 - [x] Mushroom hollow, without a seed of its own yet

@@ -16,6 +16,7 @@ use crate::{
     loot::first_seeds,
     magic::{Blast, Roots, Shot},
     packs::{Band, Cast, Role, lots},
+    reasons,
     risk::{FLASK_HEALS, Flasks},
     spell::{Dodged, Reacted, Returned, Spelled, drawn_by},
     wild::Quiet,
@@ -29,7 +30,7 @@ use std::{
     sync::{Mutex, atomic::{AtomicUsize, Ordering}},
     time::Duration,
 };
-use sylva_worldgen::{Dweller, World};
+use sylva_worldgen::{Dweller, Odd, World};
 
 const SEED: i32 = 7;
 const TICK: f32 = 1.0 / 60.0;
@@ -46,12 +47,14 @@ pub enum Who {
     Plain(Dweller),
     Elite(Dweller),
     Role(Dweller, Role),
+    /// The wanted of a region, with this rule.
+    Wanted(Dweller, Odd),
 }
 
 impl Who {
     pub fn kind(self) -> Dweller {
         match self {
-            Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) => kind,
+            Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) | Who::Wanted(kind, _) => kind,
         }
     }
 }
@@ -135,7 +138,9 @@ impl Kit {
         kit.slots = 3;
         // The heart-fruit of each guardian on the way.
         kit.health = (100.0 + 20.0 * far as f32).min(crate::loot::HEALTH_LIMIT);
-        kit.seeds = if seeded { vec![Seed::Ember, Seed::Frost, Seed::Thorn] } else { Vec::new() };
+        // The two of the first region, and from two regions out, one that a guardian kept.
+        let seeds = if far == 1 { 2 } else { 3 };
+        kit.seeds = if seeded { [Seed::Ember, Seed::Frost, Seed::Thorn][..seeds].to_vec() } else { Vec::new() };
         kit
     }
 
@@ -152,7 +157,7 @@ impl Kit {
 
     /// Who opened every chest of the glade and was lucky.
     pub fn thorough(weapon: Weapon) -> Self {
-        Self { power: 17, slots: 3, seeds: vec![Seed::Ember, Seed::Frost, Seed::Thorn], ..Self::start(weapon) }
+        Self { power: 17, slots: 3, seeds: vec![Seed::Ember, Seed::Frost], ..Self::start(weapon) }
     }
 }
 
@@ -393,6 +398,13 @@ impl Bench {
                 Who::Plain(_) => {}
                 Who::Elite(_) => drop(foe.insert(Elite::of(kind).expect("an elite of this kind"))),
                 Who::Role(_, role) => drop(foe.insert(*role)),
+                Who::Wanted(_, odd) => {
+                    let (rule, role) = reasons::rule(*odd);
+                    foe.insert((Elite::with(rule), reasons::Quarry { region: sylva_worldgen::RegionId::X, odd: *odd }));
+                    if let Some(role) = role {
+                        foe.insert(role);
+                    }
+                }
             }
             if count > 1 {
                 foe.insert(Band(1));
@@ -727,7 +739,7 @@ pub fn first_hour(bench: &mut Bench, skill: Skill, seed: u32) -> Hour {
             carry = end;
         }
         if let Some(chest) = stop.chest {
-            kit.seeds.push(first_seeds(SEED)[chest]);
+            kit.seeds.extend(first_seeds(SEED).get(chest).copied());
             // The first one holds a fine weapon, the others a rare one half of the time. What is
             // stronger is taken whatever its kind.
             let rare = chest > 0 && throw() < 0.5;
@@ -736,9 +748,6 @@ pub fn first_hour(bench: &mut Bench, skill: Skill, seed: u32) -> Hour {
             if power > kit.power {
                 (kit.weapon, kit.power, kit.slots) = (kind, power, slots);
             }
-        }
-        if stop.name == "stalker" {
-            kit.seeds.push(Seed::Bloom);
         }
         hour.elder |= boss;
         i += 1;

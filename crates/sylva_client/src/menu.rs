@@ -9,6 +9,7 @@ use crate::{
     chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
     board::{BETWEEN, BUTTON, CAPS, Carved, Fade, GAP, GROUP, HIGH, LINE, MARGIN, ROW, Sheet, TITLE, What, hang, head, hung, pointed, seen_at, view_of},
     effects::Chips,
+    letters,
     look::{BiomeFile, HudMaterial, VEIL_AFTER},
     settings::{Do, Labels, Settings},
     tips, title::Stays, words,
@@ -22,7 +23,7 @@ use bevy::{
 use sylva_sim::{
     ending::progress,
     Body, Intent, Place, Player,
-    arms::{Arms, Gear, Own, Rank, Seed},
+    arms::{Arms, Gear, Own, Rank, Seed, Seeds},
     fight::Vitals,
     finds::Lantern,
     loot::{Chest, Fallen, Near, REST_REACH, SETTLED, in_reach},
@@ -261,7 +262,7 @@ fn size(page: Page) -> Vec2 {
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
         Page::Keys => (440.0, 238.0),
-        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, 316.0),
+        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, 352.0),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
     };
@@ -360,14 +361,16 @@ struct Map {
     may: bool,
     /// Names of the regions, and metres to their heart-tree, in the order of `trees`.
     names: Vec<(&'static str, f32)>,
+    /// What is told of each, in the same order (`words::about`).
+    about: Vec<Vec<(bool, String)>>,
     widest: bool,
     closest: bool,
 }
 
-/// Where the map is on its board, above two lines of text.
-const MAP: Vec2 = Vec2::new(0.0, -1.0);
+/// Where the map is on its board, above the five lines about a region.
+const MAP: Vec2 = Vec2::new(0.0, 17.0);
 
-fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), friends: &[Vec3]) -> Map {
+fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[Vec3]) -> Map {
     let (body, vitals) = hero;
     let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
     let to_board = |p: Vec2| MAP + (p - at) * Vec2::new(1.0, -1.0) / scale;
@@ -388,6 +391,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
     Map {
         picture: chart.count,
         names: known.iter().map(|(id, heart, _)| (words::land(place.terrain.character(*id)), heart.distance(at))).collect(),
+        about: known.iter().map(|(id, ..)| words::about(&place.terrain, regions, found, *id)).collect(),
         trees: known.into_iter().map(|(id, heart, known)| (id, to_board(heart), known)).collect(),
         signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).collect(),
         here: place.around(body.at).id,
@@ -468,23 +472,25 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.0));
             }
             let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
-            let Some(((id, _, known), (name, far))) = menu.focus.checked_sub(TREES).and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
+            let chosen = menu.focus.checked_sub(TREES).filter(|i| *i < map.trees.len());
+            let Some(((id, _, known), (name, far))) = chosen.and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
                 out.text(left, line, 1.0, Mat::Silk, "Heart-trees you have reached lead to each other.");
                 out.text(left, line - LINE, 1.0, Mat::SilkDim, if map.may { "Choose where to go." } else { "Go back to one of them to travel." });
+                out.text(left, line - 2.0 * LINE, 1.0, Mat::SilkDim, "Point at a heart-tree to read what its region holds.");
                 return out;
             };
-            let grows = match known {
-                Known::Planted(seed) => format!(", where {} grows", words::seed(*seed)),
-                _ => String::new(),
-            };
-            out.text(left, line, 1.0, Mat::Silk, format!("{name}{grows}, {:.0} m away", (far / 10.0).round() * 10.0));
+            // A small sheet for the region: its land and how to get there, then what it holds.
+            out.text(left, line, 1.0, Mat::Silk, format!("{name}, {:.0} m away", (far / 10.0).round() * 10.0));
             let (mat, help) = match known {
-                _ if *id == map.here && map.may => (Mat::SilkDim, "You are here."),
-                Known::Afar => (Mat::SilkDim, "You have not been to this heart-tree yet."),
+                _ if *id == map.here => (Mat::SilkDim, "You are here."),
+                Known::Afar => (Mat::SilkDim, "You have not been there."),
                 _ if map.may => (Mat::Silk, "Click to travel there."),
-                _ => (Mat::SilkDim, "To travel there, stand at a heart-tree you know, out of a fight."),
+                _ => (Mat::SilkDim, "Travel from a heart-tree."),
             };
-            out.text(left, line - LINE, 1.0, mat, help);
+            out.text(right - letters::width(help) as f32, line, 1.0, mat, help);
+            for (i, (dim, says)) in chosen.and_then(|i| map.about.get(i)).into_iter().flatten().enumerate() {
+                out.text(left, line - (i + 1) as f32 * LINE, 1.0, if *dim { Mat::SilkDim } else { Mat::Silk }, says.as_str());
+            }
         }
         Page::Pause => {
             let top = out.header(width, high, "Paused");
@@ -828,7 +834,7 @@ fn draw(
     let map = (menu.page == Some(Page::Map)).then(|| {
         chart.draw(place.0.terrain, body.at.xz(), &mut carved, &mut meshes);
         let friends: Vec<Vec3> = heroes.iter().filter(|(player, ..)| **player != Player(0)).map(|(_, _, friend, _)| friend.at).collect();
-        map(&chart, &place.0, &regions, (body, vitals), &friends)
+        map(&chart, &place.0, &regions, (body, vitals), arms.found, &friends)
     });
     menu.leads = map.as_ref().filter(|map| map.may).map_or(Vec::new(), |map| map.trees.iter().filter(|(id, _, known)| *known != Known::Afar && *id != map.here).map(|(id, ..)| *id).collect());
     let seen = Seen { arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), wide: { let view = view_of(&projection); view.x / view.y * HIGH } };
@@ -1015,6 +1021,7 @@ mod tests {
         let map = Map {
             trees: known.into_iter().enumerate().map(|(i, known)| (RegionId::new(i as i32, 0), Vec2::ZERO, known)).collect(),
             names: vec![("Sea of clouds", 3120.0); 3],
+            about: vec![vec![(false, "Its guardian keeps Bloom, which you have.".into()); 4]; 3],
             ..default()
         };
         for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound] {
@@ -1034,6 +1041,34 @@ mod tests {
                     {
                         let table = ["Now", "With it", "Light hit", "Heavy hit", "Health", "Stamina", "Stamina a second", "Roll cost", "Damage taken"];
                         assert!(at.y > bag::TABLE || table.contains(&text.as_str()) || text.chars().all(|c| !c.is_alphabetic()), "{focus}: {text} at {at}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every region of many worlds, known or not, has a sheet that fits under the map.
+    #[test]
+    fn what_is_told_of_every_region_fits() {
+        let mut arms = Arms::hero();
+        Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
+        let around = || (-3..=3).flat_map(|x| (-3..=3).map(move |y| RegionId::new(x, y)));
+        for world in 0..30 {
+            let terrain = sylva_worldgen::Terrain { seed: world };
+            for told in [false, true] {
+                let mut regions = Regions::default();
+                if told {
+                    around().for_each(|id| { regions.read.insert(id); });
+                    around().filter(|id| id.x == 2).for_each(|id| { regions.hunted.insert(id); });
+                    around().filter(|id| id.y == 2).for_each(|id| regions.plant(id, Seed::Gale));
+                }
+                for id in around().chain([terrain.first_tree()]) {
+                    let name = (words::land(terrain.character(id)), 12340.0);
+                    for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
+                        let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
+                        let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
+                        let sheet = sheet(&menu, Page::Map, &Seen { arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), wide: 576.0 });
+                        assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
             }

@@ -69,6 +69,8 @@ Measured one region out (60 fights; new / usual / good), with `duel only <scene>
 | moth queen | 12 93 97 | 80 76 70 | 231 93 67 |
 | mantis, for comparison | 13 90 100 | 81 77 64 | 231 94 62 |
 
+When one of the three is the Wanted of a region (`duel wanted <kind> --fights 40`, one region out, usual player): puffball 44 to 53 s and won 85 to 98%, shellcap 40 to 53 s and 100%, glimmer 32 to 46 s and 95 to 100%.
+
 The bot does not see that a shellcap opens: a new player hits its shell for a long time. It reads a glimmer as any other foe, so the lure is not measured.
 
 ## Targets that numbers did not reach
@@ -80,6 +82,10 @@ The bot does not see that a shellcap opens: a new player hits its shell for a lo
 - **The first hour is too short and too easy for whoever is not new**: the region holds about 10 minutes of fights (target 20 to 40). It needs content, not numbers.
 - **Past the first region ordinary enemies fall in 4 to 5 s** and the stalker becomes easy: three seeds in one weapon nearly double what it deals (thorns split in three on a large body, ember adds nearly half).
 - **The staff takes longer than daggers**: a mean of 35 s against 22 at the start, 23 against 18 two regions out (wins 94 and 99%). The gap was there before. It may be the bot: it keeps 6 m with the staff and never leaves the back of an enemy with daggers.
+
+## The Wanted (`wanted`, distance 1, usual player, 40 fights)
+
+Fights last 36 to 50 s for most (26 to 69), and no blow takes more than 40%. The target of 60 to 90% won is reached by thistles and lizards, and by few others: most are won 95 to 100%, for the same reason as the guardians below. A whirl is never wanted (a staff with Ember and Frost almost never beat it), nor is a gusty crane or lizard.
 
 ## What to trust
 

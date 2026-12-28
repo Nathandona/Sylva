@@ -261,7 +261,7 @@ pub fn trees(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, reac
         let known = match regions.planted(id) {
             Some(seed) => Known::Planted(seed),
             None if regions.reached.contains(&id) => Known::Reached,
-            None if heart.distance(at) < TOLD || chart.knows(heart) => Known::Afar,
+            None if heart.distance(at) < TOLD || chart.knows(heart) || regions.tells(id) => Known::Afar,
             None => return None,
         };
         Some((id, heart, known))
@@ -287,6 +287,8 @@ pub enum Sign {
     Spring,
     Waystone,
     Chest,
+    /// Where the one who is wanted lives.
+    Wanted,
     /// The hero, seen from above, and how many eighths of a turn they made to the left.
     Hero(u8),
 }
@@ -298,6 +300,7 @@ const CAMP: [&str; 9] = ["...o...", "...##..", "..###..", "..####.", ".#####.", 
 const GOURD: [&str; 9] = ["...o...", "..###..", "..###..", "...o...", ".#####.", "#######", "#######", ".#####.", "..ooo.."];
 const DROP: [&str; 9] = ["...#...", "...#...", "..###..", "..###..", ".#####.", ".#####.", ".#o###.", ".##o##.", "..###.."];
 const STONE: [&str; 9] = ["...##..", "..####.", ".#####.", ".#ooo#.", ".#o###.", ".#o#o#.", ".#ooo#.", "######.", "#######"];
+const CROWN: [&str; 9] = ["#..#..#", "#..#..#", "##.#.##", "#######", "#o#o#o#", "#######", ".ooooo.", ".......", "......."];
 const BOX: [&str; 7] = [".#####.", "#######", "#######", "ooo#ooo", "#######", "#######", "#######"];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
 const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
@@ -317,6 +320,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Spring => (&DROP, [Mat::Ice, Mat::Flower], 0),
         Sign::Waystone => (&STONE, [Mat::Rock, Mat::Sprout], 0),
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
+        Sign::Wanted => (&CROWN, [Mat::Cinnabar, Mat::Ochre], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Mask => (&MASK, [Mat::Flower, Mat::Cinnabar], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
@@ -358,6 +362,7 @@ impl Spot {
             Sign::Lanterns => "Gourd lights",
             Sign::Spring => "Healing spring",
             Sign::Waystone => "Waystone",
+            Sign::Wanted => "Wanted",
             _ => "Chest",
         }
     }
@@ -375,7 +380,8 @@ fn spots(site: &Site) -> Vec<Spot> {
         chest: find.chest,
     });
     let hidden = site.chests.iter().enumerate().filter(|(which, _)| site.keeper(*which).is_none());
-    finds.chain(hidden.map(|(which, (at, _))| Spot { sign: Sign::Chest, at: *at, chest: Some(which) })).collect()
+    let wanted = site.wanted.map(|at| Spot { sign: Sign::Wanted, at, chest: None });
+    finds.chain(hidden.map(|(which, (at, _))| Spot { sign: Sign::Chest, at: *at, chest: Some(which) })).chain(wanted).collect()
 }
 
 /// Learns what stands in the regions around, and one by one in those the hero knew before.
@@ -393,8 +399,10 @@ fn survey(mut chart: ResMut<Chart>, place: Res<Place>, regions: Res<Regions>, mu
             chart.places.insert(id, found);
             *task = None;
         }
-    } else if regions.is_changed() || place.is_changed() || regions.reached.len() > chart.places.len() {
-        let Some(id) = regions.reached.iter().chain(&regions.read).find(|id| !chart.places.contains_key(*id)).copied() else { return };
+    } else {
+        // Those that were reached or read, then those around the ones that tell of their neighbours.
+        let around = regions.rested.iter().chain(&regions.read).flat_map(|id| (-1..=1).flat_map(move |x| (-1..=1).map(move |y| *id + RegionId::new(x, y))));
+        let Some(id) = regions.reached.iter().chain(&regions.read).copied().chain(around).find(|id| !chart.places.contains_key(id)) else { return };
         let terrain = place.0.terrain;
         *task = Some(AsyncComputeTaskPool::get().spawn(async move { (id, spots(&Site::new(terrain, id))) }));
     }
@@ -410,8 +418,10 @@ pub fn places(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, rea
             let far = spot.at.xz().distance(at);
             let empty = spot.chest.is_some_and(|which| regions.opened.contains(&Lair { region: id, which }));
             // Chests that nobody keeps are hidden: only the stone tells where.
-            let known = read || spot.sign != Sign::Chest && chart.knows(spot.at.xz());
-            if far < reach && !empty && known {
+            // Who is wanted is told of from the regions around.
+            let wanted = spot.sign == Sign::Wanted;
+            let known = read || wanted && regions.tells(id) || spot.sign != Sign::Chest && chart.knows(spot.at.xz());
+            if far < reach && !empty && known && !(wanted && regions.hunted.contains(&id)) {
                 near.push((far, *spot));
             }
         }

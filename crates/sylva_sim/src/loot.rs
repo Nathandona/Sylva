@@ -15,7 +15,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{Biome, Dweller, FindKind, HOME, Site, first_seed, first_steps::FIRST_SEEDS};
+use sylva_worldgen::{Dweller, FindKind, HOME, Site, Terrain};
 
 /// Seconds before something nobody wants is gone.
 const LASTS: f32 = 180.0;
@@ -61,13 +61,15 @@ pub struct Fallen {
     pub(crate) waits: f32,
     /// Put down by a hero: it stays, and is nothing new.
     pub dropped: bool,
+    /// Earned for good: it waits until it is taken.
+    pub stays: bool,
     /// Who reached for it. It flies to them.
-    called_by: Option<Entity>,
+    pub(crate) called_by: Option<Entity>,
 }
 
 impl Fallen {
     pub fn new(gift: Gift, at: Vec3) -> Self {
-        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, called_by: None }
+        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, called_by: None }
     }
 }
 
@@ -267,25 +269,21 @@ impl Chest {
     }
 }
 
-/// The seeds of the three chests of the first region, the one on the way of a new hero first.
-pub fn first_seeds(seed: i32) -> [Seed; FIRST_SEEDS] {
-    let mut seeds = [Seed::Ember, Seed::Frost, Seed::Thorn];
-    seeds.rotate_left(first_seed(seed));
-    seeds
+/// The seeds of the chests of the first region: the one on the way of a new hero, then one in the
+/// glade. All the others are kept by guardians elsewhere (`reasons.rs`).
+pub fn first_seeds(seed: i32) -> [Seed; 2] {
+    Terrain { seed }.first_seeds().map(Seed::from)
 }
 
 /// What a chest holds when nobody has opened it yet.
 pub(crate) fn fill(site: &Site, which: usize, far: u32, luck: &mut Luck) -> Vec<Gift> {
     let by_hand = [Wear::SilkHat, Wear::LeatherBoots, Wear::BarkCloak];
     if let Some(wear) = by_hand.get(which).filter(|_| site.id == HOME) {
-        // The three seeds of these chests change places with the world, so that the first one met
-        // is not always the same. Bloom, the fourth, is left by the stalker.
-        let seed = first_seeds(site.terrain.seed)[which];
+        // The third one has no seed: clothes and a weapon are what it is worth.
+        let seed = first_seeds(site.terrain.seed).get(which).copied().map(Gift::Seed);
         let gear = luck.find(if which == 0 { 0.0 } else { 0.5 }, far);
-        return vec![Gift::Seed(seed), Gift::Wear(luck.sew(*wear, 0.0)), Gift::Gear(gear)];
+        return seed.into_iter().chain([Gift::Wear(luck.sew(*wear, 0.0)), Gift::Gear(gear)]).collect();
     }
-    // One in the chest that a hunter guards.
-    let seed = (site.biome == Biome::CloudSea && which == 0).then_some(Gift::Seed(Seed::Gale));
     // There are several in each region, so each holds a single thing. What was earned is better.
     let rare = match site.keeper(which).map(|find| find.kind) {
         Some(FindKind::Lanterns) => 0.7,
@@ -295,7 +293,7 @@ pub(crate) fn fill(site: &Site, which: usize, far: u32, luck: &mut Luck) -> Vec<
     let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
     let wear = common[luck.below(common.len())];
     let find = if luck.roll() < 0.5 { Gift::Wear(luck.sew(wear, rare)) } else { Gift::Gear(luck.find(rare, far)) };
-    seed.into_iter().chain([find]).collect()
+    vec![find]
 }
 
 /// What hands do outside of fights: chests, seeds, and weapons that change hands.
@@ -379,7 +377,7 @@ pub fn handle(
     }
 }
 
-/// Each kind carries its own seed. Only the stalker leaves one that is new.
+/// Each kind carries its own seed. New ones come from chests and guardians only.
 fn carried(kind: Dweller) -> Gift {
     match kind {
         Dweller::Hollow | Dweller::Stalker => Gift::Seed(Seed::Bloom),
@@ -404,24 +402,40 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
-    foes: Query<(&Foe, &Body, Has<Elite>)>,
+    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>)>,
     heroes: Query<&Arms, With<Player>>,
     fallen: Query<&Fallen>,
 ) {
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body, elite)) = foes.get(hit.victim) else { continue };
-        if *kind == Dweller::Strider {
+        let Ok((Foe(kind), body, elite, wanted)) = foes.get(hit.victim) else { continue };
+        // What the wanted leave is their prize, in `reasons.rs`.
+        if *kind == Dweller::Strider || wanted {
             continue;
         }
         let gift = carried(*kind);
-        // Whoever beats a stalker never leaves with nothing.
-        if kind.hunts_alone() || !matches!(gift, Gift::Seed(seed) if !luck.sheds(heroes.iter().all(|arms| arms.found.has(seed)))) {
+        // A stalker gives its own to whoever has it already, for the health. Nothing new comes from
+        // what is beaten out here (guardians keep the seed of their region, below).
+        let dropped = match gift {
+            Gift::Seed(seed) => {
+                let known = heroes.iter().all(|arms| arms.found.has(seed));
+                kind.hunts_alone() && known || luck.sheds(known)
+            }
+            _ => true,
+        };
+        if dropped {
             commands.spawn(Fallen::new(gift, body.at));
         }
         let guards = kind.guards();
         let region = place.0.terrain.region(body.at.xz());
         let far = place.0.terrain.far(region);
         let grown = regions.planted(region);
+        if guards
+            && let Some(seed) = crate::reasons::held(&place.0.terrain, region)
+            && crate::reasons::owed(seed, &heroes, fallen.iter())
+        {
+            let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 2.6;
+            commands.spawn(Fallen::new(Gift::Seed(seed), body.at + ahead));
+        }
         // One for each region whose guardian was beaten, as long as it is wild.
         if guards && !regions.tamed.contains(&region) {
             regions.tamed.insert(region);
@@ -471,7 +485,7 @@ pub fn pick(
     for (entity, mut fallen) in &mut gifts {
         fallen.age += dt;
         // What a hero put down stays, and so does what a guardian only gives once.
-        if fallen.age > LASTS && !fallen.dropped && fallen.gift != Gift::HeartSeed && fallen.called_by.is_none() {
+        if fallen.age > LASTS && !fallen.dropped && !fallen.stays && fallen.gift != Gift::HeartSeed && fallen.called_by.is_none() {
             commands.entity(entity).despawn();
             continue;
         }

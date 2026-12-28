@@ -80,6 +80,9 @@ const LEAP: f32 = 27.0;
 /// Below this share of its health someone is nearly dead, and a reaper hurts this much more.
 const NEARLY_DEAD: f32 = 0.35;
 const REAPS: f32 = 1.5;
+/// Sunder: how much more those without balance are hurt. Nectar: health for each chain ended.
+const SUNDERS: f32 = 1.35;
+const NECTAR: f32 = 5.0;
 /// Health that a kill gives to a harvester.
 pub(crate) const HARVEST: f32 = 8.0;
 /// Share of a blow that an ember seed spreads around it, and damage of the blast of a kill by daggers.
@@ -480,7 +483,8 @@ impl Wound {
 
     /// Health a harvester gets from a kill, which is not limited as that of a bloom seed is.
     pub fn reaps(&self, news: &Struck) -> f32 {
-        if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
+        let fed = if self.knack == Some(Knack::Nectar) && self.attack.ends_chain() { NECTAR } else { 0.0 };
+        fed + if news.deadly && self.knack == Some(Knack::Harvest) { HARVEST } else { 0.0 }
     }
 
     /// Damage of the blast this sets off. Blasts only set off others by killing.
@@ -511,7 +515,8 @@ impl Wound {
         }
         let weak = vitals.health < vitals.health_most * NEARLY_DEAD;
         let reaped = if weak && self.knack == Some(Knack::Reaper) { REAPS } else { 1.0 };
-        let damage = self.damage * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 };
+        let sunders = if self.knack == Some(Knack::Sunder) && fighter.balance.down > 0.0 { SUNDERS } else { 1.0 };
+        let damage = self.damage * sunders * fighter.wears.feels(vitals.health >= vitals.health_most, fighter.swing.is_some()) * reaped * if behind { FROM_BEHIND } else { 1.0 };
         let fed = self.attack == Attack::Blast && self.seeds.has(Seed::Ember) && fighter.answers.fire() < 0.0;
         let damage = if self.attack == Attack::Blast && self.seeds.has(Seed::Ember) { fighter.burns(damage) } else { damage } * fighter.balance.hurts();
         if fed {
@@ -562,6 +567,16 @@ impl Wound {
             if !fighter.tough {
                 fighter.held = HOLD;
             }
+        }
+        if self.knack == Some(Knack::Rime) && matches!(self.attack, Attack::Roots | Attack::Dash) && !fighter.tough {
+            (fighter.chill, fighter.held) = (CHILL, HOLD);
+            body.shove = Vec2::ZERO;
+        }
+        if self.knack == Some(Knack::Barbed) && self.attack.ends_chain() {
+            fighter.cut(Some(self.by), BLEEDING);
+        }
+        if self.knack == Some(Knack::Squall) && self.attack.ends_chain() && !fighter.tough {
+            body.shove += towards * THROWS;
         }
         // Claws cut heroes too, where thorns grow.
         if self.seeds.has(Seed::Thorn) && (self.attack.is_dagger() || fighter.side == Side::Heroes && self.attack.is_swing() && self.attack != Attack::Blast) {

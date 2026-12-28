@@ -16,8 +16,9 @@ pub enum Goal {
     Guardian,
     /// A heart-seed waits to be planted.
     Plant,
-    /// On to a great tree that is still wild, this way from the one planted last.
-    Next { biome: Biome, way: Vec2 },
+    /// On to a great tree that is still wild, this way from the one planted last. If what its region
+    /// holds was told, which one it is, and whether its wanted is still there.
+    Next { biome: Biome, way: Vec2, told: Option<(RegionId, bool)> },
 }
 
 /// The goal for a hero who stands at `at` and carries `hearts` heart-seeds. None once a seed grows
@@ -49,7 +50,8 @@ pub fn goal(terrain: &Terrain, regions: &Regions, hearts: u32, at: Vec3) -> Opti
         let open = around.filter(|id| (*id - from).abs().max_element() == ring && *id != first && wild(*id));
         open.min_by(|a, b| terrain.heart(*a).distance(terrain.heart(from)).total_cmp(&terrain.heart(*b).distance(terrain.heart(from))))
     })?;
-    Some(Goal::Next { biome: terrain.biome(next), way: (terrain.heart(next) - terrain.heart(from)).normalize_or(Vec2::NEG_Y) })
+    let told = regions.tells(next).then(|| (next, !regions.hunted.contains(&next)));
+    Some(Goal::Next { told, biome: terrain.biome(next), way: (terrain.heart(next) - terrain.heart(from)).normalize_or(Vec2::NEG_Y) })
 }
 
 /// Keeps in mind where heroes have rested.
@@ -84,8 +86,9 @@ mod tests {
         regions.tamed.insert(HOME);
         assert_eq!(ask(&regions, 1), Some(Goal::Plant));
         regions.plant(HOME, Seed::Frost);
-        let Some(Goal::Next { way, biome }) = ask(&regions, 0) else { panic!("{:?}", ask(&regions, 0)) };
+        let Some(Goal::Next { way, biome, told }) = ask(&regions, 0) else { panic!("{:?}", ask(&regions, 0)) };
         assert!((way.length() - 1.0).abs() < 1e-3);
+        assert!(told.is_some(), "one has rested at the first tree, beside it");
         // By a tree that was reached elsewhere, it is that one's turn.
         let east = RegionId::X;
         regions.reached.insert(east);

@@ -1,24 +1,129 @@
 //! What things are called, and what they do, in plain words.
 
 use sylva_sim::{
+    reasons::{self, Prize},
+    region::Regions,
     spell,
-    arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Temper, Weapon},
+    arms::{Arms, DEEPER, Gear, Knack, Rank, Seed, Seeds, Temper, Weapon},
     goal::Goal,
     loot::Gift,
     wear::{self, Charm, Piece, Wear},
 };
 use bevy::math::Vec2;
-use sylva_worldgen::{Character, Biome, Mat};
+use sylva_worldgen::{Character, Biome, Dweller, HOME, Mat, Odd, RegionId, Terrain, noise::hash};
 
 /// What there is to do next, in plain words.
-pub fn goal(goal: Goal) -> String {
+pub fn goal(goal: Goal, terrain: &Terrain) -> String {
     match goal {
         Goal::Road => "Follow the road to the great tree".into(),
         Goal::Rest => "Rest at the great tree".into(),
         Goal::Guardian => "Open the chests nearby, then beat the guardian".into(),
         Goal::Plant => "Plant the heart-seed".into(),
-        Goal::Next { biome: land, way } => format!("Go to the next great tree: {}, {}", biome(land), heading(way)),
+        Goal::Next { biome: land, way, told } => {
+            let mut says = format!("Go to the next great tree: {}, {}", biome(land), heading(way));
+            if let Some((region, unbeaten)) = told {
+                let holds = terrain.held_seed(region).map(|held| format!("Its guardian keeps {}", seed(held.into())));
+                let wanted = terrain.wanted(region).filter(|_| unbeaten).map(|it| format!("{} is wanted there", it.name));
+                let more: Vec<String> = holds.into_iter().chain(wanted).collect();
+                if !more.is_empty() {
+                    says = format!("{says}. {}.", more.join(", and "));
+                }
+            }
+            says
+        }
     }
+}
+
+/// What an enemy is called.
+pub fn dweller(kind: Dweller) -> &'static str {
+    match kind {
+        Dweller::Hollow => "hollow",
+        Dweller::Thistle => "thistle",
+        Dweller::Boulder => "boulder",
+        Dweller::Crane => "crane",
+        Dweller::Ram => "ram",
+        Dweller::Bell => "bell",
+        Dweller::Scorpion => "scorpion",
+        Dweller::Lizard => "lizard",
+        Dweller::Whirl => "whirl",
+        _ => "creature",
+    }
+}
+
+/// The one rule of someone wanted, after "a thistle that".
+pub fn odd(odd: Odd) -> &'static str {
+    match odd {
+        Odd::Bursts => "bursts in thorns as it dies",
+        Odd::Plated => "is only hurt from behind",
+        Odd::Twins => "folds a double of itself",
+        Odd::Thief => "steals sap with its blows",
+        Odd::Venom => "leaves wounds that bleed",
+        Odd::Gusty => "sweeps your shots aside",
+        Odd::Shield => "holds up a shield",
+        Odd::Caller => "calls others with a horn",
+    }
+}
+
+/// What the wanted of a region leave, after "It leaves".
+pub fn prize(prize: Prize) -> String {
+    match prize {
+        Prize::Wear(it) if it.spot() == wear::Spot::Boots => format!("rare {}", lower(wear(it))),
+        Prize::Wear(it) => format!("a rare {}", lower(wear(it))),
+        Prize::Weapon(Weapon::Daggers) => "rare daggers".into(),
+        Prize::Weapon(_) => "a rare staff".into(),
+    }
+}
+
+/// The one thing to beware of where these live, after "Danger:".
+fn danger(kind: Dweller) -> &'static str {
+    match kind {
+        Dweller::Hollow => "stumps that look dead until you come close.",
+        Dweller::Thistle => "thistles that shoot from far off, then run.",
+        Dweller::Boulder => "boulders that roll over whoever wakes them.",
+        Dweller::Crane => "paper cranes that hang, then dart beak first.",
+        Dweller::Ram => "cloud rams that throw you over the edge.",
+        Dweller::Bell => "bells that ring gusts of wind.",
+        Dweller::Scorpion => "scorpions whose sting comes late.",
+        Dweller::Lizard => "lizards that burst up from under your feet.",
+        Dweller::Whirl => "whirls that throw coals and sweep close.",
+        Dweller::Puffball => "puffballs that leave spores hanging in the air.",
+        Dweller::Shellcap => "walking caps, hard to hurt until they strike.",
+        Dweller::Glimmer => "lights that are not what they seem.",
+        _ => "things you have not met before.",
+    }
+}
+
+/// What the map says of a region besides its name: the seed, the wanted and a danger. Each line
+/// is dim or not. `told` is whether anyone has said (`Regions::tells`).
+pub fn about(terrain: &Terrain, regions: &Regions, found: Seeds, id: RegionId) -> Vec<(bool, String)> {
+    let grows = regions.planted(id).map(|grown| format!("{} grows in its heart-tree. ", seed(grown))).unwrap_or_default();
+    if id == HOME {
+        return vec![(false, format!("{grows}You set out from here.")), (true, "Its chests held your first seeds.".into())];
+    }
+    if id == terrain.first_tree() {
+        return vec![(false, format!("{grows}The First Tree keeps no seed.")), (true, "Every kind of enemy you have met waits here.".into())];
+    }
+    if !regions.tells(id) {
+        return vec![(true, format!("{grows}You do not know what this region holds yet.")), (true, "Rest at a heart-tree beside it, or read a waystone there.".into())];
+    }
+    let mut lines = Vec::new();
+    if let Some(held) = terrain.held_seed(id).map(Seed::from) {
+        let has = if found.has(held) { ", which you have" } else { "" };
+        lines.push((false, format!("{grows}Its guardian keeps {}{has}.", seed(held))));
+    }
+    if let Some(it) = terrain.wanted(id) {
+        if regions.hunted.contains(&id) {
+            lines.push((true, format!("You have beaten {}, who was wanted here.", it.name)));
+        } else {
+            lines.push((false, format!("Wanted: {}, a {} that {}.", it.name, dweller(it.kind), odd(it.odd))));
+            lines.push((false, format!("{} leaves {}.", it.name, prize(reasons::prize(terrain, id)))));
+        }
+    }
+    let folk = terrain.character(id).map_or(&[][..], |character| character.folk());
+    if let Some(kind) = folk.get((hash(id.x, terrain.seed + 960, id.y) * folk.len() as f32) as usize % folk.len().max(1)) {
+        lines.push((true, format!("Danger: {}", danger(*kind))));
+    }
+    lines
 }
 
 /// The closest of eight directions, north being towards -z.
@@ -210,11 +315,11 @@ pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {
 /// Where to look for a seed that was not found yet.
 pub fn clue(seed: Seed) -> &'static str {
     match seed {
-        Seed::Frost => "Not found yet. Look in a chest beside the stream.",
-        Seed::Thorn => "Not found yet. Look in a chest right of the heart-tree.",
-        Seed::Bloom => "Not found yet. Look for a stump that burns inside.",
-        Seed::Ember => "Not found yet. Look in the chest where you set out.",
-        Seed::Gale => "Not found yet. Look above the clouds, behind the heart-tree.",
+        Seed::Frost => "Not found yet. A chest or a guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Thorn => "Not found yet. A chest or a guardian keeps it: read a waystone to learn which.",
+        Seed::Bloom => "Not found yet. A guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Ember => "Not found yet. A chest or a guardian keeps it: your map tells what you have learned.",
+        Seed::Gale => "Not found yet. Guardians above the clouds often keep it.",
     }
 }
 
@@ -230,6 +335,11 @@ pub fn gear(gear: &Gear) -> String {
         (_, Some(Knack::Spring)) => "Spring",
         (_, Some(Knack::Harvest)) => "Harvest",
         (_, Some(Knack::Breath)) => "Feather",
+        (_, Some(Knack::Rime)) => "Rime",
+        (_, Some(Knack::Barbed)) => "Briar",
+        (_, Some(Knack::Nectar)) => "Lotus",
+        (_, Some(Knack::Sunder)) => "Cinder",
+        (_, Some(Knack::Squall)) => "Crane",
         _ => "Carved",
     };
     format!("{first} {}", kind(gear.kind))
@@ -242,6 +352,11 @@ pub fn knack(knack: Knack) -> &'static str {
         Knack::Spring => "Charged attacks fill up twice as fast.",
         Knack::Harvest => "Every enemy you beat gives you health back.",
         Knack::Breath => "Attacks cost half as much stamina.",
+        Knack::Rime => "Heavy attacks freeze the enemy where it stands.",
+        Knack::Barbed => "The third hit in a row makes the enemy bleed.",
+        Knack::Nectar => "The third hit in a row gives you health back.",
+        Knack::Sunder => "Hurts much more an enemy whose balance is broken.",
+        Knack::Squall => "The third hit in a row throws the enemy back.",
     }
 }
 

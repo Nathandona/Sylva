@@ -33,8 +33,8 @@ fn say(
     }
     *said = now;
     // Only the latest one is worth saying.
-    notices.waiting.retain(|notice| !matches!(notice, Notice::Goal(_)));
-    notices.waiting.extend(now.map(|(_, goal)| Notice::Goal(goal)));
+    notices.waiting.retain(|notice| !matches!(notice, Notice::Goal(..)));
+    notices.waiting.extend(now.map(|(world, goal)| Notice::Goal(goal, world)));
 }
 
 /// How far behind a lesson the camera stands, in metres.
@@ -53,6 +53,12 @@ pub fn spot(world: &World, name: &str) -> Option<(Vec3, f32)> {
         "n-start" | "n-goal" => return home.steps.first().map(|first| look(home.start, first.at)),
         "n-hollow" => Lesson::Hollow,
         "n-chest" => Lesson::Chest,
+        // Whoever is wanted in two of the regions beside the first one.
+        "w-east" | "w-north" => {
+            let region = if name == "w-east" { sylva_worldgen::RegionId::X } else { sylva_worldgen::RegionId::NEG_Y };
+            let at = sylva_worldgen::site::Site::new(world.terrain, region).wanted?;
+            return Some(look(at + Vec3::new(3.5, 0.0, 6.0), at));
+        }
         "n-boulder" => Lesson::Boulder,
         "n-thistle" => Lesson::Thistle,
         "n-spring" => Lesson::Spring,

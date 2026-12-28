@@ -18,6 +18,7 @@ use sylva_sim::{
     Body, SimSystems,
     answers::Answer,
     elites::{Elite, Rule},
+    reasons::Quarry,
     fight::{Fighter, Vitals},
     foe::Foe,
     packs::{Cast, Role},
@@ -36,6 +37,8 @@ impl Plugin for RolesPlugin {
 enum Worn {
     Role(Role),
     Elite(Rule),
+    /// The crown of the one who is wanted.
+    Quarry,
 }
 
 /// A thing on someone, and where it sits.
@@ -165,13 +168,27 @@ fn mark(rule: Rule) -> Assembly {
         Rule::Spites => spikes(&row(5, 6.0, 9, -0.9), Mat::Ember, Mat::Flame),
         // A second, smaller handful of lights.
         Rule::Echoes => balls(&[(Vec3::new(-10.0, 4.0, 4.0), 2.4), (Vec3::new(10.0, 2.0, 4.0), 2.4), (Vec3::new(0.0, 10.0, 6.0), 3.0)], Mat::Flame, Mat::Ember),
+        // Never asked: `dress` leaves it out.
+        Rule::Plain => Assembly::default(),
     }
+}
+
+/// A crown of old gold with three red points, which turns above the head of the wanted.
+fn crown() -> Assembly {
+    one(piece([13, 8, 13], [6.5, 0.0, 6.5], Quat::IDENTITY, |p| {
+        let q = Vec2::new(p.x as f32 - 6.0, p.z as f32 - 6.0);
+        let ring = q.length() > 4.2 && q.length() < 6.2;
+        // Where the points stand, five of them about the ring.
+        let turn = (q.y.atan2(q.x) / TAU * 5.0).rem_euclid(1.0);
+        let tall = 3 + ((0.5 - (turn - 0.5).abs()) * 8.0) as i32;
+        (ring && p.y < tall).then_some(if p.y >= 5 { Mat::Cinnabar } else if p.y == 1 { Mat::Glow } else { Mat::Gold })
+    }))
 }
 
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let roles = [(Worn::Role(Role::Shield), shield()), (Worn::Role(Role::Mender), staff()), (Worn::Role(Role::Caller), horn())];
     let rules = [Rule::Bursts, Rule::Plated, Rule::Twins, Rule::Again, Rule::Thief, Rule::Venom, Rule::Scorch, Rule::Gusty, Rule::Drifts, Rule::Spites, Rule::Echoes];
-    let shapes = roles.into_iter().chain(rules.map(|rule| (Worn::Elite(rule), mark(rule))));
+    let shapes = roles.into_iter().chain(rules.map(|rule| (Worn::Elite(rule), mark(rule)))).chain([(Worn::Quarry, crown())]);
     commands.insert_resource(Shapes(shapes.map(|(worn, shape)| (worn, meshes.add(mesh_of(&shape)))).collect()));
 }
 
@@ -207,19 +224,21 @@ fn sits(worn: Worn, kind: Dweller) -> Vec3 {
         Worn::Elite(Rule::Gusty) => Vec3::new(0.0, high * 0.65, 0.0),
         Worn::Elite(Rule::Bursts | Rule::Thief) => Vec3::new(0.0, high * 0.95, back * 0.3),
         Worn::Elite(_) => Vec3::new(0.0, high * 0.95, back * 0.5),
+        // Over the head, clear of all else.
+        Worn::Quarry => Vec3::new(0.0, high + 0.55, -front * 0.3),
     }
 }
 
 #[allow(clippy::type_complexity)]
 fn dress(
     mut commands: Commands,
-    new: Query<(Entity, &Foe, Option<&Role>, Option<&Elite>), (With<Transform>, Or<(Added<Role>, Added<Elite>, Added<Transform>)>)>,
+    new: Query<(Entity, &Foe, Option<&Role>, Option<&Elite>, Has<Quarry>), (With<Transform>, Or<(Added<Role>, Added<Elite>, Added<Transform>)>)>,
     worn: Query<(&Attribute, &ChildOf)>,
     shapes: Res<Shapes>,
     ink: Res<Ink>,
 ) {
-    for (foe, Foe(kind), role, elite) in &new {
-        let things = [role.map(|role| Worn::Role(*role)), elite.map(|elite| Worn::Elite(elite.rule))];
+    for (foe, Foe(kind), role, elite, wanted) in &new {
+        let things = [role.map(|role| Worn::Role(*role)), elite.filter(|elite| elite.rule != Rule::Plain).map(|elite| Worn::Elite(elite.rule)), wanted.then_some(Worn::Quarry)];
         for what in things.into_iter().flatten() {
             if worn.iter().any(|(thing, parent)| parent.parent() == foe && thing.what == what) {
                 continue;
@@ -272,6 +291,10 @@ fn show(
                 // Raised to be blown.
                 place.rotation = Quat::from_rotation_x(-share * 0.9);
                 place.scale = Vec3::splat(1.0 + share * 0.45 + (t * 38.0).sin() * 0.05 * share);
+            }
+            Worn::Quarry => {
+                place.translation.y += (t * 1.6).sin() * 0.06;
+                place.rotation = Quat::from_rotation_y(t * 0.7);
             }
             Worn::Elite(Rule::Gusty) => place.rotation = Quat::from_rotation_y(t * 4.0),
             Worn::Elite(Rule::Bursts) => place.scale = Vec3::splat(1.0 + (t * 3.0).sin() * 0.08),

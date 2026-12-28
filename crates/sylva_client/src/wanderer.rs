@@ -224,6 +224,11 @@ fn heart(gear: &Gear) -> Mat {
         Some(Knack::Spring) => Mat::Sprout,
         Some(Knack::Harvest) => Mat::Flame,
         Some(Knack::Breath) => Mat::Flower,
+        Some(Knack::Rime) => Mat::Ice,
+        Some(Knack::Barbed) => Mat::LeafDark,
+        Some(Knack::Nectar) => Mat::Petal,
+        Some(Knack::Sunder) => Mat::Ember,
+        Some(Knack::Squall) => Mat::Gale,
         None => Mat::Glow,
     }
 }

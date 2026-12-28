@@ -58,6 +58,8 @@ pub enum Rule {
     Spites,
     /// Glimmer: after each blow, a light bursts where its prey stood.
     Echoes,
+    /// No trick of its own: the wanted who bear a role (`reasons.rs`).
+    Plain,
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -85,7 +87,12 @@ impl Elite {
             Dweller::Glimmer => Rule::Echoes,
             _ => return None,
         };
-        Some(Self { rule, spent: false, second: false })
+        Some(Self::with(rule))
+    }
+
+    /// Any rule on any kind, but for `Again` and `Scorch`, which need a charge and a burrow.
+    pub fn with(rule: Rule) -> Self {
+        Self { rule, spent: false, second: false }
     }
 
     pub(crate) fn guards(&self, guard: &mut Guard) {
