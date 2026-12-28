@@ -632,7 +632,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
                 ("Smooth edges (the game runs faster without)", word(set.smooth), Act::Smooth),
                 ("Full screen", word(set.fullscreen), Act::Fullscreen),
                 ("Animate the menus", word(set.lively), Act::Lively),
-                ("Small round map in the corner", word(set.round), Act::Round),
+                ("Small map in the corner", word(set.map_corner), Act::Round),
                 ("Teach the keys while playing", word(set.taught < tips::COUNT || set.moments != tips::ALL_MOMENTS || set.goals), Act::Tips),
             ];
             for (i, (label, value, act)) in rows.into_iter().enumerate() {
@@ -913,7 +913,7 @@ fn steer(
         Some(Act::Smooth) => settings.smooth ^= true,
         Some(Act::Fullscreen) => settings.fullscreen ^= true,
         Some(Act::Lively) => settings.lively ^= true,
-        Some(Act::Round) => settings.round ^= true,
+        Some(Act::Round) => settings.map_corner ^= true,
         Some(Act::Tips) => {
             let teaching = settings.taught < tips::COUNT || settings.moments != tips::ALL_MOMENTS || settings.goals;
             (settings.taught, settings.moments) = if teaching { (tips::COUNT, tips::ALL_MOMENTS) } else { (0, 0) };

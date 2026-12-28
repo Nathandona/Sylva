@@ -176,7 +176,7 @@ fn rise(
     mut huds: Query<(Entity, &ChildOf, &mut Visibility, Option<&Tucked>)>,
 ) {
     let (eye, drawn) = &mut *camera;
-    // The bars, the compass and the boards step aside, and come back after.
+    // The bars, the small map and the boards step aside, and come back after.
     for (entity, child, mut shown, tucked) in &mut huds {
         if child.parent() != *eye {
             continue;

@@ -112,8 +112,8 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Boards swing and turn over. Without it they are just there.
     pub lively: bool,
-    /// A small round map in a corner.
-    pub round: bool,
+    /// The small map of the land around, in the corner (see `relief.rs`).
+    pub map_corner: bool,
     /// How loud: everything, then what happens, then the music. 0 to 1.
     pub volume_all: f32,
     pub volume_effects: f32,
@@ -130,7 +130,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, round: false, volume_all: 0.8, volume_effects: 0.9, volume_music: 0.7, taught: 0, moments: 0, goals: true, keys: Vec::new() }
+        Self { mouse: 1.0, away: AWAY, flip: false, shake: true, shadows: true, smooth: true, fullscreen: false, lively: true, map_corner: true, volume_all: 0.8, volume_effects: 0.9, volume_music: 0.7, taught: 0, moments: 0, goals: true, keys: Vec::new() }
     }
 }
 

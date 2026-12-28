@@ -205,7 +205,7 @@ const VIEWS: &[View] = &[
     View { name: "17-notice", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "12-large", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-bag", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
-    // All that can hang over the game at once: a notice, a tip, the compass and the round map.
+    // All that can hang over the game at once: a notice, a tip, the name of the land and the small map.
     View { name: "17-crowd", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-reached", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -1108,7 +1108,7 @@ fn run(
         }
     }
     if frame == 0 {
-        settings.round = matches!(view.name, "17-round" | "17-crowd");
+        settings.map_corner = true;
         settings.moments = tips::ALL_MOMENTS;
         settings.goals = view.name == "n-goal";
         settings.taught = match view.name {
