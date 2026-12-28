@@ -33,6 +33,7 @@ pub const HURTS: f32 = 1.4;
 pub const FIRM: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Balance {
     pub fill: f32,
     /// Seconds left on its knees.

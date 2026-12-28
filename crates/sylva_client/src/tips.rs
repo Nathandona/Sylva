@@ -163,7 +163,7 @@ fn show(
     mouse: Res<ButtonInput<MouseButton>>,
     menu: Res<Menu>,
     mut settings: ResMut<Settings>,
-    labels: Res<Labels>,
+    (me, labels): (Res<crate::Me>, Res<Labels>),
     heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks)>,
     foes: Query<(&Body, &Fighter, &Foe, &Brain)>,
     (mut dodged, mut returned, place, windows, mut guarded): (MessageReader<Dodged>, MessageReader<Returned>, Res<Place>, Query<&Window>, MessageReader<Guarded>),
@@ -175,7 +175,7 @@ fn show(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (root, board, drawn) = &mut *board;
-    let Some((hero, _, body, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == Player(0)) else { return };
+    let Some((hero, _, body, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == me.0) else { return };
     let dt = time.delta_secs().min(0.05);
     let playing = !menu.is_open() && !vitals.is_down();
     let slipped = dodged.read().filter(|dodge| dodge.by == hero).count() > 0;

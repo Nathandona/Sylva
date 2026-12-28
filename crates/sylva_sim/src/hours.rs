@@ -19,6 +19,7 @@ const SPELL: f64 = 150.0;
 const DRY_START: f64 = 240.0;
 
 #[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Clock {
     /// Seconds played in this world.
     pub played: f64,

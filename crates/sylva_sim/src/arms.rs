@@ -11,6 +11,7 @@ use bevy_ecs::prelude::*;
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Weapon {
     /// The mage's.
     Staff,
@@ -46,6 +47,7 @@ pub enum Weapon {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Seed {
     /// Slows, and holds in place.
     Frost,
@@ -68,6 +70,7 @@ impl Seed {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Seeds {
     has: [bool; Seed::ALL.len()],
     /// In how many heart-trees each of them grows: it is stronger in every weapon.
@@ -100,6 +103,7 @@ impl Seeds {
 
 /// How well a weapon is made. It shows on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Rank {
     Worn,
     Fine,
@@ -108,6 +112,7 @@ pub enum Rank {
 
 /// What a rare weapon does by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Knack {
     /// The third hit of a chain freezes on the spot.
     Winter,
@@ -150,6 +155,7 @@ impl Knack {
 
 /// What sets a weapon apart from others of its power.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Temper {
     /// Attacks are faster.
     Swift,
@@ -182,6 +188,7 @@ pub const SLOTS_LIMIT: usize = 3;
 
 /// One weapon, as found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Gear {
     pub kind: Weapon,
     pub rank: Rank,
@@ -227,6 +234,7 @@ pub const BAGS: usize = 4;
 
 /// One of the things a hero has, by its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Own {
     /// A weapon that is not in hand.
     Gear(usize),
@@ -236,6 +244,7 @@ pub enum Own {
 }
 
 #[derive(Component, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Arms {
     pub gear: Gear,
     /// The others, each in its place. Those of the kind in hand are carried, the rest is kept by
@@ -413,6 +422,7 @@ impl Arms {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Attack {
     /// Seeds of light, one after the other. The third is larger.
     Bolt,

@@ -115,10 +115,12 @@ pub struct Place(pub World);
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 #[require(risk::Flasks)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Player(pub u8);
 
 /// What a player wants to do. The only thing a client may write.
 #[derive(Component, Clone, Copy, Default, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Intent {
     /// Direction on the ground (x, z), at most 1 long.
     pub walk: Vec2,
@@ -162,6 +164,7 @@ pub struct Intent {
 
 /// How someone moves.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Gait {
     pub walk: f32,
     pub run: f32,
@@ -178,6 +181,7 @@ impl Default for Gait {
 
 #[derive(Component, Clone, Copy, Debug)]
 #[require(Intent, Gait)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub at: Vec3,
     /// Position one tick ago, for smooth drawing between ticks.

@@ -44,6 +44,7 @@ pub const ALONE: f32 = 2.4;
 
 /// Health lost a short while ago, that a bloom seed may give back.
 #[derive(Clone, Copy, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Rally {
     /// Health as it was when last looked at.
     seen: f32,
@@ -92,6 +93,7 @@ impl Rally {
 
 /// The flasks of a hero, and what they are doing with their hands besides fighting.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Flasks {
     /// Empty ones.
     pub used: u8,
@@ -128,6 +130,7 @@ impl Flasks {
 
 /// The light where a hero fell: what waits to be taken back.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Remnant {
     pub at: Vec3,
     pub sap: f32,
@@ -136,6 +139,7 @@ pub struct Remnant {
 
 /// The light of each player, at most one.
 #[derive(Resource, Default, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Remnants(pub BTreeMap<u8, Remnant>);
 
 impl Remnants {
@@ -161,6 +165,7 @@ impl Remnants {
 /// Enemies that were beaten. The ordinary ones stay so until a hero rests; guardians that were left
 /// behind come back after a while.
 #[derive(Resource, Default, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Beaten {
     pub(crate) resting: std::collections::HashMap<Lair, f32>,
     pub down: HashSet<Lair>,
@@ -168,18 +173,21 @@ pub struct Beaten {
 
 /// A hero reached for the root or the heart-tree.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Resting {
     pub who: Entity,
 }
 
 /// A hero rested: flasks and health are full, and the enemies are back.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Rested {
     pub who: Entity,
 }
 
 /// A hero was helped up by a friend.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Revived {
     pub who: Entity,
     pub by: Entity,

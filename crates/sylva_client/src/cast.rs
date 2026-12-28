@@ -65,6 +65,7 @@ fn progress(fighter: &Fighter, attack: Attack) -> f32 {
 }
 
 fn gather(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time>,
     casters: Query<(Entity, &Fighter, &Edge, &Arms, &Transform, Option<&Player>), (With<Hero>, Without<Orb>)>,
@@ -77,6 +78,9 @@ fn gather(
     mut count: Local<i32>,
 ) {
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
+    for (id, orb, ..) in &orbs {
+        if !casters.contains(orb.owner) { commands.entity(id).despawn(); }
+    }
     for (caster, fighter, edge, arms, body, player) in &casters {
         let winding = fighter.winding_up().then_some(fighter.swing).flatten().filter(|attack| !attack.is_swing());
         let orb = orbs.iter_mut().find(|(_, orb, ..)| orb.owner == caster);
@@ -161,7 +165,7 @@ fn gather(
             orb.full = true;
             ring(&mut commands, &chips, &ink, &[Mat::Flower, shades[0]], edge.at, Vec3::Y, 16, 7.0, 0.42, 0.26);
             ring(&mut commands, &chips, &ink, &[shades[0], Mat::Flower], foot + Vec3::Y * 0.15, Vec3::Y, 24, 5.0, 0.5, 0.3);
-            if player == Some(&Player(0)) {
+            if player == Some(&me.0) {
                 orbit.shake = orbit.shake.max(0.22);
             }
         }
@@ -261,6 +265,7 @@ fn let_go(mut commands: Commands, shots: Query<&Shot, Added<Shot>>, chips: Res<C
 
 /// Roots are let go: the ring breaks outwards, and the ground jumps.
 fn wake(
+    me: Res<crate::Me>,
     mut commands: Commands,
     lines: Query<&Roots, Added<Roots>>,
     heroes: Query<(&Body, &Fighter, &Player), With<Hero>>,
@@ -269,25 +274,26 @@ fn wake(
     ink: Res<Ink>,
     mut orbit: ResMut<Orbit>,
 ) {
-    let Some(line) = lines.iter().find(|line| line.side == Side::Heroes) else { return };
-    let Some((body, fighter, player)) = heroes.iter().min_by(|a, b| a.0.at.distance(line.from).total_cmp(&b.0.at.distance(line.from))) else { return };
-    // A frozen dash leaves roots too, but nobody drives a staff into the ground.
-    if fighter.swing != Some(Attack::Roots) {
-        return;
-    }
-    let charge = fighter.charge;
-    let shades = shades(line.seeds);
-    let at = body.at + Vec3::Y * 0.14;
-    ring(&mut commands, &chips, &ink, &[Mat::Flower, shades[0]], at, Vec3::Y, 26, 5.5 + charge * 5.0, 0.45 + charge * 0.3, 0.32);
-    for i in 0..(14.0 + charge * 20.0) as i32 {
-        let dice = |salt: i32| hash(i, salt, (at.z * 77.0) as i32);
-        let around = Vec2::from_angle(dice(1) * TAU);
-        let flat = body.at + Vec3::new(around.x, 0.0, around.y) * RING;
-        let from = flat.with_y(place.0.floor(flat.x, flat.z, body.at.y) + 0.1);
-        let speed = Vec3::new(around.x, 1.4 + dice(2) * 1.4, around.y) * (1.6 + dice(3) * 1.6 + charge);
-        spark(&mut commands, &chips, &ink, [Mat::Earth, Mat::Moss, shades[0]][i as usize % 3], from, speed, 12.0, 0.6, 0.05 + dice(4) * 0.07);
-    }
-    if *player == Player(0) {
-        orbit.shake = orbit.shake.max(0.25 + charge * 0.45);
+    for line in lines.iter().filter(|line| line.side == Side::Heroes) {
+        let Some((body, fighter, player)) = heroes.iter().min_by(|a, b| a.0.at.distance(line.from).total_cmp(&b.0.at.distance(line.from))) else { continue };
+        // A frozen dash leaves roots too, but nobody drives a staff into the ground.
+        if fighter.swing != Some(Attack::Roots) {
+            continue;
+        }
+        let charge = fighter.charge;
+        let shades = shades(line.seeds);
+        let at = body.at + Vec3::Y * 0.14;
+        ring(&mut commands, &chips, &ink, &[Mat::Flower, shades[0]], at, Vec3::Y, 26, 5.5 + charge * 5.0, 0.45 + charge * 0.3, 0.32);
+        for i in 0..(14.0 + charge * 20.0) as i32 {
+            let dice = |salt: i32| hash(i, salt, (at.z * 77.0) as i32);
+            let around = Vec2::from_angle(dice(1) * TAU);
+            let flat = body.at + Vec3::new(around.x, 0.0, around.y) * RING;
+            let from = flat.with_y(place.0.floor(flat.x, flat.z, body.at.y) + 0.1);
+            let speed = Vec3::new(around.x, 1.4 + dice(2) * 1.4, around.y) * (1.6 + dice(3) * 1.6 + charge);
+            spark(&mut commands, &chips, &ink, [Mat::Earth, Mat::Moss, shades[0]][i as usize % 3], from, speed, 12.0, 0.6, 0.05 + dice(4) * 0.07);
+        }
+        if *player == me.0 {
+            orbit.shake = orbit.shake.max(0.25 + charge * 0.45);
+        }
     }
 }

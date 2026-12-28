@@ -269,6 +269,7 @@ fn open(world: &World, p: Vec2, from: f32) -> bool {
 /// A new group comes now and then, out of sight or far enough not to be noticed.
 #[allow(clippy::too_many_arguments)]
 fn come(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time>,
     place: Res<Place>,
@@ -287,7 +288,7 @@ fn come(
         return;
     }
     *wait = 0.35;
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     // No deer in the canyon or in the hollow: there is nothing for them to graze.
     let land = place.0.terrain.shape(body.at.x, body.at.z);
     let here = if land.canyon > 0.5 || land.hollow > 0.5 { [Kind::Hare, Kind::Hare, Kind::Magpie] } else { [Kind::Deer, Kind::Hare, Kind::Magpie] };
@@ -461,6 +462,7 @@ fn live(
 
 /// Butterflies go from one place to the next around the hero, by day and in dry weather.
 fn flutter(
+    me: Res<crate::Me>,
     time: Res<Time>,
     place: Res<Place>,
     clock: Res<Clock>,
@@ -469,7 +471,7 @@ fn flutter(
     mut flaps: Query<(&Flap, &mut Transform), Without<Butterfly>>,
     mut dice: ResMut<Dice>,
 ) {
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let (t, dt) = (time.elapsed_secs(), time.delta_secs().min(0.05));
     let out = clock.dark() < 0.35 && clock.rain(place.0.terrain.seed, place.0.terrain.region(body.at.xz())) < 0.2;
     for (mut one, mut drawn, children) in &mut all {
@@ -515,6 +517,7 @@ mod tests {
     /// One of each, five metres from a hero who stands on open ground.
     fn meet(kind: Kind) -> (App, Entity, f32) {
         let mut app = App::new();
+        app.insert_resource(crate::Me(Player(0)));
         let world = World::new(7);
         let from = (0..400).map(|i| world.home().spawn.xz() + Vec2::from_angle(i as f32 * 2.4) * (4.0 + i as f32 * 0.07)).find(|p| suits(&world, *p, 1.0)).expect("some open ground");
         let on = |p: Vec2| Vec3::new(p.x, world.terrain.surface(p.x, p.y), p.y);

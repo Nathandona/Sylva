@@ -9,6 +9,7 @@ use glam::{Vec2, Vec3, vec2, vec3};
 use std::{f32::consts::TAU, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum FindKind {
     /// Enemies around a fire, and the chest they keep shut.
     Camp,

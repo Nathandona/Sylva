@@ -159,11 +159,12 @@ fn take_root(mut commands: Commands, place: Res<Place>, roots: Query<(Entity, &R
     }
 }
 
-fn own<'a>(heroes: &'a Query<(&Player, &Body, &Arms)>) -> Option<(&'a Body, &'a Arms)> {
-    heroes.iter().find(|(player, ..)| **player == Player(0)).map(|(_, body, arms)| (body, arms))
+fn own<'a>(me: Player, heroes: &'a Query<(&Player, &Body, &Arms)>) -> Option<(&'a Body, &'a Arms)> {
+    heroes.iter().find(|(player, ..)| **player == me).map(|(_, body, arms)| (body, arms))
 }
 
 fn show(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time>,
     place: Res<Place>,
@@ -175,7 +176,7 @@ fn show(
     mut wait: Local<f32>,
     mut count: Local<i32>,
 ) {
-    let Some((body, arms)) = own(&heroes) else { return };
+    let Some((body, arms)) = own(me.0, &heroes) else { return };
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let near = 1.0 - ramp(REST_REACH, REST_REACH + 2.5, body.at.distance(place.0.around(body.at).rest));
     for (mut kept, mut mesh, mut drawn, mut shines) in &mut kept {
@@ -208,6 +209,7 @@ fn show(
 
 /// One weapon goes, the other comes: light leaves the root and closes on the hero.
 fn swapped(
+    me: Res<crate::Me>,
     mut commands: Commands,
     place: Res<Place>,
     heroes: Query<(&Player, &Body, &Arms)>,
@@ -216,7 +218,7 @@ fn swapped(
     mut orbit: ResMut<Orbit>,
     mut last: Local<Option<Weapon>>,
 ) {
-    let Some((body, arms)) = own(&heroes) else { return };
+    let Some((body, arms)) = own(me.0, &heroes) else { return };
     let changed = last.replace(arms.weapon()).is_some_and(|last| last != arms.weapon());
     if !changed || body.at.distance(place.0.around(body.at).rest) > REST_REACH + 1.0 {
         return;
@@ -239,6 +241,7 @@ fn swapped(
 /// Beside whatever the hero can reach: a chest that is still closed, or the root.
 #[allow(clippy::too_many_arguments)]
 fn hint(
+    me: Res<crate::Me>,
     time: Res<Time>,
     place: Res<Place>,
     orbit: Res<Orbit>,
@@ -252,7 +255,7 @@ fn hint(
     mut meshes: ResMut<Assets<Mesh>>,
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
 ) {
-    let Some((body, arms)) = own(&heroes) else { return };
+    let Some((body, arms)) = own(me.0, &heroes) else { return };
     let facing = Quat::from_rotation_y(orbit.yaw);
     // Not under the hero's hat, whatever lies at their feet.
     let left = facing * Vec3::X * 0.35;
@@ -278,7 +281,7 @@ fn hint(
         }
     });
     // A friend who is down comes before all the rest.
-    let down = friends.iter().find(|(player, other, vitals, _)| **player != Player(0) && vitals.is_down() && body.at.distance(other.at) < HELP_REACH);
+    let down = friends.iter().find(|(player, other, vitals, _)| **player != me.0 && vitals.is_down() && body.at.distance(other.at) < HELP_REACH);
     let reached = down.map(|(_, other, ..)| (other.at + Vec3::Y * 1.4 - left, "Help up".to_string(), Mat::Sprout)).or(reached);
     let t = time.elapsed_secs();
     let (hint, mesh, drawn) = &mut *hint;

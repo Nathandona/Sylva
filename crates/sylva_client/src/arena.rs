@@ -69,9 +69,9 @@ fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 }
 
 /// Says what has just happened, to those close enough to see it.
-fn tell(mut turned: MessageReader<Turned>, heroes: Query<(&Player, &Body)>, mut notices: ResMut<Notices>) {
+fn tell(me: Res<crate::Me>, mut turned: MessageReader<Turned>, heroes: Query<(&Player, &Body)>, mut notices: ResMut<Notices>) {
     for turned in turned.read() {
-        if heroes.iter().any(|(player, body)| *player == Player(0) && body.at.distance(turned.at) < HEARD) {
+        if heroes.iter().any(|(player, body)| *player == me.0 && body.at.distance(turned.at) < HEARD) {
             notices.waiting.push_front(Notice::Turned(turned.kind));
         }
     }

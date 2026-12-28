@@ -166,6 +166,7 @@ fn breaks_through(fighter: &Fighter, vitals: &Vitals) -> bool {
 }
 
 fn hang(
+    me: Res<crate::Me>,
     mut commands: Commands,
     signs: Res<Signs>,
     ink: Res<Ink>,
@@ -174,7 +175,7 @@ fn hang(
     heroes: Query<(&Player, &Arms)>,
 ) {
     // Only whoever counts on a shield needs to hear that it will not do.
-    let knight = heroes.iter().any(|(player, arms)| *player == Player(0) && arms.weapon() == Weapon::Sword);
+    let knight = heroes.iter().any(|(player, arms)| *player == me.0 && arms.weapon() == Weapon::Sword);
     for (foe, fighter, vitals) in &foes {
         let told = warns(fighter, vitals).map(|tell| (Some(tell), signs.of(tell)));
         let through = (knight && breaks_through(fighter, vitals)).then(|| (None, Some(signs.1.clone())));

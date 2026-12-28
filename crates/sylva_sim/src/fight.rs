@@ -23,6 +23,7 @@ use bevy_time::Time;
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Side {
     Heroes,
     Foes,
@@ -95,7 +96,8 @@ const LAST_BLAST: f32 = 18.0;
 /// How long it takes to come back from death.
 pub const ARRIVAL: f32 = 1.6;
 
-#[derive(Component, Debug)]
+#[derive(Component, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fighter {
     pub side: Side,
     pub swing: Option<Attack>,
@@ -107,9 +109,11 @@ pub struct Fighter {
     pub tough: bool,
     firm: f32,
     mercy: f32,
+    #[serde(skip)]
     struck: Vec<Entity>,
     pub(crate) aim: f32,
     /// Who the attack is meant for.
+    #[serde(skip)]
     pub(crate) target: Option<Entity>,
     /// How long the attack was held back, 0 to 1.
     pub charge: f32,
@@ -121,8 +125,10 @@ pub struct Fighter {
     pub held: f32,
     /// Seconds left of bleeding, and who caused it.
     pub bleeds: f32,
+    #[serde(skip)]
     cut_by: Option<Entity>,
     /// The last one to hurt them: a fall is theirs.
+    #[serde(skip)]
     pub(crate) hurt_by: Option<Entity>,
     /// Metres the next dash will cross, and where it began.
     dash: f32,
@@ -155,6 +161,7 @@ pub struct Fighter {
     dodged: bool,
     /// Drinking or helping a friend up: they only walk.
     pub(crate) sipping: bool,
+    #[serde(skip)]
     pub(crate) slipped: Option<(Entity, bool)>,
     /// The bar of the tough ones, what keeps blows out, and how spells are taken.
     pub balance: Balance,
@@ -326,6 +333,7 @@ impl Fighter {
 }
 
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vitals {
     pub health: f32,
     pub health_most: f32,
@@ -448,6 +456,7 @@ impl Vitals {
 
 /// A blow that landed. Clients show it, they never decide it.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Struck {
     pub by: Entity,
     pub victim: Entity,

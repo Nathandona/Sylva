@@ -760,6 +760,7 @@ fn star(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, mat: Mat, l
 /// Reactions are the loudest thing in a fight, each with a shape of its own.
 #[allow(clippy::too_many_arguments)]
 fn react(
+    me: Res<crate::Me>,
     mut commands: Commands,
     mut news: MessageReader<Reacted>,
     players: Query<&Player>,
@@ -776,7 +777,7 @@ fn react(
         *count = (*count + 1) % 1000;
         let salt = *count * 17;
         let at = reacted.at;
-        let mine = players.get(reacted.by) == Ok(&Player(0));
+        let mine = players.get(reacted.by) == Ok(&me.0);
         orbit.shake = orbit.shake.max(if mine { 1.3 } else { 0.5 });
         flash(&mut commands, at + Vec3::Y * 0.4, 7.0);
         let dice = |i: i32, k: i32| hash(i, k, salt);
@@ -910,13 +911,13 @@ fn dodged(
     }
 }
 
-fn returned(mut commands: Commands, mut news: MessageReader<Returned>, mut orbit: ResMut<Orbit>, players: Query<&Player>, chips: Res<Chips>, ink: Res<Ink>, bodies: Query<&Body>) {
+fn returned(me: Res<crate::Me>, mut commands: Commands, mut news: MessageReader<Returned>, mut orbit: ResMut<Orbit>, players: Query<&Player>, chips: Res<Chips>, ink: Res<Ink>, bodies: Query<&Body>) {
     for back in news.read() {
         let towards = bodies.get(back.whom).map_or(Vec3::Z, |body| (body.at + Vec3::Y - back.at).normalize_or(Vec3::Z));
         ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow], back.at, towards, 20, 6.5, 0.5, 0.28);
         star(&mut commands, &chips, &ink, back.at, Mat::Glow, 0.9);
         flash(&mut commands, back.at, 5.0);
-        if players.get(back.by) == Ok(&Player(0)) {
+        if players.get(back.by) == Ok(&me.0) {
             orbit.shake = orbit.shake.max(0.5);
         }
     }

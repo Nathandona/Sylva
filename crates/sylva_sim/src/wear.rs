@@ -8,6 +8,7 @@
 use crate::arms::Seed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Spot {
     Hat,
     Cloak,
@@ -20,6 +21,7 @@ impl Spot {
 
 /// Silk is for those who cast, leather for those who roll, bark for those who stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Wear {
     SilkHat,
     LeatherHat,
@@ -58,6 +60,7 @@ pub const BURNING: f32 = 1.5;
 
 /// What a rare piece does besides, whatever it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Charm {
     /// Whoever strikes its owner up close bleeds.
     Bramble,
@@ -87,6 +90,7 @@ pub const MOON: f32 = 1.3;
 
 /// One piece, as found. No two are quite the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Piece {
     pub wear: Wear,
     /// How much it gives, within `Wear::range`. What it costs is always the same.
@@ -157,6 +161,7 @@ impl Wear {
 
 /// What someone wears. Without anything, the clothes of a traveller, which neither help nor hinder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Outfit {
     worn: [Option<Piece>; 3],
 }

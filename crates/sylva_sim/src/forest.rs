@@ -190,10 +190,12 @@ pub(crate) fn blow(attack: Attack) -> &'static Blow {
 
 /// A guardian that has changed, until it has all its health again.
 #[derive(Component)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Woken;
 
 /// A guardian has begun to change.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Turned {
     pub boss: Entity,
     pub kind: Dweller,
@@ -238,7 +240,9 @@ pub const RISES: f32 = 3.0;
 
 /// One wall of roots, running outwards.
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spoke {
+    #[entities]
     of: Entity,
     pub home: Vec3,
     pub angle: f32,

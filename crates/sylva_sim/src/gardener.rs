@@ -153,6 +153,7 @@ pub fn phases(regions: &Regions, found: Seeds, first: RegionId) -> [Seed; 3] {
 
 /// The strokes of its own work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Work {
     /// The great shears cut low and wide: jump.
     Shear,
@@ -231,8 +232,10 @@ impl Work {
 
 /// One stroke being played: told on the ground, then landing.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Stroke {
     pub work: Work,
+    #[entities]
     pub by: Entity,
     /// Where it falls, or where it is aimed.
     pub at: Vec3,
@@ -242,6 +245,7 @@ pub struct Stroke {
     pub age: f32,
     /// A bowled pad that was sent back.
     pub returned: bool,
+    #[serde(skip)]
     struck: Vec<Entity>,
 }
 
@@ -308,6 +312,7 @@ impl Stroke {
 }
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Gardener {
     /// 0, 1 or 2.
     pub phase: usize,
@@ -353,7 +358,9 @@ impl Gardener {
 /// A part of the Gardener that lies within reach: an arm stuck in the ground, or its mask. What it
 /// takes, the Gardener takes, and more.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Weak {
+    #[entities]
     pub of: Entity,
     /// Its mask, or an arm.
     pub mask: bool,
@@ -362,6 +369,7 @@ pub struct Weak {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum HexKind {
     Prison,
     Ice,
@@ -386,8 +394,10 @@ impl HexKind {
 /// A spell of the Gardener in the garden. It is told on the ground for `warns` seconds, then lives
 /// for `lasts` more.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Hex {
     pub kind: HexKind,
+    #[entities]
     pub by: Entity,
     pub at: Vec3,
     /// Which way a wall runs, or a whirl goes.
@@ -396,6 +406,7 @@ pub struct Hex {
     pub warns: f32,
     pub lasts: f32,
     /// Those it already caught.
+    #[serde(skip)]
     struck: Vec<Entity>,
     /// What a lotus gave the Gardener.
     fed: f32,

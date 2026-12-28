@@ -563,8 +563,8 @@ pub fn places(terrain: &Terrain, regions: &Regions, chart: &Chart, at: Vec2, rea
     near.into_iter().map(|(_, spot)| spot).collect()
 }
 
-fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body)>, remnants: Res<Remnants>) {
-    let Some((_, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+fn look_around(me: Res<crate::Me>, mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body)>, remnants: Res<Remnants>) {
+    let Some((_, body)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let here = cell_of(body.at.xz());
     if chart.last != Some(here) {
         chart.last = Some(here);
@@ -572,7 +572,7 @@ fn look_around(mut chart: ResMut<Chart>, heroes: Query<(&Player, &Body)>, remnan
         let sight = SIGHT + (body.at.y * 1.2).clamp(0.0, 40.0);
         chart.learn(body.at.xz(), sight);
     }
-    let fell = remnants.0.get(&0).map(|light| light.at);
+    let fell = remnants.0.get(&me.0.0).map(|light| light.at);
     if chart.fell != fell {
         chart.fell = fell;
     }

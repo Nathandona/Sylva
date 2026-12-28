@@ -35,6 +35,7 @@ struct Going {
 }
 
 fn dash(
+    me: Res<crate::Me>,
     mut commands: Commands,
     heroes: Query<(Entity, &Fighter, &Edge, &Arms, &Hero, &Transform, &Player)>,
     chips: Res<Chips>,
@@ -43,6 +44,7 @@ fn dash(
     mut before: Local<EntityHashMap<Going>>,
     mut count: Local<i32>,
 ) {
+    before.retain(|who, _| heroes.contains(*who));
     for (who, fighter, edge, arms, hero, body, player) in &heroes {
         let going = before.entry(who).or_default();
         let last = std::mem::replace(going, Going { at: hero.feet, charge: fighter.charge, dashing: fighter.dashing() && fighter.striking(), gone: 0.0 });
@@ -73,7 +75,7 @@ fn dash(
             if fighter.charge >= 1.0 && last.charge < 1.0 {
                 ring(&mut commands, &chips, &ink, &[Mat::Flower, shades[0]], hero.feet + Vec3::Y * 0.15, Vec3::Y, 20, 5.0, 0.45, 0.28);
                 ring(&mut commands, &chips, &ink, &[shades[0], Mat::Flower], hero.feet + Vec3::Y * 1.1, forward, 14, 6.0, 0.4, 0.24);
-                if *player == Player(0) {
+                if *player == me.0 {
                     orbit.shake = orbit.shake.max(0.2);
                 }
             }

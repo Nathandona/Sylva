@@ -32,6 +32,7 @@ const LIES: f32 = 5.0;
 
 /// The strider of one region.
 #[derive(Component, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Prowls(pub RegionId);
 
 /// Regions and nights whose strider was beaten.

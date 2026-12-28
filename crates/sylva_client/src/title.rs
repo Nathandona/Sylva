@@ -135,6 +135,7 @@ struct Going {
 
 #[derive(Resource, Default)]
 pub struct Front {
+    reason: Option<String>,
     /// How large the points of the lacquer boards are (`fine`), what the mouse does to the
     /// chosen button, and whether a key chose it.
     unit: f32,
@@ -303,6 +304,7 @@ fn spawn(
     title: Option<Res<AtTitle>>,
 ) {
     front.read();
+    front.reason = std::env::var("SYLVA_RETURN").ok();
     front.glide = if title.is_some() { 0.0 } else { 1.0 };
     let ink = huds.add(HudMaterial::default());
     commands.spawn((Stays, Hung { ink: ink.clone(), ..default() }, Transform::from_scale(Vec3::ZERO), Visibility::default(), ChildOf(*camera))).with_children(|board| {
@@ -347,6 +349,7 @@ fn face_tree(terrain: &Terrain, body: &mut Body, orbit: &mut Orbit) {
 /// view that is asked for says what is shown.
 #[allow(clippy::too_many_arguments)]
 fn pose(
+    me: Res<crate::Me>,
     mut commands: Commands,
     mut front: ResMut<Front>,
     title: Option<Res<AtTitle>>,
@@ -396,7 +399,7 @@ fn pose(
     if capture.is_some_and(|capture| capture.current().is_some_and(|(_, frame)| frame < 20)) {
         front.settled = false;
     }
-    let Some((_, mut body, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, mut body, mut vitals)) = heroes.iter_mut().find(|(player, ..)| **player == me.0) else { return };
     if !front.settled {
         front.settled = true;
         face_tree(&place.0.terrain, &mut body, &mut orbit);
@@ -454,6 +457,7 @@ fn composed(place: &Place, hero: Vec3, spot: Vec2, t: f32) -> Transform {
 
 /// Draws the camera from the title to its place behind the hero.
 fn shot(
+    me: Res<crate::Me>,
     time: Res<Time<Real>>,
     front: Res<Front>,
     place: Res<Place>,
@@ -461,7 +465,7 @@ fn shot(
     camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
 ) {
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let (mut drawn, mut projection) = camera.into_inner();
     let there = crate::board::ease_out(front.glide);
     if let Projection::Perspective(lens) = &mut *projection {
@@ -603,6 +607,12 @@ fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
             for (label, _) in entries {
                 out.text(left, y - ENTRY / 2.0 - 2.0, 1.0, Mat::Silk, label);
                 y -= ENTRY + GAP;
+            }
+            if let Some(reason) = &front.reason {
+                let wide = crate::letters::width(reason) as f32;
+                let y = top - size.y - GROUP - ENTRY / 2.0;
+                out.add(x, y, 0.0, What::Wood(Vec2::new(wide + 2.0 * MARGIN, ENTRY)));
+                out.text((x - wide / 2.0).round(), y - 2.0, 1.0, Mat::Silk, reason.clone());
             }
         }
         Page::Journeys => {
@@ -910,10 +920,11 @@ pub fn turn_over(world: &mut World, seed: i32, to_title: bool) {
 
 /// Behind the voxels, one world gives way to another.
 fn switch(world: &mut World) {
+    let me = world.resource::<crate::Me>().0;
     let front = world.resource::<Front>();
     if front.arrives && front.going.is_none_or(|going| going.age > COVERS + HOLDS) {
         let mut heroes = world.query::<(&Player, &mut Vitals)>();
-        if let Some((_, mut vitals)) = heroes.iter_mut(world).find(|(player, _)| **player == Player(0)) {
+        if let Some((_, mut vitals)) = heroes.iter_mut(world).find(|(player, _)| **player == me) {
             vitals.arriving = ARRIVAL;
         }
         world.resource_mut::<Front>().arrives = false;
@@ -957,7 +968,7 @@ fn switch(world: &mut World) {
             front.arrives = going.then == Then::Arrive;
             // Looking the way the hero looks.
             let mut heroes = world.query::<(&Player, &Body)>();
-            let yaw = heroes.iter(world).find(|(player, _)| **player == Player(0)).map(|(_, body)| body.yaw);
+            let yaw = heroes.iter(world).find(|(player, _)| **player == me).map(|(_, body)| body.yaw);
             if let Some(yaw) = yaw {
                 let mut orbit = world.resource_mut::<Orbit>();
                 (orbit.yaw, orbit.pitch) = (yaw + 0.12, -0.12);

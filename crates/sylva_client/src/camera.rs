@@ -100,6 +100,7 @@ fn grab_mouse(
 
 /// A key or the middle button: keep facing the enemy closest to the middle of the view, or let go.
 fn lock_on(
+    me: Res<crate::Me>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     orbit: Res<Orbit>,
@@ -109,7 +110,7 @@ fn lock_on(
     colossi: Query<(), With<Gardener>>,
     mut lock: ResMut<Lock>,
 ) {
-    let Some((_, hero, alive)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, hero, alive)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let pressed = settings.just_pressed(&keys, Do::Lock) || buttons.just_pressed(MouseButton::Middle);
     let view = Vec2::new(-orbit.yaw.sin(), -orbit.yaw.cos());
     // A colossus can be locked from across its garden.
@@ -149,6 +150,7 @@ fn both(settings: &Settings, keys: &ButtonInput<KeyCode>, plus: Do, minus: Do) -
 
 /// Mouse, or arrow keys: many laptops switch the touchpad off while a key is held.
 fn look_around(
+    me: Res<crate::Me>,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
@@ -169,7 +171,7 @@ fn look_around(
     }
     orbit.untouched = if turn == Vec2::ZERO { orbit.untouched + dt } else { 0.0 };
     // Left alone, the camera comes round by itself when the hero walks sideways.
-    let hero = bodies.iter().find(|(_, player)| *player == Some(&Player(0)));
+    let hero = bodies.iter().find(|(_, player)| *player == Some(&me.0));
     if let (Some(Ok((foe, _))), Some((hero, _))) = (lock.0.map(|foe| bodies.get(foe)), hero) {
         let gap = (foe.at - hero.at).xz();
         if gap.length() > 0.7 {
@@ -192,6 +194,7 @@ fn look_around(
 /// The local player only writes an intent, in world space. The simulation does the rest.
 /// Keys go by their place, so WASD on QWERTY is ZQSD on AZERTY.
 pub(crate) fn command_hero(
+    me: Res<crate::Me>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
@@ -210,7 +213,7 @@ pub(crate) fn command_hero(
     let (sin, cos) = orbit.yaw.sin_cos();
     let walk = Vec2::new(-sin, -cos) * ahead + Vec2::new(cos, -sin) * right;
     for (player, body, mut intent) in &mut players {
-        if *player != Player(0) {
+        if *player != me.0 {
             continue;
         }
         intent.walk = walk.clamp_length_max(1.0);
@@ -234,6 +237,7 @@ pub(crate) fn command_hero(
 }
 
 pub fn follow(
+    me: Res<crate::Me>,
     time: Res<Time>,
     lock: Res<Lock>,
     mut orbit: ResMut<Orbit>,
@@ -246,7 +250,7 @@ pub fn follow(
     mut camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<Camera3d>)>,
 ) {
-    let Some((_, hero, fighter, body)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, hero, fighter, body)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
     let wanted = lock.0.is_some() as i32 as f32;
     orbit.aside += (wanted - orbit.aside) * (1.0 - (-5.0 * time.delta_secs()).exp());

@@ -21,7 +21,8 @@ pub struct HeroPlugin;
 
 impl Plugin for HeroPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn)
+        app.add_systems(Startup, spawn.run_if(not(resource_exists::<sylva_net::Guest>)))
+            .add_systems(PreUpdate, friends.after(sylva_net::Received))
             .add_systems(Update, (cloth::dress, cloth::redress, rearm, reclothe, animate, cloth::flow).chain().after(SimSystems));
     }
 }
@@ -304,6 +305,45 @@ pub fn spawn(
     let at = home.start;
     let yaw = home.steps.first().map_or(0.0, |first| sylva_sim::movement::heading((first.at - at).xz()));
     orbit.yaw = yaw;
+    let id = commands.spawn((crate::journey::Bound, Player(0), Body { yaw, ..Body::new(at) },
+        Arms::hero(), Fighter::new(Side::Heroes), Vitals::hero(at))).id();
+    dress(&mut commands, &ink, &mut meshes, id, Player(0), at, yaw);
+}
+
+fn friends(
+    mut commands: Commands,
+    new: Query<(Entity, &Player, &Body), (Without<Hero>, With<Arms>, With<Fighter>, With<Vitals>)>,
+    ink: Res<Ink>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (id, player, body) in &new {
+        dress(&mut commands, &ink, &mut meshes, id, *player, body.at, body.yaw);
+    }
+}
+
+pub fn dye(mut shape: Assembly, player: Player) -> Assembly {
+    use sylva_worldgen::{Mat, VoxelModel};
+    let (light, dark) = match player.0 {
+        1 => (Mat::Ochre, Mat::Earth),
+        2 => (Mat::Cloud, Mat::Rock),
+        3 => (Mat::LeafLight, Mat::LeafDark),
+        _ => return shape,
+    };
+    for part in &mut shape.parts {
+        part.model = VoxelModel::from_fn(part.model.size, |p| {
+            let mat = part.model.get(p);
+            if mat == 0 { return None }
+            Some(match Mat::ALL[mat as usize - 1] {
+                Mat::Cinnabar => light,
+                Mat::CinnabarDark => dark,
+                other => other,
+            })
+        });
+    }
+    shape
+}
+
+fn dress(commands: &mut Commands, ink: &Ink, meshes: &mut Assets<Mesh>, id: Entity, player: Player, at: Vec3, yaw: f32) {
     let limbs = [
         (Limb::Torso, torso()),
         (Limb::LeftThigh, thigh()),
@@ -312,7 +352,7 @@ pub fn spawn(
         (Limb::RightShin, clothes::shin(None)),
         (Limb::LeftArm, arm(0.45)),
         (Limb::RightArm, arm(0.0)),
-        (Limb::Scarf, scarf()),
+        (Limb::Scarf, dye(scarf(), player)),
         (Limb::Head, head(None)),
         (Limb::Staff, staff(&Gear::worn(Weapon::Staff))),
         (Limb::RightBlade, dagger(&Gear::worn(Weapon::Daggers))),
@@ -320,15 +360,9 @@ pub fn spawn(
         (Limb::Gourd, flask::gourd(true, UNIT * 0.6)),
         (Limb::Shield, shield(&Gear::worn(Weapon::Sword))),
     ];
-    commands
-        .spawn((
-            crate::journey::Bound,
-            Player(0),
-            Body { yaw, ..Body::new(at) },
+    commands.entity(id)
+        .insert((
             Hero { feet: at, eye: at.y, stride: 0.0, pace: 0.0, yaw, bank: 0.0, air: 0.0, rising: 0.0, fall: 0.0, crouch: 0.0, tuck: 0.0, shoulders: Transform::IDENTITY, stance: Stance::default(), armed: 0.0, came_from: default(), since: 0.0, pair: 0.0, holds: None, wears: Outfit::default(), drink: 0.0, drawn: 0.0, slung: false, jolt: 0.0, open: 0.0, glides: 0.0, pitch: 0.0, roll_in_air: 0.0, climbs: 0.0, hands: 0.0, strides: 0.0 },
-            Arms::hero(),
-            Fighter::new(Side::Heroes),
-            Vitals::hero(at),
             Edge::default(),
             Transform::from_translation(at),
             Visibility::default(),

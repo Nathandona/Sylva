@@ -47,6 +47,7 @@ const BURSTS: f32 = 22.0;
 
 /// What is kept of the whole game.
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tally {
     pub deaths: u32,
     /// A seed grows in the First Tree. The endgame will read this.
@@ -216,6 +217,7 @@ pub fn patrols(
 
 /// One who waits in a chamber.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Waiting(pub usize);
 
 #[derive(Resource, Default, Debug)]

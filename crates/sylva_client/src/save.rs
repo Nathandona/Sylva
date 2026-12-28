@@ -904,3 +904,16 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 }
+
+/// Read only what a visitor brings along. Never repair or move the original.
+pub fn visiting(file: Option<&Path>) -> sylva_net::Visitor {
+    let mut visitor = sylva_net::Visitor::default();
+    if let Some(save) = file.and_then(|file| fs::read_to_string(file).ok()).and_then(|text| ron::from_str::<Save>(&text).ok()) {
+        let save = save.moved();
+        let mut vitals = Vitals::hero(Vec3::ZERO);
+        save.give(&mut visitor.arms, &mut vitals);
+        visitor.health_most = vitals.health_most;
+        visitor.mastery = save.feats.give();
+    }
+    visitor
+}

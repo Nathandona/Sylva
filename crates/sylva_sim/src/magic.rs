@@ -33,7 +33,9 @@ const THROUGH: usize = 3;
 const KEEPS: f32 = 0.75;
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Shot {
+    #[entities]
     by: Entity,
     pub side: Side,
     pub attack: Attack,
@@ -43,8 +45,10 @@ pub struct Shot {
     pub at: Vec3,
     pub before: Vec3,
     pub way: Vec3,
+    #[serde(skip)]
     target: Option<Entity>,
     left: f32,
+    #[serde(skip)]
     struck: Vec<Entity>,
     /// The number of the attack, if it is the weapon itself.
     swing: Option<u32>,
@@ -79,7 +83,9 @@ impl Shot {
 
 /// A line of roots that opens in the ground, from its caster outwards.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Roots {
+    #[entities]
     by: Entity,
     pub side: Side,
     pub attack: Attack,
@@ -94,6 +100,7 @@ pub struct Roots {
     pub length: f32,
     pub reached: f32,
     pub age: f32,
+    #[serde(skip)]
     struck: Vec<Entity>,
 }
 
@@ -105,6 +112,7 @@ impl Roots {
 
 /// A shot that ended without touching anyone.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fizzled {
     pub at: Vec3,
     pub side: Side,
@@ -204,7 +212,9 @@ const FUSE: f32 = 0.09;
 
 /// Fire that is let out once, all around, by an ember seed or by the ground where ember grows.
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Blast {
+    #[entities]
     by: Entity,
     /// Whose friends it spares, if anyone's.
     side: Option<Side>,
@@ -238,6 +248,7 @@ impl Blast {
 
 /// A blast that just went off.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Burst {
     pub at: Vec3,
     pub strong: bool,

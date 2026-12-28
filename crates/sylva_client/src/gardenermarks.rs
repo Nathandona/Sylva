@@ -433,6 +433,7 @@ fn tell(
 /// Moves what tells each stroke, and throws up the gravel as it lands.
 #[allow(clippy::too_many_arguments)]
 fn play(
+    me: Res<crate::Me>,
     mut commands: Commands,
     place: Res<Place>,
     mut strokes: Query<(&Stroke, &mut Told, &Children)>,
@@ -555,7 +556,7 @@ fn play(
             }
         }
         // Felt from anywhere in the garden.
-        if heroes.iter().any(|(body, player)| *player == Player(0) && body.at.xz().distance(middle) < GARDEN + 8.0) {
+        if heroes.iter().any(|(body, player)| *player == me.0 && body.at.xz().distance(middle) < GARDEN + 8.0) {
             orbit.shake = orbit.shake.max(shake);
         }
     }

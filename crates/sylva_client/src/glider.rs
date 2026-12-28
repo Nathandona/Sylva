@@ -350,8 +350,8 @@ fn rising(
 }
 
 /// A or D bank the glider, and the camera goes round with it, so that it stays behind.
-fn carry_camera(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, settings: Res<Settings>, heroes: Query<(&Player, &Body)>, mut orbit: ResMut<Orbit>, mut was: Local<Option<f32>>) {
-    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+fn carry_camera(me: Res<crate::Me>, time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, settings: Res<Settings>, heroes: Query<(&Player, &Body)>, mut orbit: ResMut<Orbit>, mut was: Local<Option<f32>>) {
+    let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let banks = body.gliding && (settings.pressed(&keys, Do::Left) || settings.pressed(&keys, Do::Right));
     let wrap = |a: f32| (a + PI).rem_euclid(TAU) - PI;
     if banks && let Some(was) = *was {

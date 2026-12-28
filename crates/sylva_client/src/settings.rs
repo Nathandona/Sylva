@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub struct SettingsPlugin {
     /// Pictures are always taken with the settings of a new game.
     pub remembered: bool,
+    /// A guest reads their settings and writes nothing.
+    pub keeps: bool,
 }
 
 impl Plugin for SettingsPlugin {
@@ -24,7 +26,7 @@ impl Plugin for SettingsPlugin {
             (settings.taught, settings.moments, settings.goals) = (tips::COUNT, tips::ALL_MOMENTS, false);
         }
         app.insert_resource(settings.clone())
-            .insert_resource(Slot { file, last: settings })
+            .insert_resource(Slot { file: file.filter(|_| self.keeps), last: settings })
             .init_resource::<Labels>()
             .add_systems(PreUpdate, learn.after(bevy::input::InputSystems))
             .add_systems(PostStartup, apply)

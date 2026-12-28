@@ -106,11 +106,14 @@ const LEFT: f32 = 22.0;
 
 /// The clouds around the lion's ground.
 #[derive(Component, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tide {
+    #[entities]
     of: Entity,
     pub home: Vec3,
     pub age: f32,
     /// How long each hero has been in them.
+    #[serde(skip)]
     inside: Vec<(Entity, f32)>,
 }
 

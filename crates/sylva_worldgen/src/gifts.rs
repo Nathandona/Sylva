@@ -22,6 +22,7 @@ impl SeedKind {
 
 /// The one rule of someone wanted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Odd {
     Bursts,
     Plated,

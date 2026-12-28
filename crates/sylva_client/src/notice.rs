@@ -43,6 +43,7 @@ impl Plugin for NoticePlugin {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
+    Guest,
     Seed(Seed),
     Gear(Gear),
     Fruit,
@@ -107,6 +108,7 @@ fn spawn(mut commands: Commands, camera: Single<Entity, With<Camera3d>>, mut hud
 }
 
 fn listen(
+    me: Res<crate::Me>,
     mut news: MessageReader<Picked>,
     heroes: Query<(&Player, &Body, &Arms)>,
     (chests, fallen, lanterns): (Query<(Entity, &Chest)>, Query<(Entity, &Fallen)>, Query<(Entity, &Lantern)>),
@@ -119,12 +121,12 @@ fn listen(
     mut earned: MessageReader<Earned>,
 ) {
     for feat in earned.read() {
-        if players.get(feat.by) == Ok(&Player(0)) {
+        if players.get(feat.by) == Ok(&me.0) {
             notices.waiting.push_back(Notice::Feat(feat.feat));
         }
     }
     for picked in news.read() {
-        if !picked.new || players.get(picked.by) != Ok(&Player(0)) {
+        if !picked.new || players.get(picked.by) != Ok(&me.0) {
             continue;
         }
         notices.waiting.push_back(match picked.gift {
@@ -142,7 +144,7 @@ fn listen(
         });
     }
     for reached in reached.read() {
-        if players.get(reached.by) == Ok(&Player(0)) {
+        if players.get(reached.by) == Ok(&me.0) {
             let land = place.0.terrain;
             notices.waiting.push_back(Notice::Reached(land.character(reached.region), land.far(reached.region)));
         }
@@ -151,7 +153,7 @@ fn listen(
         notices.waiting.push_back(Notice::Told);
         notices.waiting.push_back(Notice::Carved((regions.read.len().saturating_sub(1) % words::CARVED.len()) as u8));
     }
-    if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == Player(0)) {
+    if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == me.0) {
         for (quarry, at) in &wanted {
             let near = at.at.distance(body.at) < MET;
             if near && met.insert((place.0.terrain.seed, quarry.region)) {
@@ -171,7 +173,7 @@ fn listen(
         }
     }
     // Reached for something there is no room for.
-    let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == Player(0)) else { return };
+    let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     // Nothing to say about the one they set out with, in this world.
     let before = std::mem::replace(&mut *held, (arms.room(), place.0.terrain.seed));
     if before.0 != 0 && before.1 == place.0.terrain.seed && arms.room() > before.0 {
@@ -196,6 +198,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         return line(&words::goal(goal, &Terrain { seed }));
     }
     let (title, text, help): (String, String, Option<(Option<Do>, String)>) = match notice {
+        Notice::Guest => return line("You are a guest. Nothing you do here will be saved."),
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
             let help = match arms.socket_of(seed) {
@@ -379,6 +382,7 @@ fn line(says: &str) -> (Sheet<()>, Vec2) {
 
 #[allow(clippy::too_many_arguments)]
 fn show(
+    me: Res<crate::Me>,
     mut commands: Commands,
     time: Res<Time<Real>>,
     menu: Res<Menu>,
@@ -395,7 +399,7 @@ fn show(
     chips: Res<Chips>,
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
-    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == Player(0)) else { return };
+    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let (root, board, drawn) = &mut *board;
     let board: &mut Hung = board;
     let dt = time.delta_secs().min(0.05);

@@ -77,6 +77,7 @@ fn ways(kind: Dweller) -> Ways {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Mood {
     Rest,
     Hunt,
@@ -85,9 +86,11 @@ pub enum Mood {
 }
 
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Foe(pub Dweller);
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Brain {
     pub mood: Mood,
     home: Vec3,

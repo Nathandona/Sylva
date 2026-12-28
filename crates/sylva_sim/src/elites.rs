@@ -35,6 +35,7 @@ const SCORCHES: f32 = 20.0;
 const SMOKES: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Rule {
     /// Thistle: bursts in thorns when it dies.
     Bursts,
@@ -63,6 +64,7 @@ pub enum Rule {
 }
 
 #[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Elite {
     pub rule: Rule,
     /// What happens once in a life was done.

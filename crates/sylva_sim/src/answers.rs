@@ -11,6 +11,7 @@ pub const STAYS: f32 = 1.6;
 pub const RINGS_AWAY: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Answer {
     #[default]
     None,

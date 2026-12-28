@@ -41,12 +41,14 @@ impl Slain {
 
 /// What keeps a chest shut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Seal {
     Guards,
     Lanterns,
 }
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Lantern {
     pub region: RegionId,
     /// The chest it helps to open.
@@ -69,6 +71,7 @@ impl Lantern {
 }
 
 #[derive(Component, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spring {
     pub region: RegionId,
     pub at: Vec3,
@@ -85,6 +88,7 @@ impl Spring {
 
 /// A place gave what it had: a chest opens, or a stone was read.
 #[derive(Message, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Solved {
     pub kind: FindKind,
     pub region: RegionId,
