@@ -95,6 +95,8 @@ impl Feats {
 /// or a piece of clothing), and where.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct Waiting {
+    #[serde(default)]
+    owner: Option<u8>,
     region: (i32, i32),
     grown: bool,
     #[serde(default)]
@@ -310,6 +312,10 @@ struct Save {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     owed: Vec<Waiting>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    equipped: Vec<((i32, i32), u8)>,
+    victors: Vec<((i32, i32), u8)>,
+    offers: Vec<((i32, i32), u8, Option<Name>)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     order: Vec<(i32, i32)>,
 }
 
@@ -319,7 +325,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), owed: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new() }
     }
 }
 
@@ -378,13 +384,18 @@ impl Save {
         self.hunted.sort_unstable();
         self.armed = regions.armed.iter().map(pair).collect();
         self.armed.sort_unstable();
-        self.owed = regions.owed.iter().map(|((region, grown), (gift, at))| {
+        self.equipped = regions.equipped.iter().copied().collect();
+        self.victors = regions.victors.iter().copied().collect();
+        self.owed = regions.owed.iter().map(|((region, grown, owner), (gift, at))| {
             let (tool, cloth) = match gift {
                 Gift::Gear(gear) => (Some(Tool::of(gear)), None),
                 Gift::Wear(piece) => (None, Some(cloth_of(piece, false))),
                 _ => (None, None),
             };
-            Waiting { region: *region, grown: *grown, tool, cloth, at: (at.x, at.y, at.z) }
+            Waiting { owner: *owner, region: *region, grown: *grown, tool, cloth, at: (at.x, at.y, at.z) }
+        }).collect();
+        self.offers = regions.offers.iter().flat_map(|(id, gifts)| {
+            gifts.iter().map(move |(player, seed)| (*id, *player, seed.and_then(name_of)))
         }).collect();
         self.awaited = luck.awaited();
         self.order = regions.in_order().map(|(id, _)| (id.x, id.y)).collect();
@@ -406,6 +417,9 @@ impl Save {
         for (region, seed) in planted.iter().filter_map(|(region, name)| Some((id(region), seed_of(*name)?))) {
             regions.plant(region, seed);
         }
+        for &(id, player, seed) in &self.offers {
+            regions.offers.entry(id).or_default().insert(player, seed.and_then(seed_of));
+        }
         regions.reached.extend(self.reached.iter().map(id));
         regions.tamed.extend(self.tamed.iter().map(id));
         regions.opened.extend(self.chests.iter().map(|(region, which)| Lair { region: id(region), which: *which }));
@@ -413,11 +427,13 @@ impl Save {
         regions.rested.extend(self.rests.iter().map(id));
         regions.hunted.extend(self.hunted.iter().map(id));
         regions.armed.extend(self.armed.iter().map(id));
+        regions.equipped.extend(self.equipped.iter().copied());
+        regions.victors.extend(self.victors.iter().copied());
         for waiting in &self.owed {
             let gift = waiting.tool.map(|tool| Gift::Gear(tool.gear())).or_else(|| waiting.cloth.as_ref().and_then(piece_of).map(Gift::Wear));
             let (x, y, z) = waiting.at;
             if let Some(gift) = gift.filter(|_| [x, y, z].iter().all(|value| value.is_finite())) {
-                regions.owed.insert((waiting.region, waiting.grown), (gift, Vec3::new(x, y, z)));
+                regions.owed.insert((waiting.region, waiting.grown, waiting.owner), (gift, Vec3::new(x, y, z)));
             }
         }
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
@@ -732,12 +748,19 @@ mod tests {
         let mut regions = Regions::default();
         let prize = Gift::Gear(Gear { rank: Rank::Rare, power: 17, slots: 3, ..Gear::worn(Weapon::Sword) });
         let hat = Gift::Wear(Piece::plain(Wear::SilkHat));
-        regions.owed.insert(((1, 0), false), (hat, Vec3::new(1.0, 2.0, 3.0)));
-        regions.owed.insert(((0, 0), true), (prize, Vec3::new(4.0, 5.0, 6.0)));
-        let save = Save::default().with(&regions, &Luck::new(1));
+        regions.owed.insert(((1, 0), false, Some(3)), (hat, Vec3::new(1.0, 2.0, 3.0)));
+        regions.owed.insert(((0, 0), true, None), (prize, Vec3::new(4.0, 5.0, 6.0)));
+        regions.offers.insert((1, 0), [(1, Some(Seed::Frost)), (2, None)].into());
+        regions.equipped.insert(((1, 0), 1));
+        regions.victors.insert(((1, 0), 2));
+        let text = ron::to_string(&Save::default().with(&regions, &Luck::new(1))).unwrap();
+        let save: Save = ron::from_str(&text).unwrap();
         let mut back = Regions::default();
         save.lay(&mut back, &mut Luck::new(1));
         assert_eq!(back.owed, regions.owed);
+        assert_eq!(back.offers, regions.offers);
+        assert_eq!(back.equipped, regions.equipped);
+        assert_eq!(back.victors, regions.victors);
     }
 
     #[test]

@@ -323,8 +323,12 @@ impl Eyes {
     }
 }
 
+/// A foe winding up this close leaves no time to help anyone.
+const THREATENS: f32 = 6.0;
+
 /// One thread's share of the land: laying it out takes longer than a fight.
 pub struct Bench {
+    pub heroes: u8,
     world: Option<World>,
     /// Every second of the fight goes here, when somebody wants to read it.
     pub log: Option<Vec<String>>,
@@ -334,7 +338,7 @@ impl Default for Bench {
     fn default() -> Self {
         let mut world = World::new(SEED);
         world.home_mut().lairs.clear();
-        Self { world: Some(world), log: None }
+        Self { heroes: 1, world: Some(world), log: None }
     }
 }
 
@@ -383,6 +387,12 @@ impl Bench {
         if let Some(carry) = setup.carry {
             (vitals.health, vitals.sap, flasks.used) = (carry.health.min(kit.health), carry.sap, carry.used);
         }
+        let mut friends = Vec::new();
+        for i in 1..self.heroes {
+            let at = spawn + Vec3::X * [0.0, 1.6, -1.6, 3.2][i as usize];
+            let id = app.world_mut().spawn((Hero(i), arms.clone(), Body::new(at), Fighter::new(Side::Heroes), vitals, flasks)).id();
+            friends.push((id, Player::new(setup.skill, setup.seed.wrapping_add(7919 * i as u32)), Eyes::new(app.world_mut(), id), Intent::default()));
+        }
         let hero = app.world_mut().spawn((Hero(0), arms, Body::new(spawn), Fighter::new(Side::Heroes), vitals, flasks)).id();
 
         let dice = setup.seed.wrapping_mul(2246822519) ^ 0x9e37;
@@ -412,12 +422,12 @@ impl Bench {
             }
         }
 
-        let tally = self.play(&mut app, hero, setup);
+        let tally = self.play(&mut app, hero, setup, &mut friends);
         self.world = app.world_mut().remove_resource::<Place>().map(|place| place.0);
         tally
     }
 
-    fn play(&mut self, app: &mut App, hero: Entity, setup: &Setup) -> Tally {
+    fn play(&mut self, app: &mut App, hero: Entity, setup: &Setup, friends: &mut [(Entity, Player, Eyes, Intent)]) -> Tally {
         let mut tally = Tally { fights: 1, ..Tally::default() };
         let mut player = Player::new(setup.skill, setup.seed);
         let mut eyes = Eyes::new(app.world_mut(), hero);
@@ -454,7 +464,27 @@ impl Bench {
                 let foes: Vec<String> = sight.foes.iter().map(|foe| format!("{:.0}hp {:.1}m {}", foe.health, foe.at.xz().distance(sight.me.at.xz()), foe.swing.map_or(String::new(), |a| format!("{a:?} {:.2}", foe.since)))).collect();
                 log.push(format!("{time:6.2}  me {:.0}hp {:.0}st {:.0}sap {} | {}", sight.me.health, sight.me.stamina, sight.me.sap, sight.me.swing.map_or(String::new(), |a| format!("{a:?}")), foes.join(" | ")));
             }
+            if !friends.is_empty() {
+                let others: Vec<Entity> = friends.iter().map(|(id, ..)| *id).collect();
+                help_up(app.world(), hero, &others, &sight, &mut intent);
+            }
             *app.world_mut().get_mut::<Intent>(hero).expect("the hero stays") = intent;
+            let party: Vec<Entity> = [hero].into_iter().chain(friends.iter().map(|(id, ..)| *id)).collect();
+            for (id, bot, eyes, keys) in friends.iter_mut() {
+                let sight = eyes.look(app.world());
+                if sight.me.health > 0.0 {
+                    let before = *keys;
+                    bot.play(&sight, keys);
+                    if app.world().get::<Body>(*id).is_some_and(|body| body.freeze > 0.0) {
+                        keys.attack |= before.attack;
+                        keys.heavy |= before.heavy;
+                        keys.roll |= before.roll;
+                        keys.cast = keys.cast.or(before.cast);
+                    }
+                    help_up(app.world(), *id, &party, &sight, keys);
+                    *app.world_mut().get_mut::<Intent>(*id).unwrap() = *keys;
+                }
+            }
             tick(app);
             time += TICK;
 
@@ -545,7 +575,7 @@ impl Bench {
                 }
                 known.insert(who, (health, fighter.swing, fighter.since, down));
             }
-            let fell = after.me.health <= 0.0;
+            let fell = after.me.health <= 0.0 && friends.iter().all(|(id, ..)| world.get::<Vitals>(*id).unwrap().is_down());
             sight = after;
             if standing == 0 {
                 won = true;
@@ -563,6 +593,32 @@ impl Bench {
         tally.seconds = if won { time } else { 0.0 };
         tally.end = Some(Carry { health: end.me.health.max(0.0), used, sap: end.me.sap });
         tally
+    }
+}
+
+/// Whoever stands closest to a friend on the ground goes to help, between two blows.
+fn help_up(world: &bevy_ecs::world::World, me: Entity, party: &[Entity], sight: &Sight, keys: &mut Intent) {
+    let at = |who: Entity| world.get::<Body>(who).map_or(Vec3::MAX, |body| body.at);
+    let down = |who: Entity| world.get::<Vitals>(who).is_none_or(Vitals::is_down);
+    let threatened = sight.foes.iter().any(|foe| foe.swing.is_some() && foe.at.distance(sight.me.at) < THREATENS);
+    if down(me) || threatened || keys.roll || keys.jump || keys.drink || sight.me.drinking {
+        return;
+    }
+    for &friend in party.iter().filter(|who| **who != me && down(**who)) {
+        let gap = at(friend) - at(me);
+        let closer = |other: &Entity| *other != me && !down(*other) && at(*other).distance(at(friend)) < gap.length();
+        if party.iter().any(closer) {
+            continue;
+        }
+        (keys.attack, keys.heavy, keys.cast) = (false, false, None);
+        keys.run = false;
+        if gap.length() > crate::risk::HELP_REACH * 0.8 {
+            keys.walk = gap.xz().normalize_or_zero();
+        } else {
+            keys.walk = Vec2::ZERO;
+            keys.reach_out = true;
+        }
+        return;
     }
 }
 
@@ -600,12 +656,17 @@ impl Cell {
 
 /// Runs every cell, each on a thread's own land.
 pub fn measure(cells: &[Cell], fights: u32, threads: usize) -> Vec<Tally> {
+    together(cells, fights, threads, 1)
+}
+
+pub fn together(cells: &[Cell], fights: u32, threads: usize, heroes: u8) -> Vec<Tally> {
     let next = AtomicUsize::new(0);
     let done: Vec<Mutex<Tally>> = cells.iter().map(|_| Mutex::default()).collect();
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
                 let mut bench = Bench::default();
+                bench.heroes = heroes.clamp(1, 4);
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(cell) = cells.get(i) else { break };

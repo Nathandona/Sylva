@@ -1,6 +1,6 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
-//! `cargo run -p sylva_sim --example duel -- [what] [--fights N] [--threads N]`, where `what` is
+//! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
 //! `main` (default), `only <names> <far>`, `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
@@ -206,12 +206,36 @@ fn find(name: &str) -> Scene {
     all.into_iter().find(|scene| scene.name == name).unwrap_or_else(|| panic!("no scene {name}"))
 }
 
+fn heroes() -> u8 {
+    std::env::args().skip_while(|s| s != "--heroes").nth(1).map_or(1, |n| n.parse::<u8>().expect("heroes").clamp(1, 4))
+}
+
+fn measure(cells: &[Cell], fights: u32, threads: usize) -> Vec<Tally> {
+    together(cells, fights, threads, heroes())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |flag: &str, or: u32| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(or);
     let (fights, threads) = (number("--fights", 200), number("--threads", 4).min(4) as usize);
     let start = Instant::now();
     match args.first().filter(|a| !a.starts_with("--")).map_or("main", String::as_str) {
+        "group" => {
+            let names = ["hollow", "2 hollows+thistle", "camp", "camp of 4", "stalker", "elite boulder", "elite lizard", "elder"];
+            let mut fights_in = scenes(0).into_iter().filter(|(scene, _)| names.contains(&scene.name.as_str()))
+                .map(|(scene, kits)| Cell { scene, kits, far: 0, skill: Skill::Usual }).collect::<Vec<_>>();
+            fights_in.push(Cell { scene: alone(Dweller::Mantis), kits: guardian_kits(1, &Weapon::HELD), far: 1, skill: Skill::Usual });
+            fights_in.push(Cell { scene: Scene::new("wanted", &[Who::Wanted(Dweller::Thistle, Odd::ALL[0])]), kits: both(1, true), far: 1, skill: Skill::Usual });
+            for count in 1..=4 {
+                let results = together(&fights_in, fights, threads, count);
+                println!("{count} heroes, {fights} fights each");
+                for (cell, tally) in fights_in.iter().zip(&results) {
+                    println!("{:24} {:5.1}% {:5.1}s", cell.scene.name, tally.win(), tally.time());
+                }
+                let mean = |f: fn(&Tally) -> f32| results.iter().map(f).sum::<f32>() / results.len() as f32;
+                println!("mean {:5.1}% {:5.1}s", mean(Tally::win), mean(Tally::time));
+            }
+        }
         "main" => {
             let pick = |scenes: Vec<(Scene, Vec<Kit>)>, far: u32| scenes.into_iter().filter(|(scene, _)| !scene.foes[0].kind().guards() || home_of(scene.foes[0].kind()) == far).collect::<Vec<_>>();
             table("distance 0", &pick(scenes(0), 0), 0, fights, threads);
@@ -246,6 +270,7 @@ fn main() {
             let weapon = if args.iter().any(|a| a == "daggers") { DAGGERS } else if args.iter().any(|a| a == "sword") { SWORD } else { STAFF };
             let kit = if scene.foes[0].kind().guards() { guardian_kits(far, &[weapon]).swap_remove(0) } else { Kit::at(far, weapon, far > 0) };
             let mut bench = Bench::default();
+            bench.heroes = heroes();
             bench.log = Some(Vec::new());
             let tally = bench.fight(&Setup { scene: &scene, far, kit: &kit, skill, seed, carry: None });
             bench.log.iter().flatten().for_each(|line| println!("{line}"));

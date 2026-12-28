@@ -57,6 +57,7 @@ impl Gift {
 #[derive(Component, Debug)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fallen {
+    pub owner: Option<Player>,
     pub gift: Gift,
     pub at: Vec3,
     pub age: f32,
@@ -74,8 +75,12 @@ pub struct Fallen {
 }
 
 impl Fallen {
+    pub fn for_player(&self, player: Player) -> bool {
+        self.owner.is_none_or(|owner| owner == player)
+    }
+
     pub fn new(gift: Gift, at: Vec3) -> Self {
-        Self { gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, owed: None, called_by: None }
+        Self { owner: None, gift, at, age: 0.0, waits: 0.7, dropped: false, stays: false, owed: None, called_by: None }
     }
 }
 
@@ -116,6 +121,8 @@ pub struct Picked {
 /// Dice for what is found. The client shakes them once at the start of a game.
 #[derive(Resource, Debug)]
 pub struct Luck {
+    first: Option<Player>,
+    friends: std::collections::BTreeMap<u8, Luck>,
     dice: u32,
     /// Enemies beaten since the last weapon found: the next one is always closer.
     dry: u32,
@@ -138,7 +145,14 @@ impl Default for Luck {
 
 impl Luck {
     pub fn new(dice: u32) -> Self {
-        Self { dice: dice | 1, dry: 0, spared: SPARED, ripe: false, passed: 0 }
+        Self { first: None, friends: Default::default(), dice: dice | 1, dry: 0, spared: SPARED, ripe: false, passed: 0 }
+    }
+
+    /// The first hero keeps the original stream, including old journeys.
+    pub(crate) fn of(&mut self, player: Player) -> &mut Self {
+        if *self.first.get_or_insert(player) == player { return self; }
+        let seed = self.dice ^ (player.0 as u32 + 1).wrapping_mul(7919);
+        self.friends.entry(player.0).or_insert_with(|| Self::new(seed))
     }
 
     /// How long weapons have been awaited, to go on from there in the next game.
@@ -251,6 +265,7 @@ pub const SETTLED: f32 = 4.0;
 #[derive(Component, Debug)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Chest {
+    pub(crate) earned: Vec<Player>,
     pub at: Vec3,
     pub yaw: f32,
     holds: Vec<Gift>,
@@ -261,7 +276,7 @@ pub struct Chest {
 
 impl Chest {
     pub fn new(at: Vec3, yaw: f32, holds: Vec<Gift>) -> Self {
-        Self { at, yaw, holds, open: false, seal: None }
+        Self { earned: Vec::new(), at, yaw, holds, open: false, seal: None }
     }
 
     /// It was opened in an earlier game. What can only be found once, and was left, can still be taken.
@@ -309,14 +324,21 @@ pub fn handle(
     mut commands: Commands,
     place: Res<Place>,
     mut regions: ResMut<Regions>,
-    mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Fighter, &Vitals), With<Player>>,
+    mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Fighter, &Vitals, &Player)>,
+    mut luck: ResMut<Luck>,
     mut chests: Query<(Entity, &mut Chest)>,
     lairs: Query<&Lair>,
     mut fallen: Query<(Entity, &mut Fallen)>,
     mut lanterns: Query<(Entity, &mut Lantern)>,
     mut resting: MessageWriter<Resting>,
+    flasks: Query<&crate::risk::Flasks>,
 ) {
-    for (who, body, mut intent, mut arms, fighter, vitals) in &mut heroes {
+    let present: Vec<_> = if heroes.iter().any(|(_, _, intent, ..)| intent.reach_out) {
+        heroes.iter().map(|(_, b, .., p)| (*p, b.at)).collect()
+    } else {
+        Vec::new()
+    };
+    for (who, body, mut intent, mut arms, fighter, vitals, player) in &mut heroes {
         // Looks before it takes, or the arms would seem to change at every tick.
         if intent.plant.is_none() && intent.hold.is_none() && intent.toss.is_none() && !intent.reach_out {
             continue;
@@ -356,10 +378,10 @@ pub fn handle(
                 commands.spawn(Fallen { dropped: true, ..Fallen::new(gift, at) });
             }
         }
-        if !reaches {
+        if !reaches || flasks.get(who).is_ok_and(|flasks| flasks.helping.is_some()) {
             continue;
         }
-        let near = in_reach(body.at, site.rest, Some(site.heart_tree), chests.iter(), fallen.iter(), lanterns.iter());
+        let near = in_reach(body.at, site.rest, Some(site.heart_tree), chests.iter(), fallen.iter().filter(|(_, f)| f.for_player(*player)), lanterns.iter());
         // Reaching for the root or the heart-tree is also how one rests there.
         if matches!(near, Some(Near::Root | Near::Tree)) {
             resting.write(Resting { who });
@@ -369,16 +391,26 @@ pub fn handle(
                 continue;
             }
             chest.open = true;
-            regions.opened.extend(lairs.get(entity));
             let ahead = Quat::from_rotation_y(chest.yaw);
             let gifts = std::mem::take(&mut chest.holds);
-            for (i, gift) in gifts.iter().enumerate() {
-                let side = i as f32 - (gifts.len() - 1) as f32 / 2.0;
-                let at = chest.at + ahead * Vec3::new(side * 1.3, 0.0, -1.3);
-                let at = at.with_y(place.0.floor(at.x, at.z, chest.at.y + 0.5));
-                // One after the other, once the lid is up.
-                commands.spawn(Fallen { waits: 1.0 + i as f32 * 0.2, ..Fallen::new(*gift, at) });
+            luck.of(present[0].0);
+            for &(owner, at) in &present {
+                if at.distance(chest.at) > crate::group::NEAR && !chest.earned.contains(&owner) { continue; }
+                let rolled;
+                let gifts = if luck.first != Some(owner) && let Ok(lair) = lairs.get(entity)
+                    && !regions.opened.contains(lair) && let Some(site) = place.0.site(lair.region) {
+                    rolled = fill(site, lair.which, place.0.terrain.far(site.id), luck.of(owner));
+                    &rolled
+                } else { &gifts };
+                for (i, gift) in gifts.iter().enumerate() {
+                    let side = i as f32 - (gifts.len() - 1) as f32 / 2.0;
+                    let at = chest.at + ahead * Vec3::new(side * 1.3, 0.0, -1.3);
+                    let at = at.with_y(place.0.floor(at.x, at.z, chest.at.y + 0.5));
+                    // One after the other, once the lid is up.
+                    commands.spawn(Fallen { owner: Some(owner), waits: 1.0 + i as f32 * 0.2, ..Fallen::new(*gift, at) });
+                }
             }
+            regions.opened.extend(lairs.get(entity));
         } else if let Some(Near::Gift(gift)) = near && let Ok((_, mut gift)) = fallen.get_mut(gift) {
             // Things wait until there is room for them.
             gift.called_by = gift.gift.fits(&arms).then_some(who);
@@ -413,74 +445,88 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants): (Res<Place>, ResMut<Regions>, Res<Remnants>),
-    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>)>,
-    heroes: Query<&Arms, With<Player>>,
+    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight)>,
+    heroes: Query<(Entity, &Player, &Body, &Arms)>,
     fallen: Query<&Fallen>,
 ) {
+    let mut hearts = heroes.iter().map(|(.., arms)| arms.hearts as usize).sum::<usize>()
+        + fallen.iter().filter(|f| f.gift == Gift::HeartSeed).count() + remnants.hearts() as usize;
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body, elite, wanted)) = foes.get(hit.victim) else { continue };
+        let Ok((Foe(kind), body, elite, wanted, fight)) = foes.get(hit.victim) else { continue };
         // What the wanted leave is their prize, in `reasons.rs`.
         if *kind == Dweller::Strider || wanted {
             continue;
-        }
-        let gift = carried(*kind);
-        // A stalker gives its own to whoever has it already, for the health. Nothing new comes from
-        // what is beaten out here (guardians keep the seed of their region, below).
-        let dropped = match gift {
-            Gift::Seed(seed) => {
-                let known = heroes.iter().all(|arms| arms.found.has(seed));
-                kind.hunts_alone() && known || luck.sheds(known)
-            }
-            _ => true,
-        };
-        if dropped {
-            commands.spawn(Fallen::new(gift, body.at));
         }
         let guards = kind.guards();
         let region = place.0.terrain.region(body.at.xz());
         let far = place.0.terrain.far(region);
         let grown = regions.planted(region);
-        if guards
-            && let Some(seed) = crate::reasons::held(&place.0.terrain, region)
-            && crate::reasons::owed(seed, &heroes, fallen.iter())
-        {
-            let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 2.6;
-            commands.spawn(Fallen::new(Gift::Seed(seed), body.at + ahead));
-        }
         // One for each region whose guardian was beaten, as long as it is wild.
         if guards && !regions.tamed.contains(&region) {
             regions.tamed.insert(region);
         }
         let owed = regions.tamed.iter().filter(|region| regions.planted(**region).is_none()).count();
-        let there = heroes.iter().map(|arms| arms.hearts as usize).max().unwrap_or(0) + fallen.iter().filter(|fallen| fallen.gift == Gift::HeartSeed).count() + remnants.hearts() as usize;
-        if guards && grown.is_none() && there < owed {
+        if guards && grown.is_none() && hearts < owed {
+            hearts += 1;
             let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 1.4;
             commands.spawn(Fallen::new(Gift::HeartSeed, body.at + ahead));
         }
-        // What some hero misses and nobody left on the ground.
-        let missing = |wear: &Wear| heroes.iter().any(|arms| arms.best(*wear).is_none()) && !fallen.iter().any(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == *wear));
-        // A planted region has something of its own.
-        let own = Wear::ALL.into_iter().find(|wear| guards && grown.is_some() && wear.grows_with() == grown);
-        let first = own.filter(&missing);
-        if let Some(wear) = first {
-            let behind = Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()) * 1.4;
-            commands.spawn(Fallen::new(Gift::Wear(luck.sew(wear, 0.5)), body.at + behind));
-        }
-        // Whether there is a weapon or something to wear, and the chance that a weapon is rare.
-        let (left, rare) = match kind {
-            _ if guards => (true, 1.0),
-            _ if kind.hunts_alone() => (luck.yields(), 0.4),
-            _ if elite => (luck.favours(), 0.3),
-            _ => (luck.leaves(), 0.0),
-        };
-        if left {
-            let beside = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.2;
-            // Only its guardian leaves what a region grows.
-            let grows = |wear: &Wear| wear.grows_with().is_none() || first.is_none() && own == Some(*wear);
-            let all: Vec<Wear> = Wear::ALL.into_iter().filter(grows).collect();
-            let missing: Vec<Wear> = all.iter().copied().filter(missing).collect();
-            let gift = luck.tailor(&all, &missing, rare).map_or_else(|| Gift::Gear(luck.find(rare, far)), Gift::Wear);
-            commands.spawn(Fallen::new(gift, body.at + beside));
+        // One hero took part in whatever fell. Small things are for whoever takes them.
+        let private = guards || elite;
+        let alone = heroes.iter().count() == 1;
+        for (who, player, hero, arms) in &heroes {
+            if private && !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
+            if !private && who != hit.by && heroes.contains(hit.by) { continue; }
+            if guards { regions.victors.insert(((region.x, region.y), player.0)); }
+            let luck = luck.of(*player);
+            let drop_at = |gift, at| Fallen { owner: private.then_some(*player), ..Fallen::new(gift, at) };
+            let gift = carried(*kind);
+            // A stalker gives its own to whoever has it already, for the health. Nothing new comes from
+            // what is beaten out here (guardians keep the seed of their region, below).
+            let dropped = match gift {
+                Gift::Seed(seed) => {
+                    // What lies there for anyone is judged by all who could take it.
+                    let known = if private { arms.found.has(seed) } else { heroes.iter().all(|(.., arms)| arms.found.has(seed)) };
+                    kind.hunts_alone() && known || luck.sheds(known)
+                }
+                _ => true,
+            };
+            if dropped {
+                commands.spawn(drop_at(gift, body.at));
+            }
+            if guards
+                && let Some(seed) = crate::reasons::held(&place.0.terrain, region)
+                && crate::reasons::owed(seed, [arms], fallen.iter().filter(|f| f.for_player(*player)))
+            {
+                let ahead = Vec3::new(-body.yaw.sin(), 0.0, -body.yaw.cos()) * 2.6;
+                commands.spawn(drop_at(Gift::Seed(seed), body.at + ahead));
+            }
+            // What some hero misses and nobody left on the ground.
+            let missing = |wear: &Wear| arms.best(*wear).is_none() && !fallen.iter().filter(|f| f.for_player(*player)).any(|fallen| matches!(fallen.gift, Gift::Wear(piece) if piece.wear == *wear));
+            // A planted region has something of its own.
+            let own = Wear::ALL.into_iter().find(|wear| guards && grown.is_some() && wear.grows_with() == grown);
+            let first = own.filter(&missing);
+            if let Some(wear) = first {
+                let behind = Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()) * 1.4;
+                commands.spawn(drop_at(Gift::Wear(luck.sew(wear, 0.5)), body.at + behind));
+            }
+            // Whether there is a weapon or something to wear, and the chance that a weapon is rare.
+            let (left, rare) = match kind {
+                _ if guards => (true, 1.0),
+                _ if kind.hunts_alone() => (luck.yields(), 0.4),
+                _ if elite => (luck.favours(), 0.3),
+                _ => (luck.leaves(), 0.0),
+            };
+            if left {
+                let beside = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.2;
+                // Only its guardian leaves what a region grows.
+                let grows = |wear: &Wear| wear.grows_with().is_none() || first.is_none() && own == Some(*wear);
+                let all: Vec<Wear> = Wear::ALL.into_iter().filter(grows).collect();
+                let missing: Vec<Wear> = all.iter().copied().filter(missing).collect();
+                let gift = luck.tailor(&all, &missing, rare).map_or_else(|| Gift::Gear(luck.find(rare, far)), Gift::Wear);
+                commands.spawn(drop_at(gift, body.at + beside));
+            }
+            if !private { break; }
         }
     }
 }
@@ -489,7 +535,7 @@ pub fn pick(
     mut commands: Commands,
     time: Res<Time>,
     mut gifts: Query<(Entity, &mut Fallen)>,
-    mut heroes: Query<(&Body, &mut Arms, &mut Vitals), With<Player>>,
+    mut heroes: Query<(Entity, &Player, &Body, &mut Arms, &mut Vitals)>,
     mut news: MessageWriter<Picked>,
     mut regions: ResMut<Regions>,
 ) {
@@ -502,12 +548,12 @@ pub fn pick(
             continue;
         }
         let Some(by) = fallen.called_by else { continue };
-        let Ok((body, mut arms, mut vitals)) = heroes.get_mut(by) else {
+        let Ok((_, player, body, mut arms, mut vitals)) = heroes.get_mut(by) else {
             fallen.called_by = None;
             continue;
         };
         // Whoever falls, or fills the bag on the way, leaves it there.
-        if vitals.is_down() || !fallen.gift.fits(&arms) {
+        if !fallen.for_player(*player) || vitals.is_down() || !fallen.gift.fits(&arms) {
             fallen.called_by = None;
             continue;
         }
@@ -548,6 +594,15 @@ pub fn pick(
             };
             if let Some(owed) = fallen.owed {
                 regions.owed.remove(&owed);
+            }
+            let here = body.at;
+            if let Gift::Seed(seed) = fallen.gift {
+                for (friend, _, other, mut arms, _) in &mut heroes {
+                    if other.at.distance(here) > crate::group::NEAR || arms.found.has(seed) { continue; }
+                    arms.found.toggle(seed);
+                    if arms.planted().count() < arms.gear.slots { arms.plant(seed); }
+                    news.write(Picked { by: friend, gift: fallen.gift, at: fallen.at, new: true });
+                }
             }
             news.write(Picked { by, gift: fallen.gift, at: fallen.at, new });
             commands.entity(entity).despawn();
@@ -592,7 +647,7 @@ mod tests {
     #[test]
     fn an_opened_chest_keeps_only_the_seed_that_is_missing() {
         let gear = Gift::Gear(Luck::default().find(1.0, 0));
-        let mut chest = Chest { at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Piece::plain(Wear::SilkHat)), gear], open: false, seal: None };
+        let mut chest = Chest { earned: Vec::new(), at: Vec3::ZERO, yaw: 0.0, holds: vec![Gift::Seed(Seed::Ember), Gift::Wear(Piece::plain(Wear::SilkHat)), gear], open: false, seal: None };
         let mut arms = Arms::hero();
         arms.receive(Piece::plain(Wear::SilkHat));
         chest.was_opened([&arms]);

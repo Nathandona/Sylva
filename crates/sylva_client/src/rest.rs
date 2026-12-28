@@ -259,7 +259,7 @@ fn hint(
     let facing = Quat::from_rotation_y(orbit.yaw);
     // Not under the hero's hat, whatever lies at their feet.
     let left = facing * Vec3::X * 0.35;
-    let reached = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter(), lanterns.iter()).and_then(|near| match near {
+    let reached = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter().filter(|(_, gift)| gift.for_player(me.0)), lanterns.iter()).and_then(|near| match near {
         Near::Chest(chest) => chests.get(chest).ok().map(|(_, chest)| {
             let (says, color) = match chest.seal {
                 None => ("Open", Mat::Malachite),
@@ -276,7 +276,7 @@ fn hint(
             Some((place.0.around(body.at).rest + Vec3::Y * 1.5 + facing * Vec3::new(0.75, 0.0, 0.2), says.into(), Mat::Malachite))
         }
         Near::Tree => {
-            let says = if regions.awaits(arms, place.0.around(body.at)).is_some() { "Rest and plant the heart-seed" } else { "Rest" };
+            let says = if regions.may_give(me.0, place.0.around(body.at).id) { "Rest and give a seed" } else if regions.awaits(arms, place.0.around(body.at)).is_some() { "Rest and plant the heart-seed" } else { "Rest" };
             Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), says.into(), Mat::Sprout))
         }
     });

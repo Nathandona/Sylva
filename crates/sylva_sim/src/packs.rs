@@ -328,17 +328,22 @@ pub fn leave_again(
     mut commands: Commands,
     mut rested: MessageReader<Rested>,
     mut called: Query<(Entity, &Body, &mut Vitals, Option<&Brain>), With<Called>>,
-    mut knows: Query<&mut Knows>,
-    heroes: Query<&Body, With<Player>>,
+    mut knows: Query<(&Body, &mut Knows)>,
+    heroes: Query<(Entity, &Body), With<Player>>,
 ) {
-    let rested = rested.read().count() > 0;
-    if rested {
-        knows.iter_mut().for_each(|mut knows| *knows = Knows::default());
+    let rests: Vec<_> = rested.read().map(|rest| rest.who).collect();
+    let reset = |body: &Body| !rests.is_empty() && !heroes.iter().any(|(who, hero)| {
+        !rests.contains(&who) && body.at.distance(hero.at) <= crate::group::NEAR
+    });
+    if !rests.is_empty() {
+        for (body, mut knows) in &mut knows {
+            if reset(body) { *knows = Knows::default(); }
+        }
     }
     for (entity, body, mut vitals, brain) in &mut called {
         vitals.never_returns();
-        let far = heroes.iter().all(|hero| hero.at.distance(body.at) > 100.0);
-        if rested || vitals.down > LIES || far && brain.is_none_or(|brain| brain.mood == Mood::Rest) {
+        let far = heroes.iter().all(|(_, hero)| hero.at.distance(body.at) > 100.0);
+        if reset(body) || vitals.down > LIES || far && brain.is_none_or(|brain| brain.mood == Mood::Rest) {
             commands.entity(entity).despawn();
         }
     }
@@ -424,7 +429,7 @@ mod tests {
 
     #[test]
     fn a_caller_brings_two_once() {
-        let (mut app, _, spawn) = arena();
+        let (mut app, hero, spawn) = arena();
         let caller = facing(&mut app, spawn, Dweller::Hollow, 8.0);
         give(&mut app, caller, Role::Caller);
         run(&mut app, (CALLING * 60.0) as usize + 20);
@@ -432,7 +437,13 @@ mod tests {
         assert_eq!(called(&mut app), CALLED);
         run(&mut app, ((CALLER_REST + CALLING) * 60.0) as usize);
         assert!(called(&mut app) <= CALLED);
-        app.world_mut().write_message(Rested { who: caller });
+        // A friend who is still there keeps the fight going.
+        let friend = app.world_mut().spawn((Player(1), Body::new(spawn))).id();
+        app.world_mut().write_message(Rested { who: hero });
+        run(&mut app, 2);
+        assert_eq!(called(&mut app), CALLED);
+        app.world_mut().despawn(friend);
+        app.world_mut().write_message(Rested { who: hero });
         run(&mut app, 2);
         assert_eq!(called(&mut app), 0, "a rest sends them away");
     }

@@ -54,6 +54,30 @@ Health lost counts every wound of the fight, so it passes 100 when flasks are dr
 
 The first hour (60 each), before and after: a new player fell 0.0 then 9.9 times (half of them never, one in ten over 30 times), usual and good 0.0 then 0.0. The elder fell in 6, 5 and 5 minutes before, 13, 8 and 7 after. With the road from a calm start (24 each): 12, 8 and 8 minutes, half of the new players never fall, and one in ten meets the elder over 50 times (the bot never learns, and never leaves to find something better).
 
+## One to four heroes (`group`, usual player, 120 fights)
+
+`group.rs` counts the heroes within 24 m of a fight, alive or down. Each one past the first gives a lone big foe (guardian, elite, Wanted, stalker) half its health and balance bar again, and each member of a group of enemies one more of its kind, up to 15 in all. With one hero nothing changes: the one-hero tables are the same figures as before.
+
+| won % / seconds | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| hollow | 100 / 6 | 100 / 3 | 100 / 2 | 100 / 2 |
+| 2 hollows + thistle | 100 / 26 | 100 / 25 | 100 / 26 | 100 / 27 |
+| camp | 100 / 27 | 99 / 30 | 100 / 27 | 99 / 27 |
+| camp of 4 | 68 / 46 | 73 / 59 | 68 / 60 | 67 / 46 |
+| stalker | 93 / 51 | 100 / 30 | 100 / 25 | 100 / 23 |
+| elite boulder | 84 / 54 | 98 / 32 | 100 / 26 | 100 / 24 |
+| elite lizard | 83 / 29 | 100 / 24 | 100 / 21 | 100 / 20 |
+| elder | 94 / 76 | 99 / 60 | 99 / 55 | 100 / 53 |
+| mantis, 1 region out | 86 / 94 | 99 / 70 | 100 / 62 | 100 / 58 |
+| wanted thistle, 1 region out | 88 / 36 | 100 / 26 | 100 / 21 | 100 / 19 |
+| mean | 90 / 44 | 97 / 36 | 97 / 33 | 97 / 30 |
+
+What was learnt:
+- More health hardly changes who wins: from 42 to 65% for each friend moved wins by a point or two and only made fights longer. More enemies do change it, so the camp is where the number counts.
+- Lone big foes are won almost every time by a group: whoever it is not hunting strikes freely, and friends help each other up. Making them as risky as for one would take long bars, so they were left short.
+- The bots of a party are copies with the same weapon and seeds. They help a friend up when no blow is near them, and do not plan anything together.
+- The Gardener is not measured.
+
 ## The mushroom hollow
 
 Measured one region out (60 fights; new / usual / good), with `duel only <scene> 1`.
@@ -107,6 +131,6 @@ Solid: how long fights last within about a third, that no blow takes more than 4
 
 Depends on the bot: shares of wins (they move by 20 points with its habits), the staff against daggers, which blows hit a good player (the lion's five gusts hit it 60% of the time, mostly because it does not look for the gap between them).
 
-Cannot be measured: the camera, whether a sign can be seen and read, the ground beyond the flat glade, two heroes, fun, and whether a guardian of 80 s with a long health bar is a pleasure.
+Cannot be measured: the camera, whether a sign can be seen and read, the ground beyond the flat glade, how friends play together, fun, and whether a guardian of 80 s with a long health bar is a pleasure.
 
 The Gardener is left out. To add them, put `Dweller::Gardener` in `GUARDIANS` (`bout.rs`), and check that their brain (`gardener.rs`) runs in a bout.

@@ -130,21 +130,35 @@ pub(crate) fn seal(site: &Site, which: usize) -> Option<Seal> {
     })
 }
 
+/// The lair of the guard who brought this fighter. It never replaces the original guard.
+#[derive(Component)]
+pub(crate) struct Reinforcement(pub Lair);
+
 /// The chest of a camp opens once all who kept it were beaten, one after the other if need be.
 pub(crate) fn storm(
     place: Res<Place>,
     mut slain: ResMut<Slain>,
     mut struck: MessageReader<Struck>,
-    mut foes: Query<(&Lair, &mut Vitals), Without<Chest>>,
+    mut foes: Query<(Option<&Lair>, Option<&Reinforcement>, &mut Vitals, &crate::group::Fight), Without<Chest>>,
+    heroes: Query<&Player>,
     mut chests: Query<(&Lair, &mut Chest)>,
     mut news: MessageWriter<Solved>,
 ) {
     for hit in struck.read().filter(|hit| hit.deadly) {
-        let Ok((lair, mut vitals)) = foes.get_mut(hit.victim) else { continue };
+        let Ok((original, extra, mut vitals, fight)) = foes.get_mut(hit.victim) else { continue };
+        let Some(lair) = original.copied().or_else(|| extra.map(|extra| extra.0)) else { continue };
         let Some(site) = place.0.site(lair.region) else { continue };
         let Some(camp) = site.finds.iter().find(|find| find.lairs.contains(&lair.which)) else { continue };
         vitals.never_returns();
-        slain.0.insert(*lair);
+        if original.is_some() { slain.0.insert(lair); }
+        for (_, mut chest) in chests.iter_mut().filter(|(own, _)| own.region == lair.region && Some(own.which) == camp.chest) {
+            for &player in fight.joined.iter().chain(heroes.get(hit.by)) {
+                if !chest.earned.contains(&player) { chest.earned.push(player); }
+            }
+        }
+        if foes.iter().any(|(_, extra, v, _)| extra.is_some_and(|guard| guard.0.region == lair.region && camp.lairs.contains(&guard.0.which)) && !v.is_down()) {
+            continue;
+        }
         if !camp.lairs.clone().all(|which| slain.0.contains(&Lair { region: lair.region, which })) {
             continue;
         }

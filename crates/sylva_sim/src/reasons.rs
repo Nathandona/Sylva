@@ -90,19 +90,25 @@ pub(crate) fn owed<'a, 'b>(seed: Seed, heroes: impl IntoIterator<Item = &'a Arms
 
 /// The seed of a guardian that was beaten waits where it stood, for as long as a hero misses it:
 /// whoever leaves without it, or quits, finds it there again.
-pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regions>, heroes: Query<&Arms, With<Player>>, fallen: Query<&Fallen>) {
+pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regions>, heroes: Query<(&Player, &Arms)>, fallen: Query<&Fallen>) {
     for site in place.0.sites() {
         let Some(seed) = held(&place.0.terrain, site.id).filter(|_| regions.tamed.contains(&site.id)) else { continue };
         let Some((_, at)) = site.lairs.iter().find(|(kind, _)| kind.guards()) else { continue };
-        if owed(seed, &heroes, fallen.iter()) {
-            commands.spawn(Fallen::new(Gift::Seed(seed), *at));
+        let key = (site.id.x, site.id.y);
+        let legacy = !regions.victors.iter().any(|(region, _)| *region == key);
+        for (player, arms) in &heroes {
+            if (legacy || regions.victors.contains(&(key, player.0)))
+                && owed(seed, [arms], fallen.iter().filter(|gift| gift.for_player(*player)))
+            {
+                commands.spawn(Fallen { owner: Some(*player), ..Fallen::new(Gift::Seed(seed), *at) });
+            }
         }
     }
     // The prize of a wanted and the weapon of a planted region, the same way.
     for (owed, (gift, at)) in &regions.owed {
         let near = place.0.sites().any(|site| (site.id.x, site.id.y) == owed.0);
         if near && !fallen.iter().any(|fallen| fallen.owed == Some(*owed)) {
-            commands.spawn(Fallen { stays: true, owed: Some(*owed), ..Fallen::new(*gift, *at) });
+            commands.spawn(Fallen { owner: owed.2.map(Player), stays: true, owed: Some(*owed), ..Fallen::new(*gift, *at) });
         }
     }
 }
@@ -201,21 +207,26 @@ pub fn prize(terrain: &Terrain, region: RegionId) -> Prize {
 }
 
 /// Whoever beats them finds the prize, which waits, and they never come back.
-pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, place: Res<Place>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, wanted: Query<(&Quarry, &Body)>) {
+pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, place: Res<Place>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, wanted: Query<(&Quarry, &Body, &crate::group::Fight)>, heroes: Query<(Entity, &Player, &Body)>) {
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((quarry, body)) = wanted.get(hit.victim) else { continue };
+        let Ok((quarry, body, fight)) = wanted.get(hit.victim) else { continue };
         if regions.hunted.contains(&quarry.region) {
             continue;
         }
         regions.hunted.insert(quarry.region);
         let terrain = place.0.terrain;
-        let gift = match prize(&terrain, quarry.region) {
-            Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),
-            Prize::Weapon(kind) => Gift::Gear(Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
-        };
-        let owed = ((quarry.region.x, quarry.region.y), false);
-        regions.owed.insert(owed, (gift, body.at));
-        commands.spawn(Fallen { stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
+        let alone = heroes.iter().count() == 1;
+        for (who, player, hero) in &heroes {
+            if !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) { continue; }
+            let luck = luck.of(*player);
+            let gift = match prize(&terrain, quarry.region) {
+                Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),
+                Prize::Weapon(kind) => Gift::Gear(Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
+            };
+            let owed = ((quarry.region.x, quarry.region.y), false, Some(player.0));
+            regions.owed.insert(owed, (gift, body.at));
+            commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
+        }
     }
 }
 
@@ -225,12 +236,13 @@ const GROWN_RICHER: u32 = 2;
 
 /// The first rest at the heart-tree of a planted region gives a weapon of the kind in hand, with the
 /// one trait that only its seed gives. Once for each region.
-pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, place: Res<Place>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, heroes: Query<(&Body, &Arms), With<Player>>) {
+pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, place: Res<Place>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, heroes: Query<(&Body, &Arms, &Player)>) {
     for rest in rested.read() {
-        let Ok((body, arms)) = heroes.get(rest.who) else { continue };
+        let Ok((body, arms, player)) = heroes.get(rest.who) else { continue };
         let region = place.0.terrain.region(body.at.xz());
         let Some(seed) = regions.planted(region).filter(|_| !regions.armed.contains(&region)) else { continue };
-        regions.armed.insert(region);
+        if !regions.equipped.insert(((region.x, region.y), player.0)) { continue; }
+        let luck = luck.of(*player);
         let power = (GROWN_POWER + GROWN_RICHER * crate::foe::growth(place.0.terrain.far(region))).min(POWER_LIMIT);
         let temper = luck.find(1.0, 0).temper;
         let gear = Gear { kind: arms.weapon(), rank: Rank::Rare, power, slots: SLOTS_LIMIT, knack: Some(Knack::grown(seed)), temper };
@@ -238,9 +250,9 @@ pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, pla
         let beside = bevy_math::Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.4;
         let at = body.at + beside;
         let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
-        let owed = ((region.x, region.y), true);
+        let owed = ((region.x, region.y), true, Some(player.0));
         regions.owed.insert(owed, (Gift::Gear(gear), at));
-        commands.spawn(Fallen { stays: true, owed: Some(owed), ..Fallen::new(Gift::Gear(gear), at) });
+        commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(Gift::Gear(gear), at) });
     }
 }
 
@@ -255,7 +267,7 @@ mod tests {
     #[test]
     fn what_was_earned_waits_until_it_is_taken() {
         let (mut app, hero, spawn) = arena();
-        let owed = ((0, 0), true);
+        let owed = ((0, 0), true, None);
         let gift = Gift::Gear(Gear::worn(Weapon::Sword));
         app.world_mut().resource_mut::<Regions>().owed.insert(owed, (gift, spawn + Vec3::X * 2.0));
         run(&mut app, 3);

@@ -290,6 +290,13 @@ pub fn trade(piece: &Piece) -> [String; 2] {
     }
 }
 
+pub const GIVE: &str = "Which seed will you give?";
+pub const OFFER: &str = "A friend planted this tree. Your seed grows for you alone, and the land stays as it is.";
+
+pub fn confirm_grow(seed: Seed, giving: bool) -> String {
+    if giving { format!("Give {}", self::seed(seed)) } else { format!("Plant {} for good", self::seed(seed)) }
+}
+
 /// What the region becomes if this is planted in its heart-tree.
 /// `trees` counts this one.
 pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {

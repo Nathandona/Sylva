@@ -30,7 +30,7 @@ The **host** runs the rules (`sylva_sim`), as when playing alone. Everyone else 
 
 ## Steps
 - [x] Connection: host, join by address, see each other walk and fight, two copies on one computer
-- [ ] Rules for a group: scaling, rewards, planting together, menus without a pause
+- [x] Rules for a group: scaling, rewards, planting together, menus without a pause
 - [ ] Heroes and world saved for host and guests, leaving, losing the connection, coming back
 - [ ] Join with a short code, through home routers
 - [ ] Slow and lossy connections (tested with 150 ms and 5% lost)

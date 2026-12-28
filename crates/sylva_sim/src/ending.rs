@@ -285,7 +285,7 @@ pub fn chambers(
             continue;
         }
         state.woken[i] = true;
-        let count = WAIT[i] + heroes.iter().count().saturating_sub(1);
+        let count = WAIT[i] + crate::group::near(ground_at(&place.0.terrain, middle), heroes.iter().map(|(b, _)| b.at)) - 1;
         // The last chamber has a hunter too.
         let hunter = (i == 2).then_some(Dweller::Stalker);
         let folk = (0..count).map(|k| kinds[(i * 3 + k) % kinds.len()]).chain(hunter);

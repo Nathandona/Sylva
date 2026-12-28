@@ -88,8 +88,9 @@ fn shades(gift: Gift) -> [Mat; 2] {
     }
 }
 
-fn dress(mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
+fn dress(me: Res<crate::Me>, mut commands: Commands, new: Query<(Entity, &Fallen), Added<Fallen>>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>) {
     for (entity, fallen) in &new {
+        if !fallen.for_player(me.0) { continue; }
         let mesh = match fallen.gift {
             Gift::Seed(seed) => shapes.seeds[seed as usize].clone(),
             Gift::HeartFruit => shapes.fruit.clone(),
@@ -122,7 +123,7 @@ fn circle(
     (gifts, lanterns): (Query<(Entity, &Fallen)>, Query<(Entity, &Lantern)>),
     mut rings: Query<(Entity, &Ring, &mut Transform)>,
 ) {
-    let near = heroes.iter().find(|(player, ..)| **player == me.0).and_then(|(_, body, arms)| in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), gifts.iter(), lanterns.iter()));
+    let near = heroes.iter().find(|(player, ..)| **player == me.0).and_then(|(_, body, arms)| in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), gifts.iter().filter(|(_, gift)| gift.for_player(me.0)), lanterns.iter()));
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, ring, mut drawn) in &mut rings {
         let Ok((gift, fallen)) = gifts.get(ring.0) else {
@@ -226,9 +227,11 @@ fn float(
 }
 
 /// Rises in a spiral around whoever took it. Larger for something new.
-fn burst(mut commands: Commands, mut news: MessageReader<Picked>, bodies: Query<&Body>, chips: Res<Chips>, ink: Res<Ink>) {
+fn burst(me: Res<crate::Me>, mut commands: Commands, mut news: MessageReader<Picked>, bodies: Query<(&Body, &Player)>, chips: Res<Chips>, ink: Res<Ink>) {
     for picked in news.read() {
-        let at = bodies.get(picked.by).map_or(picked.at, |body| body.at);
+        let Ok((body, player)) = bodies.get(picked.by) else { continue };
+        if *player != me.0 { continue; }
+        let at = body.at;
         let amount = if picked.new { 60 } else { 18 };
         for i in 0..amount {
             let dice = |salt: i32| hash(i, salt, (at.x * 40.0) as i32);
