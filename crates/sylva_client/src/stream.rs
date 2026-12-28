@@ -3,6 +3,7 @@
 //! its new version is ready, so nothing is ever missing.
 
 use crate::{
+    fade::{self, Fades},
     grown::Gourds,
     look::{Glows, Ink, MAX_GLOWS, SUN_ONLY},
     meshing::{MeshBuilder, Strokes, mesh_of, placed, standing},
@@ -26,11 +27,11 @@ pub struct StreamPlugin;
 
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (glow, hide_far)).add_systems(
+        app.init_resource::<Watched>().add_systems(Startup, seed_shapes).add_systems(PostStartup, first).add_systems(PostUpdate, (glow, hide_far)).add_systems(
             PostUpdate,
             // Before anything of this frame is placed, measured or sent to the card. Later, the old
             // land would be gone a frame before the new one is drawn, and the sky show through.
-            (follow, sharpen).chain().after(crate::camera::follow).before(TransformSystems::Propagate).before(AssetEventSystems),
+            (fade::end, follow, sharpen, rise).chain().after(crate::camera::follow).before(TransformSystems::Propagate).before(AssetEventSystems),
         );
     }
 }
@@ -77,14 +78,25 @@ impl Layer {
         }
     }
 
+    /// How far a square is: from its closest edge for what lies at one's feet, or the ground would
+    /// change a few steps away from whoever comes to its side.
+    fn away(self, at: IVec2, eye: Vec2) -> f32 {
+        let side = self.side();
+        let corner = at.as_vec2() * side;
+        match self {
+            Layer::Ground | Layer::Grass => eye.distance(eye.clamp(corner, corner + side)),
+            _ => (corner + side * 0.5).distance(eye),
+        }
+    }
+
     /// How far each level of detail goes, the finest first.
     fn reaches(self) -> &'static [f32] {
         match self {
-            Layer::Ground => &[36.0, 72.0, 130.0, 230.0, 420.0],
+            Layer::Ground => &[22.0, 58.0, 115.0, 215.0, 420.0],
             Layer::Vast => &[420.0, 760.0],
             // Trees of the first square choose their own detail (see `sharpen`).
             Layer::Woods => &[92.0, 160.0, 290.0],
-            Layer::Grass => &[24.0, 46.0],
+            Layer::Grass => &[16.0, SUNK.1],
             Layer::Peak => &[130.0, 760.0],
             Layer::Heart => &[45.0, 130.0, 700.0],
             Layer::Isle => &[70.0, 190.0, 900.0],
@@ -93,6 +105,10 @@ impl Layer {
     }
 }
 
+/// Grass comes out of the ground between these distances, or it would appear a whole square at a
+/// time, and how deep it lies before it does.
+const SUNK: (f32, f32) = (26.0, 40.0);
+const DEEP: f32 = 1.3;
 /// Small squares along the side of a large one, and how far the middle of a large one has to be.
 const VAST: i32 = 4;
 const VAST_FROM: f32 = 270.0;
@@ -189,6 +205,11 @@ pub struct Stream {
     terrain: Terrain,
 }
 
+/// Where the land is built from, when that is not the camera: `flash.rs` looks at what changes on
+/// the screen as one walks, and at nothing else.
+#[derive(Resource, Default)]
+pub struct Watched(pub Option<Vec2>);
+
 impl Stream {
     /// Nothing is missing.
     pub fn is_ready(&self) -> bool {
@@ -197,7 +218,7 @@ impl Stream {
 }
 
 /// What a mesh costs, for those that only the graphics card knows.
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug)]
 pub struct Triangles(pub usize);
 
 /// Counted before it goes: from then on only the graphics card knows it.
@@ -483,7 +504,7 @@ impl Stream {
                     if layer == Layer::Vast && !is_vast(at) || layer == Layer::Ground && is_vast(at.div_euclid(IVec2::splat(VAST))) {
                         continue;
                     }
-                    look((layer, at), ((at.as_vec2() + 0.5) * side).distance(eye));
+                    look((layer, at), layer.away(at, eye));
                 }
             }
         }
@@ -508,7 +529,7 @@ impl Stream {
         self.squares.retain(|_, square| !square.leaves);
         while !self.is_ready() {
             self.start(shapes, 64);
-            self.show(commands, shapes, ink, meshes, eye, usize::MAX);
+            self.show(commands, shapes, ink, meshes, eye, usize::MAX, None);
             std::thread::sleep(std::time::Duration::from_micros(300));
         }
         self.clear(commands);
@@ -537,9 +558,9 @@ impl Stream {
         }
     }
 
-    fn show(&mut self, commands: &mut Commands, shapes: &Shapes, ink: &Ink, meshes: &mut Assets<Mesh>, eye: Vec2, most: usize) {
+    fn show(&mut self, commands: &mut Commands, shapes: &Shapes, ink: &Ink, meshes: &mut Assets<Mesh>, eye: Vec2, most: usize, fades: Option<(&Old, &Fades)>) {
         let mut shown = 0;
-        for square in self.squares.values_mut() {
+        for (key, square) in &mut self.squares {
             if shown == most {
                 break;
             }
@@ -549,7 +570,14 @@ impl Stream {
             shown += 1;
             square.coming = None;
             square.level = Some(level);
-            square.shown.drain(..).for_each(|entity| commands.entity(entity).despawn());
+            // What stood here goes point by point, as fast as the new comes.
+            let replaces = fades.is_some() && !square.shown.is_empty();
+            for entity in square.shown.drain(..) {
+                if let Some((old, fades)) = &fades && let Ok((mesh, count, at)) = old.get(entity) {
+                    fades.go(commands, mesh.clone(), *count, *at);
+                }
+                commands.entity(entity).despawn();
+            }
             let ink = || MeshMaterial3d(ink.0.clone());
             let mut sent = |mesh: Mesh| {
                 let (mesh, count) = sent(meshes, mesh);
@@ -559,10 +587,16 @@ impl Stream {
                 let (mesh, count) = shapes.shared[&(kind, variant, level)].clone();
                 (Mesh3d(mesh), count)
             };
+            // What only the sun sees, and what has a skin of its own, changes at once.
+            let mut whole = Vec::new();
             for thing in things {
                 match thing {
+                    Thing::Mesh(mesh) if key.0 == Layer::Grass => {
+                        let at = Transform::from_xyz(0.0, sunk(Layer::Grass.away(key.1, eye)), 0.0);
+                        square.shown.push(commands.spawn((sent(mesh), ink(), NotShadowCaster, at, Rises(key.1))).id());
+                    }
                     Thing::Mesh(mesh) => square.shown.push(commands.spawn((sent(mesh), ink(), NotShadowCaster)).id()),
-                    Thing::Shade(mesh) => square.shown.push(commands.spawn((sent(mesh), ink(), RenderLayers::layer(SUN_ONLY))).id()),
+                    Thing::Shade(mesh) => whole.push(commands.spawn((sent(mesh), ink(), RenderLayers::layer(SUN_ONLY))).id()),
                     Thing::Shared(kind, variant, at) => {
                         let level = sharp(kind, at.translation.xz().distance(eye));
                         let mut entity = commands.spawn((Grown { kind, variant, level }, shared(kind, variant, level), ink(), at));
@@ -573,7 +607,7 @@ impl Stream {
                         // Detailed trees are far too heavy to draw again for shadows, so rough copies
                         // that only the sun can see cast them.
                         if is_tree(kind) {
-                            square.shown.push(commands.spawn((shared(kind, variant, SHADOW), ink(), at, RenderLayers::layer(SUN_ONLY))).id());
+                            whole.push(commands.spawn((shared(kind, variant, SHADOW), ink(), at, RenderLayers::layer(SUN_ONLY))).id());
                         }
                     }
                     Thing::Sight(mesh, at, yaw) => {
@@ -583,12 +617,16 @@ impl Stream {
                     Thing::Heart { wood, shade, gourds, lights, at, region } => {
                         square.shown.push(commands.spawn((sent(wood), ink(), Transform::from_translation(at), NotShadowCaster)).id());
                         if let Some(shade) = shade {
-                            square.shown.push(commands.spawn((sent(shade), ink(), Transform::from_translation(at), RenderLayers::layer(SUN_ONLY))).id());
+                            whole.push(commands.spawn((sent(shade), ink(), Transform::from_translation(at), RenderLayers::layer(SUN_ONLY))).id());
                         }
-                        square.shown.push(commands.spawn((sent(mesh_of(&gourds)), Gourds(gourds, region), ink(), Transform::from_translation(at), Lights(lights))).id());
+                        whole.push(commands.spawn((sent(mesh_of(&gourds)), Gourds(gourds, region), ink(), Transform::from_translation(at), Lights(lights))).id());
                     }
                 }
             }
+            if let Some((_, fades)) = fades.as_ref().filter(|_| replaces) {
+                square.shown.iter().for_each(|entity| fades.come(&mut commands.entity(*entity)));
+            }
+            square.shown.append(&mut whole);
         }
     }
 }
@@ -597,10 +635,15 @@ impl Stream {
 fn first(mut commands: Commands, place: Res<Place>, mut stream: ResMut<Stream>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>, bodies: Query<&sylva_sim::Body, With<sylva_sim::Player>>) {
     let eye = bodies.iter().next().map_or(place.0.home().spawn, |body| body.at).xz();
     stream.finish(&mut commands, &shapes, &ink, &mut meshes, eye);
+    fade::learn(&mut commands, &ink, shapes.shared[&(Kind::Lantern, 0, FINE)].clone());
 }
 
-fn follow(mut commands: Commands, mut stream: ResMut<Stream>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>, camera: Single<&Transform, With<Camera3d>>) {
-    let eye = camera.translation.xz();
+/// What is drawn of a square, which can be replaced little by little. Not what only the sun sees, nor
+/// gourds, which are not packed.
+type Old<'w, 's> = Query<'w, 's, (&'static Mesh3d, &'static Triangles, &'static Transform), (Without<RenderLayers>, Without<Gourds>)>;
+
+fn follow(mut commands: Commands, mut stream: ResMut<Stream>, shapes: Res<Shapes>, ink: Res<Ink>, mut meshes: ResMut<Assets<Mesh>>, camera: Single<&Transform, With<Camera3d>>, watched: Res<Watched>, old: Old, fades: Fades) {
+    let eye = watched.0.unwrap_or(camera.translation.xz());
     let moved = stream.planned.map_or(f32::MAX, |planned| planned.distance(eye));
     if moved > JUMP {
         let begun = std::time::Instant::now();
@@ -611,25 +654,47 @@ fn follow(mut commands: Commands, mut stream: ResMut<Stream>, shapes: Res<Shapes
     if moved > 5.0 {
         stream.plan(&mut commands, eye);
     }
-    stream.show(&mut commands, &shapes, &ink, &mut meshes, eye, SHOWN);
+    stream.show(&mut commands, &shapes, &ink, &mut meshes, eye, SHOWN, Some((&old, &fades)));
     stream.start(&shapes, AT_ONCE);
     stream.clear(&mut commands);
 }
 
 /// Gives each tree the detail its distance asks for.
-fn sharpen(camera: Single<&Transform, With<Camera3d>>, shapes: Res<Shapes>, mut from: Local<Vec2>, mut trees: Query<(&mut Grown, &Transform, &mut Mesh3d, &mut Triangles)>) {
-    let eye = camera.translation.xz();
+fn sharpen(mut commands: Commands, fades: Fades, camera: Single<&Transform, With<Camera3d>>, watched: Res<Watched>, shapes: Res<Shapes>, mut from: Local<Vec2>, mut trees: Query<(Entity, &mut Grown, &Transform, &mut Mesh3d, &mut Triangles)>) {
+    let eye = watched.0.unwrap_or(camera.translation.xz());
     if from.distance(eye) < 1.0 {
         return;
     }
     *from = eye;
-    for (mut grown, at, mut mesh, mut count) in &mut trees {
+    for (entity, mut grown, at, mut mesh, mut count) in &mut trees {
         let away = at.translation.xz().distance(eye);
         let level = sharp(grown.kind, away);
         // A little further than the limit before it changes back, or it would flicker.
         if level < grown.level || level > grown.level && sharp(grown.kind, away - 2.0) > grown.level {
             grown.level = level;
+            fades.go(&mut commands, mesh.clone(), *count, *at);
+            fades.come(&mut commands.entity(entity));
             (mesh.0, *count) = shapes.shared[&(grown.kind, grown.variant, level)].clone();
+        }
+    }
+}
+
+/// A square of grass, which comes out of the ground as one gets closer.
+#[derive(Component)]
+struct Rises(IVec2);
+
+fn sunk(away: f32) -> f32 {
+    let out = ((SUNK.1 - away) / (SUNK.1 - SUNK.0)).clamp(0.0, 1.0);
+    -DEEP * (1.0 - out) * (1.0 - out)
+}
+
+fn rise(camera: Single<&Transform, (With<Camera3d>, Without<Rises>)>, watched: Res<Watched>, mut grass: Query<(&Rises, &mut Transform)>) {
+    let eye = watched.0.unwrap_or(camera.translation.xz());
+    for (at, mut place) in &mut grass {
+        let deep = sunk(Layer::Grass.away(at.0, eye));
+        // Each change is sent to the graphics card.
+        if (place.translation.y - deep).abs() > 0.01 || deep == 0.0 && place.translation.y != 0.0 {
+            place.translation.y = deep;
         }
     }
 }
