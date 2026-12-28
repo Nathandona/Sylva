@@ -133,7 +133,9 @@ impl Kit {
         kit.slots = 3;
         // The heart-fruit of each guardian on the way.
         kit.health = (100.0 + 20.0 * far as f32).min(crate::loot::HEALTH_LIMIT);
-        kit.seeds = if seeded { vec![Seed::Ember, Seed::Frost, Seed::Thorn] } else { Vec::new() };
+        // The two of the first region, and from two regions out, one that a guardian kept.
+        let seeds = if far == 1 { 2 } else { 3 };
+        kit.seeds = if seeded { [Seed::Ember, Seed::Frost, Seed::Thorn][..seeds].to_vec() } else { Vec::new() };
         kit
     }
 
@@ -150,7 +152,7 @@ impl Kit {
 
     /// Who opened every chest of the glade and was lucky.
     pub fn thorough(weapon: Weapon) -> Self {
-        Self { power: 17, slots: 3, seeds: vec![Seed::Ember, Seed::Frost, Seed::Thorn], ..Self::start(weapon) }
+        Self { power: 17, slots: 3, seeds: vec![Seed::Ember, Seed::Frost], ..Self::start(weapon) }
     }
 }
 
@@ -723,7 +725,7 @@ pub fn first_hour(bench: &mut Bench, skill: Skill, seed: u32) -> Hour {
             carry = end;
         }
         if let Some(chest) = stop.chest {
-            kit.seeds.push(first_seeds(SEED)[chest]);
+            kit.seeds.extend(first_seeds(SEED).get(chest).copied());
             // The first one holds a fine weapon, the others a rare one half of the time. What is
             // stronger is taken whatever its kind.
             let rare = chest > 0 && throw() < 0.5;
@@ -732,9 +734,6 @@ pub fn first_hour(bench: &mut Bench, skill: Skill, seed: u32) -> Hour {
             if power > kit.power {
                 (kit.weapon, kit.power, kit.slots) = (kind, power, slots);
             }
-        }
-        if stop.name == "stalker" {
-            kit.seeds.push(Seed::Bloom);
         }
         hour.elder |= boss;
         i += 1;

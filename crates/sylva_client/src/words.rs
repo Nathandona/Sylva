@@ -206,11 +206,11 @@ pub fn region(seed: Seed, trees: usize) -> [(&'static str, String); 3] {
 /// Where to look for a seed that was not found yet.
 pub fn clue(seed: Seed) -> &'static str {
     match seed {
-        Seed::Frost => "Not found yet. Look in a chest beside the stream.",
-        Seed::Thorn => "Not found yet. Look in a chest right of the heart-tree.",
-        Seed::Bloom => "Not found yet. Look for a stump that burns inside.",
-        Seed::Ember => "Not found yet. Look in the chest where you set out.",
-        Seed::Gale => "Not found yet. Look above the clouds, behind the heart-tree.",
+        Seed::Frost => "Not found yet. A chest or a guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Thorn => "Not found yet. A chest or a guardian keeps it: read a waystone to learn which.",
+        Seed::Bloom => "Not found yet. A guardian keeps it: a heart-tree where you rest tells which.",
+        Seed::Ember => "Not found yet. A chest or a guardian keeps it: your map tells what you have learned.",
+        Seed::Gale => "Not found yet. Guardians above the clouds often keep it.",
     }
 }
 

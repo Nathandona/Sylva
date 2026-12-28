@@ -73,6 +73,8 @@ pub struct Site {
     pub high: Option<(Vec3, f32)>,
     /// The chest beside the landmark of this region.
     pub sight: Option<(Vec3, f32)>,
+    /// Where the one who is wanted lives, away from the roads (who it is, `Terrain::wanted`).
+    pub wanted: Option<Vec3>,
     /// Islands to stand on, above the clouds.
     pub isles: Vec<Isle>,
     /// The columns of rising air of this region.
@@ -100,6 +102,8 @@ pub struct Site {
 pub const HIGH_CHEST: usize = 100;
 /// And the one beside the landmark.
 pub const SIGHT_CHEST: usize = 101;
+/// Metres the lair of the wanted keeps from a road.
+const WANTED_OFF_ROAD: f32 = 30.0;
 /// Half of the first glade's grass: the wild takes over outside of it.
 pub(crate) const LAWN: (Vec2, Vec2) = (vec2(-28.0, -58.0), vec2(28.0, 14.0));
 /// Trees were set by hand up to here from its middle.
@@ -251,6 +255,7 @@ impl Site {
             chests: Vec::new(),
             high: None,
             sight: None,
+            wanted: None,
             isles: terrain.isles(id),
             drafts: terrain.drafts(id),
             lairs: Vec::new(),
@@ -329,6 +334,7 @@ impl Site {
         site.solids.extend(own);
         site.lay_sight(&|p| walked.reaches(p) && terrain.surface(p.x, p.y) > WATER_LEVEL - 0.3);
         site.lay_high();
+        site.lay_wanted(&good);
         site
     }
 
@@ -368,6 +374,27 @@ impl Site {
             let back = vec2(at.x, at.z) - heart;
             (at, back.x.atan2(back.y))
         });
+    }
+
+    /// A lair of its own, far from the roads and from all else. It is laid last and draws from
+    /// dice of its own, so that nothing else has moved. Less is asked where a land is crowded.
+    fn lay_wanted(&mut self, good: &dyn Fn(Vec2) -> bool) {
+        let (terrain, id) = (self.terrain, self.id);
+        if terrain.wanted(id).is_none() {
+            return;
+        }
+        let heart = vec2(self.heart_tree.x, self.heart_tree.z);
+        let mut rng = Rng::new((hash(id.x, terrain.seed + 602, id.y) * 16_000_000.0) as u32 + 1);
+        let others: Vec<Vec2> = self.chests.iter().map(|(at, _)| at.xz()).chain(self.finds.iter().map(|find| find.at.xz())).chain(self.lairs.iter().map(|(_, at)| at.xz())).chain(self.sight.iter().map(|(at, _)| at.xz())).collect();
+        for (road, apart) in [(WANTED_OFF_ROAD, 24.0), (18.0, 12.0), (8.0, 4.0), (0.0, 0.0)] {
+            for _ in 0..300 {
+                let p = heart + Vec2::from_angle(rng.angle()) * rng.range(70.0, 190.0);
+                if good(p) && terrain.region(p) == id && terrain.shape(p.x, p.y).road >= road && others.iter().all(|other| other.distance(p) >= apart) {
+                    self.wanted = Some(self.firm_spot(p, 1.2, vec3(p.x, terrain.surface(p.x, p.y), p.y)));
+                    return;
+                }
+            }
+        }
     }
 
     /// Enemies in small groups, most of them near the roads.
@@ -685,6 +712,23 @@ mod tests {
     }
 
     /// Whatever its character, a region has a landmark with a chest beside it, reached on foot.
+    #[test]
+    fn whoever_is_wanted_has_a_lair() {
+        for seed in [7, 2024, 91] {
+            let terrain = Terrain { seed };
+            for y in -1..=1 {
+                for x in -1..=1 {
+                    let id = IVec2::new(x, y);
+                    let site = Site::new(terrain, id);
+                    assert_eq!(site.wanted.is_some(), id != HOME, "seed {seed}, {id}");
+                    if let Some(at) = site.wanted {
+                        assert!(terrain.region(at.xz()) == id && terrain.shape(at.x, at.z).road > 6.0, "seed {seed}, {id}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_character_has_its_landmark_and_its_chest() {
         for seed in [3, 7, 48213] {
