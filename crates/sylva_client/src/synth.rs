@@ -43,7 +43,7 @@ sounds! {
     // last moment, and a guard that gives way.
     // The spells that are learnt: petals that take wing, a flower that lulls, ground that catches
     // and a rock on its way down.
-    Petals: 1, Lull: 1, Cinders: 1, Meteor: 1,
+    Petals: 1, Lull: 1, Cinders: 1, Meteor: 1, Hail: 1, Double: 1, Bark: 1, Grasp: 1,
     KnightFrost: 1, KnightThorn: 1, KnightBloom: 1, KnightEmber: 1, KnightGale: 1, Block: 2, Parry: 1, GuardBreak: 1,
     // Those of the red canyon: the late sting, the ground that breaks, the whirl, pincers and jaws.
     Rattle: 1, Rumble: 1, Whirl: 1, Clack: 1,
@@ -723,6 +723,43 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             let mut w = wave(2.1);
             w.tone(1500.0, 220.0, 0.9, env(0.0, 1.7, 0.12), 0.22);
             w.hiss(Pass::Band, 2600.0, 180.0, 0.25, env(0.2, 1.7, 0.15), 0.8);
+            w
+        }
+        // Stones that patter down for as long as they fall, each a small glassy knock.
+        Snd::Hail => {
+            let mut w = wave(3.4);
+            for i in 0..30 {
+                let at = 0.1 + i as f32 * 0.105 + (i % 7) as f32 * 0.009;
+                w.modes(1500.0 + (i * 211 % 900) as f32, &CHIME, env(at, 0.001, 0.022));
+                w.modes(300.0 + (i * 53 % 120) as f32, &WOOD, env(at, 0.001, 0.014));
+            }
+            w.hiss(Pass::Band, 3200.0, 1800.0, 0.3, env(0.0, 2.4, 0.5), 0.3);
+            w
+        }
+        // Ice that grows at once into a shape: a climbing creak and a clear note.
+        Snd::Double => {
+            let mut w = wave(1.2);
+            w.crackle(90.0, 1800.0, 5200.0, env(0.0, 0.16, 0.08), 0.6);
+            w.modes(466.0, &CHIME, env(0.14, 0.004, 0.3));
+            w.modes(698.0, &CHIME, env(0.2, 0.004, 0.22));
+            w
+        }
+        // Bark that closes: knocks of wood, low to high.
+        Snd::Bark => {
+            let mut w = wave(0.9);
+            for i in 0..6 {
+                w.modes(150.0 + i as f32 * 36.0, &WOOD, env(i as f32 * 0.055, 0.002, 0.05));
+            }
+            w.hiss(Pass::Band, 700.0, 1600.0, 0.5, env(0.0, 0.2, 0.12), 0.4);
+            w
+        }
+        // Roots that drag over the ground and pull tight.
+        Snd::Grasp => {
+            let mut w = wave(1.3);
+            w.hiss(Pass::Band, 220.0, 900.0, 0.5, env(0.0, 0.26, 0.1), 0.9);
+            w.crackle(70.0, 300.0, 1400.0, env(0.0, 0.3, 0.1), 0.8);
+            w.tone(110.0, 60.0, 0.1, env(0.3, 0.004, 0.16), 0.8);
+            w.modes(130.0, &WOOD, env(0.3, 0.003, 0.09));
             w
         }
         Snd::Refused => {

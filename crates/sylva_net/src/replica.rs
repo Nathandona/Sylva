@@ -31,7 +31,8 @@ pub(super) fn install(app: &mut App) {
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
-        .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>();
+        .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
+        .replicate::<sylva_sim::frostthorn::Double>();
     app.init_resource::<Turn>()
         .configure_sets(FixedPostUpdate, Packing.run_if(in_state(ServerState::Running)))
         .add_systems(FixedPostUpdate, (

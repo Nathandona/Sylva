@@ -16,7 +16,8 @@ use crate::{
     numbers::{BREATH, ROLL_COST, force},
     risk::{ALONE, DRINK_PACE, Rally},
     newspells::Boons,
-    skills::Spell,
+    frostthorn::HUNGRY,
+    skills::{Skill, Spell},
     wear::{Charm, DEW, OPENING, Outfit, Wear},
 };
 use bevy_ecs::prelude::*;
@@ -183,6 +184,8 @@ pub struct Fighter {
     pub spells: [Option<Spell>; 3],
     /// What spells left for a while on a hero.
     pub boons: Boons,
+    /// A statue of ice, which only looks like a hero.
+    pub decoy: bool,
     pub perks: u32,
     /// Seconds left in which what a perfect dodge set up waits for its blow.
     pub(crate) primed: f32,
@@ -240,6 +243,7 @@ impl Fighter {
             skills: 0,
             spells: [None; 3],
             boons: Boons::default(),
+            decoy: false,
             swings: 0,
             drawn: [(0, 0); 4],
             dodged: false,
@@ -382,6 +386,9 @@ pub struct Vitals {
     draws: f32,
     /// What was lost a moment ago, and a bloom seed may give back.
     rally: Rally,
+    /// Health an Old oak adds to the most one has.
+    #[serde(default)]
+    grown: f32,
     /// Health the Glass heart holds back of the most one has.
     pub cut: f32,
     returns_to: Vec3,
@@ -404,7 +411,7 @@ impl Vitals {
             floor: 0.0,
             draws: 1.0,
             rally: Rally::new(health),
-            cut: 0.0,
+            grown: 0.0, cut: 0.0,
             returns_to,
             returns_after,
         }
@@ -441,13 +448,19 @@ impl Vitals {
     }
 
     /// Holds back this share of the most health one has, or gives it back.
-    pub(crate) fn cut_back(&mut self, share: f32) {
-        let whole = self.health_most + self.cut;
+    /// Also adds what an old oak grows.
+    pub(crate) fn cut_back(&mut self, share: f32, grown: f32) {
+        let whole = self.health_most + self.cut - self.grown;
         let cut = (whole * share).round();
-        if cut != self.cut {
-            (self.health_most, self.cut) = (whole - cut, cut);
+        if cut != self.cut || grown != self.grown {
+            (self.health_most, self.cut, self.grown) = (whole + grown - cut, cut, grown);
             self.health = self.health.min(self.health_most);
         }
+    }
+
+    /// Those of a statue: it stands until broken, and never returns.
+    pub(crate) fn decoy(health: f32, at: Vec3) -> Self {
+        Self::new(health, at, f32::INFINITY)
     }
 
     pub(crate) fn heal(&mut self, health: f32) {
@@ -601,12 +614,16 @@ impl Wound {
             vitals.health = (vitals.health - damage).min(vitals.health_most);
             return Struck { by: self.by, victim, at: body.at + Vec3::Y, towards, attack: self.attack, seeds: Seeds::default(), deadly: false, behind: false };
         }
+        if fighter.side == Side::Heroes {
+            fighter.pricks(self.by);
+        }
         if fighter.side == Side::Heroes && fighter.boons.stops > 0.0 {
             fighter.boons.stops = 0.0;
             return shield::warded(self.by, victim, body, towards);
         }
-        let taken = fighter.marks.suffer(self.by, damage);
+        let taken = fighter.marks.suffer(self.by, damage) * fighter.eased();
         let taken = fighter.boons.soak(taken);
+        let taken = fighter.shares(taken);
         vitals.health = (vitals.health - taken).max(vitals.floor);
         if self.swing.is_some() {
             // The knight's last cut also breaks what a spell set up: not every stop earns a heavy one.
@@ -714,7 +731,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
         let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
         let wears = arms.outfit;
         (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.mired() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
+        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.slowed() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
         let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
         // Neither is read past a few seconds, and one that stops growing need not be sent again.
         vitals.rested = (vitals.rested + dt).min(RECOVERS_AFTER * 2.0);
@@ -1090,6 +1107,9 @@ pub fn strike(
             spell::leaves_fire(&mut commands, by, ahead);
             commands.spawn(magic::Blast::new(by, fighter.side, seeds, ahead, Attack::Bash.blow().damage * 0.5 * arms.might()));
         }
+        if !fighter.released && attack.is_heavy() && fighter.knows(Skill::PunchingBag) {
+            fighter.boons.punch = true;
+        }
         fighter.released = true;
     }
 
@@ -1201,18 +1221,33 @@ pub fn tread(mut commands: Commands, mut everyone: Everyone, arms: Query<&Arms>,
 /// Cuts that go on hurting. They may be the last ones.
 pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<Struck>) {
     let dt = time.delta_secs();
+    // Those whose thorns cut deeper or feed them.
+    let thorned: Vec<(Entity, f32, bool)> = everyone.iter().filter(|(.., fighter, _)| fighter.knows(Skill::LongThorns) || fighter.knows(Skill::HungryBrambles)).map(|(who, .., fighter, _)| (who, fighter.gashes(), fighter.knows(Skill::HungryBrambles))).collect();
+    let mut fed = Vec::new();
     for (victim, body, _, mut fighter, mut vitals) in &mut everyone {
         if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 || fighter.waking() {
             continue;
         }
         fighter.bleeds -= dt;
-        vitals.health = (vitals.health - if fighter.side == Side::Heroes { HERO_BLEEDS } else { BLEEDS } * dt).max(vitals.floor);
+        let by = fighter.cut_by.and_then(|by| thorned.iter().find(|(who, ..)| *who == by));
+        let hurts = if fighter.side == Side::Heroes { HERO_BLEEDS } else { BLEEDS } * by.map_or(1.0, |by| by.1) * dt;
+        if let Some((who, _, true)) = by {
+            fed.push((*who, hurts.min(vitals.health) * HUNGRY));
+        }
+        vitals.health = (vitals.health - hurts).max(vitals.floor);
         vitals.calm = 0.0;
         if vitals.is_down() {
             let mut seeds = Seeds::default();
             seeds.toggle(Seed::Thorn);
             let by = fighter.cut_by.unwrap_or(victim);
             news.write(Struck { by, victim, at: body.at + Vec3::Y, towards: -body.forward(), attack: Attack::Slash, seeds, deadly: true, behind: false });
+        }
+    }
+    for (who, health) in fed {
+        if let Ok((.., mut vitals)) = everyone.get_mut(who)
+            && !vitals.is_down()
+        {
+            vitals.heal(health);
         }
     }
 }
@@ -1230,7 +1265,7 @@ pub fn fall_and_return(time: Res<Time>, place: Res<Place>, mut everyone: Everyon
         let home = vitals.returns_to;
         *body = Body::new(home.with_y(place.0.floor(home.x, home.z, home.y)));
         *fighter = Fighter { tough: fighter.tough, answers: fighter.answers, answered: fighter.answered, ..Fighter::new(fighter.side) };
-        *vitals = Vitals { cut: vitals.cut, ..Vitals::new(vitals.health_most, home, vitals.returns_after) };
+        *vitals = Vitals { cut: vitals.cut, grown: vitals.grown, ..Vitals::new(vitals.health_most, home, vitals.returns_after) };
         vitals.arriving = ARRIVAL;
     }
 }

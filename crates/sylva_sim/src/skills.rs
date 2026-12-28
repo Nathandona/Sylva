@@ -8,6 +8,7 @@ use crate::{
     Body, Intent, Place, Player,
     arms::{Arms, Seed},
     fight::{Fighter, Vitals},
+    frostthorn::OAK_HEALTH,
     loot::REST_REACH,
     region::Regions,
     spell,
@@ -24,7 +25,7 @@ pub const GLASS_GIVES: f32 = 0.4;
 /// Seconds without a blow before the tree may change.
 const OUT: f32 = 3.0;
 
-/// Morning dew and Dry wood.
+/// Morning dew, Dry wood, Clear water and Rich soil.
 pub const CHEAPER: f32 = 10.0;
 
 /// The rows of a branch below its free spell, from the first.
@@ -85,11 +86,35 @@ pub enum Skill {
     Meteor,
     GlassHeart,
     EndlessFuse,
+    LongWinter,
+    WideWinter,
+    ClearWater,
+    ColdSkin,
+    Brittle,
+    SpreadingCold,
+    ThinIce,
+    Patience,
+    Hail,
+    IceDouble,
+    AbsoluteZero,
+    IceBilliards,
+    LongThorns,
+    OldBrambles,
+    RichSoil,
+    Bark,
+    HungryBrambles,
+    Provoke,
+    Hooks,
+    Hedge,
+    SkinOfBark,
+    GraspingRoots,
+    PunchingBag,
+    OldOak,
 }
 
 /// Each skill with its branch and its row. A branch is filled in by adding its lines here.
 #[rustfmt::skip]
-pub const TABLE: [(Skill, Seed, Row); 24] = [
+pub const TABLE: [(Skill, Seed, Row); 48] = [
     (Skill::DeepRoots, Seed::Bloom, Row::Boost), (Skill::WidePetals, Seed::Bloom, Row::Boost), (Skill::MorningDew, Seed::Bloom, Row::Boost), (Skill::KindHands, Seed::Bloom, Row::Boost),
     (Skill::Overflow, Seed::Bloom, Row::Change), (Skill::DrowsyPollen, Seed::Bloom, Row::Change), (Skill::SharedSap, Seed::Bloom, Row::Change), (Skill::SecondBloom, Seed::Bloom, Row::Change),
     (Skill::SwarmOfPetals, Seed::Bloom, Row::Spell), (Skill::SleepingFlower, Seed::Bloom, Row::Spell),
@@ -98,6 +123,14 @@ pub const TABLE: [(Skill, Seed, Row); 24] = [
     (Skill::Chain, Seed::Ember, Row::Change), (Skill::Tinder, Seed::Ember, Row::Change), (Skill::Sparks, Seed::Ember, Row::Change), (Skill::Fever, Seed::Ember, Row::Change),
     (Skill::TrailOfCinders, Seed::Ember, Row::Spell), (Skill::Meteor, Seed::Ember, Row::Spell),
     (Skill::GlassHeart, Seed::Ember, Row::Last), (Skill::EndlessFuse, Seed::Ember, Row::Last),
+    (Skill::LongWinter, Seed::Frost, Row::Boost), (Skill::WideWinter, Seed::Frost, Row::Boost), (Skill::ClearWater, Seed::Frost, Row::Boost), (Skill::ColdSkin, Seed::Frost, Row::Boost),
+    (Skill::Brittle, Seed::Frost, Row::Change), (Skill::SpreadingCold, Seed::Frost, Row::Change), (Skill::ThinIce, Seed::Frost, Row::Change), (Skill::Patience, Seed::Frost, Row::Change),
+    (Skill::Hail, Seed::Frost, Row::Spell), (Skill::IceDouble, Seed::Frost, Row::Spell),
+    (Skill::AbsoluteZero, Seed::Frost, Row::Last), (Skill::IceBilliards, Seed::Frost, Row::Last),
+    (Skill::LongThorns, Seed::Thorn, Row::Boost), (Skill::OldBrambles, Seed::Thorn, Row::Boost), (Skill::RichSoil, Seed::Thorn, Row::Boost), (Skill::Bark, Seed::Thorn, Row::Boost),
+    (Skill::HungryBrambles, Seed::Thorn, Row::Change), (Skill::Provoke, Seed::Thorn, Row::Change), (Skill::Hooks, Seed::Thorn, Row::Change), (Skill::Hedge, Seed::Thorn, Row::Change),
+    (Skill::SkinOfBark, Seed::Thorn, Row::Spell), (Skill::GraspingRoots, Seed::Thorn, Row::Spell),
+    (Skill::PunchingBag, Seed::Thorn, Row::Last), (Skill::OldOak, Seed::Thorn, Row::Last),
 ];
 
 impl Skill {
@@ -120,6 +153,10 @@ impl Skill {
             Skill::SleepingFlower => Some(Spell::Sleeping),
             Skill::TrailOfCinders => Some(Spell::Cinders),
             Skill::Meteor => Some(Spell::Meteor),
+            Skill::Hail => Some(Spell::Hail),
+            Skill::IceDouble => Some(Spell::Double),
+            Skill::SkinOfBark => Some(Spell::Bark),
+            Skill::GraspingRoots => Some(Spell::Roots),
             _ => None,
         }
     }
@@ -143,6 +180,10 @@ pub enum Spell {
     Sleeping,
     Cinders,
     Meteor,
+    Hail,
+    Double,
+    Bark,
+    Roots,
 }
 
 impl Spell {
@@ -159,8 +200,8 @@ impl Spell {
 
     pub fn seed(self) -> Seed {
         match self {
-            Spell::Frost => Seed::Frost,
-            Spell::Thorn => Seed::Thorn,
+            Spell::Frost | Spell::Hail | Spell::Double => Seed::Frost,
+            Spell::Thorn | Spell::Bark | Spell::Roots => Seed::Thorn,
             Spell::Bloom | Spell::Swarm | Spell::Sleeping => Seed::Bloom,
             Spell::Ember | Spell::Cinders | Spell::Meteor => Seed::Ember,
             Spell::Gale => Seed::Gale,
@@ -175,14 +216,17 @@ impl Spell {
     /// The sap it takes with these skills.
     pub fn cost(self, taken: u64) -> f32 {
         let whole = match self {
-            Spell::Swarm | Spell::Cinders => 45.0,
-            Spell::Sleeping => 50.0,
+            Spell::Swarm | Spell::Cinders | Spell::Double | Spell::Bark => 45.0,
+            Spell::Sleeping | Spell::Roots => 50.0,
+            Spell::Hail => 55.0,
             Spell::Meteor => 90.0,
             _ => spell::cost(self.seed()),
         };
         let cheaper = match self.seed() {
             Seed::Bloom => taken & Skill::MorningDew.bit() != 0,
             Seed::Ember => taken & Skill::DryWood.bit() != 0,
+            Seed::Frost => taken & Skill::ClearWater.bit() != 0,
+            Seed::Thorn => taken & Skill::RichSoil.bit() != 0,
             _ => false,
         };
         whole - if cheaper { CHEAPER } else { 0.0 }
@@ -372,10 +416,10 @@ pub fn equip(
             *skills = now;
         }
         (fighter.skills, fighter.spells) = (now.taken, now.keys);
-        vitals.cut_back(if now.has(Skill::GlassHeart) { GLASS_TAKES } else { 0.0 });
+        vitals.cut_back(if now.has(Skill::GlassHeart) { GLASS_TAKES } else { 0.0 }, if now.has(Skill::OldOak) { OAK_HEALTH } else { 0.0 });
     }
 }
 
 #[cfg(test)]
 #[path = "skills_tests.rs"]
-mod tests;
+pub(crate) mod tests;

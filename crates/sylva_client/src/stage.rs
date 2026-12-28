@@ -109,6 +109,24 @@ const SCENES: &[Scene] = &[
     taught("s89-meteor-falls", Staff, &[Spell::Meteor], AHEAD, 108),
     taught("s89-meteor-staff", Staff, &[Spell::Meteor], AHEAD, 138),
     taught("s89-meteor-sword", Sword, &[Spell::Meteor], ROUND, 70),
+    taught("s89-swarm-daggers", Daggers, &[Spell::Swarm], AHEAD, 22),
+    taught("s89-swarm-sword", Sword, &[Spell::Swarm], ROUND, 22),
+    taught("s88-bud-daggers", Daggers, &[Spell::Sleeping], ROUND, 50),
+    taught("s89-cinders-daggers", Daggers, &[Spell::Cinders], AHEAD, 130),
+    taught("s89-meteor-daggers", Daggers, &[Spell::Meteor], AHEAD, 108),
+    taught("k1-hail-staff", Staff, &[Spell::Hail], AHEAD, 80),
+    taught("k1-hail-daggers", Daggers, &[Spell::Hail], ROUND, 80),
+    taught("k1-hail-sword", Sword, &[Spell::Hail], AHEAD, 80),
+    taught("k2-double-staff", Staff, &[Spell::Double], AHEAD, 70),
+    taught("k2-double-daggers", Daggers, &[Spell::Double], ROUND, 50),
+    taught("k2-double-sword", Sword, &[Spell::Double], ROUND, 60),
+    taught("k2-double-bursts", Staff, &[Spell::Double], AHEAD, 330),
+    taught("k3-bark-staff", Staff, &[Spell::Bark], AHEAD, 60),
+    taught("k3-bark-daggers", Daggers, &[Spell::Bark], ROUND, 45),
+    taught("k3-bark-sword", Sword, &[Spell::Bark], ROUND, 45),
+    taught("k4-roots-staff", Staff, &[Spell::Roots], AHEAD, 36),
+    taught("k4-roots-daggers", Daggers, &[Spell::Roots], AHEAD, 36),
+    taught("k4-roots-sword", Sword, &[Spell::Roots], AHEAD, 36),
 ];
 
 /// The one with several fields alive, whose frames are counted: before any spell, then with all.
@@ -191,12 +209,15 @@ pub fn play(
         scene.seeds.iter().for_each(|seed| arms.plant(*seed));
         // Both grown branches, without their last powers, and the keys as the scene wants them.
         **skills = Skills { offered: u8::MAX, ..Skills::default() };
-        for seed in [Seed::Bloom, Seed::Ember] {
+        for seed in Seed::ALL {
             skills.away[seed as usize] = 30;
         }
         if !scene.learnt.is_empty() {
-            let last = [Skill::SecondSpring, Skill::BloodLotus, Skill::GlassHeart, Skill::EndlessFuse];
-            skills.taken = [Seed::Bloom, Seed::Ember].into_iter().flat_map(Skill::of).filter(|skill| !last.contains(skill)).fold(0, |all, skill| all | skill.bit());
+            let last = [Skill::SecondSpring, Skill::BloodLotus, Skill::GlassHeart, Skill::EndlessFuse, Skill::AbsoluteZero, Skill::IceBilliards, Skill::PunchingBag, Skill::OldOak];
+            // Only the branches of its spells, so that no other leaves its mark on the scene.
+            let mut branches: Vec<Seed> = scene.learnt.iter().map(|spell| spell.seed()).collect();
+            branches.dedup();
+            skills.taken = branches.into_iter().flat_map(Skill::of).filter(|skill| !last.contains(skill)).fold(0, |all, skill| all | skill.bit());
         }
         let keys = scene.learnt.iter().copied().chain(scene.seeds.iter().map(|seed| Spell::of(*seed)));
         for (key, spell) in skills.keys.iter_mut().zip(keys) {
@@ -240,7 +261,8 @@ pub fn play(
     }
     intent.look = Some(Vec2::NEG_Y);
     if tick > 0 && !rolls {
-        intent.walk = Vec2::ZERO;
+        // The trail of the daggers is left behind one's steps: walked to be seen.
+        intent.walk = if scene.name == "s89-cinders-daggers" { Vec2::X } else { Vec2::ZERO };
     }
     for (when, cue) in scene.cues {
         if *when != tick {

@@ -15,6 +15,7 @@ pub mod ending;
 pub mod fight;
 pub mod finds;
 pub mod foe;
+pub mod frostthorn;
 pub mod forest;
 pub mod fungal;
 pub mod gardener;
@@ -102,6 +103,7 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
             .add_systems(FixedUpdate, skills::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
             .add_systems(FixedUpdate, newspells::spring.after(spell::resolve).before(risk::count).in_set(SimSystems))
+            .add_systems(FixedUpdate, (frostthorn::linger, frostthorn::tend).chain().after(spell::dodge).after(shield::answer).before(balance::weigh).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
             .init_resource::<trials::Trials>()

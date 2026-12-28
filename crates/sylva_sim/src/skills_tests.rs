@@ -10,7 +10,7 @@ use bevy_math::{Vec2, Vec3};
 use sylva_worldgen::{Dweller, RegionId};
 
 /// These skills, with what has to be taken before them in their branch.
-fn opened(wanted: &[Skill]) -> u64 {
+pub(crate) fn opened(wanted: &[Skill]) -> u64 {
     let mut all = Skills::default();
     for skill in wanted {
         let seed = skill.branch();
@@ -26,7 +26,7 @@ fn opened(wanted: &[Skill]) -> u64 {
 }
 
 /// A hero with every point of every branch, these skills taken and these spells on the keys.
-fn learnt(app: &mut App, hero: Entity, taken: &[Skill], keys: [Option<Spell>; 3]) {
+pub(crate) fn learnt(app: &mut App, hero: Entity, taken: &[Skill], keys: [Option<Spell>; 3]) {
     let mut arms = app.world_mut().get_mut::<Arms>(hero).unwrap();
     for seed in Seed::ALL {
         if !arms.found.has(seed) {
@@ -40,7 +40,7 @@ fn learnt(app: &mut App, hero: Entity, taken: &[Skill], keys: [Option<Spell>; 3]
 }
 
 /// A sturdy enemy that never thinks, `gap` metres ahead of the spawn.
-fn still(app: &mut App, spawn: Vec3, gap: f32) -> Entity {
+pub(crate) fn still(app: &mut App, spawn: Vec3, gap: f32) -> Entity {
     let at = spawn - Vec3::Z * gap;
     let who = app.world_mut().spawn(foe(Dweller::Hollow, at, 3)).remove::<Brain>().id();
     let mut vitals = app.world_mut().get_mut::<Vitals>(who).unwrap();
@@ -48,13 +48,13 @@ fn still(app: &mut App, spawn: Vec3, gap: f32) -> Entity {
     who
 }
 
-fn cast(app: &mut App, hero: Entity, ticks: usize) {
+pub(crate) fn cast(app: &mut App, hero: Entity, ticks: usize) {
     app.world_mut().get_mut::<Vitals>(hero).unwrap().sap = SAP_MOST;
     wish(app, hero, |i| (i.cast, i.face) = (Some(0), Some(Vec2::NEG_Y)));
     run(app, ticks);
 }
 
-fn hurt(app: &App, who: Entity) -> f32 {
+pub(crate) fn hurt(app: &App, who: Entity) -> f32 {
     vitals(app, who).health_most - vitals(app, who).health
 }
 
@@ -75,7 +75,7 @@ fn a_branch_costs_twenty_three_and_opens_row_by_row() {
 
 #[test]
 fn every_branch_that_is_written_is_written_whole() {
-    for seed in [Seed::Bloom, Seed::Ember] {
+    for seed in [Seed::Bloom, Seed::Ember, Seed::Frost, Seed::Thorn] {
         let count = |row| Skill::of(seed).filter(|skill| skill.row() == row).count();
         assert_eq!([Row::Boost, Row::Change, Row::Spell, Row::Last].map(count), [4, 4, 2, 2]);
     }

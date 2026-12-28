@@ -144,6 +144,6 @@ On the page of the heart-tree, beside the bag, and to be read anywhere from the 
 
 ## Steps
 - [x] Points, the page, the three keys, saves, co-op, with Bloom and Ember whole
-- [ ] Frost and Thorn
+- [x] Frost and Thorn
 - [ ] Gale, the combinations and their book
 - [ ] The bots spend points, and each last power is measured alone and in a group

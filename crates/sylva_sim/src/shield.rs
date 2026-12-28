@@ -210,6 +210,11 @@ pub fn answer(mut everyone: Everyone, arms: Query<&Arms>, mut told: MessageWrite
     }
     for stop in stops {
         told.write(stop);
+        if stop.how == Stopped::Parry
+            && let Ok((.., mut fighter, _)) = everyone.get_mut(stop.by)
+        {
+            fighter.boons.zero = true;
+        }
         if stop.how != Stopped::Broke
             && let Ok(arms) = arms.get(stop.by)
         {

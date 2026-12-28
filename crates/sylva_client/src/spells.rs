@@ -23,7 +23,8 @@ use sylva_sim::{
     arms::{Seed, Seeds},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
-    spell::{Dodged, FIRE, FAN, FAN_HALF, Field, GUST, Kind, LOTUS, PRISON, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
+    frostthorn::Double,
+    spell::{Dodged, FIRE, FAN_HALF, Field, GUST, Kind, LOTUS, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};
 
@@ -32,7 +33,7 @@ pub struct SpellsPlugin;
 impl Plugin for SpellsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, carve)
-            .add_systems(Update, (appear, mark, cast_off, react, dodged, returned).after(SimSystems))
+            .add_systems(Update, (appear, mark, cast_off, react, dodged, returned, statues).after(SimSystems))
             .add_systems(PostUpdate, (animate, glow).before(TransformSystems::Propagate));
     }
 }
@@ -54,6 +55,7 @@ struct Shapes {
     seed: Handle<Mesh>,
     stuck: Handle<Mesh>,
     rock: Handle<Mesh>,
+    statue: Handle<Mesh>,
 }
 
 fn one(model: VoxelModel, pivot: Vec3, voxel: f32) -> Assembly {
@@ -169,6 +171,71 @@ fn rock() -> Assembly {
     one(model, Vec3::splat(7.5), 0.16)
 }
 
+/// The wanderer in ice, as a double is: the hat and its sapling, the scarf, the cloak and the staff.
+fn statue() -> Assembly {
+    let model = VoxelModel::from_fn(IVec3::new(29, 52, 23), |p| {
+        let (x, y, z) = (p.x as f32 - 14.0, p.y as f32, p.z as f32 - 11.0);
+        let round = Vec2::new(x, z).length();
+        let ice = Some(match hash((p.x + p.y) / 4, (p.z + p.y / 2) / 3, 5) {
+            dice if dice > 0.82 => Mat::Flower,
+            dice if dice > 0.55 => Mat::Cloud,
+            _ => Mat::Ice,
+        });
+        match () {
+            // A block of ice round the feet.
+            _ if y < 3.0 => (x.abs() < 8.0 - y && z.abs() < 7.0 - y).then_some(Mat::Ice),
+            // Legs.
+            _ if y < 16.0 => ((x.abs() - 3.0).abs() < 2.0 && z.abs() < 2.0).then_some(Mat::Ice),
+            // Body, broader at the shoulders, with the cloak that falls behind.
+            _ if y < 30.0 => {
+                let body = x.abs() < 4.5 + (y - 16.0) * 0.14 && z.abs() < 3.0;
+                let cloak = z > 2.0 && z < 4.5 + (30.0 - y) * 0.22 && x.abs() < 6.0 + (30.0 - y) * 0.15 && y > 9.0 + hash(p.x, 3, 1) * 4.0;
+                let arms = (x.abs() - 7.0).abs() < 1.2 && z.abs() < 1.6 && y > 18.0;
+                (body || cloak || arms).then_some(ice?)
+            }
+            // The scarf, up to the nose.
+            _ if y < 33.0 => (round < 4.6).then_some(Mat::Flower),
+            _ if y < 36.0 => (round < 3.6).then_some(ice?),
+            // The brim of the hat and its crown of bark plates.
+            _ if y < 38.0 => (round < 9.5 - (y - 36.0) * 2.0).then_some(if round > 7.5 { Mat::Flower } else { Mat::Ice }),
+            _ if y < 43.0 => (round < 5.0 - (y - 38.0) * 0.7).then_some(ice?),
+            // The sapling, bent by the wind.
+            _ => {
+                let lean = (y - 43.0) * 0.6;
+                let stem = y < 49.0 && (x - lean).abs() < 0.8 && z.abs() < 0.8;
+                let leaves = y >= 46.0 && (x - lean).abs() < 3.0 - (y - 46.0) * 0.4 && z.abs() < 1.5 && (p.x + p.y) % 2 == 0;
+                (stem || leaves).then_some(Mat::Flower)
+            }
+        }
+    });
+    one(model, Vec3::new(14.5, 0.0, 11.5), 0.042)
+}
+
+/// Stands the statues where their bodies are, and lets them grow out of the ground.
+fn statues(
+    mut commands: Commands,
+    time: Res<Time>,
+    shapes: Res<Shapes>,
+    ink: Res<Ink>,
+    mut doubles: Query<(Entity, &Body, Option<&mut Grown>, Option<&mut Transform>), With<Double>>,
+) {
+    for (double, body, grown, drawn) in &mut doubles {
+        let (Some(mut grown), Some(mut drawn)) = (grown, drawn) else {
+            let at = Transform::from_translation(body.at).with_scale(Vec3::splat(0.001));
+            commands.entity(double).insert((Grown(0.0), Mesh3d(shapes.statue.clone()), MeshMaterial3d(ink.0.clone()), at));
+            continue;
+        };
+        grown.0 += time.delta_secs();
+        let t = (grown.0 / ARRIVES).min(1.0);
+        let over = 1.0 + 2.7 * (t - 1.0).powi(3) + 1.7 * (t - 1.0).powi(2);
+        *drawn = Transform::from_translation(body.at).with_rotation(Quat::from_rotation_y(body.yaw)).with_scale(Vec3::new(1.0, over.max(0.001), 1.0));
+    }
+}
+
+/// Seconds since a statue rose.
+#[derive(Component)]
+struct Grown(f32);
+
 fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let mut cut = |shape: Assembly| meshes.add(mesh_of(&shape));
     commands.insert_resource(Shapes {
@@ -180,6 +247,7 @@ fn carve(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         seed: cut(seed_shape(Seed::Ember, 0.065)),
         stuck: cut(seed_shape(Seed::Ember, 0.036)),
         rock: cut(rock()),
+        statue: cut(statue()),
     });
 }
 
@@ -200,14 +268,19 @@ enum Sign {
     /// A skin of petals, and a blow that will be stopped.
     Skin,
     Stops,
+    /// What spells and skills wrap a hero in: bark, the cold, a moment unseen, a full punching bag.
+    Bark,
+    Cold,
+    Unseen,
+    Stored,
 }
 
 impl Sign {
-    const ALL: [Sign; 10] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open, Sign::Warded, Sign::Asleep, Sign::Drowsy, Sign::Skin, Sign::Stops];
+    const ALL: [Sign; 14] = [Sign::Frozen, Sign::Bleeding, Sign::Lotus, Sign::Seed, Sign::Open, Sign::Warded, Sign::Asleep, Sign::Drowsy, Sign::Skin, Sign::Stops, Sign::Bark, Sign::Cold, Sign::Unseen, Sign::Stored];
 
     /// Those a friend can wear: the rest is only shown on enemies.
     fn on_heroes(self) -> bool {
-        matches!(self, Sign::Warded | Sign::Skin | Sign::Stops)
+        matches!(self, Sign::Warded | Sign::Skin | Sign::Stops | Sign::Bark | Sign::Cold | Sign::Unseen | Sign::Stored)
     }
 
     fn holds(self, fighter: &Fighter) -> bool {
@@ -223,7 +296,12 @@ impl Sign {
             Sign::Asleep => marks.asleep > 0.0 || marks.dozy > 0.0,
             Sign::Drowsy => marks.drowsy > 0.0,
             Sign::Skin => fighter.boons.skin > 0.0,
-            Sign::Stops => fighter.boons.stops > 0.0,
+            // The daggers' bark stops a blow too, and already shows its bark.
+            Sign::Stops => fighter.boons.stops > 0.0 && fighter.boons.skin_of_bark == 0.0,
+            Sign::Bark => fighter.boons.skin_of_bark > 0.0,
+            Sign::Cold => fighter.boons.cold_skin > 0.0,
+            Sign::Unseen => fighter.boons.unseen > 0.0,
+            Sign::Stored => fighter.boons.stored >= 20.0,
         }
     }
 }
@@ -256,6 +334,8 @@ enum How {
     Climb { far: f32, speed: f32, phase: f32 },
     /// Falls from this high onto its place.
     Fall(f32),
+    /// A hailstone: it falls again and again.
+    Stone { speed: f32, phase: f32 },
     /// A petal of a bud: shut until the flower opens.
     Unfold,
     /// Flies over to another place, in an arc, one a little behind the other.
@@ -348,15 +428,16 @@ fn appear(
         let mut b = Builder { commands: &mut commands, ink: &ink, chips: &chips, of: Of::Field(entity), from: field.at };
         match field.kind {
             Kind::Prison => {
-                b.circle(&place, at, PRISON, 30, Mat::Ice, 0.16);
-                b.circle(&place, at, PRISON * 0.72, 18, Mat::Flower, 0.07);
+                let prison = field.half;
+                b.circle(&place, at, prison, 30, Mat::Ice, 0.16);
+                b.circle(&place, at, prison * 0.72, 18, Mat::Flower, 0.07);
                 // Crystals in a ring, leaning out, with room between them to see who is caught.
                 const SHARDS: i32 = 17;
                 for i in 0..SHARDS {
                     let dice = |k: i32| hash(i, k, salt);
                     let turn = i as f32 * TAU / SHARDS as f32 + dice(1) * 0.15;
                     let out = Vec3::new(turn.cos(), 0.0, turn.sin());
-                    let p = at + out * (PRISON - 0.15 - dice(2) * 0.2);
+                    let p = at + out * (prison - 0.15 - dice(2) * 0.2);
                     let p = floor(&place, p.x, p.z, at.y) - Vec3::Y * 0.06;
                     let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * (0.3 + dice(3) * 0.3)).normalize());
                     let high = if i % 2 == 0 { 0.85 } else { 0.5 } + dice(4) * 0.2;
@@ -367,7 +448,7 @@ fn appear(
                 for i in 0..14 {
                     let dice = |k: i32| hash(i, k, salt + 3);
                     let how = How::Climb { far: 1.4, speed: 0.25 + dice(1) * 0.3, phase: dice(2) };
-                    let p = at + Vec3::new(dice(3) - 0.5, 0.0, dice(4) - 0.5) * PRISON * 1.6;
+                    let p = at + Vec3::new(dice(3) - 0.5, 0.0, dice(4) - 0.5) * prison * 1.6;
                     b.chip(Mat::Flower, Vec3::splat(0.04), how, 0.1, p, Quat::from_rotation_z(0.8));
                 }
             }
@@ -499,7 +580,9 @@ fn appear(
                     let p = at + Vec3::new(turn.cos(), 0.0, turn.sin()) * (dice(2).sqrt() * CINDER);
                     let p = floor(&place, p.x, p.z, at.y);
                     if i % 3 == 0 {
-                        b.chip(Mat::BarkDark, Vec3::new(0.5, 0.03, 0.34), How::Lay, 0.0, p + Vec3::Y * 0.015, Quat::from_rotation_y(turn));
+                        // Small and broken: wide flat ones read as paper.
+                        b.chip(Mat::BarkDark, Vec3::new(0.28, 0.04, 0.2), How::Lay, 0.0, p + Vec3::Y * 0.02, Quat::from_rotation_y(turn));
+                        b.chip(Mat::BarkDark, Vec3::new(0.14, 0.05, 0.14), How::Lay, 0.0, p + Vec3::new(0.24, 0.025, -0.16), Quat::from_rotation_y(turn * 2.0));
                     } else {
                         let how = How::Climb { far: 0.35 + dice(3) * 0.5, speed: 1.0 + dice(4), phase: dice(5) };
                         let mat = if i % 3 == 1 { Mat::Flame } else { Mat::Glow };
@@ -532,6 +615,112 @@ fn appear(
                     b.chip(Mat::Flame, Vec3::new(0.3, 0.04, 0.1), How::Lay, 0.0, floor(&place, p.x, p.z, at.y) + Vec3::Y * 0.03, Quat::from_rotation_y(-turn));
                 }
             }
+            Kind::Ice => {
+                b.circle(&place, at, field.half, 26, Mat::Ice, 0.1);
+                // A sheet of flat plates, thick enough to read and thin enough to walk on.
+                let plates = (field.half * field.half * 6.0) as i32;
+                for i in 0..plates {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let turn = i as f32 * 2.4;
+                    let p = at + Vec3::new(turn.cos(), 0.0, turn.sin()) * ((i as f32 + 0.5) / plates as f32).sqrt() * (field.half - 0.2);
+                    let p = floor(&place, p.x, p.z, at.y) + Vec3::Y * (0.012 + dice(1) * 0.015);
+                    let mat = if i % 5 == 0 { Mat::Flower } else { Mat::Ice };
+                    b.chip(mat, Vec3::new(0.16 + dice(2) * 0.3, 0.02, 0.12 + dice(3) * 0.2), How::Lay, dice(4) * 0.12, p, Quat::from_rotation_y(dice(5) * TAU));
+                }
+            }
+            Kind::Hail => {
+                let ahead = Vec3::new(field.way.x, 0.0, field.way.y).normalize_or(Vec3::NEG_Z);
+                if field.burning {
+                    // A fan has two sides and an arc.
+                    for side in [-1.0, 1.0] {
+                        let out = Quat::from_rotation_y(side * FAN_HALF) * ahead;
+                        for step in 1..9 {
+                            let p = at + out * field.half * step as f32 / 8.5;
+                            let p = floor(&place, p.x, p.z, at.y) + Vec3::Y * 0.03;
+                            b.chip(Mat::Ice, Vec3::new(0.1, 0.045, 0.4), How::Lay, 0.0, p, Quat::from_rotation_arc(Vec3::Z, out));
+                        }
+                    }
+                } else {
+                    b.circle(&place, at, field.half, 26, Mat::Ice, 0.12);
+                }
+                let stones = if field.burning { 56 } else { 48 };
+                for i in 0..stones {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let far = dice(1).sqrt() * (field.half - 0.2);
+                    let out = if field.burning {
+                        Quat::from_rotation_y((dice(2) - 0.5) * 2.0 * FAN_HALF) * ahead
+                    } else {
+                        Quat::from_rotation_y(dice(2) * TAU) * ahead
+                    };
+                    let p = at + out * far;
+                    let p = floor(&place, p.x, p.z, at.y);
+                    let how = How::Stone { speed: 1.6 + dice(3) * 0.8, phase: dice(4) };
+                    let mat = if i % 3 == 0 { Mat::Flower } else { Mat::Ice };
+                    b.chip(mat, Vec3::new(0.11, 0.2, 0.11), how, dice(5) * 0.2, p, Quat::from_rotation_y(0.7));
+                }
+            }
+            Kind::Grasp => {
+                // Roots that run in along the ground from all round.
+                for i in 0..11 {
+                    let turn = i as f32 * TAU / 11.0 + hash(i, 1, salt) * 0.4;
+                    let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                    let side = Vec3::new(-out.z, 0.0, out.x);
+                    for step in 0..14 {
+                        let far = field.half * (1.0 - step as f32 / 16.0);
+                        let p = at + out * far + side * (step as f32 * 0.9 + i as f32).sin() * 0.22;
+                        let p = floor(&place, p.x, p.z, at.y) + Vec3::Y * (0.04 + (step as f32 * 1.4).sin().abs() * 0.08);
+                        let thick = 0.07 + step as f32 * 0.008;
+                        let mat = if step % 3 == 0 { Mat::BarkDark } else { Mat::Bark };
+                        let way = Quat::from_rotation_y(-turn + PI / 2.0 + (step as f32 * 0.9 + i as f32).cos() * 0.5);
+                        b.chip(mat, Vec3::new(thick, thick, far * 0.1 + 0.22), How::Shoot, step as f32 * 0.012, p, way);
+                        if step % 5 == 3 {
+                            b.chip(Mat::Sprout, Vec3::new(0.07, 0.16, 0.07), How::Shoot, step as f32 * 0.012, p + Vec3::Y * 0.12, Quat::from_rotation_z(0.5));
+                        }
+                    }
+                }
+            }
+            Kind::Caught => {
+                // Tendrils that climb round whoever was caught.
+                for i in 0..5 {
+                    for step in 0..8 {
+                        let turn = i as f32 * TAU / 5.0 + step as f32 * 0.32;
+                        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                        let radius = 0.62 - step as f32 * 0.03;
+                        let p = at + out * radius + Vec3::Y * (step as f32 * 0.13);
+                        let thick = 0.13 - step as f32 * 0.009;
+                        let mat = if step == 7 { Mat::Sprout } else if step % 3 == 1 { Mat::BarkDark } else { Mat::Bark };
+                        b.chip(mat, Vec3::new(thick, 0.19, thick), How::Shoot, step as f32 * 0.02, p, Quat::from_rotation_arc(Vec3::Y, (Vec3::Y * 2.0 + Vec3::new(-out.z, 0.0, out.x)).normalize()));
+                    }
+                }
+            }
+            Kind::Shards => {
+                ring(b.commands, b.chips, b.ink, &[Mat::Flower, Mat::Ice], at + Vec3::Y * 0.3, Vec3::Y, 30, field.half * 4.5, 0.8, 0.34);
+                for i in 0..40 {
+                    let dice = |k: i32| hash(i, k, salt);
+                    let turn = i as f32 * 2.4;
+                    let out = Vec3::new(turn.cos(), dice(1) * 1.2 - 0.2, turn.sin());
+                    let mat = if i % 3 == 0 { Mat::Flower } else { Mat::Ice };
+                    let size = Vec3::new(0.09, 0.09, 0.2 + dice(3) * 0.35);
+                    fling(b.commands, b.chips, b.ink, mat, at + Vec3::Y * (0.3 + dice(4) * 1.4) + out * 0.2, out * (4.0 + dice(2) * 5.0) + Vec3::Y * 2.0, 13.0, 0.6, size);
+                }
+                b.circle(&place, at, field.half, 26, Mat::Ice, 0.14);
+            }
+            Kind::Zero => {
+                ring(b.commands, b.chips, b.ink, &[Mat::Flower, Mat::Ice], at + Vec3::Y * 0.35, Vec3::Y, 44, field.half * 4.5, 0.9, 0.36);
+                ring(b.commands, b.chips, b.ink, &[Mat::Ice], at + Vec3::Y * 1.0, Vec3::Y, 28, field.half * 3.5, 0.7, 0.3);
+                b.circle(&place, at, field.half, 34, Mat::Ice, 0.14);
+            }
+            Kind::Thud => {
+                ring(b.commands, b.chips, b.ink, &[Mat::Sprout, Mat::Bark, Mat::BarkDark], at + Vec3::Y * 0.3, Vec3::Y, 36, field.half * 4.5, 1.0, 0.34);
+                for i in 0..26 {
+                    let turn = i as f32 * TAU / 26.0;
+                    let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+                    let foot = floor(&place, at.x + out.x * field.half * 0.6, at.z + out.z * field.half * 0.6, at.y);
+                    let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out).normalize());
+                    b.chip(if i % 2 == 0 { Mat::Sprout } else { Mat::Bark }, Vec3::new(0.12, 0.7, 0.12), How::Shoot, (i % 4) as f32 * 0.02, foot, lean);
+                }
+                b.circle(&place, at, field.half, 30, Mat::Sprout, 0.12);
+            }
             Kind::Fan => {
                 // Ice that runs out in rays, each shard a little after the one before it.
                 let ahead = Vec3::new(field.way.x, 0.0, field.way.y).normalize_or(Vec3::NEG_Z);
@@ -540,11 +729,11 @@ fn appear(
                     let out = Quat::from_rotation_y(turn) * ahead;
                     for step in 0..6 {
                         let dice = |k: i32| hash(ray * 7 + step, k, salt);
-                        let far = 0.9 + (step as f32 + dice(1) * 0.7) / 6.0 * (FAN - 0.9);
+                        let far = 0.9 + (step as f32 + dice(1) * 0.7) / 6.0 * (field.half - 0.9);
                         let p = at + out * far;
                         let p = floor(&place, p.x, p.z, at.y) - Vec3::Y * 0.06;
                         let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * (0.5 + dice(2) * 0.4)).normalize());
-                        let high = 0.3 + far / FAN * 0.35 + dice(3) * 0.15;
+                        let high = 0.3 + far / field.half * 0.35 + dice(3) * 0.15;
                         let rest = Transform::from_translation(p).with_rotation(lean).with_scale(Vec3::new(0.65, high, 0.65));
                         b.shape(&spikes.ice[(ray + step) as usize % 3], How::Shoot, far * 0.035, rest);
                     }
@@ -699,6 +888,39 @@ fn mark(
                         b.chip(mat, Vec3::splat(0.06 * large), how, 0.0, Vec3::ZERO, Quat::from_rotation_z(0.8));
                     }
                 }
+                Sign::Bark => {
+                    // Plates of bark that go slowly round, in two rows that leave the face clear.
+                    for i in 0..10 {
+                        let turn = i as f32 * TAU / 10.0;
+                        let (height, mat) = if i % 2 == 0 { (0.55, Mat::Bark) } else { (1.05, Mat::BarkDark) };
+                        let how = How::Turn { radius: 0.6, height, phase: turn, speed: 0.5 };
+                        b.chip(mat, Vec3::new(0.11, 0.56, 0.3), how, i as f32 * 0.015, Vec3::ZERO, Quat::IDENTITY);
+                        b.chip(Mat::Sprout, Vec3::new(0.12, 0.07, 0.07), how, i as f32 * 0.015, Vec3::Y * 0.22, Quat::IDENTITY);
+                    }
+                }
+                Sign::Cold => {
+                    for i in 0..6 {
+                        let turn = i as f32 * TAU / 6.0;
+                        let how = How::Turn { radius: 0.5, height: 1.0 + (i % 3) as f32 * 0.22, phase: turn, speed: 1.3 };
+                        b.chip(if i % 2 == 0 { Mat::Ice } else { Mat::Flower }, Vec3::splat(0.075), how, 0.0, Vec3::ZERO, Quat::from_euler(EulerRot::XYZ, 0.8, 0.0, 0.8));
+                    }
+                }
+                Sign::Unseen => {
+                    // A veil of frost that turns fast about the hero.
+                    for i in 0..22 {
+                        let turn = i as f32 * 2.4;
+                        let how = How::Turn { radius: 0.55, height: 0.1 + i as f32 * 0.09, phase: turn, speed: 6.0 };
+                        let mat = [Mat::Ice, Mat::Flower, Mat::Cloud][i % 3];
+                        b.chip(mat, Vec3::new(0.05, 0.05, 0.42), how, i as f32 * 0.004, Vec3::ZERO, Quat::from_rotation_y(PI / 2.0));
+                    }
+                }
+                Sign::Stored => {
+                    for i in 0..7 {
+                        let turn = i as f32 * TAU / 7.0;
+                        let how = How::Turn { radius: 0.62, height: 0.35, phase: turn, speed: -1.2 };
+                        b.chip(Mat::Sprout, Vec3::new(0.26, 0.08, 0.08), how, 0.0, Vec3::ZERO, Quat::from_rotation_z(0.5));
+                    }
+                }
                 Sign::Skin => {
                     for i in 0..8 {
                         let turn = i as f32 * TAU / 8.0;
@@ -783,10 +1005,14 @@ fn animate(
                 now.translation.y -= (1.0 - left) * 0.25;
             }
             How::Pop => now.scale = rest.scale * over * left,
+            How::Stone { speed, phase } => {
+                let down = (age * speed + phase).fract();
+                // Fast at the end, and flat for an instant where it lands.
+                let hits = ((down - 0.85) / 0.15).clamp(0.0, 1.0);
+                now.translation.y += 3.6 * (1.0 - (down / 0.85).min(1.0).powi(2)) + 0.1;
+                now.scale = rest.scale * Vec3::new(1.0 + hits * 1.6, 1.0 - hits * 0.8, 1.0 + hits * 1.6) * left * t_in;
+            }
             How::Lay => {
-                if let Some(field) = field.filter(|field| field.on.is_some()) {
-                    now.translation += field.at - piece.from;
-                }
                 let in_fast = (age / 0.06).min(1.0);
                 now.scale = rest.scale * Vec3::new(left, 1.0, in_fast * (0.4 + 0.6 * left));
             }
@@ -849,6 +1075,12 @@ fn animate(
                 now.rotation = Quat::from_rotation_y(-turn);
                 now.scale.z *= 1.0 - fallen * 0.6;
             }
+        }
+        // What belongs to a field that follows someone goes with it.
+        if !matches!(piece.how, How::Fall(_) | How::Close { .. })
+            && let Some(field) = field.filter(|field| field.on.is_some())
+        {
+            now.translation += field.at - piece.from;
         }
         // A seed that is about to burst beats faster and faster.
         if let Of::On(who, Sign::Seed) = piece.of

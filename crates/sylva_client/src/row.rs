@@ -322,6 +322,7 @@ pub fn paint(c: u8, right: Option<bool>) -> Option<Mat> {
         b'r' => Mat::Rock,
         b'm' => Mat::Petal,
         b'n' => Mat::Flame,
+        b'c' => Mat::Ice,
         b'L' => if right == Some(false) { Mat::Glow } else { Mat::SilkDim },
         b'R' => if right == Some(true) { Mat::Glow } else { Mat::SilkDim },
         _ => return None,

@@ -1,7 +1,7 @@
 //! How enemies think. They write an `Intent`, exactly like a player.
 
 use crate::{
-    Body, Gait, Intent, Player,
+    Body, Gait, Intent,
     answers,
     arms::{Arms, Attack, Weapon},
     canyon, clouds,
@@ -271,7 +271,7 @@ fn lesson(attack: Attack) -> Option<bool> {
 pub fn think(
     fights: Query<&crate::group::Fight>,
     time: Res<Time>,
-    heroes: Query<(Entity, &Body, &Vitals, &Fighter), (With<Player>, Without<Brain>)>,
+    heroes: Query<(Entity, &Body, &Vitals, &Fighter), (crate::frostthorn::Heroes, Without<Brain>)>,
     mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
     mut news: MessageReader<Struck>,
 ) {
@@ -281,14 +281,21 @@ pub fn think(
             brain.suffer(heavy);
         }
     }
+    // Those whom brambles provoked, and by whom.
+    let provoked: Vec<(Entity, Entity)> = foes.iter().filter_map(|(me, .., fighter, _)| Some((me, fighter.marks.provoked?.0))).collect();
+    let hunts = |hero: &(Entity, &Body, &Vitals, &Fighter)| !hero.2.is_down() && hero.2.arriving == 0.0 && !crate::frostthorn::unseen(hero.3);
     let closest = |me: Entity, here: Vec3| {
-        if let Some(target) = fights.get(me).ok().and_then(|fight| fight.target) {
-            return heroes.get(target).ok();
-        }
-        heroes
+        let near = |a: &(Entity, &Body, &Vitals, &Fighter), b: &(Entity, &Body, &Vitals, &Fighter)| a.1.at.xz().distance(here.xz()).total_cmp(&b.1.at.xz().distance(here.xz()));
+        // A statue of ice draws whoever is near, then whoever grew the brambles they touched.
+        let statue = heroes
             .iter()
-            .filter(|(_, hero, alive, _)| !alive.is_down() && alive.arriving == 0.0 && (hero.at.y - here.y).abs() < 6.0)
-            .min_by(|a, b| a.1.at.xz().distance(here.xz()).total_cmp(&b.1.at.xz().distance(here.xz())))
+            .filter(|hero| hero.3.decoy && hunts(hero) && hero.1.at.distance(here) < crate::frostthorn::DRAWS)
+            .min_by(near);
+        let grower = provoked.iter().find(|(foe, _)| *foe == me).and_then(|(_, by)| heroes.get(*by).ok()).filter(&hunts);
+        let target = fights.get(me).ok().and_then(|fight| fight.target).and_then(|target| heroes.get(target).ok()).filter(|hero| !crate::frostthorn::unseen(hero.3));
+        statue.or(grower).or(target).or_else(|| {
+            heroes.iter().filter(|hero| !hero.3.decoy && hunts(hero) && (hero.1.at.y - here.y).abs() < 6.0).min_by(near)
+        })
     };
     // Who hunts whom, and where from.
     let pack: Vec<(Entity, Entity, Vec2)> = foes

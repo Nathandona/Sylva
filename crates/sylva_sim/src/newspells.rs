@@ -11,6 +11,7 @@ use crate::{
     fight::{ARRIVAL, Fighter, Side, Vitals},
     group::NEAR,
     risk::Flasks,
+    frostthorn::ICE_SPEEDS,
     skills::{GLASS_GIVES, Skill, Skills, Spell},
     spell::{self, Field, Flies, Flight, Kind},
 };
@@ -91,11 +92,44 @@ pub struct Boons {
     /// Who already had sap from this cast.
     #[serde(skip)]
     fed: [Option<Entity>; 4],
+    /// Seconds left of cold skin, of bark by one's own brambles, of the shelter of a hedge, of a
+    /// skin of bark and of running on thin ice.
+    pub cold_skin: f32,
+    pub bark: f32,
+    pub hedge: f32,
+    pub skin_of_bark: f32,
+    pub skating: f32,
+    /// Who gave the skin of bark, and who has just struck it.
+    #[serde(skip)]
+    pub(crate) barked_by: Option<Entity>,
+    #[serde(skip)]
+    pub(crate) pricked: Option<Entity>,
+    /// Seconds left in which nobody hunts this hero.
+    pub unseen: f32,
+    /// A perfect dodge or a parry asks for the Absolute zero, and the wait before the next.
+    #[serde(skip)]
+    pub(crate) zero: bool,
+    #[serde(skip)]
+    pub(crate) zero_wait: f32,
+    /// What the Punching bag holds, and whether a heavy attack has just left to give it back.
+    pub stored: f32,
+    #[serde(skip)]
+    pub(crate) punch: bool,
+    /// Whose old oak is near, for how long still, and what went to it.
+    #[serde(skip)]
+    pub(crate) oak: Option<Entity>,
+    #[serde(skip)]
+    pub(crate) oak_left: f32,
+    #[serde(skip)]
+    pub(crate) passed: f32,
 }
 
 impl Boons {
     pub(crate) fn pass(&mut self, dt: f32) {
-        for timer in [&mut self.skin_left, &mut self.swift, &mut self.stops] {
+        for timer in [
+            &mut self.skin_left, &mut self.swift, &mut self.stops, &mut self.cold_skin, &mut self.bark, &mut self.hedge,
+            &mut self.skin_of_bark, &mut self.skating, &mut self.unseen, &mut self.zero_wait, &mut self.oak_left,
+        ] {
             *timer = (*timer - dt).max(0.0);
         }
         if self.skin_left == 0.0 {
@@ -104,7 +138,7 @@ impl Boons {
     }
 
     pub(crate) fn pace(&self) -> f32 {
-        if self.swift > 0.0 { SWIFT_PACE } else { 1.0 }
+        1.0 + if self.swift > 0.0 { SWIFT_PACE - 1.0 } else { 0.0 } + if self.skating > 0.0 { ICE_SPEEDS } else { 0.0 }
     }
 
     /// What is left of a blow once the skin has taken what it can.
@@ -146,7 +180,7 @@ impl Fighter {
 impl Spell {
     /// Whether it needs somebody to be put on: the daggers' mark and seed.
     pub fn needs_someone(self, weapon: Weapon) -> bool {
-        weapon == Weapon::Daggers && matches!(self, Spell::Bloom | Spell::Ember)
+        weapon == Weapon::Daggers && matches!(self, Spell::Bloom | Spell::Ember | Spell::Roots)
     }
 }
 
@@ -156,7 +190,7 @@ pub(crate) type Everyone<'w, 's> = crate::fight::Everyone<'w, 's>;
 fn wounded(everyone: &Everyone, at: Vec3, reach: f32) -> Vec<(Entity, Vec3)> {
     let mut near: Vec<(Entity, Vec3, f32)> = everyone
         .iter()
-        .filter(|(_, body, _, fighter, vitals)| fighter.side == Side::Heroes && !vitals.is_down() && body.at.distance(at) < reach)
+        .filter(|(_, body, _, fighter, vitals)| fighter.side == Side::Heroes && !fighter.decoy && !vitals.is_down() && body.at.distance(at) < reach)
         .map(|(hero, body, _, _, vitals)| (hero, body.at, vitals.health / vitals.health_most))
         .collect();
     near.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
@@ -185,7 +219,7 @@ pub(crate) fn mend(everyone: &mut Everyone, by: Entity, target: Entity, amount: 
         fighter.marks.blood_by = Some(by);
     }
     // Sap for a healed friend, or for oneself with nobody near.
-    let alone = || !everyone.iter().any(|(other, body, _, fighter, vitals)| other != by && fighter.side == Side::Heroes && !vitals.is_down() && body.at.distance(at) < NEAR);
+    let alone = || !everyone.iter().any(|(other, body, _, fighter, vitals)| other != by && fighter.side == Side::Heroes && !fighter.decoy && !vitals.is_down() && body.at.distance(at) < NEAR);
     if !shares || target == by && !alone() {
         return;
     }

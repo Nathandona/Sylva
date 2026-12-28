@@ -346,6 +346,10 @@ fn spell_of(spell: Spell, weapon: Weapon) -> Snd {
         Spell::Sleeping => return Snd::Lull,
         Spell::Cinders => return Snd::Cinders,
         Spell::Meteor => return Snd::Meteor,
+        Spell::Hail => return Snd::Hail,
+        Spell::Double => return Snd::Double,
+        Spell::Bark => return Snd::Bark,
+        Spell::Roots => return Snd::Grasp,
         _ => {}
     }
     let [staff, blade, knight] = match spell.seed() {
