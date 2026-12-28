@@ -35,6 +35,9 @@ pub const ZHI: Mode = Mode { root: 55.0, steps: [0.0, 2.0, 5.0, 7.0, 9.0] };
 /// The red canyon: the restless shang mode on E.
 pub const SHANG: Mode = Mode { root: 52.0, steps: [0.0, 2.0, 5.0, 7.0, 10.0] };
 
+/// The mushroom hollow: the low and doubtful jue mode on A.
+pub const JUE: Mode = Mode { root: 45.0, steps: [0.0, 3.0, 5.0, 8.0, 10.0] };
+
 impl Mode {
     /// The note at a degree of the mode, which goes on over the octaves, both ways.
     pub fn note(&self, degree: i32) -> f32 {

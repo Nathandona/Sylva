@@ -69,6 +69,9 @@ sounds! {
     Tick: 1, Tok: 1, Page: 1, Refused: 1,
     // Instruments of the music. See `music.rs`.
     Qin0: 1, Qin1: 1, Qin2: 1, Xiao0: 1, Xiao1: 1, Drum: 2, Rim: 2,
+    // Those of the mushroom hollow: a sac that swells and one that bursts, a cap that creaks open,
+    // the glassy notes of the lure, and great soft wings.
+    Swell: 1, Puff: 2, Creak: 1, Lure: 1, Flutter: 1,
 }
 
 /// Loops of the place, which are always playing, more or less loudly.
@@ -89,9 +92,11 @@ pub enum Bed {
     Storm,
     /// The air past one who glides, louder the faster.
     Glide,
+    /// Water that falls drop by drop in the mushroom hollow, and rings.
+    Drips,
 }
 
-pub const BEDS: [Bed; 10] = [Bed::Wind, Bed::Heights, Bed::Leaves, Bed::Water, Bed::Rain, Bed::Crickets, Bed::Light, Bed::Roots, Bed::Storm, Bed::Glide];
+pub const BEDS: [Bed; 11] = [Bed::Wind, Bed::Heights, Bed::Leaves, Bed::Water, Bed::Rain, Bed::Crickets, Bed::Light, Bed::Roots, Bed::Storm, Bed::Glide, Bed::Drips];
 
 /// Note, as a MIDI number, of each plucked and blown buffer.
 pub const QIN: [(Snd, f32); 3] = [(Snd::Qin0, 38.0), (Snd::Qin1, 50.0), (Snd::Qin2, 62.0)];
@@ -838,6 +843,58 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             }
             w
         }
+        // Air drawn in through something soft, tighter and tighter.
+        Snd::Swell => {
+            let mut w = wave(1.0);
+            w.hiss(Pass::Band, 260.0, 1500.0, 0.3, env(0.0, 0.7, 0.07), 1.3);
+            w.tone(70.0, 210.0, 0.7, env(0.05, 0.6, 0.06), 0.35);
+            w.crackle(35.0, 700.0, 1800.0, env(0.3, 0.4, 0.08), 0.4);
+            w
+        }
+        // And let out all at once, dry and fine as dust.
+        Snd::Puff => {
+            let mut w = wave(0.7);
+            w.tone(vary(150.0), 55.0, 0.08, env(0.0, 0.004, 0.07), 0.8);
+            w.hiss(Pass::Low, vary(1800.0), 350.0, 0.8, env(0.0, 0.006, 0.12), 1.0);
+            w.crackle(220.0, 2500.0, 6000.0, env(0.04, 0.05, 0.16), 0.35);
+            w
+        }
+        // Damp wood that gives: the cap lifting on its hinge.
+        Snd::Creak => {
+            let mut w = wave(0.9);
+            let mut at = 0.02;
+            let mut gap = 0.075;
+            while at < 0.7 {
+                w.modes(vary(240.0 + at * 260.0), &STRUCK_STONE, env(at, 0.001, 0.014));
+                at += gap;
+                gap = (gap * 0.9).max(0.02);
+            }
+            w.hiss(Pass::Band, 500.0, 900.0, 0.2, env(0.0, 0.5, 0.1), 0.35);
+            w
+        }
+        // Small glass notes that rise, pretty on purpose.
+        Snd::Lure => {
+            let mut w = wave(1.1);
+            for (i, note) in [81.0, 85.0, 88.0, 92.0, 95.0].into_iter().enumerate() {
+                let at = 0.03 + i as f32 * 0.14;
+                w.tone(hertz(note), hertz(note) * 1.004, 0.2, env(at, 0.006, 0.13), 0.22);
+                w.tone(hertz(note + 12.02), hertz(note + 12.0), 0.2, env(at, 0.004, 0.06), 0.08);
+            }
+            w
+        }
+        // Wings as wide as a door, beating slowly, then faster.
+        Snd::Flutter => {
+            let mut w = wave(1.1);
+            let mut at = 0.0;
+            let mut gap = 0.2;
+            while at < 0.9 {
+                w.hiss(Pass::Low, vary(700.0), 180.0, 0.6, env(at, 0.02, 0.035), 1.1);
+                w.tone(62.0, 40.0, 0.05, env(at, 0.008, 0.04), 0.45);
+                at += gap;
+                gap = (gap * 0.84).max(0.07);
+            }
+            w
+        }
         // Two long blades that slide along each other, and meet: bronze as long as three men.
         Snd::Shears => {
             let mut w = wave(0.9);
@@ -1181,6 +1238,25 @@ pub fn bed(bed: Bed) -> Vec<f32> {
                 let gust = 0.7 + 0.3 * (turn * 9.0).sin() * (turn * 4.0).cos();
                 let noise = w.noise();
                 w.samples[i] = (low.step(noise, 700.0 + 500.0 * gust, 0.4).1 + thin.step(noise, 2600.0, 0.12).1 * 0.4) * gust;
+            }
+        }
+        // Far apart, each drop a short falling note, and the hollow ringing after it.
+        Bed::Drips => {
+            w.hiss(Pass::Low, 190.0, 190.0, 0.6, env(0.0, 0.05, 1e4), 0.12);
+            for _ in 0..(BED * 2.2) as u32 {
+                let at = w.dice.between(0.0, BED + SEAM - 0.6);
+                let pitch = w.dice.between(620.0, 1700.0);
+                let loud = w.dice.between(0.12, 0.45);
+                // Once, then fainter as it comes back.
+                for (late, share) in [(0.0, 1.0), (0.19, 0.35), (0.41, 0.14)] {
+                    let start = ((at + late) * RATE) as usize;
+                    let mut phase = 0.0;
+                    for i in 0..(0.12 * RATE) as usize {
+                        let t = i as f32 / RATE;
+                        phase += TAU * pitch * (1.0 + (-t * 90.0).exp() * 0.5) / RATE;
+                        w.samples[start + i] += f32::sin(phase) * loud * share * env(0.0, 0.002, 0.024).level(t);
+                    }
+                }
             }
         }
         // A few crickets, each in its own time, far apart enough to hear the night.

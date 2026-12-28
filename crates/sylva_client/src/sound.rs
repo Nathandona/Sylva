@@ -28,6 +28,7 @@ use std::{
 use sylva_sim::{
     Body, Place, Player,
     canyon::Vent,
+    fungal::Cloud,
     clouds::{Tide, WAITS},
     forest::{SPOKE, Spoke, Tell, Turned, tell},
     risk::{Flasks, Remnants, Rested, Revived},
@@ -363,6 +364,10 @@ fn omen(attack: Attack) -> Snd {
         Attack::Sting => Snd::Rattle,
         Attack::Burrow | Attack::Upheaval => Snd::Rumble,
         Attack::Coals | Attack::Scour => Snd::Whirl,
+        Attack::Puff | Attack::Lob => Snd::Swell,
+        Attack::Clamp | Attack::Stamp => Snd::Creak,
+        Attack::Dazzle | Attack::Tendril => Snd::Lure,
+        Attack::Buffet | Attack::Swoop | Attack::Scales | Attack::Downpour => Snd::Flutter,
         _ => Snd::Telegraph,
     }
 }
@@ -725,7 +730,21 @@ fn ground(
     mut turned: MessageReader<Turned>,
     walls: Query<&Spoke, Added<Spoke>>,
     tides: Query<&Tide, Added<Tide>>,
+    clouds: Query<(Entity, &Cloud)>,
+    mut opened: Local<bevy::platform::collections::HashSet<Entity>>,
 ) {
+    // Spores are heard as they are let out, not as the ground starts to glow.
+    opened.retain(|which| clouds.contains(*which));
+    // Several that open at once are one sound.
+    let mut burst = None;
+    for (which, cloud) in &clouds {
+        if cloud.warns <= 0.0 && opened.insert(which) {
+            burst = Some(cloud.at);
+        }
+    }
+    if let Some(at) = burst {
+        ears.at(Snd::Puff, at, 0.9, 1.0, 3);
+    }
     for turned in turned.read() {
         if turned.at.distance(ears.listener.at) < FARTHEST {
             ears.here(Snd::Turned, 0.9, 1.0, 3);
@@ -995,6 +1014,8 @@ fn beds(around: Around) -> [f32; BEDS.len()] {
         Biome::OldForest => (0.35, 0.0, 0.75, 1.0),
         Biome::CloudSea => (0.3, 0.85, 0.0, 0.15),
         Biome::RedCanyon => (0.8, 0.2, 0.0, 0.6),
+        // Still air under the caps: it is the drops that are heard.
+        Biome::Hollow => (0.18, 0.0, 0.2, 0.35),
         // A land to come: a little of everything.
         #[allow(unreachable_patterns)]
         _ => (0.5, 0.2, 0.3, 0.5),
@@ -1022,6 +1043,7 @@ fn beds(around: Around) -> [f32; BEDS.len()] {
             Bed::Roots => around.roots,
             Bed::Storm => around.storm as u8 as f32,
             Bed::Glide => around.glide,
+            Bed::Drips => (around.biome == Biome::Hollow) as u8 as f32 * if around.seed == Some(Seed::Frost) { 0.2 } else { 1.0 },
         }
         .min(1.0)
     })
@@ -1032,6 +1054,7 @@ fn mode_of(biome: Biome) -> Mode {
         Biome::OldForest => music::YU,
         Biome::CloudSea => music::ZHI,
         Biome::RedCanyon => music::SHANG,
+        Biome::Hollow => music::JUE,
         #[allow(unreachable_patterns)]
         _ => music::GONG,
     }
@@ -1110,7 +1133,7 @@ fn ambience(
         *fighting = FIGHT_LASTS;
     }
     let fight = alive && *fighting > 0.0;
-    let guardian = fight && near(28.0).any(|(foe, ..)| matches!(foe.0, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Gardener));
+    let guardian = fight && near(28.0).any(|(foe, ..)| matches!(foe.0, Dweller::Elder | Dweller::Lion | Dweller::Mantis | Dweller::Moth | Dweller::Gardener));
     let boss = keepers.iter().find(|(_, vitals)| !vitals.is_down() && alive && !title).map(|(keeper, _)| if keeper.waking() { 0 } else { keeper.phase as u8 + 1 });
     ears.out.tell(Cmd::Music { mode: mode_of(biome), fight, guardian, boss, title });
 }

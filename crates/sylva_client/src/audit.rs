@@ -211,10 +211,10 @@ fn write_wavs() {
     written("moving.wav", scene(&bank, 12.0, &[], row(0.45, 0.4, &[Grass, Grass, Grass, Grass, Gravel, Gravel, Gravel, Sand, Sand, Sand, Splash, Splash, Jump, Land, Roll, Swing, Bolt, Heave, Tick, Tick, Tok, Page, Refused])));
     written("places.wav", scene(&bank, 22.0, &[], row(2.4, 0.8, &[Chest, Lantern, Pick, Reached, Solved, Travel, Death, Arrive, Wipe])));
     // The loops, in the order of `BEDS`: wind, heights, leaves, water, rain, crickets.
-    for (name, beds) in [("forest-day", beds6([0.35, 0.0, 0.75, 0.6, 0.0, 0.0])), ("forest-night", beds6([0.35, 0.0, 0.5, 0.0, 0.0, 1.0])), ("forest-rain", beds6([0.65, 0.0, 0.7, 0.0, 1.0, 0.0])), ("cloud-sea", beds6([0.3, 0.85, 0.0, 0.0, 0.0, 0.0])), ("canyon", beds6([0.8, 0.2, 0.0, 0.0, 0.0, 0.0]))] {
+    for (name, beds) in [("forest-day", beds6([0.35, 0.0, 0.75, 0.6, 0.0, 0.0])), ("forest-night", beds6([0.35, 0.0, 0.5, 0.0, 0.0, 1.0])), ("forest-rain", beds6([0.65, 0.0, 0.7, 0.0, 1.0, 0.0])), ("cloud-sea", beds6([0.3, 0.85, 0.0, 0.0, 0.0, 0.0])), ("canyon", beds6([0.8, 0.2, 0.0, 0.0, 0.0, 0.0])), ("hollow", std::array::from_fn(|i| [0.18, 0.0, 0.2].get(i).copied().unwrap_or(if i == 10 { 1.0 } else { 0.0 })))] {
         written(&format!("land-{name}.wav"), scene(&bank, 16.0, &[Cmd::Beds(beds)], Vec::new()));
     }
-    for (name, mode) in [("forest", music::YU), ("cloud-sea", music::ZHI), ("canyon", music::SHANG), ("other", music::GONG)] {
+    for (name, mode) in [("forest", music::YU), ("cloud-sea", music::ZHI), ("canyon", music::SHANG), ("hollow", music::JUE), ("other", music::GONG)] {
         written(&format!("music-{name}.wav"), scene(&bank, 60.0, &[tune(mode, false, false, false)], Vec::new()));
     }
     written("music-title.wav", scene(&bank, 60.0, &[tune(music::YU, false, false, true)], Vec::new()));
