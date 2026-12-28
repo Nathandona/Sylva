@@ -16,6 +16,7 @@ use crate::{
     foe::{Brain, Foe, Mood, foe, strengthen},
     forest::Spoke,
     loot::first_seeds,
+    skills as tree,
     magic::{Blast, Roots, Shot},
     packs::{Band, Cast, Role, lots},
     reasons,
@@ -123,12 +124,16 @@ pub struct Kit {
     pub slots: usize,
     pub health: f32,
     pub seeds: Vec<Seed>,
+    /// What was taken in the skill tree, and the spells on the keys. With neither, the seeds keep
+    /// their spells on the keys.
+    pub taken: Vec<tree::Skill>,
+    pub keys: Vec<tree::Spell>,
 }
 
 impl Kit {
     /// The worn weapon one sets out with, and no seed.
     pub fn start(weapon: Weapon) -> Self {
-        Self { weapon, power: 10, slots: 1, health: 100.0, seeds: Vec::new() }
+        Self { weapon, power: 10, slots: 1, health: 100.0, seeds: Vec::new(), taken: Vec::new(), keys: Vec::new() }
     }
 
     /// `seeded`: with the seeds one usually has there, or with none.
@@ -290,7 +295,8 @@ impl Eyes {
             can_roll: body.can_roll(),
             flasks: flasks.left(),
             drinking: flasks.drinking.is_some(),
-            seeds: arms.planted().collect(),
+            spells: world.get::<tree::Skills>(self.hero).map_or([None; 3], |skills| skills.keys),
+            skills: world.get::<tree::Skills>(self.hero).map_or(0, |skills| skills.taken),
             winded: world.get::<Under>(self.hero).is_some_and(|under| under.0.has(Law::Still)),
         };
         let mut foes: Vec<Seen> = self
@@ -481,6 +487,16 @@ impl Bench {
             let mut vitals = twin.get_mut::<Vitals>().expect("they all live");
             (vitals.health_most, vitals.health) = (vitals.health_most * 0.4, vitals.health_most * 0.4);
         }
+        if !kit.taken.is_empty() || !kit.keys.is_empty() {
+            // Points to spare: what is taken is what counts, the rules check the rows.
+            let mut skills = tree::Skills { away: [99; 5], offered: u8::MAX, taken: kit.taken.iter().fold(0, |all, skill| all | skill.bit()), ..Default::default() };
+            for (key, spell) in skills.keys.iter_mut().zip(&kit.keys) {
+                *key = Some(*spell);
+            }
+            for id in friends.iter().map(|(id, ..)| *id).chain([hero]) {
+                app.world_mut().entity_mut(id).insert(skills);
+            }
+        }
 
         let tally = self.play(&mut app, hero, setup, &mut friends);
         self.world = app.world_mut().remove_resource::<Place>().map(|place| place.0);
@@ -626,7 +642,7 @@ impl Bench {
                         match blow.map(|hit| hit.attack) {
                             Some(Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash) => 1,
                             Some(Attack::Spell) => 2,
-                            Some(Attack::Blast) if after.me.seeds.contains(&Seed::Ember) => 2,
+                            Some(Attack::Blast) if after.me.spells.contains(&Some(tree::Spell::Ember)) => 2,
                             Some(_) => 0,
                             None => 4,
                         }

@@ -1,6 +1,7 @@
 //! What is at stake: health never comes back by itself. A hero carries a few flasks, rests at a
 //! heart-tree to fill them, and leaves their sap and heart-seeds under a light where they fall.
 
+use crate::skills::Skill;
 use crate::{
     gardener::Gardener,
     Body, Intent, Place, Player,
@@ -331,18 +332,20 @@ pub(crate) fn revive(
         }
         if let Some((who, since)) = flasks.helping {
             flasks.helping = Some((who, since + dt));
-            if since + dt >= HELPS {
+            // Kind hands: in half the time, and they rise with twice the health.
+            let kind = fighter.knows(Skill::KindHands);
+            if since + dt >= HELPS * if kind { 0.5 } else { 1.0 } {
                 flasks.helping = None;
-                helped.push((who, by));
+                helped.push((who, by, if kind { 2.0 } else { 1.0 }));
             }
         }
     }
-    for (who, by) in helped {
+    for (who, by, times) in helped {
         let Ok((_, _, _, mut vitals, mut flasks, mut fighter)) = heroes.get_mut(who) else { continue };
         if !vitals.is_down() {
             continue;
         }
-        vitals.health = vitals.health_most * REVIVED;
+        vitals.health = vitals.health_most * REVIVED * times;
         (vitals.down, vitals.calm, vitals.arriving) = (0.0, 0.0, ARRIVAL);
         flasks.fell = None;
         *fighter = Fighter::new(fighter.side);

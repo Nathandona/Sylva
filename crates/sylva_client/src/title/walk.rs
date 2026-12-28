@@ -105,7 +105,7 @@ fn steps() -> VecDeque<Step> {
     // Down the pause menu to its ways out, of which leaving stands on the left.
     let leave = || {
         let mut steps = vec![Tap(KeyCode::Escape), Wait(20)];
-        steps.extend((0..6).map(|_| Tap(KeyCode::ArrowDown)));
+        steps.extend((0..7).map(|_| Tap(KeyCode::ArrowDown)));
         steps.extend([Tap(KeyCode::Enter), Wait(WAIT)]);
         steps
     };
@@ -148,6 +148,7 @@ fn steps() -> VecDeque<Step> {
         Wait(WAIT),
         Tap(KeyCode::Escape),
         Wait(20),
+        Tap(KeyCode::ArrowDown),
         Tap(KeyCode::ArrowDown),
         Tap(KeyCode::ArrowDown),
         Tap(KeyCode::ArrowDown),

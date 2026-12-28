@@ -144,7 +144,7 @@ pub fn breathe(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, regions: 
 }
 
 /// The region as it would be once planted, or a hero who carries a heart-seed to a wild one.
-pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<(&mut Arms, &mut Vitals), With<Player>>) + use<> {
+pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<(&mut Arms, &mut Vitals, &mut sylva_sim::skills::Skills), With<Player>>) + use<> {
     let seed = match name {
         "frost" => Some(Seed::Frost),
         "thorn" => Some(Seed::Thorn),
@@ -175,8 +175,12 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<(&mu
             return;
         }
         if spells {
-            for (mut arms, mut vitals) in &mut heroes {
+            for (mut arms, mut vitals, mut skills) in &mut heroes {
                 arm_for_spells(&mut arms);
+                // Enough for a whole branch of each, to be spent at the heart-tree where one starts.
+                for seed in [Seed::Bloom, Seed::Ember] {
+                    skills.away[seed as usize] = 23;
+                }
                 vitals.sap = SAP_MOST;
             }
             return;
@@ -185,7 +189,7 @@ pub fn try_out(name: &str) -> impl Fn(ResMut<Regions>, ResMut<Clock>, Query<(&mu
         if let Some(seed) = seed {
             regions.plant(HOME, seed);
         }
-        for (mut arms, _) in &mut heroes {
+        for (mut arms, ..) in &mut heroes {
             arms.hearts = (seed.is_none() && !clothes) as u32;
             if clothes {
                 // One of everything, some of it rare, and weapons of the kind in hand to compare.

@@ -6,6 +6,7 @@ use bevy::{math::Affine3A, prelude::*};
 use sylva_worldgen::Assembly;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
+    newspells::METEOR_FALLS,
     Body, Player, SimSystems,
     arms::{Arms, Attack, Gear, Seed, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},
@@ -170,6 +171,8 @@ impl Stance {
             Flies::Charge => stance([11.0, 13.0, 5.0], -2.5, 0.1, -0.55, 0.6).with_left([-1.0, 16.0, -9.0], 0.0, 0.0),
             Flies::Back => stance([10.0, 17.0, -8.0], -0.7, -0.15, 0.3, 0.3).with_left([-10.0, 17.0, -8.0], 0.7, -0.15),
             Flies::Forth => Self::of(Attack::Dash)[1],
+            Flies::Leap if flight.age < METEOR_FALLS * 0.5 => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),
+            Flies::Leap => stance([4.0, 15.0, -9.0], 0.1, -1.35, -0.7, 0.2).with_left([-4.0, 15.0, -9.0], -0.1, -1.35),
             Flies::Dive if flight.age < RISES => stance([8.0, 29.0, 1.0], -0.3, 1.9, 0.18, 0.1).with_left([-8.0, 29.0, 1.0], 0.3, 1.9),
             Flies::Dive => stance([4.0, 15.0, -9.0], 0.1, -1.35, -0.7, 0.2).with_left([-4.0, 15.0, -9.0], -0.1, -1.35),
         }
@@ -766,7 +769,7 @@ fn take_stance(hero: &mut Hero, fighter: &Fighter, weapon: Weapon, ease: f32) {
         return;
     };
     let casting = attack == Attack::Spell;
-    let [ready, through] = if casting { Stance::casting(weapon, fighter.casting.unwrap_or(Seed::Frost)) } else { Stance::of(attack) };
+    let [ready, through] = if casting { Stance::casting(weapon, fighter.casting.map_or(Seed::Frost, |spell| spell.seed())) } else { Stance::of(attack) };
     if fighter.since < hero.since {
         let stance = if hero.armed < 0.15 { ready } else { hero.stance };
         hero.came_from = (stance, hero.armed);

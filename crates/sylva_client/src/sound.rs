@@ -26,6 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sylva_sim::{
+    skills::Spell,
     trials::{Called, Over},
     shield::{Guarded, Stopped},
     Body, Place, Player,
@@ -337,9 +338,17 @@ fn made_of(dweller: Dweller) -> Option<Snd> {
     }
 }
 
-/// Each seed casts its own spell, and another one with each weapon.
-fn spell_of(seed: Seed, weapon: Weapon) -> Snd {
-    let [staff, blade, knight] = match seed {
+/// Each seed casts its own spell, and another one with each weapon. The learnt ones sound the same
+/// in every hand.
+fn spell_of(spell: Spell, weapon: Weapon) -> Snd {
+    match spell {
+        Spell::Swarm => return Snd::Petals,
+        Spell::Sleeping => return Snd::Lull,
+        Spell::Cinders => return Snd::Cinders,
+        Spell::Meteor => return Snd::Meteor,
+        _ => {}
+    }
+    let [staff, blade, knight] = match spell.seed() {
         Seed::Frost => [Snd::StaffFrost, Snd::BladeFrost, Snd::KnightFrost],
         Seed::Thorn => [Snd::StaffThorn, Snd::BladeThorn, Snd::KnightThorn],
         Seed::Bloom => [Snd::StaffBloom, Snd::BladeBloom, Snd::KnightBloom],
@@ -426,7 +435,7 @@ fn blows(
         }
     }
     for spell in spelled.read() {
-        ears.of(spell.by, spell_of(spell.seed, spell.weapon), spell.at, 0.9, 3);
+        ears.of(spell.by, spell_of(spell.spell, spell.weapon), spell.at, 0.9, 3);
         // The effort of it: daggers are quick and high, the staff is deep.
         ears.at(Snd::Heave, spell.at, 0.45, match spell.weapon {
             Weapon::Daggers => 1.5,

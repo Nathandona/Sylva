@@ -113,6 +113,13 @@ impl Regions {
         }).count()
     }
 
+    /// How many regions where this seed of this hero grows lost their Wanted.
+    pub fn bounties(&self, player: Player, seed: Seed) -> usize {
+        self.planted.iter().filter(|(id, land)| {
+            self.hunted.contains(&RegionId::new(id.0, id.1)) && self.offers.get(id).map_or(**land == seed, |gifts| gifts.get(&player.0) == Some(&Some(seed)))
+        }).count()
+    }
+
     /// How many regions lost their guardian.
     pub fn freed(&self) -> usize {
         self.tamed.len() + self.planted.keys().filter(|(x, y)| !self.tamed.contains(&RegionId::new(*x, *y))).count()

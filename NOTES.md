@@ -93,7 +93,7 @@ In order. Each step should be playable before the next one starts.
 Decided on 2026-12-27: depth before new classes. The numbers are first guesses, to be settled by playing.
 The rules are in `spell.rs` of the simulation, and what they look like in `spells.rs` of the client. All of it is built, none of it is played yet: `cargo run -- --try spells`.
 - [x] **Sap**, a second bar of 100, empty at first. It never fills by itself: light hit 3, heavy hit 8, perfect dodge 20, shot sent back 25, reaction 10. A spell costs 40 to 60
-- [x] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots. A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
+- [x] **One spell for each seed in the weapon**, on Q, E and R in the order of the slots (since the skill tree, the keys hold any three spells known). A spell is one idea, and each weapon only changes how it comes out, so a new class does not need five new spells from nothing
 - [x] **Perfect dodge**: a blow that would have landed in the first 0.15 s of a roll gives sap and leaves its owner open for a second. Time never slows, because of co-op
 - [x] **Reactions.** Only spells prepare an enemy, and only a blow or another spell sets it off, so that none happens by accident. It works between two heroes. Shatter: heavy attack on a frozen enemy. Ignite: fire on a bleeding one deals the rest of the bleeding at once. Firestorm: wind carries fire to the others. Slam: thrown into a tree or another enemy, it is stunned
 - [x] The push of the staff sends shots back
@@ -176,6 +176,10 @@ The first hour comes before anything else.
 - [ ] Playtest (`cargo run -- --try spells` or `armor`): does the knight feel heavy and safe, is the parry too easy or too strict (`PARRY` in `shield.rs`), can one tell which blows a shield stops
 - [x] **Mastery through feats**, for each weapon: "ten perfect dodges with daggers", never a number of kills. Each feat opens a choice of one out of two, on their own page of the pause menu. Choices are changed at a heart-tree. (A list of four for each weapon, not yet a voxel tree)
 - [ ] Playtest: is each feat understood, can it be done without trying too hard, does each change play differently
+
+### The skill tree (`docs/skills.md`)
+- [x] Points from what each hero planted, the page, three spell keys, saves and co-op, with the Bloom and Ember branches whole
+- [ ] Playtest: does the page read at a glance, is a branch worth climbing, are Meteor and the sleeping flower fair to use (`--try spells`, then the heart-tree)
 
 ### 12. A reason to go there
 - [x] **Seeds spread out**: two in the first region (the first chest on the road and one of the glade, two of Ember, Frost and Thorn by the seed of the world). Every other region's guardian keeps one, always the same: all five within two regions of the start, and the four beside it hold different ones

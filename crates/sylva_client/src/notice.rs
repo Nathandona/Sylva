@@ -17,6 +17,7 @@ use sylva_sim::ending::{KINDS, TO_OPEN};
 use bevy::prelude::*;
 use std::collections::VecDeque;
 use sylva_sim::{
+    skills::{Skills, Spell},
     fight::Vitals,
     gardener::Gardener,
     mastery::{Earned, Feat},
@@ -245,7 +246,7 @@ fn listen(
 
 /// The board is as high as what it says: the thing at the left, its name, what it does, and the
 /// key that does something about it. Also says how much room it takes.
-fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (Sheet<()>, Vec2) {
+fn sheet(notice: Notice, arms: &Arms, skills: Skills, settings: &Settings, labels: &Labels) -> (Sheet<()>, Vec2) {
     let key = |what: Do, does: &str| Some((Some(what), does.to_string()));
     let picture;
     if let Notice::Goal(goal, seed) = notice {
@@ -261,11 +262,12 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         Notice::Friend(tag, came) => return line(&format!("{} {}", tag.name(), if came { "is here." } else { "has left." })),
         Notice::Seed(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
-            let help = match arms.socket_of(seed) {
-                Some(slot) => Some((Some(Do::SPELLS[slot.min(2)]), format!("casts it, for {}", words::costs(seed)))),
-                None => key(Do::Bag, "your weapon is full: open your bag"),
+            let spell = Spell::of(seed);
+            let help = match skills.keys.iter().position(|key| *key == Some(spell)) {
+                Some(place) => Some((Some(Do::SPELLS[place]), format!("casts it, for {}", words::costs(spell, skills.taken)))),
+                None => Some((None, "Put it on a key at a heart-tree.".into())),
             };
-            (format!("{} seed", words::seed(seed)), words::spell(seed, arms.weapon()).to_string(), help)
+            (format!("{} seed", words::seed(seed)), words::spell(spell, arms.weapon()).to_string(), help)
         }
         Notice::Gear(gear) => {
             picture = (20.0, What::Gear(gear, if gear.kind == sylva_sim::arms::Weapon::Staff { 38.0 } else { 28.0 }));
@@ -448,7 +450,7 @@ fn show(
     menu: Res<Menu>,
     settings: Res<Settings>,
     labels: Res<Labels>,
-    heroes: Query<(&Player, &Arms)>,
+    heroes: Query<(&Player, &Arms, Option<&Skills>)>,
     windows: Query<&Window>,
     keepers: Query<(&Gardener, &Vitals)>,
     projection: Single<&Projection, With<Camera3d>>,
@@ -459,7 +461,7 @@ fn show(
     chips: Res<Chips>,
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
-    let Some((_, arms)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
+    let Some((_, arms, skills)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     let (root, board, drawn) = &mut *board;
     let board: &mut Hung = board;
     let dt = time.delta_secs().min(0.05);
@@ -476,7 +478,7 @@ fn show(
             commands.entity(*root).despawn_related::<Children>();
         }
         if let Some(notice) = notices.waiting.pop_front() {
-            let (new, size) = sheet(notice, arms, &settings, &labels);
+            let (new, size) = sheet(notice, arms, skills.copied().unwrap_or_default(), &settings, &labels);
             board.size = size;
             board.sheet = Some(new);
             board.age = 0.0;
@@ -550,7 +552,7 @@ mod tests {
         for kind in Weapon::HELD {
             arms.gear.kind = kind;
             for notice in &all {
-                let (sheet, size) = sheet(*notice, &arms, &Settings::default(), &Labels::default());
+                let (sheet, size) = sheet(*notice, &arms, Default::default(), &Settings::default(), &Labels::default());
                 crate::board::assert_spaced(&sheet, &format!("{notice:?}"));
                 // Clear of the hero, who stands in the lower half.
                 assert!(size.y + MARGIN < HIGH / 2.0, "{notice:?}: {size}");

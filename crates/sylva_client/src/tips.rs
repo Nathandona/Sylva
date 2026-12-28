@@ -11,7 +11,7 @@ use crate::{
     settings::{Do, Labels, Settings},
 };
 use bevy::prelude::*;
-use sylva_sim::{Body, Place, Player, SimSystems, arms::{Arms, Weapon}, fight::{Fighter, Vitals}, foe::{Brain, Foe, Mood}, risk::Flasks, spell::{self, Dodged, Returned}, shield::{Guarded, Stopped}};
+use sylva_sim::{Body, Place, Player, SimSystems, arms::{Arms, Weapon}, fight::{Fighter, Vitals}, foe::{Brain, Foe, Mood}, risk::Flasks, spell::{Dodged, Returned}, shield::{Guarded, Stopped}};
 use sylva_worldgen::{Dweller, Mat};
 
 pub struct TipsPlugin;
@@ -53,7 +53,7 @@ pub const COUNT: usize = 8;
 /// bit in `Settings::moments`.
 const MOMENTS: [Tip; 10] = [
     Tip { pieces: &[Word("Your blows draw sap, the amber bar. Spells need it.")], foe: false },
-    Tip { pieces: &[Key(Do::Spell1), Word("to cast the spell of your seed")], foe: false },
+    Tip { pieces: &[Key(Do::Spell1), Word("to cast your spell")], foe: false },
     Tip { pieces: &[Key(Do::Roll), Word("at the last moment: a perfect dodge gives sap")], foe: true },
     Tip { pieces: &[Key(Do::Drink), Word("to drink: health never comes back alone")], foe: false },
     Tip { pieces: &[Key(Do::Reach), Word("by a great tree or its root to rest")], foe: false },
@@ -164,7 +164,7 @@ fn show(
     menu: Res<Menu>,
     mut settings: ResMut<Settings>,
     (me, labels): (Res<crate::Me>, Res<Labels>),
-    heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks)>,
+    heroes: Query<(Entity, &Player, &Body, &Vitals, &Arms, &Flasks, &Fighter)>,
     foes: Query<(&Body, &Fighter, &Foe, &Brain)>,
     (mut dodged, mut returned, place, windows, mut guarded): (MessageReader<Dodged>, MessageReader<Returned>, Res<Place>, Query<&Window>, MessageReader<Guarded>),
     projection: Single<&Projection, With<Camera3d>>,
@@ -175,8 +175,9 @@ fn show(
     mut huds: ResMut<Assets<HudMaterial>>,
 ) {
     let (root, board, drawn) = &mut *board;
-    let Some((hero, _, body, vitals, arms, flasks)) = heroes.iter().find(|(_, player, ..)| **player == me.0) else { return };
+    let Some((hero, _, body, vitals, arms, flasks, own)) = heroes.iter().find(|(_, player, ..)| **player == me.0) else { return };
     let dt = time.delta_secs().min(0.05);
+    let (fighter_spells, taken) = (own.spells, own.skills);
     let playing = !menu.is_open() && !vitals.is_down();
     let slipped = dodged.read().filter(|dodge| dodge.by == hero).count() > 0;
     let sent_back = returned.read().filter(|back| back.by == hero).count() > 0;
@@ -184,7 +185,7 @@ fn show(
     let knight = arms.weapon() == Weapon::Sword;
     let guardian = foes.iter().any(|(foe, _, Foe(kind), brain)| kind.guards() && brain.mood != Mood::Rest && foe.at.distance(body.at) < GUARDED);
     if board.moment.is_none() {
-        let cheapest = arms.planted().map(spell::cost).fold(f32::MAX, f32::min);
+        let cheapest = fighter_spells.iter().flatten().map(|spell| spell.cost(taken)).fold(f32::MAX, f32::min);
         let threatened = || foes.iter().any(|(foe, fighter, ..)| fighter.winding_up() && foe.at.distance(body.at) < THREATENED);
         // Only the push of the staff sends shots back.
         let aimed_at = arms.weapon() == Weapon::Staff && foes.iter().any(|(foe, fighter, Foe(kind), _)| *kind == Dweller::Thistle && fighter.winding_up() && foe.at.distance(body.at) < AIMED);

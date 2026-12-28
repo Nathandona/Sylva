@@ -365,7 +365,7 @@ mod tests {
         app.world_mut().despawn(b);
         let healer = if target(&app, a) == hero { other } else { hero };
         app.world_mut().get_mut::<Fight>(a).unwrap().reconsider = 0.0;
-        app.world_mut().write_message(Spelled { by: healer, seed: Seed::Bloom, at, weapon: Weapon::Staff });
+        app.world_mut().write_message(Spelled { by: healer, seed: Seed::Bloom, spell: crate::skills::Spell::Bloom, at, weapon: Weapon::Staff });
         run(&mut app, 1);
         assert_eq!(target(&app, a), healer);
     }

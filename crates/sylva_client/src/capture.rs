@@ -32,6 +32,7 @@ use std::{any::TypeId, path::PathBuf, time::Duration};
 use sylva_net::{Identity, Line};
 use sylva_worldgen::{Dweller, FindKind, HOME, RegionId, Terrain, World, woods::{Kind, RANGE}};
 use sylva_sim::{
+    skills::{Skill, Skills, Spell},
     mastery::{Feat, Mastery},
     Body, Intent, Place, Player,
     arms::{Arms, Attack, Gear, Knack, Own, Rank, Seed, Temper, Weapon},
@@ -210,6 +211,10 @@ const VIEWS: &[View] = &[
     View { name: "16-grown-late", at: Vec2::new(0.0, -4.0), yaw: 2.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "16-grown-late-back", at: Vec2::new(0.0, -4.0), yaw: 0.5, pitch: -0.25, distance: 4.0, walk: Vec2::ZERO },
     View { name: "18-feats", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "18-skills", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "18-skills-knot", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "18-skills-new", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "18-skills-pick", at: Vec2::new(2.0, -31.0), yaw: -0.05, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-map", at: Vec2::new(1.0, -41.0), yaw: 0.6, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-round", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-wear", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -279,6 +284,15 @@ View { name: "50-herd", at: Vec2::new(0.0, 75.0), yaw: 2.9, pitch: -0.15, distan
     View { name: "s84-dodge", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "s85-returned", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "s86-many", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s87-swarm-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s88-bud-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s88-asleep-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s88-asleep-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s89-cinders-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s89-cinders-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s89-meteor-falls", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s89-meteor-staff", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "s89-meteor-sword", at: Vec2::new(0.0, 2.0), yaw: 0.45, pitch: -0.36, distance: 6.5, walk: Vec2::ZERO },
     View { name: "30-dusk", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "31-night", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "32-rain", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
@@ -345,7 +359,7 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play, stake, feats, company).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake, feats, skillful, company).chain().after(crate::camera::command_hero));
 }
 
 /// A knight with some feats done and some changes taken, for the page that shows them.
@@ -360,6 +374,37 @@ fn feats(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut 
         (mastery.done, menu.tab) = (1 << Feat::Parries as u16 | 1 << Feat::Wall as u16, 2);
         mastery.picks[Feat::Parries as usize] = 2;
         (mastery.counts[Feat::Answer as usize], mastery.counts[Feat::Giant as usize]) = (0, 0);
+    }
+}
+
+/// A hero well into two branches, for the views of the skill tree.
+fn skillful(capture: Res<Capture>, mut menu: ResMut<Menu>, mut heroes: Query<(&mut Arms, &mut Skills, &mut Body), With<Player>>, place: Res<Place>) {
+    let Some(name) = Capture::views(&capture.only).nth(capture.view).map(|view| view.name).filter(|name| name.starts_with("18-skills")) else { return };
+    let new = name == "18-skills-new";
+    for (mut arms, mut skills, mut body) in &mut heroes {
+        // The tree is only changed at a heart-tree.
+        if !new {
+            body.at = place.0.around(body.at).rest;
+        }
+        for seed in Seed::ALL {
+            if !new || seed == Seed::Bloom {
+                if !arms.found.has(seed) {
+                    arms.found.toggle(seed);
+                }
+            }
+        }
+        if new {
+            *skills = Skills::default();
+            continue;
+        }
+        (skills.away[Seed::Bloom as usize], skills.away[Seed::Ember as usize], skills.away[Seed::Frost as usize]) = (15, 12, 3);
+        skills.taken = [Skill::DeepRoots, Skill::KindHands, Skill::Overflow, Skill::SwarmOfPetals, Skill::WhiteHeat, Skill::WideFire, Skill::Chain, Skill::TrailOfCinders].iter().fold(0, |all, skill| all | skill.bit());
+        skills.keys = [Some(Spell::Bloom), Some(Spell::Swarm), Some(Spell::Cinders)];
+    }
+    match name {
+        "18-skills-knot" => menu.tell(Skill::Meteor),
+        "18-skills-pick" => menu.choose(Spell::Ember),
+        _ => {}
     }
 }
 
@@ -1018,6 +1063,7 @@ fn run(
             "t-board" => Some(Page::Trial),
             "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
+            "18-skills" | "18-skills-knot" | "18-skills-new" | "18-skills-pick" => Some(Page::Skills),
             _ => None,
         };
         let worn = match view.name.trim_end_matches("-back") {

@@ -27,6 +27,7 @@ pub mod laws;
 pub mod loot;
 pub mod magic;
 pub mod movement;
+pub mod newspells;
 pub mod night;
 pub mod numbers;
 pub mod packs;
@@ -36,6 +37,7 @@ pub mod risk;
 pub mod roster;
 pub mod mastery;
 pub mod shield;
+pub mod skills;
 pub mod spell;
 pub mod trials;
 #[cfg(test)]
@@ -98,6 +100,8 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, reasons::arm.after(risk::rest).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, reasons::claim.after(spell::resolve).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
+            .add_systems(FixedUpdate, skills::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
+            .add_systems(FixedUpdate, newspells::spring.after(spell::resolve).before(risk::count).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
             .init_resource::<trials::Trials>()
@@ -131,7 +135,7 @@ pub struct Place(pub World);
 
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-#[require(risk::Flasks)]
+#[require(risk::Flasks, skills::Skills)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Player(pub u8);
 
@@ -175,6 +179,8 @@ pub struct Intent {
     pub trial: Option<u8>,
     /// A change of mastery to take: the feat, and 0 to have neither of its two, 1 or 2.
     pub choose: Option<(u8, u8)>,
+    /// Something taken or given back in the skill tree, or a spell put on a key.
+    pub lesson: Option<skills::Lesson>,
     /// Where the player looks, to aim when no enemy is locked.
     pub look: Option<Vec2>,
     /// Direction to keep looking at, such as a locked enemy.

@@ -6,7 +6,7 @@ use crate::{
     Intent,
     arms::{Attack, Seed, Shape, Weapon},
     forest::{self, Tell},
-    shield, spell,
+    newspells, shield, skills::Spell, spell,
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -89,8 +89,9 @@ pub struct Me {
     pub can_roll: bool,
     pub flasks: u8,
     pub drinking: bool,
-    /// Planted seeds, in the order of the keys.
-    pub seeds: Vec<Seed>,
+    /// The spells on the three keys, and what was taken in the skill tree.
+    pub spells: [Option<Spell>; 3],
+    pub skills: u64,
     /// Where breath only comes back to who stands still.
     pub winded: bool,
 }
@@ -588,13 +589,23 @@ impl Player {
         let knight = me.weapon == Weapon::Sword;
         let hurt = me.health < me.health_most * 0.8;
         let crowd = sight.foes.iter().filter(|other| other.at.xz().distance(foe.at.xz()) < 3.5).count();
-        let has = |seed| me.seeds.contains(&seed);
+        let has = |seed| me.spells.contains(&Some(Spell::of(seed)));
+        let price = |seed| Spell::of(seed).cost(me.skills);
         // How much this one is worth casting now.
-        let worth = |seed: Seed| -> Option<f32> {
-            if me.sap < spell::cost(seed) {
+        let worth = |spell: Spell| -> Option<f32> {
+            if me.sap < spell.cost(me.skills) {
                 return None;
             }
-            let much = match seed {
+            // Those of the tree are used simply: when hurt, on a crowd, or where they reach.
+            match spell {
+                Spell::Swarm => return hurt.then_some(3.5),
+                Spell::Sleeping => return (crowd > 1 && (!knight || gap < spell::RING)).then_some(1.5 + crowd as f32),
+                Spell::Cinders => return (gap < if knight { 3.5 } else if daggers { 6.0 } else { 8.5 }).then_some(2.8),
+                // Not on one that is almost done, nor where it would fall on the caster.
+                Spell::Meteor => return (foe.health > 60.0 && (knight || gap > newspells::METEOR + 0.5)).then_some(4.0),
+                _ => {}
+            }
+            let much = match spell.seed() {
                 Seed::Bloom => return hurt.then_some(3.0),
                 Seed::Frost if foe.frozen => return None,
                 Seed::Frost if daggers && gap > spell::PRISON => return None,
@@ -607,13 +618,13 @@ impl Player {
                 Seed::Thorn if foe.bleeds => return None,
                 Seed::Thorn => 1.5,
                 // Sets the bleeding or the wind alight.
-                Seed::Ember if good && has(Seed::Thorn) && !daggers && !knight && !foe.bleeds && me.sap < spell::cost(Seed::Ember) + 20.0 => 1.0,
+                Seed::Ember if good && has(Seed::Thorn) && !daggers && !knight && !foe.bleeds && me.sap < price(Seed::Ember) + 20.0 => 1.0,
                 Seed::Ember => 2.5,
                 Seed::Gale => 1.5 + crowd as f32,
             };
             Some(much)
         };
-        let best = me.seeds.iter().enumerate().filter_map(|(slot, seed)| Some((slot, worth(*seed)? + self.hands.wrong))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let best = me.spells.iter().enumerate().filter_map(|(slot, spell)| Some((slot, worth((*spell)?)? + self.hands.wrong))).max_by(|a, b| a.1.total_cmp(&b.1))?;
         Some(best.0 as u8)
     }
 

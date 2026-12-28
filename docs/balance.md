@@ -146,6 +146,20 @@ Only the knight's numbers were tuned: cuts 11, 11 and 23, riposte 40, bash 22, a
 - **Past the first region ordinary enemies fall in 4 to 5 s** and the stalker becomes easy: three seeds in one weapon nearly double what it deals (thorns split in three on a large body, ember adds nearly half).
 - **The staff takes longer than daggers**: a mean of 35 s against 22 at the start, 23 against 18 two regions out (wins 94 and 99%). The gap was there before. It may be the bot: it keeps 6 m with the staff and never leaves the back of an enemy with daggers.
 
+## The skill tree (`tree`, usual player, 60 fights each)
+
+Weapons at distance 1 with the branch's seed planted, its free spell on a key and the new spells once learnt. Scenes: stalker, two hollows and a thistle, a camp of four, the elite lizard, the elder, the mantis. 6 points are the four boosts and one change, 12 add the two new spells. Each cell is the share won and the seconds of a fight.
+
+| Points | Bloom alone | Bloom, three | Ember alone | Ember, three |
+|---|---|---|---|---|
+| 0 | 93% 58 s | 100% 39 s | 89% 38 s | 100% 25 s |
+| 6 | 94% 58 s | 100% 39 s | 93% 34 s | 100% 23 s |
+| 12 | 96% 58 s | 100% 38 s | 93% 33 s | 100% 22 s |
+| 23, first last power | 96% 58 s (Second spring) | 100% 38 s | 91% 24 s (Glass heart) | 99% 17 s |
+| 23, second last power | 96% 56 s (Blood lotus) | 100% 38 s | 95% 29 s (Endless fuse) | 100% 21 s |
+
+Nothing wins everything alone: the mantis stays at 57 to 77% for one hero. Three already win nearly all of these without any point, so a group shows only in the time. Bloom changes little in a bot that rarely fights long enough to need healing, and the bot casts the new spells by simple rules.
+
 ## The Wanted (`wanted`, distance 1, usual player, 40 fights)
 
 Fights last 36 to 50 s for most (26 to 69), and no blow takes more than 40%. The target of 60 to 90% won is reached by thistles and lizards, and by few others: most are won 95 to 100%, for the same reason as the guardians below. A whirl is never wanted (a staff with Ember and Frost almost never beat it), nor is a gusty crane or lizard.

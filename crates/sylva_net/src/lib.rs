@@ -31,13 +31,14 @@ use sylva_sim::{
     risk::Flasks,
     roster::{Carried, Roster, Seated},
 };
+use sylva_sim::skills::{PER_TREE, PER_WANTED, Skills};
 use sylva_worldgen::{HOME, RegionId, Site};
 pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.
@@ -80,12 +81,16 @@ pub struct Visitor {
     pub awaited: (u32, u32),
     /// How far each seed grew in each world, by its id, and how large a bag they earned.
     pub grown: Vec<(u64, [u8; Kind::ALL.len()])>,
+    /// The Wanted beaten where a seed of theirs grows, by world.
+    pub bounties: Vec<(u64, [u8; Kind::ALL.len()])>,
+    /// The skills taken and the spells on the keys.
+    pub skills: Skills,
 }
 
 impl Default for Visitor {
     fn default() -> Self {
         let vitals = Vitals::hero(Vec3::ZERO);
-        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new() }
+        Self { id: 1, name: "Wren".into(), arms: Arms::hero(), health_most: vitals.health_most, health: vitals.health_most, flasks: 0, mastery: default(), awaited: (0, SPARED), grown: Vec::new(), bounties: Vec::new(), skills: default() }
     }
 }
 
@@ -98,6 +103,19 @@ pub fn carried(grown: &[(u64, [u8; Kind::ALL.len()])], bags: usize, world: u64) 
         }
     }
     out
+}
+
+/// The points of the skill tree a hero earned in every world but this one. There is no most.
+pub fn earned(grown: &[(u64, [u8; Kind::ALL.len()])], bounties: &[(u64, [u8; Kind::ALL.len()])], world: u64) -> [u16; Kind::ALL.len()] {
+    let mut points = [0u16; Kind::ALL.len()];
+    for (of, each) in [(grown, PER_TREE), (bounties, PER_WANTED)] {
+        for (_, counts) in of.iter().filter(|(id, _)| *id != world) {
+            for (all, more) in points.iter_mut().zip(counts) {
+                *all = all.saturating_add(*more as u16 * each);
+            }
+        }
+    }
+    points
 }
 
 /// A name as it may be shown: letters of the game, and not too long.
@@ -254,7 +272,9 @@ fn admit(
         here.push((client, visitor.id));
         inside.push(visitor.id);
         let carried = carried(&visitor.grown, visitor.arms.bags, world);
-        commands.spawn((player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
+        // What they claim to have taken is checked by the rules, as anyone's is.
+        let skills = Skills { away: earned(&visitor.grown, &visitor.bounties, world), spring: 0.0, ..visitor.skills };
+        commands.spawn((skills, player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
             Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default()));
         answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome { player, world, seed: place.0.terrain.seed } });
     }
