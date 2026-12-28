@@ -208,6 +208,7 @@ const VIEWS: &[View] = &[
     // All that can hang over the game at once: a notice, a tip, the name of the land and the small map.
     View { name: "17-crowd", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-notice-reached", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
+    View { name: "17-give", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-grow", at: Vec2::new(0.0, 1.0), yaw: 0.12, pitch: -0.1, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-glade", at: Vec2::new(0.5, -29.0), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
     View { name: "17-plant", at: Vec2::new(0.6, 3.4), yaw: -0.1, pitch: -0.12, distance: AWAY, walk: Vec2::ZERO },
@@ -975,7 +976,7 @@ fn run(
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
             "17-map" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" => Some(Page::Map),
-            "17-grow" => Some(Page::Grow),
+            "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
             _ => None,
         };
@@ -1072,7 +1073,8 @@ fn run(
                 chart.learn(body.at.xz(), 260.0);
                 chart.zoom = 1;
             }
-            "17-grow" => {
+            "17-grow" | "17-give" => {
+                menu.giving = view.name == "17-give";
                 menu.point(3);
                 menu.sure = Some(Seed::Frost);
             }

@@ -519,3 +519,24 @@ fn a_frozen_enemy_stays_so_longer_under_the_law_of_frost() {
     let held = app.world().get::<Fighter>(boss).unwrap().held;
     assert!(held > 1.3, "{held}");
 }
+
+#[test]
+fn the_garden_counts_late_arrivals_but_not_distant_friends() {
+    let (mut app, one, boss) = fight();
+    let at = app.world().get::<Body>(one).unwrap().at;
+    let far = ground_at(&app.world().resource::<Place>().0.terrain, last(&app).at(WAY_IN, 0.0));
+    let friends: Vec<_> = (1..4).map(|id| {
+        app.world_mut().spawn((Player(id), Arms::hero(), Body::new(far), Fighter::new(Side::Heroes), Vitals::hero(far))).id()
+    }).collect();
+    wait(&mut app, 0.1);
+    assert_eq!(vitals(&app, boss).health_most, HEALTH);
+    for (i, friend) in friends.iter().enumerate() {
+        *app.world_mut().get_mut::<Body>(*friend).unwrap() = Body::new(at);
+        wait(&mut app, 0.1);
+        assert_eq!(vitals(&app, boss).health_most, HEALTH + (i + 1) as f32 * PER_HERO);
+    }
+    app.world_mut().get_mut::<Vitals>(one).unwrap().health = 0.0;
+    wait(&mut app, 2.6);
+    assert_eq!(keeper(&mut app), Some(boss));
+    assert!(vitals(&app, one).is_down());
+}

@@ -68,6 +68,7 @@ fn worth(attack: Attack) -> f32 {
 
 /// Fills the bars with what happened this tick, then topples those whose bar is full.
 pub fn weigh(
+    fights: Query<&crate::group::Fight>,
     time: Res<Time>,
     mut everyone: Query<(&mut Fighter, &mut Body, &Vitals)>,
     mut struck: MessageReader<Struck>,
@@ -91,7 +92,7 @@ pub fn weigh(
             && !fighter.waking()
             && much > 0.0
         {
-            fighter.balance.add(much);
+            fighter.balance.add(much / fights.get(who).map_or(1.0, |fight| fight.bar()));
         }
     }
     for (mut fighter, mut body, vitals) in &mut everyone {

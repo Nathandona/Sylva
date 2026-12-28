@@ -321,17 +321,22 @@ pub fn leave_again(
     mut commands: Commands,
     mut rested: MessageReader<Rested>,
     mut called: Query<(Entity, &Body, &mut Vitals, Option<&Brain>), With<Called>>,
-    mut knows: Query<&mut Knows>,
-    heroes: Query<&Body, With<Player>>,
+    mut knows: Query<(&Body, &mut Knows)>,
+    heroes: Query<(Entity, &Body), With<Player>>,
 ) {
-    let rested = rested.read().count() > 0;
-    if rested {
-        knows.iter_mut().for_each(|mut knows| *knows = Knows::default());
+    let rests: Vec<_> = rested.read().map(|rest| rest.who).collect();
+    let reset = |body: &Body| !rests.is_empty() && !heroes.iter().any(|(who, hero)| {
+        !rests.contains(&who) && body.at.distance(hero.at) <= crate::group::NEAR
+    });
+    if !rests.is_empty() {
+        for (body, mut knows) in &mut knows {
+            if reset(body) { *knows = Knows::default(); }
+        }
     }
     for (entity, body, mut vitals, brain) in &mut called {
         vitals.never_returns();
-        let far = heroes.iter().all(|hero| hero.at.distance(body.at) > 100.0);
-        if rested || vitals.down > LIES || far && brain.is_none_or(|brain| brain.mood == Mood::Rest) {
+        let far = heroes.iter().all(|(_, hero)| hero.at.distance(body.at) > 100.0);
+        if reset(body) || vitals.down > LIES || far && brain.is_none_or(|brain| brain.mood == Mood::Rest) {
             commands.entity(entity).despawn();
         }
     }

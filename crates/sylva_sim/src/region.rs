@@ -34,11 +34,14 @@ const LOTUS_FILLS: f32 = 150.0;
 
 /// What is owed to the heroes: the region it is of, and whether it is the weapon of a planted
 /// one rather than what the wanted left.
-pub type Owed = ((i32, i32), bool);
+pub type Owed = ((i32, i32), bool, Option<u8>);
 
 /// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
 pub struct Regions {
+    /// Only those present at planting have a place here. None is a choice still open.
+    /// Trees from older journeys have no entry and keep their original benefit.
+    pub offers: BTreeMap<(i32, i32), BTreeMap<u8, Option<Seed>>>,
     planted: BTreeMap<(i32, i32), Seed>,
     /// The regions planted, in the order they were.
     order: Vec<RegionId>,
@@ -52,8 +55,11 @@ pub struct Regions {
     pub rested: HashSet<RegionId>,
     /// Those whose wanted was beaten.
     pub hunted: HashSet<RegionId>,
-    /// Those that gave the weapon that only a planted region gives.
+    /// Regions that already gave a weapon in journeys saved before individual prizes.
     pub armed: HashSet<RegionId>,
+    /// Those who took their first rest after planting, and those who beat each guardian.
+    pub equipped: std::collections::BTreeSet<((i32, i32), u8)>,
+    pub victors: std::collections::BTreeSet<((i32, i32), u8)>,
     /// What was earned for good and not yet taken, and where it lies.
     pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }
@@ -72,6 +78,7 @@ impl Regions {
 
     /// Wild again. Only for trying things out.
     pub fn forget(&mut self, region: RegionId) {
+        self.offers.remove(&(region.x, region.y));
         self.planted.remove(&(region.x, region.y));
         self.order.retain(|other| *other != region);
     }
@@ -88,6 +95,16 @@ impl Regions {
     /// In how many heart-trees a seed grows.
     pub fn trees(&self, seed: Seed) -> usize {
         self.planted.values().filter(|other| **other == seed).count()
+    }
+
+    pub fn may_give(&self, player: Player, region: RegionId) -> bool {
+        self.offers.get(&(region.x, region.y)).and_then(|gifts| gifts.get(&player.0)) == Some(&None)
+    }
+
+    fn depth(&self, player: Player, seed: Seed) -> usize {
+        self.planted.iter().filter(|(id, land)| {
+            self.offers.get(id).map_or(**land == seed, |gifts| gifts.get(&player.0) == Some(&Some(seed)))
+        }).count()
     }
 
     /// How many regions lost their guardian.
@@ -127,17 +144,26 @@ impl Lotus {
     }
 }
 
-pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals), With<Player>>, mut news: MessageWriter<Planted>) {
-    for (by, body, mut intent, mut arms, vitals) in &mut heroes {
-        if intent.grow.is_none() {
-            continue;
-        }
+pub fn plant(place: Res<Place>, mut regions: ResMut<Regions>, mut heroes: Query<(Entity, &Body, &mut Intent, &mut Arms, &Vitals, &Player)>, mut news: MessageWriter<Planted>) {
+    if !heroes.iter().any(|(_, _, intent, ..)| intent.grow.is_some()) { return; }
+    let present: Vec<_> = heroes.iter().map(|(_, body, .., player)| (player.0, body.at)).collect();
+    for (by, body, mut intent, mut arms, vitals, player) in &mut heroes {
         let Some(seed) = intent.grow.take() else { continue };
         let site = place.0.around(body.at);
-        let there = regions.awaits(&arms, site).is_some_and(|tree| tree.distance(body.at) < TREE_REACH);
-        if there && !vitals.is_down() && arms.found.has(seed) {
+        if vitals.is_down() || !arms.found.has(seed) || body.at.distance(site.heart_tree) >= TREE_REACH {
+            continue;
+        }
+        let key = (site.id.x, site.id.y);
+        if regions.may_give(*player, site.id) {
+            regions.offers.get_mut(&key).unwrap().insert(player.0, Some(seed));
+            continue;
+        }
+        if regions.awaits(&arms, site).is_some() {
             arms.hearts -= 1;
             regions.plant(site.id, seed);
+            let gifts = present.iter().filter(|(_, at)| at.distance(site.heart_tree) <= crate::group::NEAR)
+                .map(|(id, _)| (*id, (*id == player.0).then_some(seed))).collect();
+            regions.offers.insert(key, gifts);
             news.write(Planted { by, region: site.id, seed });
         }
     }
@@ -148,14 +174,15 @@ pub fn adapt(
     mut commands: Commands,
     regions: Res<Regions>,
     mut place: ResMut<Place>,
-    mut everyone: Query<(&mut Arms, &Body, Has<Foe>)>,
+    mut everyone: Query<(&mut Arms, &Body, Has<Foe>, Option<&Player>)>,
     lotuses: Query<(Entity, &Lotus)>,
     sprouts: Query<(Entity, &Sprout)>,
 ) {
-    for (mut arms, body, foe) in everyone.iter_mut().filter(|(arms, ..)| regions.is_changed() || arms.is_added()) {
+    for (mut arms, body, foe, player) in everyone.iter_mut().filter(|(arms, ..)| regions.is_changed() || arms.is_added()) {
         if !foe {
-            // Everyone gains from it, not only whoever planted it.
-            Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.trees(seed)));
+            if let Some(player) = player {
+                Seed::ALL.into_iter().for_each(|seed| arms.seeds.deepen(seed, regions.depth(*player, seed)));
+            }
             arms.bags = regions.freed().min(BAGS);
         } else if let Some(seed @ (Seed::Frost | Seed::Thorn | Seed::Gale)) = regions.planted(place.0.terrain.region(body.at.xz()))
             && !arms.seeds.has(seed)

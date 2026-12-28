@@ -188,9 +188,14 @@ pub struct Revived {
 pub(crate) type Foes<'w, 's> = Query<'w, 's, (Entity, &'static Lair, &'static Foe, Option<&'static Brain>, &'static mut Vitals), Without<Player>>;
 
 /// Puts every ordinary enemy back where it lives, whole.
-fn bring_back(commands: &mut Commands, beaten: &mut Beaten, foes: &mut Foes) {
+fn bring_back(commands: &mut Commands, beaten: &mut Beaten, foes: &mut Foes, friends: &[Vec3]) {
     beaten.down.clear();
-    for (entity, _, foe, brain, mut vitals) in foes {
+    for (entity, lair, foe, brain, mut vitals) in foes {
+        // Resting across the world must not bring a defeated pack back around a friend.
+        if friends.iter().any(|at| at.distance(vitals.returns_to()) <= crate::group::NEAR) {
+            if vitals.is_down() && !foe.0.guards() { beaten.down.insert(*lair); }
+            continue;
+        }
         if foe.0.guards() {
             continue;
         }
@@ -263,6 +268,7 @@ pub(crate) fn drink(time: Res<Time>, regions: Res<Regions>, mut struck: MessageR
 pub(crate) fn rest(
     mut commands: Commands,
     mut asked: MessageReader<Resting>,
+    players: Query<(Entity, &Body), With<Player>>,
     mut beaten: ResMut<Beaten>,
     mut heroes: Query<(&Body, &mut Vitals, &mut Flasks), With<Player>>,
     mut foes: Foes,
@@ -278,7 +284,8 @@ pub(crate) fn rest(
         vitals.health = vitals.health_most;
         vitals.stamina = vitals.stamina_most;
         flasks.fill();
-        bring_back(&mut commands, &mut beaten, &mut foes);
+        let friends: Vec<_> = players.iter().filter(|(hero, _)| *hero != who).map(|(_, b)| b.at).collect();
+        bring_back(&mut commands, &mut beaten, &mut foes, &friends);
         news.write(Rested { who });
     }
 }
@@ -328,15 +335,20 @@ pub(crate) fn revive(
 
 /// Notes where a hero falls, and how long they may wait there for a friend.
 pub(crate) fn fall(place: Res<Place>, mut heroes: Query<(Entity, &Body, &mut Vitals, &mut Flasks), With<Player>>) {
-    let up: Vec<Entity> = heroes.iter().filter(|(_, _, vitals, _)| !vitals.is_down()).map(|(who, ..)| who).collect();
+    let up: Vec<Vec3> = heroes.iter().filter(|(_, _, vitals, _)| !vitals.is_down()).map(|(_, body, ..)| body.at).collect();
     let helped: Vec<Entity> = heroes.iter().filter_map(|(.., flasks)| flasks.helping.map(|(who, _)| who)).collect();
     for (who, body, mut vitals, mut flasks) in &mut heroes {
         if !vitals.is_down() {
             continue;
         }
-        let mut waits = if up.iter().any(|other| *other != who) { WAITS } else { ALONE };
+        let mut waits = if up.iter().any(|at| at.distance(body.at) <= crate::group::NEAR) { WAITS.max(vitals.down + 0.5) } else { ALONE };
         if helped.contains(&who) {
             waits = waits.max(vitals.down + 0.5);
+        }
+        // If the last friend falls, everyone starts the return together. Otherwise the
+        // first to rise beside a heart-tree could keep the rest on the ground.
+        if waits == ALONE && vitals.waits() > 0.0 {
+            vitals.down = 0.0;
         }
         vitals.wait(waits);
         if flasks.fell.is_none() {
@@ -354,6 +366,7 @@ pub(crate) fn rise(
     mut commands: Commands,
     mut beaten: ResMut<Beaten>,
     mut remnants: ResMut<Remnants>,
+    players: Query<(&Player, &Body)>,
     mut heroes: Query<(&Player, &Vitals, &mut Flasks, &mut Arms)>,
     mut foes: Foes,
 ) {
@@ -365,7 +378,8 @@ pub(crate) fn rise(
         flasks.fell = None;
         flasks.fill();
         remnants.fall(player.0, at, sap, std::mem::take(&mut arms.hearts));
-        bring_back(&mut commands, &mut beaten, &mut foes);
+        let friends: Vec<_> = players.iter().filter(|(other, _)| *other != player).map(|(_, b)| b.at).collect();
+        bring_back(&mut commands, &mut beaten, &mut foes, &friends);
     }
 }
 

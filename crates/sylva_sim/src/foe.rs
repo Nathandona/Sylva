@@ -13,9 +13,9 @@ use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use sylva_worldgen::Dweller;
 
-const GIVES_UP: f32 = 17.0;
+pub(crate) const GIVES_UP: f32 = 17.0;
 /// How far from home they hunt.
-const LEASH: f32 = 26.0;
+pub(crate) const LEASH: f32 = 26.0;
 /// Seconds between two quakes of the elder, and between two leaps of a stalker.
 const QUAKE_REST: f32 = 6.0;
 const POUNCE_REST: f32 = 4.5;
@@ -47,6 +47,8 @@ const CALLS: f32 = 9.0;
 /// enough to dodge one after the other.
 const TURNS: usize = 2;
 const BETWEEN: f32 = 0.45;
+/// A group has other heroes to cover the first while they recover.
+const TOGETHER: f32 = 0.34;
 /// Seconds without being hurt until an attack is forgotten.
 const FORGETS: f32 = 5.0;
 
@@ -85,6 +87,7 @@ pub enum Mood {
 }
 
 #[derive(Component, Clone, Copy, Debug)]
+#[require(crate::group::Fight)]
 pub struct Foe(pub Dweller);
 
 #[derive(Component, Debug)]
@@ -263,6 +266,7 @@ fn lesson(attack: Attack) -> Option<bool> {
 
 #[allow(clippy::type_complexity)]
 pub fn think(
+    fights: Query<&crate::group::Fight>,
     time: Res<Time>,
     heroes: Query<(Entity, &Body, &Vitals, &Fighter), (With<Player>, Without<Brain>)>,
     mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
@@ -274,7 +278,10 @@ pub fn think(
             brain.suffer(heavy);
         }
     }
-    let closest = |here: Vec3| {
+    let closest = |me: Entity, here: Vec3| {
+        if let Some(target) = fights.get(me).ok().and_then(|fight| fight.target) {
+            return heroes.get(target).ok();
+        }
         heroes
             .iter()
             .filter(|(_, hero, alive, _)| !alive.is_down() && alive.arriving == 0.0 && (hero.at.y - here.y).abs() < 6.0)
@@ -284,13 +291,13 @@ pub fn think(
     let pack: Vec<(Entity, Entity, Vec2)> = foes
         .iter()
         .filter(|(_, _, brain, _, _, _, vitals)| brain.mood != Mood::Rest && !vitals.is_down())
-        .filter_map(|(foe, _, _, _, body, ..)| Some((foe, closest(body.at)?.0, body.at.xz())))
+        .filter_map(|(foe, _, _, _, body, ..)| Some((foe, closest(foe, body.at)?.0, body.at.xz())))
         .collect();
     // Blows on their way to each hero, and how long ago the last one began.
     let mut turns: Vec<(Entity, f32)> = foes
         .iter()
         .filter(|(_, _, _, _, _, fighter, vitals)| fighter.swing.is_some_and(|attack| fighter.since < attack.blow().windup + attack.blow().strike) && !vitals.is_down())
-        .filter_map(|(_, _, _, _, body, fighter, _)| Some((closest(body.at)?.0, fighter.since)))
+        .filter_map(|(foe, _, _, _, body, fighter, _)| Some((closest(foe, body.at)?.0, fighter.since)))
         .collect();
     let mut calls: Vec<Vec2> = Vec::new();
 
@@ -311,7 +318,7 @@ pub fn think(
             continue;
         }
         let here = body.at.xz();
-        let hunted = closest(body.at);
+        let hunted = closest(me, body.at);
         let prey = hunted.map(|(_, hero, ..)| hero.at.xz());
         let gap = prey.map(|at| at - here);
         let far = gap.map_or(f32::MAX, Vec2::length);
@@ -401,7 +408,8 @@ pub fn think(
                 // Others around the same hero wait for their turn, and come from another side.
                 let hero = hunted.map(|(hero, ..)| hero);
                 let mine = || turns.iter().filter(|(prey, _)| Some(*prey) == hero);
-                let waits = mine().count() >= TURNS || mine().any(|(_, since)| *since < BETWEEN);
+                let between = if fights.get(me).is_ok_and(|fight| fight.together()) { TOGETHER } else { BETWEEN };
+                let waits = mine().count() >= TURNS || mine().any(|(_, since)| *since < between);
                 let beside = |at: Vec2| (here - at).normalize_or(Vec2::X) * (1.0 - here.distance(at) / 3.5).max(0.0);
                 let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
                 let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;

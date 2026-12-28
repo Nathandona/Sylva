@@ -215,6 +215,8 @@ pub fn may_travel(place: &World, regions: &Regions, body: &Body, vitals: &Vitals
 
 /// Heart-trees that were reached lead to each other.
 pub fn travel(mut place: ResMut<Place>, regions: Res<Regions>, mut heroes: Query<(Entity, &mut Body, &mut Intent, &mut Vitals, &mut Fighter), With<Player>>, mut news: MessageWriter<Travelled>) {
+    if !heroes.iter().any(|(_, _, intent, ..)| intent.travel.is_some()) { return; }
+    let mut points: Vec<_> = heroes.iter().map(|(_, body, ..)| body.at.xz()).collect();
     for (by, mut body, mut intent, mut vitals, mut fighter) in &mut heroes {
         if intent.travel.is_none() {
             continue;
@@ -223,9 +225,10 @@ pub fn travel(mut place: ResMut<Place>, regions: Res<Regions>, mut heroes: Query
         if !regions.reached.contains(&to) || place.0.around(body.at).id == to || !may_travel(&place.0, &regions, &body, &vitals) {
             continue;
         }
-        // The others keep the ground they stand on: it is learnt again at the next tick.
+        // Keep every other hero and earlier arrival on solid ground this tick.
         let heart = place.0.terrain.heart(to);
-        place.0.follow(&[body.at.xz(), heart]);
+        points.push(heart);
+        place.0.follow(&points);
         let Some(site) = place.0.site(to) else { continue };
         // The first glade starts far from its tree, for now.
         let foot = heart + Vec2::new(1.0, 5.0);

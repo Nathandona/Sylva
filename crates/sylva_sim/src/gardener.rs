@@ -481,8 +481,8 @@ pub fn tend(
     if keepers.is_empty() {
         let near = present.iter().any(|at| at.xz().distance(centre) < WAKES);
         if near && !regions.tamed.contains(&first) && crate::ending::progress(&regions, first).open() {
-            let count = heroes.iter().count().max(1);
-            let found = heroes.iter().fold(Seeds::default(), |mut all, (.., arms)| {
+            let count = crate::group::near(ground_at(&land, centre), heroes.iter().map(|(b, ..)| b.at));
+            let found = heroes.iter().filter(|(b, ..)| b.at.distance(ground_at(&land, centre)) <= crate::group::NEAR).fold(Seeds::default(), |mut all, (.., arms)| {
                 Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed) && !all.has(*seed)).collect::<Vec<_>>().into_iter().for_each(|seed| all.toggle(seed));
                 all
             });
@@ -506,6 +506,15 @@ pub fn tend(
             commands.entity(me).despawn();
             works.iter().for_each(|work| commands.entity(work).despawn());
             continue;
+        }
+        let count = crate::group::near(ground_at(&land, centre), heroes.iter().map(|(b, ..)| b.at));
+        if count > keeper.heroes {
+            keeper.heroes = count;
+            let health = HEALTH + PER_HERO * (count - 1) as f32;
+            let ratio = health / vitals.health_most;
+            vitals.health *= ratio;
+            vitals.floor *= ratio;
+            vitals.health_most = health;
         }
         keeper.awake += dt;
         keeper.caught = (keeper.caught - dt).max(0.0);

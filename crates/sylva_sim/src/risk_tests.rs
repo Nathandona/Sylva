@@ -201,3 +201,18 @@ fn a_friend_helps_up() {
     wait(&mut app, ALONE + 1.0);
     assert!(!vitals(&app, hero).is_down() && !vitals(&app, friend).is_down());
 }
+
+#[test]
+fn distant_friends_do_not_hold_a_fallen_hero_here() {
+    let (mut app, hero, at) = scene();
+    let friend = spawn(&mut app, 1, at + Vec3::X);
+    for id in [2, 3] {
+        spawn(&mut app, id, at + Vec3::Z * (crate::group::NEAR + id as f32 * 5.0));
+    }
+    hurt(&mut app, hero, 0.0);
+    wait(&mut app, WAITS + 1.0);
+    assert!(vitals(&app, hero).is_down());
+    hurt(&mut app, friend, 0.0);
+    wait(&mut app, ALONE + 1.0);
+    assert!(!vitals(&app, hero).is_down() && !vitals(&app, friend).is_down());
+}

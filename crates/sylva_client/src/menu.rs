@@ -142,6 +142,7 @@ pub struct Menu {
     plants: bool,
     /// The tree one plants in is the First Tree.
     pub last: bool,
+    pub giving: bool,
     /// Chosen for the heart-seed, but not planted yet: that cannot be undone.
     pub sure: Option<Seed>,
     /// Heart-trees one can travel to from here.
@@ -491,7 +492,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     match page {
         Page::Bag | Page::Tree => {}
         Page::Grow => {
-            let top = out.header(width, high, if menu.last { "What will the world become?" } else { "What will this forest become?" });
+            let top = out.header(width, high, if menu.giving { words::GIVE } else if menu.last { "What will the world become?" } else { "What will this forest become?" });
             action(&mut out, right, high, 50.0, "Close", Act::Close);
             let found = |seed: Seed| seen.arms.found.has(seed);
             // The one that was chosen, or else the one that is pointed at. The first button closes.
@@ -506,7 +507,10 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             }
             let mut y = top - card.y - GROUP - CAPS;
             let (beside, room) = (left + 100.0, inner - 100.0);
-            if found(shown) && menu.last {
+            if found(shown) && menu.giving {
+                let y = out.wrapped(left, y, inner, Mat::Silk, words::OFFER) - BETWEEN;
+                out.wrapped(left, y, inner, Mat::Silk, &words::deeper(shown, seen.arms.seeds.trees(shown) + 1));
+            } else if found(shown) && menu.last {
                 // One law for the whole world, on top of what it does to this ground.
                 out.text(left, y, 1.0, Mat::SilkDim, "Everywhere");
                 out.wrapped(beside, y, room, Mat::Silk, words::law(shown));
@@ -522,7 +526,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             match menu.sure {
                 Some(seed) => {
                     out.text(left, row - CAPS / 2.0, 1.0, Mat::SilkDim, "This cannot be undone. You keep your seed.");
-                    button(&mut out, Vec2::new(right - 74.0, row), Vec2::new(148.0, BUTTON), &format!("Plant {} for good", words::seed(seed)), Act::Grow(seed));
+                    button(&mut out, Vec2::new(right - 74.0, row), Vec2::new(148.0, BUTTON), &words::confirm_grow(seed, menu.giving), Act::Grow(seed));
                 }
                 None => out.centred(0.0, row - CAPS / 2.0, 1.0, Mat::SilkDim, "Choose one of the seeds you have found. You will keep it."),
             }
@@ -703,10 +707,13 @@ fn at_root(
     if menu.page != Some(Page::Feats) {
         menu.tab = Weapon::HELD.iter().position(|kind| *kind == arms.weapon()).unwrap_or(0);
     }
-    let near = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter(), lanterns.iter());
+    let near = in_reach(body.at, place.0.around(body.at).rest, Some(place.0.around(body.at).heart_tree), chests.iter(), fallen.iter().filter(|(_, gift)| gift.for_player(Player(0))), lanterns.iter());
     let asked = !menu.is_open() && settings.just_pressed(&keys, Do::Reach);
     menu.asked = asked && menu.at_root && near == Some(Near::Root);
-    menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down() && regions.awaits(arms, place.0.around(body.at)).is_some();
+    if asked {
+        menu.giving = regions.may_give(Player(0), place.0.around(body.at).id);
+    }
+    menu.plants = asked && near == Some(Near::Tree) && !vitals.is_down() && (menu.giving || regions.awaits(arms, place.0.around(body.at)).is_some());
     menu.last = place.0.around(body.at).id == place.0.terrain.first_tree();
 }
 
@@ -1206,7 +1213,7 @@ fn veil(
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
     let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some());
-    let waits = menu.is_open() && !asked;
+    let waits = menu.is_open() && !asked && heroes.iter().count() == 1;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
     }
@@ -1218,6 +1225,18 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use crate::board::assert_spaced;
     use sylva_sim::{arms::{BAG, BAGS, Weapon}, wear::Wear};
+
+    #[test]
+    fn menus_wait_only_for_a_lone_hero() {
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(Menu { page: Some(Page::Grow), ..default() });
+        world.init_resource::<Time<Virtual>>();
+        for id in 1..=4 {
+            world.spawn((Player(id), Intent::default()));
+            world.run_system_once(wait).unwrap();
+            assert_eq!(world.resource::<Time<Virtual>>().is_paused(), id == 1);
+        }
+    }
 
     #[test]
     fn everything_fits_on_the_board() {
@@ -1252,7 +1271,7 @@ mod tests {
         for page in [Page::Bag, Page::Tree, Page::Grow, Page::Map, Page::Pause, Page::Settings, Page::Keys, Page::Sound, Page::Feats] {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
-                let menu = Menu { page: Some(page), focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
+                let menu = Menu { page: Some(page), giving: focus % 2 == 1, focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
                 let sheet = sheet(&menu, page, &Seen { arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
             }

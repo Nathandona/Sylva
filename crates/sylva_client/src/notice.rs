@@ -155,7 +155,7 @@ fn listen(
             }
         }
     }
-    if let Some(planted) = planted.read().last() {
+    if let Some(planted) = planted.read().filter(|p| players.get(p.by) == Ok(&Player(0))).last() {
         *grown = Some((planted.seed, 0.0));
     }
     // The change is worth more than words: they come after it.
@@ -176,7 +176,7 @@ fn listen(
     if menu.is_open() || !settings.just_pressed(&keys, Do::Reach) || notices.waiting.contains(&Notice::Full) {
         return;
     }
-    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter(), lanterns.iter())
+    if let Some(Near::Gift(gift)) = in_reach(body.at, place.0.around(body.at).rest, regions.awaits(arms, place.0.around(body.at)), chests.iter(), fallen.iter().filter(|(_, gift)| gift.for_player(Player(0))), lanterns.iter())
         && fallen.get(gift).is_ok_and(|(_, fallen)| !fallen.gift.fits(arms))
     {
         notices.waiting.push_back(Notice::Full);
