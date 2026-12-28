@@ -4,8 +4,7 @@
 
 use crate::{
     camera::Orbit,
-    effects::{Chip, Chips, spark, streak},
-    grown::strand,
+    effects::{Chips, spark, streak},
     hero::{Hero, Pose, ramp},
     look::Ink,
     meshing::mesh_of,
@@ -225,67 +224,128 @@ fn dust(mut commands: Commands, heroes: Query<(Entity, &Body, &Hero)>, chips: Re
     }
 }
 
-/// How far a draft is drawn from, and how far it is thick with leaves.
+/// How far a draft is drawn from.
 const SEEN: f32 = 260.0;
-const CLOSE: f32 = 45.0;
+/// Metres that a ribbon of a draft climbs in one turn, and in one second.
+const TURN: f32 = 15.0;
+const RISING: f32 = 4.2;
+/// How much of a turn one ribbon is long, and how many of them turn abreast.
+const LONG: f32 = 3.6;
+const ABREAST: i32 = 2;
+/// Metres at both ends of a draft in which what it carries comes and goes.
+const ENDS: f32 = 7.0;
 
-/// How fast the strokes of a draft climb, in metres a second.
-const RISING: f32 = 7.0;
+/// Something the air takes up around a draft, over and over.
+#[derive(Component)]
+struct Carried {
+    /// How high it starts, in metres, and how high the draft goes.
+    from: f32,
+    tall: f32,
+    out: f32,
+    angle: f32,
+    pace: f32,
+    turn: f32,
+    age: f32,
+}
 
-/// Slow spirals of leaves and long pale strokes that climb, wherever the air rises.
-#[allow(clippy::too_many_arguments)]
-fn rising(mut commands: Commands, time: Res<Time>, place: Res<Place>, camera: Single<&Transform, With<Camera3d>>, chips: Res<Chips>, ink: Res<Ink>, mut wait: Local<f32>, mut count: Local<i32>) {
-    let eye = camera.translation;
-    *wait += time.delta_secs();
-    if *wait < 0.09 {
-        return;
+impl Carried {
+    fn at(&self, time: f32) -> Transform {
+        let high = (self.from + time * self.pace).rem_euclid(self.tall);
+        // It winds out of the ground, opens as it climbs and closes at the top.
+        let ends = ramp(0.0, ENDS, high) * ramp(0.0, ENDS, self.tall - high);
+        let out = self.out * (0.45 + 0.75 * high / self.tall) * ends * ramp(0.0, 0.8, self.age);
+        Transform::from_xyz(0.0, high, 0.0).with_rotation(Quat::from_rotation_y(-self.angle - high / self.turn * TAU)).with_scale(Vec3::splat(out.max(0.001)))
     }
-    *wait = 0.0;
-    for draft in place.0.sites().flat_map(|site| &site.drafts) {
-        let away = draft.at.xz().distance(eye.xz());
-        if away > SEEN {
-            continue;
+}
+
+/// One ribbon of wind around an axis one metre away: thin at both ends, and climbing.
+fn ribbon(mat: Mat) -> Assembly {
+    const PARTS: i32 = 22;
+    let mut out = Assembly::default();
+    let climb = TURN / TAU / 6.0;
+    let on = |i: f32| {
+        let angle = (i / PARTS as f32 - 0.5) * LONG;
+        Vec3::new(angle.cos(), angle * climb, angle.sin())
+    };
+    for i in 0..PARTS {
+        let (from, to) = (on(i as f32), on(i as f32 + 1.0));
+        // Thickest near its head, as a brush lays it.
+        let t = (i as f32 + 0.5) / PARTS as f32;
+        let high = 1 + (8.0 * (t.powf(0.8) * PI).sin()).round() as i32;
+        let grain = 0.036;
+        let long = (from.distance(to) / grain).ceil() as i32 + 1;
+        let model = VoxelModel::from_fn(IVec3::new(2, high, long), |_| Some(mat));
+        out.push(Part::new(model, Vec3::new(1.0, high as f32 / 2.0, long as f32 / 2.0), (from + to) / 2.0, towards(from, to).rotation, grain));
+    }
+    out
+}
+
+/// Ribbons and leaves that wind up wherever the air rises. They are hung once, when one comes near
+/// enough to see it, and only turn and climb after that.
+#[allow(clippy::too_many_arguments)]
+fn rising(
+    mut commands: Commands,
+    time: Res<Time>,
+    place: Res<Place>,
+    camera: Single<&Transform, (With<Camera3d>, Without<Carried>)>,
+    (chips, ink, mut meshes): (Res<Chips>, Res<Ink>, ResMut<Assets<Mesh>>),
+    mut carried: Query<(&mut Carried, &mut Transform)>,
+    mut hung: Local<bevy::platform::collections::HashMap<IVec3, Entity>>,
+    mut shapes: Local<Option<[Handle<Mesh>; 2]>>,
+) {
+    let shapes = shapes.get_or_insert_with(|| [Mat::Flower, Mat::LeafLight].map(|mat| meshes.add(mesh_of(&ribbon(mat)))));
+    let eye = camera.translation.xz();
+    let near: Vec<_> = place.0.sites().flat_map(|site| &site.drafts).filter(|draft| draft.at.xz().distance(eye) < SEEN).map(|draft| (draft.at.round().as_ivec3(), *draft)).collect();
+    hung.retain(|key, root| {
+        let stays = near.iter().any(|(other, _)| other == key);
+        if !stays {
+            commands.entity(*root).try_despawn();
         }
-        let tall = draft.top - draft.at.y;
-        let mut dice = |salt: i32| {
-            *count = (*count + 1) % 100_000;
-            hash(*count, salt, 57)
-        };
-        // Wider strokes from far off, or they would not be seen at all.
-        let (thick, longer) = ((away * 0.0042).max(0.08), 1.0 + away / 110.0);
-        for _ in 0..if away < CLOSE { 5 } else { 4 } {
-            let angle = dice(1) * TAU;
-            let out = draft.radius * (0.3 + dice(2) * 0.65);
-            let high = dice(3) * tall;
-            let foot = draft.at + Vec3::new(angle.cos() * out, high, angle.sin() * out);
-            // A long stroke that climbs, pale or green so that it shows on the sky and on the clouds.
-            let size = Vec3::new(thick, thick, (2.5 + dice(4) * 3.5) * longer);
-            let mat = [Mat::Gale, Mat::LeafMid, Mat::LeafLight, Mat::Flower][(dice(5) * 3.99) as usize];
-            commands.spawn((
-                Chip { speed: Vec3::Y * RISING, life: 1.3, size, floor: f32::MIN, ..default() },
-                chips.of(mat),
-                MeshMaterial3d(ink.0.clone()),
-                Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::Y)).with_scale(size),
-                NotShadowCaster,
-                // Seen from any distance, unlike other chips.
-                Landmark,
-            ));
-        }
-        // A turn of the spiral, now low and now high.
-        if dice(6) < 0.8 {
-            let high = dice(7) * tall;
-            let mat = if dice(8) < 0.6 { Mat::Gale } else { Mat::LeafLight };
-            strand(&mut commands, &chips, &ink, mat, draft.at + Vec3::Y * high, dice(9) * TAU, draft.radius * (0.55 + dice(10) * 0.35), thick * 0.7, 1.6, 0.9);
-        }
-        if dice(11) < 0.7 {
-            let angle = dice(12) * TAU;
-            let at = draft.at + Vec3::new(angle.cos(), 0.0, angle.sin()) * draft.radius * dice(13) + Vec3::Y * dice(14) * tall * 0.8;
-            let speed = Vec3::new(-angle.sin() * 2.0, 4.0 + dice(15) * 3.0, angle.cos() * 2.0);
-            let mat = if dice(16) < 0.5 { Mat::LeafLight } else { Mat::Ochre };
-            let size = Vec3::splat((away * 0.0035).max(0.16));
-            // A leaf that the air takes up with it.
-            commands.spawn((Chip { speed, life: 1.8, size, floor: f32::MIN, ..default() }, chips.of(mat), MeshMaterial3d(ink.0.clone()), Transform::from_translation(at).with_scale(size), NotShadowCaster, Landmark));
-        }
+        stays
+    });
+    for (key, draft) in near {
+        hung.entry(key).or_insert_with(|| {
+            let tall = draft.top - draft.at.y;
+            let dice = |i: i32, salt: i32| hash(key.x + i * 7, salt, key.z);
+            let root = commands.spawn((Transform::from_translation(draft.at), Visibility::default())).id();
+            // As many ribbons one over another as leave a gap between them.
+            let rows = (tall / (TURN * LONG / TAU * 1.35)).round().max(2.0) as i32;
+            for i in 0..rows * ABREAST {
+                let (row, side) = (i / ABREAST, i % ABREAST);
+                let wind = Carried {
+                    from: (row as f32 + side as f32 / ABREAST as f32 + dice(i, 1) * 0.3) * tall / rows as f32,
+                    tall,
+                    out: draft.radius * (0.7 + 0.35 * dice(i, 2)),
+                    angle: (side as f32 / ABREAST as f32 + dice(i, 11) * 0.3) * TAU,
+                    pace: RISING,
+                    turn: TURN,
+                    age: 0.0,
+                };
+                let shape = shapes[(dice(i, 3) > 0.7) as usize].clone();
+                commands.spawn((wind, Mesh3d(shape), MeshMaterial3d(ink.0.clone()), Transform::from_scale(Vec3::splat(0.001)), NotShadowCaster, Landmark, ChildOf(root)));
+            }
+            for i in 0..(tall / 3.0) as i32 {
+                let leaf = Carried {
+                    from: dice(i, 4) * tall,
+                    tall,
+                    out: 1.0,
+                    angle: dice(i, 5) * TAU,
+                    pace: RISING * (0.7 + 0.8 * dice(i, 6)),
+                    turn: TURN * 0.8,
+                    age: 0.0,
+                };
+                let holder = commands.spawn((leaf, Transform::from_scale(Vec3::splat(0.001)), Visibility::default(), ChildOf(root))).id();
+                let mat = [Mat::LeafMid, Mat::LeafLight, Mat::Ochre][(dice(i, 7) * 2.99) as usize];
+                let place = Transform::from_xyz(draft.radius * (0.3 + 0.6 * dice(i, 8)), 0.0, 0.0).with_rotation(Quat::from_euler(EulerRot::XYZ, dice(i, 9) * TAU, dice(i, 10) * TAU, 0.0)).with_scale(Vec3::new(0.34, 0.09, 0.22));
+                commands.spawn((chips.of(mat), MeshMaterial3d(ink.0.clone()), place, NotShadowCaster, Landmark, ChildOf(holder)));
+            }
+            root
+        });
+    }
+    let (now, step) = (time.elapsed_secs(), time.delta_secs());
+    for (mut wind, mut at) in &mut carried {
+        wind.age += step;
+        *at = wind.at(now);
     }
 }
 

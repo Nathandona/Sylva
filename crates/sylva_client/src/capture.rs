@@ -1066,7 +1066,7 @@ fn run(
                 chart.fell = Some(Vec3::new(60.0, 0.0, -90.0));
                 regions.reached.extend([IVec2::ZERO, IVec2::new(0, -1)]);
                 menu.point(4);
-                chart.zoom = 3;
+                chart.zoom = 2;
             }
             "88-canyon-map" => {
                 chart.learn(body.at.xz(), 260.0);

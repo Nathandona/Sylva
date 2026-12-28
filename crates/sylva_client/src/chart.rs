@@ -3,11 +3,11 @@
 use crate::{
     board::{Carved, What},
     menu::Menu,
-    meshing::mesh_of,
     save,
 };
 use bevy::{
-    mesh::VertexAttributeValues,
+    asset::RenderAssetUsages,
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
@@ -41,8 +41,10 @@ pub const TOLD: f32 = 480.0;
 /// Metres to a point of the board, from the closest to the widest.
 pub const ZOOMS: [f32; 5] = [0.55, 1.1, 2.2, 4.4, 8.8];
 /// Size of the map on its board, in points, and of one of its voxels.
-pub const WINDOW: Vec2 = Vec2::new(594.0, 339.0);
-const GRAIN: f32 = 3.0;
+pub const WINDOW: Vec2 = Vec2::new(594.0, 390.0);
+const GRAIN: Vec2 = Vec2::new(3.0, 2.0);
+/// How many times shorter than to the east a metre to the north is.
+const LEAN: f32 = GRAIN.x / GRAIN.y;
 
 #[derive(Resource)]
 pub struct Chart {
@@ -64,7 +66,7 @@ pub struct Chart {
 
 impl Default for Chart {
     fn default() -> Self {
-        Self { seen: HashSet::new(), places: HashMap::new(), fell: None, zoom: 3, drawn: None, count: 0, last: None, file: None, keeps: false, saved: 0, wait: 0.0 }
+        Self { seen: HashSet::new(), places: HashMap::new(), fell: None, zoom: 2, drawn: None, count: 0, last: None, file: None, keeps: false, saved: 0, wait: 0.0 }
     }
 }
 
@@ -123,42 +125,26 @@ impl Chart {
         if self.drawn != Some(wanted) {
             self.drawn = Some(wanted);
             self.count += 1;
-            let step = ZOOMS[self.zoom] * GRAIN;
-            let size = (WINDOW / GRAIN).as_ivec2();
-            let (seen, unseen) = picture(terrain, at, step, size, |p, _| if self.shows(p) { Sight::Seen } else { Sight::Told });
-            let mut map = mesh_of(&seen);
-            map.merge(&dimmed(mesh_of(&unseen))).expect("both are made alike");
-            carved.put(What::MAP, meshes.add(map));
+            let step = ZOOMS[self.zoom];
+            let map = picture(terrain, at, step, WINDOW, |p| if self.shows(p) { Sight::Seen } else { Sight::Told });
+            carved.put(What::MAP, meshes.add(map.mesh()));
         }
         self.count
     }
 }
 
-/// The middle of one voxel of a picture, as a place in the world.
-fn spot(at: Vec2, step: f32, size: IVec2, x: i32, y: i32) -> Vec2 {
-    at + (Vec2::new(x as f32, (size.y - 1 - y) as f32) - (size - 1).as_vec2() / 2.0) * step
+/// How far a place stands from the middle of the map, in its points, before heights are counted.
+/// The map leans back, so that a metre to the north is shorter than a metre to the east.
+pub fn flat(p: Vec2, at: Vec2, zoom: f32) -> Vec2 {
+    (p - at) * Vec2::new(1.0, -1.0 / LEAN) / zoom
 }
-
-const LAYERS: i32 = 6;
-
-/// How much light is taken from land that nobody has seen.
-const DIMMED: f32 = 2.5;
 
 /// What is drawn of a point of the land.
 #[derive(Clone, Copy, PartialEq)]
 enum Sight {
-    Nothing,
-    /// Never seen: its shape and its biome, but no road and no peak.
+    /// Never seen: its biome, flat and in the dark.
     Told,
     Seen,
-}
-
-/// The same drawing in the dark: as if it lay at the bottom of a deep corner.
-fn dimmed(mut mesh: Mesh) -> Mesh {
-    if let Some(VertexAttributeValues::Float32x2(surface)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
-        surface.iter_mut().for_each(|[_, open]| *open -= DIMMED);
-    }
-    mesh
 }
 
 /// How much a point lies between two lands: 0 well inside one of them, 1 half way.
@@ -166,83 +152,219 @@ fn fades(share: f32) -> f32 {
     1.0 - (share * 2.0 - 1.0).abs()
 }
 
-/// What the land is at a point, as the maps paint it: how high on the big one, and of what. `cell`
+/// What the land is made of at a point, as the maps paint it. `cell`
 /// is the voxel it is painted on, for the grain, and `road` how far from a road still shows one.
-pub(crate) fn ground_of(terrain: Terrain, shape: &sylva_worldgen::terrain::Shape, p: Vec2, cell: IVec2, road: Option<f32>) -> (i32, Mat) {
+pub(crate) fn ground_of(terrain: Terrain, shape: &sylva_worldgen::terrain::Shape, p: Vec2, cell: IVec2, road: Option<f32>) -> Mat {
     let (x, y, height) = (cell.x, cell.y, shape.height);
-    let high = ((height + 2.0) / 7.0) as i32;
     // Large strokes, as a painter would: the ground itself is too speckled for a map.
     let woods = value(p.x * 0.022, p.y * 0.022, terrain.seed + 90);
     // One land fades into the next in patches, then grains. No line says where a region ends.
     let mixed = (value(p.x * 0.03, p.y * 0.03, terrain.seed + 91) - 0.5) * 0.9 + (hash(x, 6, y) - 0.5) * 0.5;
     let (clouds, canyon) = (shape.clouds + mixed * fades(shape.clouds), shape.canyon + mixed * fades(shape.canyon));
     match () {
-        _ if shape.clouds > 0.5 && height < CLOUD_LEVEL => (0, if hash(x / 5, 4, y / 2) > 0.8 { Mat::Flower } else { Mat::Cloud }),
-        _ if height < WATER_LEVEL => (0, Mat::Water),
+        _ if shape.clouds > 0.5 && height < CLOUD_LEVEL => if hash(x / 5, 4, y / 2) > 0.8 { Mat::Flower } else { Mat::Cloud },
+        _ if height < WATER_LEVEL => Mat::Water,
         // A road is thinner than a voxel of the widest maps, and still has to be found.
-        _ if road.is_some_and(|road| shape.road < road) => (high, Mat::Earth),
+        _ if road.is_some_and(|road| shape.road < road) => Mat::Earth,
         // Gorges: brown lines for the cliffs, then sand and pale stone from one terrace to the next.
-        _ if canyon > 0.5 => (high, if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre }),
+        _ if canyon > 0.5 => if shape.bare > 0.6 { Mat::Earth } else if (height / 6.0) as i32 % 2 == 1 { Mat::Path } else { Mat::Ochre },
         // Dark ground under the caps, with their lights in patches.
-        _ if shape.hollow + mixed * fades(shape.hollow) > 0.5 => (high, if woods > 0.76 { Mat::Sprout } else if woods > 0.42 { Mat::RockDark } else { Mat::BarkDark }),
-        _ if shape.bare > 0.6 => (high, Mat::Rock),
-        _ if clouds > 0.5 => (high, if woods > 0.55 { Mat::LeafLight } else { Mat::Moss }),
-        _ if woods > 0.5 => (high, Mat::LeafMid),
-        _ => (high, Mat::MossDark),
+        _ if shape.hollow + mixed * fades(shape.hollow) > 0.5 => if woods > 0.76 { Mat::Sprout } else if woods > 0.42 { Mat::RockDark } else { Mat::BarkDark },
+        _ if shape.bare > 0.6 => Mat::Rock,
+        _ if clouds > 0.5 => if woods > 0.55 { Mat::LeafLight } else { Mat::Moss },
+        _ if woods > 0.5 => Mat::LeafMid,
+        _ => Mat::MossDark,
     }
 }
 
-/// The land from above, as a low relief: north is up. `sight` is asked for each voxel. What was
-/// seen comes first, then what was not.
-fn picture(terrain: Terrain, at: Vec2, step: f32, size: IVec2, sight: impl Fn(Vec2, IVec2) -> Sight + Sync) -> (Assembly, Assembly) {
+/// How far known land stands out of the rest, and the most that heights add to it, in points.
+const STANDS: f32 = 6.0;
+const RISES: f32 = 30.0;
+/// The light on land that nobody has seen.
+const DARK: f32 = 0.12;
+
+/// Points that so many metres rise on the map, the less the more land it shows.
+fn rise(metres: f32, zoom: f32) -> f32 {
+    STANDS + RISES * ((metres - WATER_LEVEL).max(0.0) * 0.55 / zoom.sqrt() / RISES).tanh()
+}
+
+impl Chart {
+    /// How far the ground stands out of the map at a point, in its points.
+    pub fn lift(&self, terrain: Terrain, p: Vec2) -> f32 {
+        if !self.shows(p) {
+            return 0.0;
+        }
+        let shape = terrain.shape(p.x, p.y);
+        rise(if shape.clouds > 0.5 { shape.height.max(CLOUD_LEVEL) } else { shape.height }, ZOOMS[self.zoom]).round()
+    }
+}
+
+/// The map as it is drawn: flat pieces, each already where it is seen and lit as it lies.
+#[derive(Default)]
+struct Picture {
+    positions: Vec<[f32; 3]>,
+    surface: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+impl Picture {
+    fn quad(&mut self, x: (f32, f32), y: (f32, f32), mat: Mat, shade: f32) {
+        if y.1 <= y.0 || x.1 <= x.0 {
+            return;
+        }
+        let first = self.positions.len() as u32;
+        self.positions.extend([[x.0, y.0, 0.0], [x.1, y.0, 0.0], [x.1, y.1, 0.0], [x.0, y.1, 0.0]]);
+        // What `hud.wesl` makes of it is this share of the colour.
+        self.surface.extend([[mat as u8 as f32, (shade - 0.72) / 0.28]; 4]);
+        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+
+    fn mesh(self) -> Mesh {
+        let count = self.positions.len();
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; count])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.surface)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.5, 0.0]; count])
+            .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+
+/// One column of the map.
+#[derive(Clone, Copy)]
+struct Column {
+    sight: Sight,
+    /// Points above the unseen land, and how many of them are the crown of a tree.
+    top: f32,
+    crown: f32,
+    mat: Mat,
+}
+
+/// What grows on a kind of ground, as the map shows it: how often, how high and of what.
+fn grows(mat: Mat) -> Option<(f32, f32, Mat)> {
+    Some(match mat {
+        Mat::LeafMid => (0.3, 4.0, Mat::LeafDark),
+        Mat::MossDark => (0.1, 4.0, Mat::LeafDark),
+        Mat::LeafLight => (0.08, 3.0, Mat::LeafMid),
+        Mat::BarkDark | Mat::RockDark => (0.025, 4.0, Mat::Flower),
+        _ => return None,
+    })
+}
+
+/// The land as a block that leans back, north being up and `at` in the middle, on its ground.
+/// Known land stands out of the rest, cut down to the earth where it ends. `sight` is asked for
+/// each column.
+fn picture(terrain: Terrain, at: Vec2, zoom: f32, window: Vec2, sight: impl Fn(Vec2) -> Sight + Sync) -> Picture {
+    let size = (window / GRAIN).as_ivec2();
+    let height = |shape: &sylva_worldgen::terrain::Shape| if shape.clouds > 0.5 { shape.height.max(CLOUD_LEVEL) } else { shape.height };
+    let here = if sight(at) == Sight::Seen { rise(height(&terrain.shape(at.x, at.y)), zoom).round() } else { 0.0 };
+    // The middle of a column, as a place in the world. Rows go from south to north.
+    let spot = |x: i32, y: i32| {
+        let p = (Vec2::new(x as f32, y as f32) + 0.5) * GRAIN - window / 2.0 + Vec2::Y * here;
+        at + p * Vec2::new(1.0, -LEAN) * zoom
+    };
+    let step = GRAIN.x * zoom;
+    let one = |x: i32, y: i32| {
+        let mut p = spot(x, y);
+        let sight = sight(p);
+        if sight != Sight::Seen {
+            // In large strokes: a rumour of the land, which leaves the eye to what is known.
+            p = (p / (step * 2.0)).round() * step * 2.0;
+        }
+        let cell = (p / step).round().as_ivec2();
+        let shape = terrain.shape(p.x, p.y);
+        let mat = ground_of(terrain, &shape, p, cell, (sight == Sight::Seen).then_some((step * 0.6).max(2.4)));
+        let mut column = Column { sight, top: 0.0, crown: 0.0, mat };
+        if sight == Sight::Seen {
+            column.top = rise(height(&shape), zoom).round();
+            if let Some((often, high, leaf)) = grows(mat)
+                && hash(cell.x, 14, cell.y) < often
+            {
+                (column.top, column.crown, column.mat) = (column.top + high, high, leaf);
+            }
+        }
+        column
+    };
     let rows: Vec<i32> = (0..size.y).collect();
     let share = rows.len().div_ceil(8).max(1);
-    let one = |x: i32, y: i32| {
-        let p = spot(at, step, size, x, y);
-        let sight = sight(p, IVec2::new(x, y));
-        (sight != Sight::Nothing).then(|| {
-            let shape = terrain.shape(p.x, p.y);
-            let (high, mat) = ground_of(terrain, &shape, p, IVec2::new(x, y), (sight == Sight::Seen).then_some((step * 0.6).max(2.4)));
-            // Flat where nobody has been, which is also much less to build.
-            (sight, if sight == Sight::Seen { high } else { 0 }, mat)
-        })
-    };
-    let ground: Vec<Option<(Sight, i32, Mat)>> = std::thread::scope(|scope| {
+    let mut land: Vec<Column> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows.chunks(share).map(|rows| scope.spawn(|| rows.iter().flat_map(|y| (0..size.x).map(|x| one(x, *y))).collect::<Vec<_>>())).collect();
         parts.into_iter().flat_map(|part| part.join().expect("land can always be drawn")).collect()
     });
-    let [mut model, mut unseen] = [(); 2].map(|_| VoxelModel::new(size.x, size.y, LAYERS));
-    for (i, ground) in ground.iter().enumerate() {
-        let Some((sight, high, mat)) = ground else { continue };
-        let (x, y) = (i as i32 % size.x, i as i32 / size.x);
-        for z in 0..=(*high).clamp(0, LAYERS - 2) {
-            if *sight == Sight::Seen { &mut model } else { &mut unseen }.set(IVec3::new(x, y, z), *mat);
-        }
-    }
-    // The great peaks stand on it.
-    let reach = size.as_vec2() * step / 2.0 + RANGE;
+    // The great rocks stand on it.
+    let reach = window * Vec2::new(1.0, LEAN) * zoom / 2.0 + RANGE + here * LEAN * zoom;
     let (least, most) = (((at - reach) / RANGE).floor().as_ivec2(), ((at + reach) / RANGE).ceil().as_ivec2());
     for cell in (least.y..=most.y).flat_map(|z| (least.x..=most.x).map(move |x| IVec2::new(x, z))) {
         let Some(peak) = terrain.peak(cell) else { continue };
         let Some(solid) = peak.solid() else { continue };
-        let middle = (peak.at.xz() - at) / step * Vec2::new(1.0, -1.0) + (size - 1).as_vec2() / 2.0;
-        let wide = solid.radius / step;
-        for y in (middle.y - wide) as i32..=(middle.y + wide) as i32 + 1 {
-            for x in (middle.x - wide) as i32..=(middle.x + wide) as i32 + 1 {
-                let away = Vec2::new(x as f32, y as f32).distance(middle);
-                if away < wide.max(0.7) && model.get(IVec3::new(x, y, 0)) != 0 {
-                    let mat = if peak.kind != Kind::Peak { if away < wide * 0.6 { Mat::Path } else { Mat::BarkDark } } else if away < wide * 0.55 { Mat::LeafMid } else if hash(x, 5, y) > 0.5 { Mat::Rock } else { Mat::RockDark };
-                    (0..LAYERS).for_each(|z| model.set(IVec3::new(x, y, z), mat));
+        let middle = (flat(peak.at.xz(), at, zoom) - Vec2::Y * here + window / 2.0) / GRAIN - 0.5;
+        let wide = solid.radius / zoom / GRAIN.x * Vec2::new(1.0, GRAIN.x / GRAIN.y / LEAN);
+        for y in ((middle.y - wide.y).floor() as i32).max(0)..=((middle.y + wide.y).ceil() as i32).min(size.y - 1) {
+            for x in ((middle.x - wide.x).floor() as i32).max(0)..=((middle.x + wide.x).ceil() as i32).min(size.x - 1) {
+                let away = ((Vec2::new(x as f32, y as f32) - middle) / wide.max(Vec2::splat(0.7))).length();
+                let column = &mut land[(y * size.x + x) as usize];
+                if away >= 1.0 || column.sight != Sight::Seen {
+                    continue;
+                }
+                let inner = away < 0.55;
+                let mat = match (peak.kind, inner) {
+                    (Kind::Peak, true) => Mat::LeafMid,
+                    (Kind::Peak, false) => Mat::Rock,
+                    (_, true) => Mat::Path,
+                    (_, false) => Mat::Ochre,
+                };
+                let up = peak.at.y + 22.0 * peak.scale * if inner { 1.0 } else { 0.55 } + hash(x, 5, y) * 3.0;
+                let top = rise(up, zoom).round();
+                if top > column.top {
+                    (column.top, column.crown, column.mat) = (top, 0.0, mat);
                 }
             }
         }
     }
-    let board = |model| {
-        let mut out = Assembly::default();
-        out.push(Part::new(model, (size.as_vec2() / 2.0).extend(0.0), Vec3::ZERO, Quat::IDENTITY, GRAIN));
-        out
-    };
-    (board(model), board(unseen))
+    let mut out = Picture::default();
+    let get = |x: i32, y: i32| (x >= 0 && y >= 0 && x < size.x && y < size.y).then(|| land[(y * size.x + x) as usize]);
+    // From the south to the north, so that of each line of sight only what shows is drawn.
+    let edge = -window / 2.0;
+    let highest = window.y / 2.0;
+    let mut hidden = vec![edge.y; size.x as usize];
+    for y in 0..size.y {
+        let foot = edge.y + y as f32 * GRAIN.y;
+        let mut x = 0;
+        while x < size.x {
+            let column = land[(y * size.x + x) as usize];
+            let left = edge.x + x as f32 * GRAIN.x;
+            let behind = &mut hidden[x as usize];
+            if column.sight != Sight::Seen {
+                // Along a row of the same ground one piece is enough.
+                let from = foot.max(*behind);
+                let mut to = x + 1;
+                while to < size.x && land[(y * size.x + to) as usize].sight != Sight::Seen && land[(y * size.x + to) as usize].mat == column.mat && foot.max(hidden[to as usize]) == from {
+                    to += 1;
+                }
+                // Known land casts a shade on what lies around it.
+                out.quad((left, edge.x + to as f32 * GRAIN.x), (from, foot + GRAIN.y), column.mat, DARK);
+                x = to;
+                continue;
+            }
+            let (low, top) = (foot.max(*behind), (foot + column.top).min(highest));
+            // A slope that faces the north west takes the light, the other side lies in shade.
+            let slope = get(x - 1, y + 1).filter(|other| other.sight == Sight::Seen).map_or(0.0, |other| ((column.top - column.crown) - (other.top - other.crown)).clamp(-3.0, 3.0));
+            let grain = (hash(x, 8, y) - 0.5) * 0.07;
+            let shade = 1.0 + if matches!(column.mat, Mat::Water) { grain * 0.4 } else { slope * 0.06 + grain + (column.top - 12.0).clamp(-6.0, 20.0) * 0.006 };
+            let right = left + GRAIN.x;
+            // The side that looks south: what lies on it, then earth, then darker earth.
+            let sod = if column.crown > 0.0 { column.crown } else { 2.0 };
+            let laid = 0.9 + 0.2 * hash(x, 9, y);
+            let (turf, deep) = (foot + column.top - sod, foot + column.top - sod - 4.0);
+            out.quad((left, right), (low.max(turf), top), column.mat, shade * 0.8);
+            out.quad((left, right), (low.max(deep), turf.min(top)), Mat::Earth, 0.92 * laid);
+            out.quad((left, right), (low, deep.min(top)), Mat::BarkDark, 0.8 * laid);
+            out.quad((left, right), (top.max(low), (foot + column.top + GRAIN.y).min(highest)), column.mat, shade);
+            *behind = behind.max(foot + column.top + GRAIN.y);
+            x += 1;
+        }
+    }
+    out
 }
 
 /// What is known of a heart-tree.
@@ -511,21 +633,22 @@ mod tests {
     }
 
     #[test]
-    fn what_was_not_seen_is_told_apart() {
+    fn what_was_seen_stands_out_of_the_rest() {
         let terrain = Terrain { seed: 7 };
-        let count = |sight: Sight| {
-            let (seen, unseen) = picture(terrain, Vec2::ZERO, 30.0, IVec2::splat(40), |_, _| sight);
-            [seen, unseen].map(|shape| mesh_of(&shape).count_vertices() > 0)
+        let window = Vec2::new(90.0, 60.0);
+        let sides = |sight: Sight| {
+            let map = picture(terrain, Vec2::ZERO, 10.0, window, |_| sight);
+            assert!(map.positions.iter().all(|p| p[0].abs() <= 45.0 && p[1].abs() <= 30.0), "nothing leaves the window");
+            map.positions.len()
         };
-        assert_eq!((count(Sight::Seen), count(Sight::Told), count(Sight::Nothing)), ([true, false], [false, true], [false, false]));
+        assert!(sides(Sight::Seen) > sides(Sight::Told));
     }
 
     #[test]
     fn north_is_up() {
-        let (at, size) = (Vec2::new(10.0, 20.0), IVec2::new(5, 5));
-        assert_eq!(spot(at, 2.0, size, 2, 2), at);
+        let at = Vec2::new(10.0, 20.0);
         // North is -z, east is +x.
-        assert_eq!(spot(at, 2.0, size, 4, 4), at + Vec2::new(4.0, -4.0));
+        assert_eq!(flat(at + Vec2::new(4.0, -3.0), at, 2.0), Vec2::new(2.0, 1.0));
         assert_eq!((facing(0.0), facing(-0.1), facing(std::f32::consts::FRAC_PI_2)), (Sign::Hero(0), Sign::Hero(0), Sign::Hero(2)));
     }
 }

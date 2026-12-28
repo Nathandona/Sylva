@@ -459,9 +459,9 @@ fn open(
 }
 
 /// One curl of rising wind: a thread that climbs round `foot`, thicker and slower to go at its head.
-/// `steep` is how fast it climbs for each turn. The drafts of the clouds are made of them too.
+/// `steep` is how fast it climbs for each turn.
 #[allow(clippy::too_many_arguments)]
-pub fn strand(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, foot: Vec3, angle: f32, out: f32, wide: f32, lasts: f32, steep: f32) {
+fn strand(commands: &mut Commands, chips: &Chips, ink: &Ink, mat: Mat, foot: Vec3, angle: f32, out: f32, wide: f32, lasts: f32, steep: f32) {
     let on = |turn: f32| foot + Vec3::new((angle + turn).cos() * out, turn * steep, (angle + turn).sin() * out);
     for i in 0..6 {
         let turn = i as f32 * 0.26;

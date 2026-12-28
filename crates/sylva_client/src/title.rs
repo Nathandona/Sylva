@@ -4,14 +4,13 @@
 pub mod walk;
 
 use crate::{
-    board::{BETWEEN, BUTTON, CAPS, Carved, GAP, GROUP, HEADER, MARGIN, PLAIN, Sheet, TITLE, What, fine, hang, head, hung, hung_by, pointed, seen_at, view_of},
+    board::{BETWEEN, BUTTON, CAPS, Carved, FINE, GAP, GROUP, HEADER, MARGIN, PLAIN, Sheet, TITLE, What, fine, hang, head, hung, hung_by, pointed, seen_at, view_of},
     camera::{self, Orbit},
     capture::Capture,
     chart::Chart,
     relief::CompassSystems,
     effects::Chips,
     journey::{self, AtTitle, Open, SLOTS},
-    letters,
     look::{HudMaterial, Sky},
     menu::{self, Menu, MenuSystems, Page as MenuPage},
     meshing::mesh_of,
@@ -59,6 +58,8 @@ const ASIDE: f32 = 0.2;
 /// Voxels of the large letters, in points.
 const CARVED: f32 = 2.9;
 const HIGH_NAME: f32 = 101.0;
+/// The top of the board under it.
+const UNDER_NAME: f32 = 50.0;
 
 pub struct TitlePlugin {
     /// Without it, as in pictures, nothing is read or written.
@@ -545,22 +546,6 @@ fn short(card: &Card) -> String {
     parts.into_iter().flatten().collect::<Vec<String>>().join(", ")
 }
 
-/// A board of pale wood that is also a button. The chosen one is painted and steps out.
-fn plaque(out: &mut Sheet<Act>, focus: usize, at: Vec2, size: Vec2, label: &str, large: f32, under: Option<&str>, act: Act) {
-    let chosen = out.buttons.len() == focus;
-    let x = at.x + if chosen { 7.0 } else { 0.0 };
-    out.add(x, at.y, 0.0, What::Plank(size));
-    if chosen {
-        out.add(x, at.y, 5.0, What::Slab(size - Vec2::new(22.0, 7.0), Mat::Ochre));
-    }
-    let lift = if under.is_some() { 4.0 } else { -3.5 * large };
-    out.centred(x, (at.y + lift).round(), large, Mat::Ink, label);
-    if let Some(under) = under {
-        out.centred(x, at.y - 11.0, 1.0, Mat::Ink, under);
-    }
-    out.buttons.push((at, size, act));
-}
-
 /// A button of the two boards that are not of wood.
 fn small(out: &mut Sheet<Act>, at: Vec2, wide: f32, label: &str, act: Act) {
     chip(out, at, Vec2::new(wide, BUTTON), label, act);
@@ -572,31 +557,52 @@ fn chip(out: &mut Sheet<Act>, at: Vec2, size: Vec2, label: &str, act: Act) {
     out.buttons.push((at, size, act));
 }
 
+/// The width that must always fit in the window, in the points of the page: the first one stands
+/// beside the hero, under a name that has the points of the view.
+fn wide(page: Page, unit: f32) -> f32 {
+    if page == Page::Main { WIDE / unit } else { WIDE }
+}
+
 fn sheet(front: &Front, open: Option<usize>) -> Sheet<Act> {
     let mut out = Sheet::default();
-    let focus = front.focus;
     match front.page {
         Page::Main => {
             let going = open.and_then(|slot| front.cards.get(slot - 1)).copied().flatten();
             let going = going.or_else(|| front.cards.iter().flatten().next().copied());
             let mut entries: Vec<(&str, Act)> = vec![("New journey", Act::New), ("Journeys", Act::Journeys), ("Settings", Act::Settings), ("Quit", Act::Quit)];
-            let mut y = 24.0;
-            // Two cords from the name, and the boards hang one from another.
-            for x in [-62.0, 62.0] {
-                out.add(COLUMN + x, if going.is_some() { -36.0 } else { -20.0 }, -2.0, What::Slab(Vec2::new(3.0, if going.is_some() { 170.0 } else { 140.0 }), Mat::BarkDark));
-            }
-            if let Some(card) = going {
-                let line = short(&card);
-                let wide = (letters::width(&line) as f32 + 34.0).max(204.0);
-                plaque(&mut out, focus, Vec2::new(COLUMN, y), Vec2::new(wide, 45.0), "Continue", 2.0, Some(&line), Act::Continue);
-                y -= 41.0;
-            } else {
-                y -= 4.0;
+            if going.is_none() {
                 entries[0].0 = "Begin a journey";
             }
-            for (label, act) in entries {
-                plaque(&mut out, focus, Vec2::new(COLUMN, y), Vec2::new(162.0, 27.0), label, 1.5, None, act);
-                y -= 31.0;
+            // One board under the name, of the same blocks as every other.
+            const ENTRY: f32 = 22.0;
+            const LARGE: f32 = 42.0;
+            out.unit = if front.unit > 0.0 { front.unit } else { fine(None) };
+            let first = if going.is_some() { LARGE + GAP } else { 0.0 };
+            let size = Vec2::new(250.0, 2.0 * MARGIN + first + entries.len() as f32 * (ENTRY + GAP) - GAP);
+            let (x, top) = ((COLUMN / out.unit).round(), (UNDER_NAME / out.unit).round());
+            out.add(x, top - size.y / 2.0, 0.0, What::Wood(size));
+            let wide = size.x - 2.0 * MARGIN;
+            let mut y = top - MARGIN;
+            let mut block = |y: f32, high: f32, (mat, shade): (Mat, f32), act: Act| {
+                let at = Vec2::new(x, y - high / 2.0);
+                out.add(at.x, at.y, 6.3, What::Cell(Vec2::new(wide, high), mat, shade));
+                out.buttons.push((at, Vec2::new(wide, high), act));
+            };
+            let left = x - wide / 2.0 + 10.0;
+            if going.is_some() {
+                block(y, LARGE, (Mat::Malachite, 2.0 * FINE), Act::Continue);
+            }
+            for (i, (_, act)) in entries.iter().enumerate() {
+                block(y - first - i as f32 * (ENTRY + GAP), ENTRY, (Mat::LacquerLit, PLAIN), *act);
+            }
+            if let Some(card) = going {
+                out.carve(left, y - 19.0, Face::Head, Mat::Silk, "Continue");
+                out.text(left, y - 33.0, 1.0, Mat::Silk, short(&card));
+                y -= first;
+            }
+            for (label, _) in entries {
+                out.text(left, y - ENTRY / 2.0 - 2.0, 1.0, Mat::Silk, label);
+                y -= ENTRY + GAP;
             }
         }
         Page::Journeys => {
@@ -712,7 +718,7 @@ fn steer(
             front.by_keys = true;
         }
     }
-    let over = windows.single().ok().and_then(|(window, _)| Some(pointed(view_of(&projection), WIDE, unit, window.cursor_position()? / window.size())));
+    let over = windows.single().ok().and_then(|(window, _)| Some(pointed(view_of(&projection), wide(front.page, unit), unit, window.cursor_position()? / window.size())));
     let under = over.and_then(|over| buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all()));
     if stirred {
         focus = under.unwrap_or(focus);
@@ -851,11 +857,12 @@ fn draw(
     let sheet = board.sheet.as_ref();
     carved.pointed = sheet.and_then(|sheet| sheet.buttons.get(front.focus)).map(|(at, ..)| *at);
     (carved.down, carved.at_once) = (front.down, front.by_keys);
-    **drawn = hung_by(view_of(&projection), Vec2::new(-460.0 * gone, 0.0), WIDE, sheet.map_or(1.0, |sheet| sheet.unit));
+    let unit = sheet.map_or(1.0, |sheet| sheet.unit);
+    **drawn = hung_by(view_of(&projection), Vec2::new(-460.0 * gone / unit, 0.0), wide(front.page, unit), unit);
     let shown = (front.page == Page::Main) as i32 as f32;
     // The letters stand out of the plane of the boards, and lean to the edge without this.
     let near = seen_at(14.0);
-    **name = Transform::from_xyz(COLUMN * near, HIGH_NAME * near, 0.0).with_scale(Vec3::splat(shown * near));
+    **name = Transform::from_xyz(COLUMN * near / unit, HIGH_NAME * near / unit, 0.0).with_scale(Vec3::splat(shown * near / unit));
 }
 
 /// Voxels swallow the view, and give it back.
@@ -993,15 +1000,16 @@ mod tests {
     #[test]
     fn the_name_and_the_boards_can_be_cut() {
         let long = Card { facts: save::Facts { planted: 6, seeds: 5, ..card().facts }, played_last: 0, ..card() };
-        for (page, sure, full) in [(Page::Journeys, None, false), (Page::Journeys, Some(1), false), (Page::Journeys, None, true), (Page::New, None, false)] {
+        for (page, sure, full) in [(Page::Main, None, false), (Page::Journeys, None, false), (Page::Journeys, Some(1), false), (Page::Journeys, None, true), (Page::New, None, false)] {
             let front = Front { page, sure, full, seed: 999_999, cards: [Some(long), Some(card()), (full).then_some(card())], ..default() };
             crate::board::assert_spaced(&sheet(&front, Some(1)), "title");
         }
         (0..NAME.len()).for_each(|i| assert!(!letter(i).parts.is_empty()));
         for page in [Page::Main, Page::Journeys, Page::New] {
             let front = Front { page, cards: [Some(card()), Some(card()), None], full: true, ..default() };
-            for (at, size, _) in sheet(&front, Some(1)).buttons {
-                assert!((at.abs() + size / 2.0).cmple(Vec2::new(WIDE / 2.0, 180.0)).all(), "{page:?}");
+            let sheet = sheet(&front, Some(1));
+            for (at, size, _) in sheet.buttons {
+                assert!((at.abs() + size / 2.0).cmple(Vec2::new(wide(page, sheet.unit) / 2.0, 180.0 / sheet.unit)).all(), "{page:?}");
             }
         }
     }

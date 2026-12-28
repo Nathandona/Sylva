@@ -280,7 +280,7 @@ fn build(terrain: Terrain, at: Vec2, roofs: Vec<Option<f32>>, high: Option<f32>,
             let p = spot(cell);
             let shape = terrain.shape(p.x, p.y);
             let world = (p / CELL).round().as_ivec2();
-            let (_, mat) = ground_of(terrain, &shape, p, world, Some(CELL * 0.7));
+            let mat = ground_of(terrain, &shape, p, world, Some(CELL * 0.7));
             match mat {
                 Mat::Water => (WATER_LEVEL - 1.5, mat),
                 Mat::Cloud | Mat::Flower if shape.clouds > 0.5 && shape.height < CLOUD_LEVEL => (CLOUD_LEVEL, mat),

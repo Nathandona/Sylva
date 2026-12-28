@@ -74,6 +74,14 @@ The words by things in the world and the bar of the Gardener are the same lacque
 
 The corner at the top right is a **piece of the world, cut out and held up**: a round block of the land around, seen at a slant, with hills, water, pale roads and little crowns of trees in relief, and earth in two layers on its cut side above a thin lip of lacquer. No frame. Up is where one looks, a small N goes round the edge, the hero is a red arrow, and what is worth walking to stands on it as the signs of the map, waiting at the edge when further. Under it the name of the land in carved letters, and in small ones what is straight ahead and how far. Letters here have a dark rim of one voxel in place of a board. With the small map off, a dark round dial takes the place of the land.
 
+The large map is the same piece of the world: known land stands out of it as a block, its hills raised and its edge cut down to the earth, over a dark and flat rumour of what nobody has seen. What a region holds is told on a small card beside its tree.
+
+The title screen has one board of the same blocks as every other, under the wooden name.
+
+Boards say only what helps to choose or what cannot be undone. An empty place says that it is empty, and nothing is told when nothing is known.
+
+**Rising air** is a funnel of brushed ribbons that winds up and opens, with a few leaves in it: never loose strokes.
+
 The bag is three slabs side by side in the middle of the view, not over all of it. On the left is what is carried. In the middle stands the hero in person, turning slowly or dragged with the mouse, in what is worn and in what is pointed at, with the weapon and clothes around them, and under them the places for seeds, each with its key, and the seeds found. On the right is the thing pointed at: its name, one large number, what would change, and the hero's numbers now and with it.
 
 ## Death and return

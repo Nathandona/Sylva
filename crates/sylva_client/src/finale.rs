@@ -210,8 +210,8 @@ fn sheet(shows: usize, deaths: u32, planted: usize, played: f64) -> Sheet<()> {
     let mut out = Sheet::default();
     if let Some((.., line)) = LINES.get(shows) {
         let wide = letters::width(line) as f32 + 28.0;
-        out.add(0.0, 0.0, 0.0, crate::board::What::Plank(Vec2::new(wide, 24.0)));
-        out.centred(0.0, -4.0, 1.0, Mat::Ink, *line);
+        out.add(0.0, 0.0, 0.0, crate::board::What::Wood(Vec2::new(wide, 24.0)));
+        out.centred(0.0, -3.0, 1.0, Mat::Silk, *line);
         return out;
     }
     let minutes = (played / 60.0) as u64;

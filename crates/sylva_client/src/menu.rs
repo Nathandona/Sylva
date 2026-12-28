@@ -6,7 +6,7 @@ mod bag;
 pub use bag::{Filter, Sort};
 
 use crate::{
-    chart::{Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
+    chart::{self, Chart, Known, Sign, WINDOW, ZOOMS, facing, places, trees},
     board::{BETWEEN, BUTTON, CAPS, Carved, FINE, Fade, GAP, GROUP, HEADER, LINE, MARGIN, PLAIN, ROW, Sheet, TITLE, What, fine, hang, head, hung_by, pointed, seen_at, view_of},
     effects::Chips,
     letters,
@@ -335,7 +335,7 @@ fn size(page: Page) -> Vec2 {
         Page::Settings => (360.0, 247.0),
         Page::Sound => (360.0, 111.0),
         Page::Keys => (440.0, 238.0 - GROUP - CAPS),
-        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + GROUP + CAPS + 4.0 * LINE + MARGIN),
+        Page::Map => (WINDOW.x + 2.0 + 2.0 * MARGIN, HEADER + WINDOW.y + 2.0 + MARGIN),
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
     };
@@ -443,8 +443,8 @@ struct Map {
     closest: bool,
 }
 
-/// Where the map is on its board, above the five lines about a region.
-const MAP: Vec2 = Vec2::new(0.0, (GROUP + CAPS + 4.0 * LINE + MARGIN - HEADER) / 2.0);
+/// Where the map is on its board.
+const MAP: Vec2 = Vec2::new(0.0, (MARGIN - HEADER) / 2.0);
 
 /// Half the space a tree and a smaller sign need on the map.
 const TREE_ROOM: f32 = 11.0;
@@ -473,20 +473,24 @@ fn pin(taken: &mut Vec<(Vec2, f32)>, at: Vec2, room: f32) -> Vec2 {
 fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), found: Seeds, friends: &[Vec3]) -> Map {
     let (body, vitals) = hero;
     let (at, scale) = (body.at.xz(), ZOOMS[chart.zoom]);
-    let to_board = |p: Vec2| MAP + (p - at) * Vec2::new(1.0, -1.0) / scale;
+    // On the ground as it is drawn, the hero's being in the middle.
+    let level = chart.lift(place.terrain, at);
+    let to_board = |p: Vec2| MAP + chart::flat(p, at, scale) + Vec2::Y * (chart.lift(place.terrain, p) - level);
+    let reach = WINDOW.length() * 0.75 * scale;
     let inside = |p: &Vec2| ((*p - MAP).abs() * 2.0 + 20.0).cmplt(WINDOW).all();
-    let known: Vec<_> = trees(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
+    let known: Vec<_> = trees(&place.terrain, regions, chart, at, reach).into_iter().filter(|(_, heart, _)| inside(&to_board(*heart))).collect();
     let mut signs: Vec<(Sign, Vec2)> = friends.iter().map(|friend| (Sign::Friend, friend.xz())).collect();
     signs.extend(chart.fell.map(|fell| (Sign::Fell, fell.xz())));
-    signs.extend(places(&place.terrain, regions, chart, at, WINDOW.length() / 2.0 * scale).into_iter().map(|spot| (spot.sign, spot.at.xz())));
+    signs.extend(places(&place.terrain, regions, chart, at, reach).into_iter().map(|spot| (spot.sign, spot.at.xz())));
     signs.push((facing(body.yaw), at));
     // Once the first planting has told where it lies, the First Tree is on the edge of any map.
     let first = place.terrain.first_tree();
     let tree = to_board(place.terrain.heart(first));
+    let mut edge = None;
     if progress(regions, first).planted > 0 && !inside(&tree) {
         let way = tree - MAP;
         let share = ((WINDOW / 2.0 - 13.0) / way.abs().max(Vec2::splat(1.0))).min_element();
-        signs.push((Sign::Tree, at + (way * share) * Vec2::new(1.0, -1.0) * scale));
+        edge = Some((Sign::Tree, MAP + way * share));
     }
     let mut taken = vec![(MAP, SIGN_ROOM)];
     Map {
@@ -494,7 +498,7 @@ fn map(chart: &Chart, place: &World, regions: &Regions, hero: (&Body, &Vitals), 
         names: known.iter().map(|(id, heart, _)| (words::land(place.terrain.character(*id)), heart.distance(at))).collect(),
         about: known.iter().map(|(id, ..)| words::about(&place.terrain, regions, found, *id)).collect(),
         trees: known.into_iter().map(|(id, heart, known)| (id, pin(&mut taken, to_board(heart), TREE_ROOM), known)).collect(),
-        signs: signs.into_iter().map(|(sign, p)| (sign, to_board(p))).filter(|(_, p)| inside(p)).map(|(sign, p)| {
+        signs: signs.into_iter().map(|(sign, p)| (sign, if let Sign::Hero(_) = sign { MAP } else { to_board(p) })).chain(edge).filter(|(_, p)| inside(p)).map(|(sign, p)| {
             let at = match sign {
                 Sign::Hero(_) => MAP,
                 Sign::Tree => pin(&mut taken, p, TREE_ROOM),
@@ -566,7 +570,7 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let end = action(&mut out, end, high, 24.0, "+", if map.closest { Act::Look } else { Act::Zoom(-1) });
             action(&mut out, end, high, 24.0, "-", if map.widest { Act::Look } else { Act::Zoom(1) });
             out.add(MAP.x, MAP.y, 5.6, What::Slab(WINDOW + 2.0, Mat::LacquerLit));
-            out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Path));
+            out.add(MAP.x, MAP.y, 5.72, What::Slab(WINDOW, Mat::Lacquer));
             out.add(MAP.x, MAP.y, 6.25, What::Map(map.picture));
             for (id, at, known) in &map.trees {
                 out.add(at.x, at.y, 10.0, match known {
@@ -579,23 +583,28 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             for (i, (sign, at)) in map.signs.iter().enumerate() {
                 out.add(at.x, at.y, 13.0 + i as f32 * 0.1, What::Sign(*sign, 1.4));
             }
-            let line = MAP.y - WINDOW.y / 2.0 - 1.0 - GROUP - CAPS;
             let chosen = menu.focus.checked_sub(TREES).filter(|i| *i < map.trees.len());
-            let Some(((id, _, known), (name, far))) = chosen.and_then(|i| map.trees.get(i).zip(map.names.get(i))) else {
-                out.text(left, line, 1.0, Mat::SilkDim, if map.may { "Click a heart-tree you have reached to travel there." } else { "Rest at a heart-tree to travel." });
-                return out;
-            };
-            // A small sheet for the region: its land and how to get there, then what it holds.
-            out.text(left, line, 1.0, Mat::Silk, format!("{name}, {:.0} m away", (far / 10.0).round() * 10.0));
-            let (mat, help) = match known {
-                _ if *id == map.here => (Mat::SilkDim, "You are here."),
-                Known::Afar => (Mat::SilkDim, ""),
-                _ if map.may => (Mat::Silk, "Click to travel there."),
-                _ => (Mat::SilkDim, "Rest at a heart-tree to travel."),
-            };
-            out.text(right - letters::width(help) as f32, line, 1.0, mat, help);
-            for (i, (dim, says)) in chosen.and_then(|i| map.about.get(i)).into_iter().flatten().enumerate() {
-                out.text(left, line - (i + 1) as f32 * LINE, 1.0, if *dim { Mat::SilkDim } else { Mat::Silk }, says.as_str());
+            if let Some(((id, at, known), (name, far))) = chosen.and_then(|i| map.trees.get(i).zip(map.names.get(i))) {
+                // A card beside the tree: its land, what it holds, and whether one can go.
+                let mut lines = vec![(Mat::Silk, format!("{name}, {:.0} m", (far / 10.0).round() * 10.0))];
+                lines.extend(chosen.and_then(|i| map.about.get(i)).into_iter().flatten().map(|(dim, says)| (if *dim { Mat::SilkDim } else { Mat::Silk }, says.clone())));
+                match known {
+                    _ if *id == map.here => lines[0].1 = format!("{name}, you are here"),
+                    Known::Afar => {}
+                    _ if map.may => lines.push((Mat::Gold, "Click to travel there.".into())),
+                    _ => lines.push((Mat::SilkDim, "Rest at a heart-tree to travel.".into())),
+                }
+                let wide = lines.iter().map(|(_, says)| letters::width(says)).max().unwrap_or(0) as f32;
+                let card = Vec2::new(wide + 2.0 * (BETWEEN + 2.0), CAPS + (lines.len() - 1) as f32 * LINE + 2.0 * (BETWEEN + 2.0));
+                // Above the tree, or under it where the map ends.
+                let room = (WINDOW - card) / 2.0 - GAP;
+                let up = card.y / 2.0 + 16.0;
+                let y = if at.y + up > MAP.y + room.y { at.y - up } else { at.y + up };
+                let middle = (Vec2::new(at.x, y) - MAP).clamp(-room, room).round() + MAP;
+                out.add(middle.x, middle.y, 18.0, What::Card(card, Mat::Lacquer, PLAIN));
+                for (i, (mat, says)) in lines.into_iter().enumerate() {
+                    out.add((middle.x - wide / 2.0).round(), (middle.y + card.y / 2.0 - BETWEEN - 1.0 - CAPS).round() - i as f32 * LINE, 19.0, What::Text(says, 1.0, mat));
+                }
             }
         }
         Page::Pause => {
