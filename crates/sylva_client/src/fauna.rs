@@ -289,6 +289,9 @@ fn come(
     }
     *wait = 0.35;
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
+    if crate::roots::below(body.at) {
+        return;
+    }
     // No deer in the canyon or in the hollow: there is nothing for them to graze.
     let land = place.0.terrain.shape(body.at.x, body.at.z);
     let here = if land.canyon > 0.5 || land.hollow > 0.5 { [Kind::Hare, Kind::Hare, Kind::Magpie] } else { [Kind::Deer, Kind::Hare, Kind::Magpie] };

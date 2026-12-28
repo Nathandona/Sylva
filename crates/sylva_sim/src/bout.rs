@@ -258,7 +258,7 @@ type FoeParts = (Entity, &'static Foe, &'static Body, &'static Fighter, &'static
 type HeroParts = (&'static Body, &'static Fighter, &'static Vitals, &'static Flasks, &'static Arms);
 
 /// The cursors and queries one fight reads the world with.
-struct Eyes {
+pub(crate) struct Eyes {
     hero: Entity,
     foes: QueryState<FoeParts>,
     heroes: QueryState<HeroParts>,
@@ -275,12 +275,12 @@ struct Eyes {
 }
 
 impl Eyes {
-    fn new(world: &mut bevy_ecs::world::World, hero: Entity) -> Self {
+    pub(crate) fn new(world: &mut bevy_ecs::world::World, hero: Entity) -> Self {
         Self { hero, foes: world.query(), heroes: world.query(), shots: world.query(), blasts: world.query_filtered(), ground: world.query_filtered(), roots: world.query(), tides: world.query(), spokes: world.query(), vents: world.query(), clouds: world.query(), strokes: world.query(), hexes: world.query() }
     }
 
     /// What a person would see on the screen at this moment.
-    fn look(&mut self, world: &bevy_ecs::world::World) -> Sight {
+    pub(crate) fn look(&mut self, world: &bevy_ecs::world::World) -> Sight {
         let (body, fighter, vitals, flasks, arms) = self.heroes.get(world, self.hero).expect("the hero stays");
         let me = Me {
             at: body.at,
@@ -683,7 +683,7 @@ impl Bench {
 }
 
 /// Whoever stands closest to a friend on the ground goes to help, between two blows.
-fn help_up(world: &bevy_ecs::world::World, me: Entity, party: &[Entity], sight: &Sight, keys: &mut Intent) {
+pub(crate) fn help_up(world: &bevy_ecs::world::World, me: Entity, party: &[Entity], sight: &Sight, keys: &mut Intent) {
     let at = |who: Entity| world.get::<Body>(who).map_or(Vec3::MAX, |body| body.at);
     let down = |who: Entity| world.get::<Vitals>(who).is_none_or(Vitals::is_down);
     let threatened = sight.foes.iter().any(|foe| foe.swing.is_some() && foe.at.distance(sight.me.at) < THREATENS);
@@ -709,7 +709,7 @@ fn help_up(world: &bevy_ecs::world::World, me: Entity, party: &[Entity], sight: 
 }
 
 /// One tick of the rules and nothing else, much faster than a whole frame of the app.
-fn tick(app: &mut App) {
+pub(crate) fn tick(app: &mut App) {
     let step = Duration::from_secs_f64(1.0 / 60.0);
     let world = app.world_mut();
     let mut fixed = world.resource_mut::<Time<Fixed>>();

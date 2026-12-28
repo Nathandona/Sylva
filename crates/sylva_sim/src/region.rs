@@ -62,6 +62,8 @@ pub struct Regions {
     /// The best score won at each heart-tree in a trial.
     #[serde(default)]
     pub best: BTreeMap<(i32, i32), u8>,
+    /// The deepest anyone went in the Roots of this world.
+    pub deepest: u32,
     /// Those who took their first rest after planting, and those who beat each guardian.
     pub equipped: std::collections::BTreeSet<((i32, i32), u8)>,
     pub victors: std::collections::BTreeSet<((i32, i32), u8)>,

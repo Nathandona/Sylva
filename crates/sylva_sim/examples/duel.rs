@@ -1,13 +1,14 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
+//! `main` (default), `only <names> <far>`, `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `tree` (the skill tree at 0, 6, 12 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
     arms::{Seed, Weapon},
     bot::Skill,
     bout::*,
+    roots::play,
     skills::{Row, Skill as Knot, Spell},
 };
 use std::time::Instant;
@@ -123,6 +124,56 @@ fn weapons(fights: u32, threads: usize, only: Option<&str>) {
                 let mean = |t: &[Tally], f: &dyn Fn(&Tally) -> f32| (from..all.len()).map(|i| f(&t[i * 3 + at])).sum::<f32>() / (all.len() - from) as f32;
                 let line = |f: &dyn Fn(&Tally) -> f32| each.each_ref().map(|t| format!("{:5.1}", mean(t, f))).join(" | ");
                 println!("mean, {name}, {skill}: won {} %, seconds {}, health lost {} %", line(&Tally::win), line(&Tally::time), line(&|t| 100.0 * t.each(t.lost)));
+            }
+        }
+    }
+}
+
+/// Runs of the Roots: how deep one, two and four heroes get, new, usual and good. `only` keeps
+/// the parties of that size, such as `1` or `2,4`.
+fn roots(runs: u32, threads: usize, only: Option<&str>) {
+    let heroes: Vec<u8> = [1u8, 2, 4].into_iter().filter(|n| only.is_none_or(|only| only.split(',').any(|part| part == n.to_string()))).collect();
+    println!("{runs} runs a line: the room each ended in, of {} at most", play::DEEPEST);
+    for heroes in heroes {
+        for skill in Skill::ALL {
+            let next = std::sync::atomic::AtomicU32::new(0);
+            let done = std::sync::Mutex::new(Vec::new());
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| {
+                        let mut world = play::land();
+                        loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if i >= runs {
+                                break;
+                            }
+                            let kit = Kit::at(6, Weapon::HELD[i as usize % 3], true);
+                            let (went, back) = play::play(world, &kit, heroes, skill, i * 613 + 11);
+                            world = back;
+                            done.lock().unwrap().push(went);
+                        }
+                    });
+                }
+            });
+            let mut went = done.into_inner().unwrap();
+            went.sort_by_key(|went| went.depth);
+            let n = went.len().max(1);
+            let past = |depth| 100 * went.iter().filter(|went| went.depth > depth).count() / n;
+            let mean = |f: &dyn Fn(&play::Went) -> f32| went.iter().map(f).sum::<f32>() / n as f32;
+            println!(
+                "{heroes} {:6} depth median {:2} mean {:4.1} ({:2} to {:2}), past the first guardian {:3}%, past the second {:3}%, {:4.1} min, stuck {}",
+                skill.name(),
+                went[n / 2].depth,
+                mean(&|went| went.depth as f32),
+                went[0].depth,
+                went[n - 1].depth,
+                past(5),
+                past(10),
+                mean(&|went| went.seconds) / 60.0,
+                went.iter().filter(|went| went.stuck).count(),
+            );
+            for went in went.iter().filter(|went| went.stuck) {
+                println!("    stuck at {} in {:?}", went.depth, went.task);
             }
         }
     }
@@ -284,6 +335,7 @@ fn main() {
             }
         }
         "tree" => tree(fights, threads),
+        "roots" => roots(number("--fights", 24), threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "main" => {
             let pick = |scenes: Vec<(Scene, Vec<Kit>)>, far: u32| scenes.into_iter().filter(|(scene, _)| !scene.foes[0].kind().guards() || home_of(scene.foes[0].kind()) == far).collect::<Vec<_>>();
             table("distance 0", &pick(scenes(0), 0), 0, fights, threads);

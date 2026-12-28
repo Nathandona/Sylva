@@ -19,6 +19,7 @@ pub mod massif;
 pub mod mingle;
 pub mod noise;
 pub mod props;
+pub mod roots;
 pub mod site;
 pub mod skyland;
 pub mod terrain;

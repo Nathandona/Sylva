@@ -2,6 +2,7 @@
 //! all of it can be found again from the seed, except for what heroes planted.
 
 use crate::fungi::Cap;
+use crate::roots::{self, Room};
 use crate::site::Site;
 use crate::terrain::{HOME, RegionId, Terrain, WATER_LEVEL};
 use crate::woods::{RANGE, Solid, TILE};
@@ -25,6 +26,9 @@ pub struct World {
     tiles: HashMap<IVec2, Vec<Solid>>,
     /// The great caps over each of those squares, to stand on and to walk under.
     caps: HashMap<IVec2, Vec<Cap>>,
+    /// The room of the Roots that is laid out, on its own patch far from everything (`roots.rs`).
+    /// Set through `lay_room`.
+    room: Option<Room>,
 }
 
 fn tile_of(p: Vec2) -> IVec2 {
@@ -35,7 +39,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new() };
+        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), room: None };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {
@@ -43,6 +47,15 @@ impl World {
             }
         }
         world
+    }
+
+    /// Lays a room of the Roots on their patch, or takes it away.
+    pub fn lay_room(&mut self, room: Option<Room>) {
+        self.room = room;
+    }
+
+    pub fn room(&self) -> Option<&Room> {
+        self.room.as_ref()
     }
 
     pub fn home(&self) -> &Site {
@@ -70,7 +83,7 @@ impl World {
 
     /// Whether something is missing around one of these points. Asked at every tick.
     pub fn lacks(&self, points: &[Vec2]) -> bool {
-        points.iter().any(|p| {
+        points.iter().filter(|p| !roots::within(**p)).any(|p| {
             let middle = tile_of(*p);
             (-1..=1).any(|z| (-1..=1).any(|x| !self.tiles.contains_key(&(middle + ivec2(x, z)))))
         })
@@ -78,11 +91,16 @@ impl World {
 
     /// Learns what is around these points and forgets what is far from all of them.
     pub fn follow(&mut self, points: &[Vec2]) {
+        // Nothing of the land is built for those who are in the Roots.
+        let points: Vec<Vec2> = points.iter().copied().filter(|p| !roots::within(*p)).collect();
+        if points.is_empty() {
+            return;
+        }
         let near = |p: Vec2, reach: f32| points.iter().any(|q| q.distance(p) < reach);
         self.tiles.retain(|tile, _| near((tile.as_vec2() + 0.5) * TILE, TILE * 5.0));
         self.caps.retain(|tile, _| self.tiles.contains_key(tile));
         self.sites.retain(|id, site| *id == HOME || near(vec2(site.heart_tree.x, site.heart_tree.z), SITE_REACH * 1.5));
-        for p in points {
+        for p in &points {
             let terrain = self.terrain;
             for id in terrain.regions_near(*p, SITE_AHEAD) {
                 if !self.sites.contains_key(&id) {
@@ -127,6 +145,9 @@ impl World {
 
     /// Everything solid that someone at this point could touch.
     pub fn solids(&self, p: Vec2) -> &[Solid] {
+        if roots::within(p) {
+            return self.room.as_ref().map_or(&[], |room| &room.solids);
+        }
         self.tiles.get(&tile_of(p)).map_or(&[], Vec::as_slice)
     }
 
@@ -185,6 +206,9 @@ impl World {
     /// Height of the ground for someone whose feet are at `feet`. An island counts from where their
     /// head would be in its rock: from the side it is a wall, from above it is the ground.
     pub fn floor(&self, x: f32, z: f32, feet: f32) -> f32 {
+        if let Some(room) = self.room.as_ref().filter(|_| roots::within(vec2(x, z))) {
+            return roots::BASE + room.floor(vec2(x, z) - roots::ORIGIN);
+        }
         let mut ground = self.terrain.surface(x, z);
         if ground < WATER_LEVEL && ground > WATER_LEVEL - 2.0 && self.frozen(x, z) {
             ground = WATER_LEVEL;

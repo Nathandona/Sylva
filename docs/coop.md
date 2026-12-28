@@ -49,6 +49,7 @@ What a guest receives with four heroes at a camp, 21 foes about (`a_fight_at_a_c
 - Nobody waits for a menu: the world only stops for one who plays alone.
 - A beaten hero can be helped up. Only when all who are near are down is the fight lost.
 - A trial at a freed heart-tree is called by any hero near (their `Intent`, the host decides). All who are near take part, each gets the weapon of a better score, and nobody loses anything by losing. The best score is the world's.
+- A run of the Roots is one at a time, the host decides it (`Intent.roots`): all heroes near the way down go together, one who is far asks to follow and enters at the next room. `Delve` (the run) and each `Delver` (their gifts and offer) are replicated, the room itself is laid by each window from them. The host keeps what each had, so a friend who lost the line lands back in the run with their gifts, or at the way in once it is over. Protocol 4.
 
 ## Steps
 - [x] Connection: host, join by address, see each other walk and fight, two copies on one computer

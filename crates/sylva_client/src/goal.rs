@@ -28,6 +28,11 @@ fn say(
     mut said: Local<Option<(i32, Goal)>>,
 ) {
     let Some((_, body, arms)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    // Down in the rooms there is nowhere else to go.
+    if crate::roots::below(body.at) {
+        notices.waiting.retain(|notice| !matches!(notice, Notice::Goal(..)));
+        return;
+    }
     let now = goal(&place.0.terrain, &regions, arms.hearts, body.at).filter(|_| settings.goals).map(|goal| (place.0.terrain.seed, goal));
     if now == *said {
         return;

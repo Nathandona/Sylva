@@ -68,6 +68,8 @@ const CHARACTERS: [&str; Character::ALL.len()] = [
 const KEPT: f32 = 0.45;
 /// What the time of day and the rain do to all of them.
 const HOURS: &str = "biomes/hours.ron";
+/// The look of the rooms under the First Tree, which no hour or rain reaches.
+const ROOTS: &str = "biomes/roots.ron";
 pub const STATES: usize = 1 + Seed::ALL.len();
 /// Regions the shaders know about, the closest ones, and how far they look for them.
 const REGIONS: usize = 8;
@@ -398,6 +400,8 @@ pub struct BiomeFile {
     /// As `look_of` numbers them.
     looks: Vec<LookUniform>,
     hours: HoursUniform,
+    /// The rooms of the Roots.
+    roots: LookUniform,
     saved: SystemTime,
 }
 
@@ -412,7 +416,7 @@ impl BiomeFile {
 
     fn saved() -> SystemTime {
         let own = CHARACTERS.iter().filter(|name| !name.is_empty()).map(|name| Self::own(name));
-        BIOMES.iter().chain([&HOURS]).map(|name| Self::path(name)).chain(own).filter_map(|path| fs::metadata(path).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
+        BIOMES.iter().chain([&HOURS, &ROOTS]).map(|name| Self::path(name)).chain(own).filter_map(|path| fs::metadata(path).and_then(|m| m.modified()).ok()).max().unwrap_or(SystemTime::UNIX_EPOCH)
     }
 
     fn own(name: &str) -> PathBuf {
@@ -443,7 +447,8 @@ impl BiomeFile {
         let text = fs::read_to_string(Self::path(HOURS)).map_err(|e| format!("{HOURS}: {e}"))?;
         let hours: Hours = ron::from_str(&text).map_err(|e| format!("{HOURS}: {e}"))?;
         let hours = hours.uniform().map_err(|e| format!("{HOURS}: {e}"))?;
-        Ok(Self { hours, looks, saved })
+        let roots = read(ROOTS)?;
+        Ok(Self { hours, looks, roots, saved })
     }
 }
 
@@ -689,12 +694,15 @@ fn apply(
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut huds: ResMut<Assets<HudMaterial>>,
     mut sun: Single<&mut Transform, With<Sun>>,
+    mut under: Local<bool>,
 ) {
     let terrain = place.0.terrain;
+    let below = sylva_worldgen::roots::within(camera.translation.xz());
+    let turned = std::mem::replace(&mut *under, below) != below;
     // Sent again only when the camera enters another region: it costs a few milliseconds.
     let here = terrain.region(camera.translation.xz());
     let moved = around.first() != Some(&here) || std::mem::replace(&mut *seen, terrain.seed) != terrain.seed;
-    if !file.is_changed() && !glows.is_changed() && !regions.is_changed() && !moved && *between == air.between() {
+    if !file.is_changed() && !glows.is_changed() && !regions.is_changed() && !moved && !turned && *between == air.between() {
         return;
     }
     *between = air.between();
@@ -727,9 +735,26 @@ fn apply(
     for (slot, glow) in land.glows.iter_mut().zip(&glows.0) {
         *slot = *glow;
     }
+    // Under the ground there is one look, and neither hour nor rain nor region.
+    if below {
+        let look = file.roots.clone();
+        (land.now, land.then) = (look.clone(), look.clone());
+        land.looks = std::array::from_fn(|_| look.clone());
+        land.regions = [Vec4::NEG_ONE; REGIONS];
+        let still = HourUniform {
+            light_ink: look.light_ink,
+            shadow_ink: look.shadow_ink,
+            far_ink: look.far_ink,
+            mist: look.mist,
+            sky_top: look.sky_top,
+            sky_low: look.sky_low,
+            sun: look.sun,
+        };
+        land.hours = HoursUniform { dusk: still, night: still, rain: look.mist.with_w(0.0), wet: Vec4::new(1.0, 1.0, 1.0, 0.0) };
+    }
     let middle = glows.0.iter().map(|glow| glow.truncate()).sum::<Vec3>() / glows.0.len().max(1) as f32;
     land.lit = middle.extend(glows.0.iter().map(|glow| glow.truncate().distance(middle) + glow.w).fold(0.0, f32::max));
-    sun.look_to(-file.looks[0].sun_direction.truncate(), Vec3::Y);
+    sun.look_to(-if below { &file.roots } else { &file.looks[0] }.sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
         material.land = land.clone();
     }

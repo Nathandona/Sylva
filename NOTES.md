@@ -221,7 +221,8 @@ The heart-trees all grew from one, the First Tree. Someone tends it who wants a 
 - [x] **Trials** (built, to playtest), at any freed heart-tree: its guardian again, with hardships chosen on a small board (one flask, swift, time limit, no spells, no helping up, two guardians, great thirst, short breath). Each adds to a score from 1 to 20 that decides the weapon won, once for each better score. The best is kept with the world and seen over the heart-tree and on the map. Nothing is lost by losing. `--try trial`
 - [ ] Winning a trial also allows another seed to be planted at that tree
 - [ ] **Grafts**: two neighbouring regions planted with different seeds can be joined, and give a grafted seed that takes one slot and has a spell of its own. Frost and Ember: steam that hides. Thorn and Bloom: brambles that feed. Gale and Ember: a wall of fire that walks. Four to begin with, ten in all
-- [ ] **The Roots**, the run to come back to: 20 to 30 minutes below the First Tree, one room after another, a choice of one gift out of three after each, a guardian every fifth room, and always deeper. No heart-tree, no rest. The gifts are lost at the end, what was found is kept. The same number gives the same run to friends, to compare how deep they went
+- [x] **The Roots**, the run to come back to: rooms under the First Tree in six shapes, seven goals, mixed enemies with roles, elites and laws, a guardian with a hardship every fifth room, 32 gifts, gear after each guardian, depth kept by hero and world, a board at the end, co-op with joining between rooms and coming back after a lost line (`--try roots`, `duel roots`, captures `roots`, `--monkey 500` and up)
+  - [ ] Playtest: 20 to 30 minutes for a usual group? (the bots take 6 to 7, a person is slower), are the gifts fun together, are the rooms different enough, is 30 s enough to choose
 - [ ] **Weapons with a name**, about ten, each changes a rule (a staff whose spells cost health instead of sap, daggers that can only strike from behind). Each comes from one known feat, never from luck alone
 - [ ] A page of everything done: guardians, trials, grafts, depth, named weapons. Looks for the hero as rewards, that give no power
 
@@ -307,6 +308,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] |
 | Foes against a group, far lands, trials | Sonnet 5.6 | `crowd.rs`, `laws.rs`, `trials.rs` | [ ] |
 | Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] |
+| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] |
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.

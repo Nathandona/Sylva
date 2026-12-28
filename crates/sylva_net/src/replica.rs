@@ -1,7 +1,8 @@
 //! One list for both ends. Replicon holds dependent messages until the
 //! corresponding entity insertions have been applied.
 use super::{lean::{Turn, tell}, *};
-use bevy_replicon::{server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
+use sylva_sim::roots;
+use bevy_replicon::{client::confirm_history::ConfirmHistory, server::server_tick::ServerTick, shared::server_entity_map::ServerEntityMap};
 
 /// The one setting of replicon: it sends when told to, and not on every tick.
 pub(super) fn replicon() -> impl PluginGroup {
@@ -28,11 +29,14 @@ pub(super) fn install(app: &mut App) {
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
         .replicate::<mastery::Mastery>().replicate::<sylva_sim::skills::Skills>().replicate::<foe::Foe>()
+        .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
         .replicate::<sylva_sim::frostthorn::Double>();
+    app.register_required_components::<roots::Knot, Replicated>();
+    app.replicate::<roots::Knot>();
     app.init_resource::<Turn>()
         .configure_sets(FixedPostUpdate, Packing.run_if(in_state(ServerState::Running)))
         .add_systems(FixedPostUpdate, (
@@ -48,6 +52,7 @@ pub(super) fn install(app: &mut App) {
     tell::<foe::Brain>(app, Packing);
     tell::<risk::Flasks>(app, Packing);
     tell::<hours::Clock>(app, Packing);
+    tell::<roots::Delve>(app, Packing);
     // The HUD needs these even before a connection is established. Sign
     // the existing resource entities so replication reuses them.
     macro_rules! shared {
@@ -57,8 +62,13 @@ pub(super) fn install(app: &mut App) {
             app.world_mut().entity_mut(id).insert((Signature::from_hash($id), Replicated));
         )*};
     }
-    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6);
+    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6, roots::Delve => 7);
     app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>();
+    // Those stay from one visit to the next, with the count of the host of before. A host that has
+    // opened again counts from nothing, and replicon does not allow a count to go back.
+    app.add_systems(OnEnter(ClientState::Connecting), |mut commands: Commands, shared: Query<Entity, (With<Signature>, With<ConfirmHistory>)>| {
+        shared.iter().for_each(|entity| { commands.entity(entity).remove::<ConfirmHistory>(); });
+    });
     // A guest who comes again starts counting their ticks anew, as the host does.
     app.add_systems(OnEnter(ClientState::Connected), |history: Option<ResMut<input::History>>| {
         if let Some(mut history) = history { *history = default(); }
@@ -122,6 +132,6 @@ news! {
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
     Gave(region::Gave) by,
-    Called(trials::Called) by, Over(trials::Over),
+    Called(trials::Called) by, Over(trials::Over), Ended(roots::Ended) who,
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }

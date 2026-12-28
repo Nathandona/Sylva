@@ -183,7 +183,7 @@ impl Luck {
         (self.dice >> 8) as f32 / (1 << 24) as f32
     }
 
-    fn below(&mut self, count: usize) -> usize {
+    pub(crate) fn below(&mut self, count: usize) -> usize {
         (self.roll() * count as f32) as usize
     }
 
@@ -469,7 +469,8 @@ pub fn leave(
         let Ok((Foe(kind), body, elite, wanted, fight, tried, twin, risen)) = foes.get(hit.victim) else { continue };
         // What the wanted leave is their prize, in `reasons.rs`. One called for a trial, a second
         // guardian and one who got up again leave nothing.
-        if *kind == Dweller::Strider || wanted || tried || twin || risen {
+        // Nor do those of the Roots, whose guardians pay on their own (`roots/`).
+        if *kind == Dweller::Strider || wanted || tried || twin || risen || sylva_worldgen::roots::within(body.at.xz()) {
             continue;
         }
         let guards = kind.guards();

@@ -146,6 +146,9 @@ impl Lean for Vitals {
 
 impl Lean for magic::Shot {}
 
+/// The run of the Roots counts its seconds: it changes on every tick while one is played.
+impl Lean for sylva_sim::roots::Delve {}
+
 /// What a foe has in mind changes slowly.
 impl Lean for foe::Brain {
     const EVERY: u32 = 3;

@@ -2,6 +2,7 @@
 //! lets one tick through whenever something was asked of it.
 
 mod bag;
+pub mod roots;
 mod trial;
 mod tree;
 
@@ -24,7 +25,9 @@ use bevy::{
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
+use crate::roots::Last;
 use sylva_sim::{
+    roots::{Ask as Below, Deepest, Delve, Delver},
     skills::{Lesson, Skill, Skills, Spell},
     arms::Weapon,
     mastery::{Feat, Mastery, Perk},
@@ -54,7 +57,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Menu>()
             .add_systems(PostStartup, spawn)
-            .add_systems(PreUpdate, (at_root, steer, draw, veil, wait).chain().in_set(MenuSystems).after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, (at_root, roots::call, steer, draw, veil, wait).chain().in_set(MenuSystems).after(bevy::input::InputSystems));
     }
 }
 
@@ -83,6 +86,12 @@ pub enum Page {
     Invite,
     /// The line to a friend's world was lost, and is being tried again.
     Lost,
+    /// The way down into the Roots, at the First Tree.
+    Roots,
+    /// One gift out of three, after a room of the Roots.
+    Gifts,
+    /// What a run of the Roots was.
+    Depths,
 }
 
 /// What `coop.rs` says of the line, for the boards that show it.
@@ -180,6 +189,8 @@ pub struct Menu {
     tries: bool,
     triable: bool,
     pub trial: u8,
+    /// The number of the run that would be started.
+    pub number: u32,
     /// The tree one plants in is the First Tree.
     pub last: bool,
     pub giving: bool,
@@ -349,6 +360,13 @@ enum Act {
     CloseWorld,
     /// Gives up on a friend's world.
     GoHome,
+    /// Draws another number for a run, goes down, follows those who did, takes a gift, or goes
+    /// home from the Roots.
+    Draw,
+    Down,
+    Follow,
+    Gift(u8),
+    Surface,
     /// Only there to be looked at.
     Look,
 }
@@ -420,6 +438,10 @@ fn size(page: Page) -> Vec2 {
         // Five cards, the longest that a seed has to say, and the way to plant it.
         Page::Grow => (440.0, 212.0),
         Page::Trial => (trial::WIDE, trial::HIGH),
+        Page::Roots => (roots::ENTER.x, roots::ENTER.y),
+        // As high as what there is to say: `sheet` works it out.
+        Page::Gifts => (roots::GIFTS_WIDE, 160.0),
+        Page::Depths => (roots::END_WIDE, 120.0),
         // As high as what there is to say: `sheet` works it out.
         Page::Invite => (300.0, 200.0),
         Page::Lost => (240.0, HEADER + CAPS + GROUP + BUTTON + MARGIN),
@@ -512,6 +534,7 @@ struct Seen<'a> {
     points: [u16; 5],
     mastery: Option<&'a Mastery>,
     trial: trial::Here,
+    roots: roots::Here,
 }
 
 /// All that the map shows, in points from the middle of the board.
@@ -621,6 +644,8 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
     match page {
         Page::Pause if !door.guest => high += BUTTON + GAP,
         Page::Invite => high = invite_high(door),
+        Page::Gifts => high = roots::gifts_high(&seen.roots),
+        Page::Depths => high = roots::end_high(&seen.roots),
         _ => {}
     }
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(width, high)));
@@ -676,6 +701,26 @@ fn sheet(menu: &Menu, page: Page, seen: &Seen) -> Sheet<Act> {
             let top = out.header(width, high, "Trial");
             action(&mut out, right, high, 50.0, "Close", Act::Close);
             trial::lay(&mut out, menu, seen, top);
+        }
+        Page::Roots => {
+            let top = out.header(width, high, "The Roots");
+            action(&mut out, right, high, 50.0, "Close", Act::Close);
+            roots::enter(&mut out, seen, top);
+        }
+        Page::Gifts => {
+            let top = out.header(width, high, "Choose a gift");
+            // The time left, where the other boards have their way out: this one has none.
+            // Alone nobody waits, and there is none.
+            if seen.roots.left > 0.0 {
+                let left = format!("{:.0} s", seen.roots.left.ceil());
+                out.text(right - letters::width(&left) as f32, head(high) - CAPS / 2.0, 1.0, Mat::Gold, left);
+            }
+            roots::gifts(&mut out, menu, seen, top);
+        }
+        Page::Depths => {
+            let top = out.header(width, high, "The run is over");
+            action(&mut out, right, high, 50.0, "Close", Act::Close);
+            roots::end(&mut out, seen, top);
         }
         Page::Map => {
             let Some(map) = seen.map else { return out };
@@ -1015,7 +1060,18 @@ fn steer(
         }),
         Some(Page::Bag | Page::Tree | Page::Grow | Page::Trial) if bag || settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(Page::Map) if maps => menu.go(None),
+        Some(Page::Roots | Page::Depths) if settings.just_pressed(&keys, Do::Reach) => menu.go(None),
         Some(page) => {
+            if page == Page::Roots {
+                for key in keys.get_just_pressed() {
+                    menu.number = roots::typed(menu.number, *key).unwrap_or(menu.number);
+                }
+            }
+            // The three gifts also go by the keys 1, 2 and 3.
+            if page == Page::Gifts {
+                let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+                chosen = chosen.or(digits.iter().position(|key| keys.just_pressed(*key)).map(|which| Act::Gift(which as u8)));
+            }
             if page == Page::Map && wheel.delta.y != 0.0 {
                 chosen = Some(Act::Zoom(if wheel.delta.y > 0.0 { -1 } else { 1 }));
             }
@@ -1136,6 +1192,21 @@ fn steer(
             };
         }
         Some(Act::Close) => menu.go(None),
+        Some(Act::Draw) => menu.number = roots::drawn(menu.number, menu.number as f32 * 0.37),
+        Some(Act::Down) => {
+            let number = menu.number.max(1);
+            wish(me.0, &mut heroes, |intent, _| intent.roots = Some(Below::Enter(number)));
+            menu.go(None);
+        }
+        Some(Act::Follow) => {
+            wish(me.0, &mut heroes, |intent, _| intent.roots = Some(Below::Join));
+            menu.go(None);
+        }
+        Some(Act::Gift(which)) => wish(me.0, &mut heroes, |intent, _| intent.roots = Some(Below::Pick(which))),
+        Some(Act::Surface) => {
+            wish(me.0, &mut heroes, |intent, _| intent.roots = Some(Below::Leave));
+            menu.go(None);
+        }
         // Only a real window has a clipboard.
         Some(Act::Copy) => {
             if windows.single().is_ok()
@@ -1344,7 +1415,7 @@ fn draw(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
-    (settings, labels): (Res<Settings>, Res<Labels>),
+    (settings, labels, delve, last, delving): (Res<Settings>, Res<Labels>, Res<Delve>, Res<Last>, Query<(&Player, Option<&Identity>, Option<&Deepest>, Option<&Delver>)>),
     heroes: Query<(&Player, &Arms, &Body, &Vitals, Option<&Mastery>, Option<&Identity>, Option<&Skills>)>,
     (mut chart, place, regions, trials): (ResMut<Chart>, Res<Place>, Res<Regions>, Res<Trials>),
     projection: Single<&Projection, With<Camera3d>>,
@@ -1372,7 +1443,14 @@ fn draw(
         quiet: trials.running.is_none() && at_peace(site.heart_tree, others(), []),
         company: others().filter(|(body, vitals)| !vitals.is_down() && body.at.distance(site.heart_tree) <= NEAR).count() > 1,
     };
-    let seen = Seen { trial, arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery, skills: skills.copied().unwrap_or_default(), points: Seed::ALL.map(|seed| skills.map_or(0, |skills| skills.points(&regions, me.0, seed))) };
+    let dead = Vec::new();
+    let delvers: Vec<(Player, Option<String>, u32, Option<&Delver>)> = if matches!(menu.page, Some(Page::Roots | Page::Gifts | Page::Depths)) {
+        delving.iter().map(|(player, who, deepest, delver)| (*player, who.map(|who| who.name.clone()), deepest.map_or(0, |deepest| deepest.0), delver)).collect()
+    } else {
+        dead
+    };
+    let below = roots::here(me.0, menu.number, &delve, &regions, &last, &delvers);
+    let seen = Seen { roots: below, trial, arms, at_root: menu.at_root, may_take: menu.at_root || menu.settled, settings: &settings, labels: &labels, map: map.as_ref(), hero: (vitals.health_most, vitals.stamina_most), mastery, skills: skills.copied().unwrap_or_default(), points: Seed::ALL.map(|seed| skills.map_or(0, |skills| skills.points(&regions, me.0, seed))) };
     // What was last pointed at is still told when the mouse moves off it.
     if let Some(act @ (Act::Knot(_) | Act::Root(_))) = menu.buttons.get(menu.focus).map(|(.., act)| *act) {
         menu.knot = Some(act);
@@ -1529,8 +1607,9 @@ fn veil(
 
 /// Alone, the world can wait. It still moves for the tick that grants a wish.
 fn wait(guest: Option<Res<sylva_net::Guest>>, menu: Res<Menu>, heroes: Query<&Intent, With<Player>>, mut time: ResMut<Time<Virtual>>) {
-    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some() || intent.lesson.is_some());
-    let waits = menu.is_open() && !asked && guest.is_none() && heroes.iter().count() < 2;
+    let asked = heroes.iter().any(|intent| intent.plant.is_some() || intent.hold.is_some() || intent.toss.is_some() || intent.grow.is_some() || intent.travel.is_some() || intent.choose.is_some() || intent.lesson.is_some() || intent.roots.is_some());
+    // The end of a run is read while the hero is still being put together at the way in.
+    let waits = menu.is_open() && menu.page != Some(Page::Depths) && !asked && guest.is_none() && heroes.iter().count() < 2;
     if waits != time.is_paused() {
         if waits { time.pause() } else { time.unpause() }
     }
@@ -1605,7 +1684,7 @@ mod tests {
         for door in &doors {
             for page in [Page::Pause, Page::Invite, Page::Lost] {
                 let menu = Menu { page: Some(page), door: door.clone(), ..default() };
-                let sheet = sheet(&menu, page, &Seen { trial: default(), arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, page, &Seen { roots: default(), trial: default(), arms: &dressed[0], at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("{page:?}, open {}, guest {}", door.open, door.guest));
             }
         }
@@ -1613,8 +1692,37 @@ mod tests {
             for (focus, arms) in (0..SHELF + COLUMNS * ROWS).flat_map(|focus| dressed.iter().map(move |arms| (focus, arms))) {
                 let filter = [Filter::All, Filter::Weapons, Filter::Clothes][focus % 3];
                 let menu = Menu { page: Some(page), giving: focus % 2 == 1, focus, row: focus % 5, rows: 12, sure: (focus > 9).then_some(Seed::Frost), filter, ..default() };
-                let sheet = sheet(&menu, page, &Seen { trial: default(), arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, page, &Seen { roots: default(), trial: default(), arms, at_root: true, may_take: focus % 3 == 0, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (240.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("{page:?}, focus {focus}, {filter:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_boards_of_the_roots_fit_whatever_they_tell() {
+        use crate::roots::words;
+        use sylva_sim::roots::{Boon, Row};
+        let arms = Arms::hero();
+        let taken: Vec<(Boon, u8)> = Boon::ALL.into_iter().map(|boon| (boon, 9)).collect();
+        let row = Row { seat: 0, kills: 9999, dealt: 999_999, helped: 99, falls: 99, found: 99 };
+        let last = roots::Ending { number: 999_999, depth: 99, seconds: 5999.0, lost: true, rows: vec![("A very long name".into(), row); 4] };
+        let mut here: Vec<roots::Here> = vec![
+            roots::Here::default(),
+            roots::Here { number: 999_999, best: 99, world: 99, running: Some(999_999), last: Some(last), ..default() },
+        ];
+        // Every gift on a card, with much or nothing taken before.
+        for (i, three) in Boon::ALL.windows(3).enumerate() {
+            let offer = Some([three[0], three[1], three[2]]);
+            here.push(roots::Here { offer, left: 30.0, may_leave: i % 2 == 0, taken: if i % 3 == 0 { Vec::new() } else { taken.clone() }, ..default() });
+        }
+        for boon in Boon::ALL {
+            assert!(!words::boon(boon)[0].is_empty());
+        }
+        for (i, here) in here.into_iter().enumerate() {
+            for page in [Page::Roots, Page::Gifts, Page::Depths] {
+                let menu = Menu { page: Some(page), focus: i % 4, ..default() };
+                let sheet = sheet(&menu, page, &Seen { roots: here.clone(), trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                assert_spaced(&sheet, &format!("roots {page:?} {i}"));
             }
         }
     }
@@ -1626,7 +1734,7 @@ mod tests {
             for focus in [0, 1, 6, 8, trial::CALL] {
                 let menu = Menu { page: Some(Page::Trial), trial: mask, focus, ..default() };
                 let here = trial::Here { best: mask % 21, quiet, company };
-                let sheet = sheet(&menu, Page::Trial, &Seen { trial: here, arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, Page::Trial, &Seen { roots: default(), trial: here, arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("trial {mask}, {focus}"));
             }
         }
@@ -1641,7 +1749,7 @@ mod tests {
         for tab in 0..Weapon::HELD.len() {
             for mastery in [None, Some(&mastery)] {
                 let menu = Menu { page: Some(Page::Feats), tab, ..default() };
-                let sheet = sheet(&menu, Page::Feats, &Seen { trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, Page::Feats, &Seen { roots: default(), trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery, skills: Default::default(), points: [0; 5] });
                 assert_spaced(&sheet, &format!("feats of {tab}"));
                 assert_eq!(sheet.buttons.len(), 1 + 3 + 8);
                 // The words of a change stay on its button.
@@ -1673,7 +1781,7 @@ mod tests {
                     for (known, here, may) in [(Known::Afar, false, false), (Known::Planted(Seed::Bloom), true, true), (Known::Reached, false, true)] {
                         let map = Map { trees: vec![(id, Vec2::ZERO, known)], names: vec![name], about: vec![words::about(&terrain, &regions, arms.found, id)], here: if here { id } else { id + RegionId::X }, may, ..default() };
                         let menu = Menu { page: Some(Page::Map), focus: TREES, ..default() };
-                        let sheet = sheet(&menu, Page::Map, &Seen { trial: default(), arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                        let sheet = sheet(&menu, Page::Map, &Seen { roots: default(), trial: default(), arms: &arms, at_root: false, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: Some(&map), hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                         assert_spaced(&sheet, &format!("world {world}, {id}, {:?}", map.about));
                     }
                 }
@@ -1696,7 +1804,7 @@ mod tests {
         arms.gear.slots = 2;
         arms.place(Seed::Frost, 0);
         arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
-        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { trial: default(), arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &Seen { roots: default(), trial: default(), arms: &arms, at_root: false, may_take: true, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
         app.world_mut().spawn((Player(0), Intent::default(), arms));
         app.insert_resource(Menu { page: Some(Page::Bag), settled: true, buttons: sheet.buttons.clone(), ..default() });
         // Goes down at one place, up at another. Says what was chosen and what was wished for.
@@ -1765,7 +1873,7 @@ mod tests {
             let (settings, labels) = (world.resource::<Settings>().clone(), Labels::default());
             let mut menu = world.resource_mut::<Menu>();
             if let Some(page) = menu.page {
-                let sheet = sheet(&menu, page, &Seen { trial: default(), arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, page, &Seen { roots: default(), trial: default(), arms: &arms, at_root: false, may_take: true, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
                 menu.buttons = sheet.buttons;
             }
             let menu = world.resource::<Menu>();

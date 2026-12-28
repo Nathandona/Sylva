@@ -365,3 +365,27 @@ fn by_code_through_a_relay_only() {
     let _turn = crate::turn();
     across_the_internet(true);
 }
+
+#[test]
+fn a_guest_is_told_of_a_run_of_the_roots_and_of_their_gifts() {
+    use sylva_sim::{region::Regions, roots::{Ask, Delve, Delver, mouth_of}};
+    let _turn = crate::turn();
+    let (mut server, _) = check::far_server();
+    server.insert_resource(wild::Quiet);
+    let clear = Bad { delay: Duration::ZERO, jitter: Duration::ZERO, lost: 0.0, cut: Arc::new(AtomicBool::new(false)) };
+    let mut client = check::visitor(through(port(&server), clear), default());
+    assert!(until(&mut server, &mut [&mut client], 8.0, |_, guests| joined(guests[0])), "{:?}", line(&client));
+    let land = server.world().resource::<Place>().0.terrain;
+    server.world_mut().resource_mut::<Regions>().tamed.insert(land.first_tree());
+    let at = mouth_of(&land);
+    let party: Vec<(Entity, Player)> = server.world_mut().query::<(Entity, &Player)>().iter(server.world()).map(|(who, player)| (who, *player)).collect();
+    for (who, _) in &party {
+        *server.world_mut().get_mut::<Body>(*who).unwrap() = Body::new(at);
+    }
+    let host = party.iter().find(|(_, player)| player.0 == 0).expect("the host").0;
+    server.world_mut().get_mut::<Intent>(host).unwrap().roots = Some(Ask::Enter(5));
+    assert!(until(&mut server, &mut [&mut client], 8.0, |_, guests| {
+        let world = guests[0].world_mut();
+        world.resource::<Delve>().run.as_ref().is_some_and(|run| run.depth == 1 && run.heroes.len() == 2) && world.query::<&Delver>().iter(world).count() == 2
+    }));
+}

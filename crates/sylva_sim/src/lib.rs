@@ -35,6 +35,7 @@ pub mod packs;
 pub mod reasons;
 pub mod region;
 pub mod risk;
+pub mod roots;
 pub mod roster;
 pub mod mastery;
 pub mod shield;
@@ -111,6 +112,7 @@ impl Plugin for SimPlugin {
             .add_message::<trials::Called>()
             .add_message::<trials::Over>()
             .add_systems(FixedUpdate, (trials::begin.after(region::plant).before(laws::mark), trials::watch.after(risk::fall).before(risk::rise), trials::leave.after(trials::watch)).in_set(SimSystems))
+            .add_plugins(roots::plugin)
             .add_systems(FixedUpdate, (laws::mark, laws::weigh_down).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
             .add_systems(FixedUpdate, laws::twins.after(wild::populate).before(elites::raise).in_set(SimSystems))
             .add_systems(FixedUpdate, (laws::dodges, laws::fallen).after(spell::resolve).after(spell::dodge).before(loot::leave).in_set(SimSystems))
@@ -137,7 +139,7 @@ pub struct Place(pub World);
 
 /// Identifies whose body this is.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-#[require(risk::Flasks, skills::Skills)]
+#[require(risk::Flasks, skills::Skills, roots::Deepest)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Player(pub u8);
 
@@ -179,6 +181,8 @@ pub struct Intent {
     pub art: Option<arms::Attack>,
     /// The guardian of the heart-tree here, called again with these hardships (`trials.rs`).
     pub trial: Option<u8>,
+    /// What is asked of the Roots (`roots/`).
+    pub roots: Option<roots::Ask>,
     /// A change of mastery to take: the feat, and 0 to have neither of its two, 1 or 2.
     pub choose: Option<(u8, u8)>,
     /// Something taken or given back in the skill tree, or a spell put on a key.

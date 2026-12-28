@@ -9,6 +9,7 @@ use std::{fs, io, path::{Path, PathBuf}};
 use crate::journey;
 use sylva_net::{Fortune, Identity, Me, Visiting, Visitor};
 use sylva_sim::{
+    roots::{Deepest, Delver},
     skills::{Skill, Skills, Spell, TABLE},
     loot::Gift,
     mastery::Mastery,
@@ -345,6 +346,11 @@ struct Save {
     keys: Vec<Option<Spell>>,
     #[serde(skip_serializing_if = "is_zero")]
     offered: u8,
+    /// The deepest the hero has been in the Roots, and in `depths` anyone in this world.
+    #[serde(skip_serializing_if = "is_nought")]
+    deepest: u32,
+    #[serde(skip_serializing_if = "is_nought")]
+    depths: u32,
     /// The world: what it keeps of each hero who came, and the lights of all of them by seat.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     heroes: Vec<Seated>,
@@ -362,7 +368,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -406,6 +412,16 @@ impl Save {
         skills
     }
 
+    /// In the Roots, what is written is what one went down with: nothing of a run is lost or kept
+    /// by closing the game, but what was found.
+    fn delving(mut self, deepest: Option<&Deepest>, delver: Option<&Delver>) -> Self {
+        self.deepest = deepest.map_or(0, |deepest| deepest.0);
+        if let Some(delver) = delver {
+            (self.flasks, self.health) = (delver.kept.0, None);
+        }
+        self
+    }
+
     fn mastering(mut self, mastery: Option<&Mastery>) -> Self {
         self.feats = mastery.map(Feats::of).unwrap_or_default();
         self
@@ -425,6 +441,7 @@ impl Save {
         (self.wardrobe, self.clothes, self.feats) = (from.wardrobe.clone(), from.clothes.clone(), from.feats.clone());
         (self.awaited, self.flasks, self.grown, self.bags) = (from.awaited, from.flasks, from.grown.clone(), from.bags);
         (self.bounties, self.skills, self.keys, self.offered) = (from.bounties.clone(), from.skills.clone(), from.keys.clone(), from.offered);
+        self.deepest = from.deepest;
     }
 
     /// What stays in the world.
@@ -433,7 +450,7 @@ impl Save {
             regions: self.regions.clone(), reached: self.reached.clone(), tamed: self.tamed.clone(), chests: self.chests.clone(), read: self.read.clone(),
             rests: self.rests.clone(), hunted: self.hunted.clone(), trials: self.trials.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
             offers: self.offers.clone(), owed: self.owed.clone(), order: self.order.clone(), deaths: self.deaths, ended: self.ended, played: self.played,
-            beaten: self.beaten.clone(), heroes: self.heroes.clone(), lights: self.lights.clone(), ..default()
+            beaten: self.beaten.clone(), heroes: self.heroes.clone(), lights: self.lights.clone(), depths: self.depths, ..default()
         }
     }
 
@@ -480,6 +497,7 @@ impl Save {
         self.read.sort_unstable();
         self.rests = regions.rested.iter().map(pair).collect();
         self.rests.sort_unstable();
+        self.depths = regions.deepest;
         self.hunted = regions.hunted.iter().map(pair).collect();
         self.hunted.sort_unstable();
         self.trials = regions.best.iter().map(|(region, score)| (*region, *score)).collect();
@@ -527,6 +545,7 @@ impl Save {
         regions.read.extend(self.read.iter().map(id));
         regions.rested.extend(self.rests.iter().map(id));
         regions.hunted.extend(self.hunted.iter().map(id));
+        regions.deepest = regions.deepest.max(self.depths);
         regions.best.extend(self.trials.iter().copied());
         regions.armed.extend(self.armed.iter().map(id));
         regions.equipped.extend(self.equipped.iter().copied());
@@ -738,6 +757,7 @@ pub fn visitor(file: &Path) -> Visitor {
     visitor.bounties = save.bounties.clone();
     // No world has this id: all that was earned is counted, and the host takes its own back.
     visitor.skills = save.tree(0);
+    visitor.deepest = save.deepest;
     visitor.mastery = save.feats.give();
     visitor
 }
@@ -822,7 +842,7 @@ pub fn load(
     let mastery = hero.feats.give();
     let carried = sylva_net::carried(&hero.grown, hero.bags as usize, roster.world);
     let name = sylva_net::named(&hero.name);
-    commands.entity(entity).insert((mastery, hero.tree(roster.world), carried, Identity { id, name }, Fortune(hero.awaited.0, hero.awaited.1)));
+    commands.entity(entity).insert((Deepest(hero.deepest), mastery, hero.tree(roster.world), carried, Identity { id, name }, Fortune(hero.awaited.0, hero.awaited.1)));
     land.resume(&mut flasks, &mut beaten, &mut remnants);
     flasks.used = hero.flasks;
     // The land has risen since some lights were left: none stays inside the rock.
@@ -844,7 +864,7 @@ pub fn load(
     slot.force = false;
 }
 
-type Kept<'a> = (&'a Player, &'a Arms, &'a Vitals, &'a Flasks, Option<&'a Mastery>, Option<&'a Identity>, Option<&'a Fortune>, Option<&'a Skills>);
+type Kept<'a> = (&'a Player, &'a Arms, &'a Vitals, &'a Flasks, Option<&'a Mastery>, Option<&'a Identity>, Option<&'a Fortune>, Option<&'a Skills>, Option<&'a Deepest>, Option<&'a Delver>);
 
 #[allow(clippy::too_many_arguments)]
 fn keep(
@@ -858,7 +878,7 @@ fn keep(
     clock: Res<Clock>,
     visiting: Option<Res<Visiting>>,
 ) {
-    let Some((_, arms, vitals, flasks, mastery, _, fortune, skills)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    let Some((_, arms, vitals, flasks, mastery, _, fortune, skills, deepest, delver)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     // A guest writes a hero only once the host has said where they are.
     if slot.world.is_none() && visiting.is_none() {
         return;
@@ -870,6 +890,7 @@ fn keep(
     let was = &slot.last.0;
     (hero.id, hero.name) = (was.id, was.name.clone());
     hero.flasks = flasks.used;
+    let mut hero = hero.delving(deepest, delver);
     hero.awaited = match slot.world {
         Some(_) => luck.awaited_for(me.0),
         None => fortune.map_or(was.awaited, |fortune| (fortune.0, fortune.1)),
@@ -903,7 +924,7 @@ fn keep(
 
     let Some(file) = slot.world.clone() else { return };
     let mut there = roster.heroes.clone();
-    for (_, arms, vitals, _, _, who, _, _) in &heroes {
+    for (_, arms, vitals, _, _, who, _, _, _, _) in &heroes {
         if let Some(seated) = who.and_then(|who| there.iter_mut().find(|seated| seated.id == who.id)) {
             sylva_net::note(seated, arms, vitals, &place, &regions);
         }
