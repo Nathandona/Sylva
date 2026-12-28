@@ -457,7 +457,7 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants, roster): (Res<Place>, ResMut<Regions>, Res<Remnants>, Option<Res<crate::roster::Roster>>),
-    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight)>,
+    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight, Has<crate::trials::Tried>, Has<crate::laws::Twin>, Has<crate::laws::Risen>)>,
     heroes: Query<(Entity, &Player, &Body, &Arms)>,
     fallen: Query<&Fallen>,
 ) {
@@ -466,9 +466,10 @@ pub fn leave(
         // Those who are away keep theirs: none is given twice.
         + roster.map_or(0, |roster| roster.hearts() as usize);
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body, elite, wanted, fight)) = foes.get(hit.victim) else { continue };
-        // What the wanted leave is their prize, in `reasons.rs`.
-        if *kind == Dweller::Strider || wanted {
+        let Ok((Foe(kind), body, elite, wanted, fight, tried, twin, risen)) = foes.get(hit.victim) else { continue };
+        // What the wanted leave is their prize, in `reasons.rs`. One called for a trial, a second
+        // guardian and one who got up again leave nothing.
+        if *kind == Dweller::Strider || wanted || tried || twin || risen {
             continue;
         }
         let guards = kind.guards();
@@ -537,7 +538,18 @@ pub fn leave(
                 let grows = |wear: &Wear| wear.grows_with().is_none() || first.is_none() && own == Some(*wear);
                 let all: Vec<Wear> = Wear::ALL.into_iter().filter(grows).collect();
                 let missing: Vec<Wear> = all.iter().copied().filter(missing).collect();
-                let gift = luck.tailor(&all, &missing, rare).map_or_else(|| Gift::Gear(luck.find(rare, far)), Gift::Wear);
+                // A guardian of the far lands keeps flawless things: the best of its temper.
+                let lawful = guards && !place.0.terrain.laws(region).is_empty();
+                let gift = luck.tailor(&all, &missing, rare).filter(|_| !lawful).map_or_else(
+                    || {
+                        let mut gear = luck.find(rare, far);
+                        if lawful && let Some((temper, _)) = gear.temper {
+                            gear.temper = Some((temper, temper.range().1));
+                        }
+                        Gift::Gear(gear)
+                    },
+                    Gift::Wear,
+                );
                 commands.spawn(drop_at(gift, body.at + beside));
             }
             if !private { break; }

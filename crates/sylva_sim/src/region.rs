@@ -59,6 +59,9 @@ pub struct Regions {
     pub hunted: HashSet<RegionId>,
     /// Regions that already gave a weapon in journeys saved before individual prizes.
     pub armed: HashSet<RegionId>,
+    /// The best score won at each heart-tree in a trial.
+    #[serde(default)]
+    pub best: BTreeMap<(i32, i32), u8>,
     /// Those who took their first rest after planting, and those who beat each guardian.
     pub equipped: std::collections::BTreeSet<((i32, i32), u8)>,
     pub victors: std::collections::BTreeSet<((i32, i32), u8)>,

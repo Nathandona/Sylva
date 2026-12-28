@@ -460,6 +460,11 @@ impl Vitals {
         (self.returns_after - ALONE).max(0.0)
     }
 
+    /// Breath does not come back for a while, as after an effort.
+    pub(crate) fn winded(&mut self) {
+        self.rested = 0.0;
+    }
+
     pub(crate) fn draw(&mut self, sap: f32) {
         self.sap = (self.sap + sap * self.draws).min(spell::SAP_MOST);
     }

@@ -91,6 +91,8 @@ pub struct Me {
     pub drinking: bool,
     /// Planted seeds, in the order of the keys.
     pub seeds: Vec<Seed>,
+    /// Where breath only comes back to who stands still.
+    pub winded: bool,
 }
 
 /// One enemy, as seen.
@@ -634,6 +636,11 @@ impl Player {
         intent.jump_held = self.jumping > 0.0;
         self.holds = (self.holds - DT).max(0.0);
         intent.heavy_held = self.holds > 0.0 && !defending || self.guard > 0.0;
+
+        // Stops to breathe while nothing comes.
+        if me.winded && me.stamina < 35.0 && !defending && soonest > 1.0 && self.skill != Skill::New {
+            return;
+        }
 
         let daggers = me.weapon == Weapon::Daggers;
         let knight = me.weapon == Weapon::Sword;

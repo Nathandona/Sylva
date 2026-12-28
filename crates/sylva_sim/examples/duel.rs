@@ -10,7 +10,7 @@ use sylva_sim::{
     bout::*,
 };
 use std::time::Instant;
-use sylva_worldgen::{Dweller, Odd};
+use sylva_worldgen::{Dweller, Law, Laws, Odd};
 
 const STAFF: Weapon = Weapon::Staff;
 const DAGGERS: Weapon = Weapon::Daggers;
@@ -242,6 +242,17 @@ fn main() {
                 }
                 let mean = |f: fn(&Tally) -> f32| results.iter().map(f).sum::<f32>() / results.len() as f32;
                 println!("mean {:5.1}% {:5.1}s", mean(Tally::win), mean(Tally::time));
+            }
+        }
+        // Each law of the far lands beside none, usual player, seven regions out.
+        "laws" => {
+            let names = ["2 hollows+thistle", "camp of 4", "elite boulder"];
+            let mut fights_in: Vec<Cell> = scenes(0).into_iter().filter(|(scene, _)| names.contains(&scene.name.as_str()))
+                .map(|(scene, _)| Cell { scene, kits: guardian_kits(6, &Weapon::HELD), far: 7, skill: Skill::Usual }).collect();
+            fights_in.push(Cell { scene: alone(Dweller::Elder), kits: guardian_kits(6, &Weapon::HELD), far: 7, skill: Skill::Usual });
+            for law in [None].into_iter().chain(Law::ALL.into_iter().filter(|law| !matches!(law, Law::Night)).map(Some)) {
+                let results = ruled(&fights_in, fights, threads, 1, law.map_or_else(Laws::default, |law| Laws::default().with(law)));
+                println!("{:10} {}", law.map_or("none".into(), |law| format!("{law:?}")), fights_in.iter().zip(&results).map(|(cell, tally)| format!("{} {:3.0}% {:3.0}s lost {:3.0}%", cell.scene.name, tally.win(), tally.time(), 100.0 * tally.each(tally.lost))).collect::<Vec<_>>().join(" | "));
             }
         }
         "main" => {

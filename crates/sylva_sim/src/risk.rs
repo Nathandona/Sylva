@@ -238,20 +238,22 @@ fn carries(freed: usize, arms: &Arms) -> u8 {
     (FLASKS + more).saturating_sub(arms.outfit.fewer_flasks())
 }
 
-type Drinker<'a> = (Entity, &'a mut Body, &'a mut Intent, &'a mut Fighter, &'a mut Vitals, &'a mut Flasks, &'a Arms);
+type Drinker<'a> = (Entity, &'a mut Body, &'a mut Intent, &'a mut Fighter, &'a mut Vitals, &'a mut Flasks, &'a Arms, Option<&'a crate::laws::Under>);
 
 /// Drinks take a moment, in which the hero only walks. A blow spills it, and a roll puts it away:
 /// only a drink that works empties a flask.
 pub(crate) fn drink(time: Res<Time>, regions: Res<Regions>, mut struck: MessageReader<Struck>, mut heroes: Query<Drinker>) {
     let dt = time.delta_secs();
     let hit: HashSet<Entity> = struck.read().map(|hit| hit.victim).collect();
-    for (who, body, mut intent, mut fighter, mut vitals, mut flasks, arms) in &mut heroes {
+    for (who, body, mut intent, mut fighter, mut vitals, mut flasks, arms, under) in &mut heroes {
         let most = carries(regions.freed(), arms);
         if flasks.most != most {
             flasks.most = most;
         }
         let cannot = vitals.is_down() || vitals.arriving > 0.0 || fighter.held > 0.0 || fighter.flinch > 0.0;
-        if std::mem::take(&mut intent.drink) && flasks.left() > 0 && vitals.health < vitals.health_most {
+        // Where flasks heal nothing they are not even drunk.
+        let dry = under.is_some_and(|under| under.0.has(sylva_worldgen::Law::Thirst));
+        if std::mem::take(&mut intent.drink) && !dry && flasks.left() > 0 && vitals.health < vitals.health_most {
             flasks.asked = EARLY;
         }
         flasks.asked = (flasks.asked - dt).max(0.0);

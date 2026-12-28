@@ -23,6 +23,7 @@ pub mod goal;
 pub mod ground;
 pub mod group;
 pub mod hours;
+pub mod laws;
 pub mod loot;
 pub mod magic;
 pub mod movement;
@@ -36,6 +37,7 @@ pub mod roster;
 pub mod mastery;
 pub mod shield;
 pub mod spell;
+pub mod trials;
 #[cfg(test)]
 mod testing;
 pub mod wear;
@@ -98,6 +100,15 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
             .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
+            .init_resource::<trials::Trials>()
+            .init_resource::<trials::Kept>()
+            .add_message::<trials::Called>()
+            .add_message::<trials::Over>()
+            .add_systems(FixedUpdate, (trials::begin.after(region::plant).before(laws::mark), trials::watch.after(risk::fall).before(risk::rise), trials::leave.after(trials::watch)).in_set(SimSystems))
+            .add_systems(FixedUpdate, (laws::mark, laws::weigh_down).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
+            .add_systems(FixedUpdate, laws::twins.after(wild::populate).before(elites::raise).in_set(SimSystems))
+            .add_systems(FixedUpdate, (laws::dodges, laws::fallen).after(spell::resolve).after(spell::dodge).before(loot::leave).in_set(SimSystems))
+            .add_systems(FixedUpdate, laws::restless.after(movement::step).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
                 FixedUpdate,
@@ -160,6 +171,8 @@ pub struct Intent {
     pub toss: Option<arms::Own>,
     /// The attack a foe means to make, for those that have several. A hero's weapon decides.
     pub art: Option<arms::Attack>,
+    /// The guardian of the heart-tree here, called again with these hardships (`trials.rs`).
+    pub trial: Option<u8>,
     /// A change of mastery to take: the feat, and 0 to have neither of its two, 1 or 2.
     pub choose: Option<(u8, u8)>,
     /// Where the player looks, to aim when no enemy is locked.

@@ -15,7 +15,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::HashSet;
-use sylva_worldgen::{Dweller, RegionId, World, noise::hash, terrain::{CLOUD_LEVEL, WATER_LEVEL}};
+use sylva_worldgen::{Law, Dweller, RegionId, World, noise::hash, terrain::{CLOUD_LEVEL, WATER_LEVEL}};
 
 /// How dark it must be for it to come, and how light for it to go.
 pub const COMES: f32 = 1.6;
@@ -76,11 +76,12 @@ pub fn stir(
         if vitals.is_down() {
             beaten.0.insert((*region, night));
         }
-        if vitals.down > LIES || !vitals.is_down() && (clock.dark() < GOES || far && resting) {
+        let lit = clock.dark() < GOES && !place.0.terrain.laws(*region).has(Law::Night);
+        if vitals.down > LIES || !vitals.is_down() && (lit || far && resting) {
             commands.entity(entity).despawn();
         }
     }
-    if quiet.is_some() || clock.dark() < COMES {
+    if quiet.is_some() {
         return;
     }
     // Looked for from the regions the heroes are in, not from all those around.
@@ -88,6 +89,9 @@ pub fn stir(
     regions.sort_by_key(|region| (region.x, region.y));
     regions.dedup();
     for region in regions {
+        if clock.dark() < COMES && !place.0.terrain.laws(region).has(Law::Night) {
+            continue;
+        }
         if beaten.0.contains(&(region, night)) || prowling.iter().any(|(_, prowls, ..)| prowls.0 == region) {
             continue;
         }

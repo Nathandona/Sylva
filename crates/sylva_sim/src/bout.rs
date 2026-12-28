@@ -22,6 +22,7 @@ use crate::{
     risk::{FLASK_HEALS, Flasks},
     spell::{Dodged, Reacted, Returned, Spelled, drawn_by},
     shield::Guarded,
+    laws::{Decreed, Law, Laws, Under},
     region::Regions,
     wild::Quiet,
 };
@@ -290,6 +291,7 @@ impl Eyes {
             flasks: flasks.left(),
             drinking: flasks.drinking.is_some(),
             seeds: arms.planted().collect(),
+            winded: world.get::<Under>(self.hero).is_some_and(|under| under.0.has(Law::Still)),
         };
         let mut foes: Vec<Seen> = self
             .foes
@@ -356,6 +358,8 @@ const THREATENS: f32 = 6.0;
 /// One thread's share of the land: laying it out takes longer than a fight.
 pub struct Bench {
     pub heroes: u8,
+    /// Laws of the land the fight is in.
+    pub laws: Laws,
     world: Option<World>,
     /// Every second of the fight goes here, when somebody wants to read it.
     pub log: Option<Vec<String>>,
@@ -365,7 +369,7 @@ impl Default for Bench {
     fn default() -> Self {
         let mut world = World::new(SEED);
         world.home_mut().lairs.clear();
-        Self { heroes: 1, world: Some(world), log: None }
+        Self { heroes: 1, laws: Laws::default(), world: Some(world), log: None }
     }
 }
 
@@ -395,6 +399,7 @@ impl Bench {
             })
             .collect();
         app.insert_resource(Place(world)).insert_resource(Quiet).add_plugins((TimePlugin, SimPlugin));
+        app.insert_resource(Decreed(self.laws));
         app.add_systems(FixedUpdate, message_update_system.before(SimSystems));
         // One thread for each fight: many fights go on beside each other.
         app.edit_schedule(FixedUpdate, |schedule| {
@@ -461,6 +466,20 @@ impl Bench {
             if count > 1 {
                 foe.insert(Band(1));
             }
+        }
+
+        // Two guardians: the second has less health, as in the world (`laws.rs`).
+        if self.laws.has(Law::Twins) && setup.scene.guardian() && !keeper {
+            let kind = setup.scene.foes[0].kind();
+            let at = places[0] + Vec3::X * 6.0;
+            let world = app.world_mut();
+            let id = world.spawn(foe(kind, at, dice.wrapping_add(99))).id();
+            strengthen(&mut world.commands().entity(id), kind, at, setup.far);
+            world.flush();
+            let mut twin = world.entity_mut(id);
+            twin.get_mut::<Brain>().expect("they all think").mood = Mood::Hunt;
+            let mut vitals = twin.get_mut::<Vitals>().expect("they all live");
+            (vitals.health_most, vitals.health) = (vitals.health_most * 0.4, vitals.health_most * 0.4);
         }
 
         let tally = self.play(&mut app, hero, setup, &mut friends);
@@ -711,6 +730,11 @@ pub fn measure(cells: &[Cell], fights: u32, threads: usize) -> Vec<Tally> {
 }
 
 pub fn together(cells: &[Cell], fights: u32, threads: usize, heroes: u8) -> Vec<Tally> {
+    ruled(cells, fights, threads, heroes, Laws::default())
+}
+
+/// The same, where these laws hold.
+pub fn ruled(cells: &[Cell], fights: u32, threads: usize, heroes: u8, laws: Laws) -> Vec<Tally> {
     let next = AtomicUsize::new(0);
     let done: Vec<Mutex<Tally>> = cells.iter().map(|_| Mutex::default()).collect();
     std::thread::scope(|scope| {
@@ -718,6 +742,7 @@ pub fn together(cells: &[Cell], fights: u32, threads: usize, heroes: u8) -> Vec<
             scope.spawn(|| {
                 let mut bench = Bench::default();
                 bench.heroes = heroes.clamp(1, 4);
+                bench.laws = laws;
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(cell) = cells.get(i) else { break };

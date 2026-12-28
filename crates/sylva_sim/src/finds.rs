@@ -194,13 +194,14 @@ pub(crate) fn burn(time: Res<Time>, mut lanterns: Query<&mut Lantern>, mut chest
 
 /// Heals heroes only: an enemy that drinks would be a fight without end. Once whole, they fill
 /// their flasks, one after the other.
-pub(crate) fn soak(time: Res<Time>, mut springs: Query<&mut Spring>, mut heroes: Query<(&Body, &mut Vitals, &mut Flasks), With<Player>>) {
+pub(crate) fn soak(time: Res<Time>, mut springs: Query<&mut Spring>, mut heroes: Query<(&Body, &mut Vitals, &mut Flasks, Option<&crate::laws::Under>), With<Player>>) {
     let dt = time.delta_secs();
     for mut spring in &mut springs {
         let mut drunk = false;
-        for (body, mut vitals, mut flasks) in &mut heroes {
+        for (body, mut vitals, mut flasks, under) in &mut heroes {
             let gap = body.at - spring.at;
-            let there = !vitals.is_down() && vitals.arriving == 0.0 && gap.xz().length() < SPRING_REACH && gap.y.abs() < 1.5;
+            let dry = under.is_some_and(|under| under.0.has(sylva_worldgen::Law::Thirst));
+            let there = !dry && !vitals.is_down() && vitals.arriving == 0.0 && gap.xz().length() < SPRING_REACH && gap.y.abs() < 1.5;
             if !there {
                 continue;
             }

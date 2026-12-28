@@ -274,6 +274,9 @@ struct Save {
     /// Regions whose wanted was beaten.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     hunted: Vec<(i32, i32)>,
+    /// The best score of a trial at each heart-tree.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trials: Vec<((i32, i32), u8)>,
     /// Planted regions that gave their weapon.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     armed: Vec<(i32, i32)>,
@@ -347,7 +350,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -397,7 +400,7 @@ impl Save {
     fn world_part(&self) -> Self {
         Self {
             regions: self.regions.clone(), reached: self.reached.clone(), tamed: self.tamed.clone(), chests: self.chests.clone(), read: self.read.clone(),
-            rests: self.rests.clone(), hunted: self.hunted.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
+            rests: self.rests.clone(), hunted: self.hunted.clone(), trials: self.trials.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
             offers: self.offers.clone(), owed: self.owed.clone(), order: self.order.clone(), deaths: self.deaths, ended: self.ended, played: self.played,
             beaten: self.beaten.clone(), heroes: self.heroes.clone(), lights: self.lights.clone(), ..default()
         }
@@ -448,6 +451,7 @@ impl Save {
         self.rests.sort_unstable();
         self.hunted = regions.hunted.iter().map(pair).collect();
         self.hunted.sort_unstable();
+        self.trials = regions.best.iter().map(|(region, score)| (*region, *score)).collect();
         self.armed = regions.armed.iter().map(pair).collect();
         self.armed.sort_unstable();
         self.equipped = regions.equipped.iter().copied().collect();
@@ -492,6 +496,7 @@ impl Save {
         regions.read.extend(self.read.iter().map(id));
         regions.rested.extend(self.rests.iter().map(id));
         regions.hunted.extend(self.hunted.iter().map(id));
+        regions.best.extend(self.trials.iter().copied());
         regions.armed.extend(self.armed.iter().map(id));
         regions.equipped.extend(self.equipped.iter().copied());
         regions.victors.extend(self.victors.iter().copied());

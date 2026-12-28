@@ -56,8 +56,8 @@ pub(super) fn install(app: &mut App) {
             app.world_mut().entity_mut(id).insert((Signature::from_hash($id), Replicated));
         )*};
     }
-    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5);
-    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>();
+    shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6);
+    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>();
     // A guest who comes again starts counting their ticks anew, as the host does.
     app.add_systems(OnEnter(ClientState::Connected), |history: Option<ResMut<input::History>>| {
         if let Some(mut history) = history { *history = default(); }
@@ -121,5 +121,6 @@ news! {
     Picked(loot::Picked) by, Planted(region::Planted) by, Reached(wild::Reached) by,
     Fell(wild::Fell) who, Travelled(wild::Travelled) by, Resting(risk::Resting) who,
     Gave(region::Gave) by,
+    Called(trials::Called) by, Over(trials::Over),
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
 }
