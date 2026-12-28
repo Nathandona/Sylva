@@ -112,10 +112,33 @@ pub enum Knack {
     Harvest,
     /// Attacks cost half as much breath.
     Breath,
+    /// The five that only a planted region gives, one for each seed (`reasons.rs`).
+    /// Heavy attacks freeze on the spot.
+    Rime,
+    /// The third hit of a chain makes bleed.
+    Barbed,
+    /// The third hit of a chain gives health back.
+    Nectar,
+    /// Hurts much more those whose balance is broken.
+    Sunder,
+    /// The third hit of a chain throws back.
+    Squall,
 }
 
 impl Knack {
+    /// Those any rare weapon may have.
     pub const ALL: [Knack; 5] = [Knack::Winter, Knack::Reaper, Knack::Spring, Knack::Harvest, Knack::Breath];
+
+    /// The one of the weapon that grows where this seed is planted, and nowhere else.
+    pub fn grown(seed: Seed) -> Self {
+        match seed {
+            Seed::Frost => Knack::Rime,
+            Seed::Thorn => Knack::Barbed,
+            Seed::Bloom => Knack::Nectar,
+            Seed::Ember => Knack::Sunder,
+            Seed::Gale => Knack::Squall,
+        }
+    }
 }
 
 /// What sets a weapon apart from others of its power.

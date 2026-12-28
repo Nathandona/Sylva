@@ -218,7 +218,7 @@ fn sheet(notice: Notice, arms: &Arms, settings: &Settings, labels: &Labels) -> (
         Notice::Grown(seed) => {
             picture = (16.0, What::Seed(seed, 32.0));
             let name = words::seed(seed);
-            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too.", words::deeper(seed, arms.seeds.trees(seed))), None)
+            (format!("{name} grows in the heart-tree"), format!("{} Beware: the enemies here have changed too. Rest here for a weapon of this ground.", words::deeper(seed, arms.seeds.trees(seed))), None)
         }
         Notice::Reached(character, far) => {
             picture = (9.0, What::Sign(Sign::Tree, 3.0));
@@ -379,7 +379,7 @@ mod tests {
         let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road, 7), Notice::Goal(Goal::Rest, 7), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7), told: None }, 7)];
         all.extend((0..60).map(|i| Notice::Goal(Goal::Next { biome: Biome::CloudSea, way: Vec2::new(-0.7, -0.7), told: Some((RegionId::new(1 + i % 8, i / 8), true)) }, 7 + i / 8)));
         for kind in [Weapon::Staff, Weapon::Daggers] {
-            all.extend(Knack::ALL.map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
+            all.extend(Knack::ALL.into_iter().chain(Seed::ALL.map(Knack::grown)).map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
         }
         all.extend(Seed::ALL.map(Notice::Seed));
         all.extend(Seed::ALL.map(Notice::Grown));

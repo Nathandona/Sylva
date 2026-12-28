@@ -328,6 +328,11 @@ pub fn gear(gear: &Gear) -> String {
         (_, Some(Knack::Spring)) => "Spring",
         (_, Some(Knack::Harvest)) => "Harvest",
         (_, Some(Knack::Breath)) => "Feather",
+        (_, Some(Knack::Rime)) => "Rime",
+        (_, Some(Knack::Barbed)) => "Briar",
+        (_, Some(Knack::Nectar)) => "Lotus",
+        (_, Some(Knack::Sunder)) => "Cinder",
+        (_, Some(Knack::Squall)) => "Crane",
         _ => "Carved",
     };
     format!("{first} {}", kind(gear.kind))
@@ -340,6 +345,11 @@ pub fn knack(knack: Knack) -> &'static str {
         Knack::Spring => "Charged attacks fill up twice as fast.",
         Knack::Harvest => "Every enemy you beat gives you health back.",
         Knack::Breath => "Attacks cost half as much stamina.",
+        Knack::Rime => "Heavy attacks freeze the enemy where it stands.",
+        Knack::Barbed => "The third hit in a row makes the enemy bleed.",
+        Knack::Nectar => "The third hit in a row gives you health back.",
+        Knack::Sunder => "Hurts much more an enemy whose balance is broken.",
+        Knack::Squall => "The third hit in a row throws the enemy back.",
     }
 }
 

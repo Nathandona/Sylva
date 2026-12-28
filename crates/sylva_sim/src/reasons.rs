@@ -1,10 +1,10 @@
-//! Reasons to go one way and not another: the seed a region's guardian keeps, and the one who is
-//! wanted there. What is where comes from the seed of the world alone (`sylva_worldgen::gifts`),
-//! this gives it out.
+//! Reasons to go one way and not another: the seed a region's guardian keeps, the one who is
+//! wanted there, and the weapon that grows once it is planted. What is where comes from the seed
+//! of the world alone (`sylva_worldgen::gifts`), this gives it out.
 
 use crate::{
     Body, Place, Player,
-    arms::{Arms, Seed, Weapon},
+    arms::{Arms, Gear, Knack, Rank, Seed, SLOTS_LIMIT, POWER_LIMIT, Weapon},
     elites::{Elite, Rule},
     fight::{Struck, Vitals},
     foe::{foe, strengthen},
@@ -12,7 +12,7 @@ use crate::{
     movement::heading,
     packs::Role,
     region::Regions,
-    risk::Beaten,
+    risk::{Beaten, Rested},
     wear::Wear,
     wild::{Lair, Quiet},
 };
@@ -197,9 +197,32 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, pla
         let terrain = place.0.terrain;
         let gift = match prize(&terrain, quarry.region) {
             Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),
-            Prize::Weapon(kind) => Gift::Gear(crate::arms::Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
+            Prize::Weapon(kind) => Gift::Gear(Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
         };
         commands.spawn(Fallen { stays: true, ..Fallen::new(gift, body.at) });
+    }
+}
+
+/// Power of the weapon of a planted region, and how much more for each region on the way.
+const GROWN_POWER: u32 = 17;
+const GROWN_RICHER: u32 = 2;
+
+/// The first rest at the heart-tree of a planted region gives a weapon of the kind in hand, with the
+/// one trait that only its seed gives. Once for each region.
+pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, place: Res<Place>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, heroes: Query<(&Body, &Arms), With<Player>>) {
+    for rest in rested.read() {
+        let Ok((body, arms)) = heroes.get(rest.who) else { continue };
+        let region = place.0.terrain.region(body.at.xz());
+        let Some(seed) = regions.planted(region).filter(|_| !regions.armed.contains(&region)) else { continue };
+        regions.armed.insert(region);
+        let power = (GROWN_POWER + GROWN_RICHER * crate::foe::growth(place.0.terrain.far(region))).min(POWER_LIMIT);
+        let temper = luck.find(1.0, 0).temper;
+        let gear = Gear { kind: arms.weapon(), rank: Rank::Rare, power, slots: SLOTS_LIMIT, knack: Some(Knack::grown(seed)), temper };
+        // A step to one side of who rested.
+        let beside = bevy_math::Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.4;
+        let at = body.at + beside;
+        let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
+        commands.spawn(Fallen { stays: true, ..Fallen::new(Gift::Gear(gear), at) });
     }
 }
 
@@ -282,6 +305,30 @@ mod tests {
         assert!(regions.tells(RegionId::ONE) && regions.tells(sylva_worldgen::HOME) && !regions.tells(RegionId::new(2, 0)));
         regions.read.insert(RegionId::new(3, 0));
         assert!(regions.tells(RegionId::new(2, 0)));
+    }
+
+    #[test]
+    fn the_first_rest_in_a_planted_region_gives_its_weapon_once() {
+        let (mut app, hero, _) = arena();
+        let weapons = |app: &mut bevy_app::App| {
+            let found: Vec<Gear> = app.world_mut().query::<&Fallen>().iter(app.world()).filter_map(|fallen| match fallen.gift {
+                Gift::Gear(gear) => Some(gear),
+                _ => None,
+            }).collect();
+            found
+        };
+        let rest = |app: &mut bevy_app::App| {
+            app.world_mut().write_message(Rested { who: hero });
+            run(app, 2);
+        };
+        rest(&mut app);
+        assert!(weapons(&mut app).is_empty(), "nothing grows in a wild region");
+        app.world_mut().resource_mut::<Regions>().plant(sylva_worldgen::HOME, Seed::Frost);
+        rest(&mut app);
+        rest(&mut app);
+        let found = weapons(&mut app);
+        assert_eq!((found.len(), found[0].knack, found[0].kind), (1, Some(Knack::Rime), Weapon::Staff));
+        assert!(Seed::ALL.iter().all(|seed| !Knack::ALL.contains(&Knack::grown(*seed))));
     }
 
     #[test]

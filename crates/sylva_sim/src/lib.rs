@@ -83,6 +83,7 @@ impl Plugin for SimPlugin {
             .add_systems(FixedUpdate, goal::remember.after(risk::rest).in_set(SimSystems))
             .add_systems(FixedUpdate, reasons::waits.after(wild::reach).before(foe::think).in_set(SimSystems))
             .add_systems(FixedUpdate, (reasons::populate.after(wild::populate).before(elites::raise), reasons::harden.after(elites::raise).before(foe::think)).in_set(SimSystems))
+            .add_systems(FixedUpdate, reasons::arm.after(risk::rest).before(loot::leave).in_set(SimSystems))
             .add_systems(FixedUpdate, reasons::claim.after(spell::resolve).before(loot::leave).in_set(SimSystems))
             .init_resource::<night::Beaten>()
             .add_systems(
