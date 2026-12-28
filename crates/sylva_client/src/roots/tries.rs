@@ -17,7 +17,10 @@ use bevy::{
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
 };
-use std::{any::TypeId, time::Duration};
+use std::{
+    any::TypeId,
+    time::{Duration, Instant},
+};
 use sylva_sim::{
     Body, Intent, Place, Player,
     arms::Arms,
@@ -115,12 +118,12 @@ struct Album {
     only: Vec<String>,
     next: usize,
     frame: u32,
-    /// When the frames that are timed began.
-    since: f64,
+    /// When the frames that are timed began. The game's clock is stepped by hand here.
+    since: Instant,
 }
 
 pub fn install(app: &mut App, only: Vec<String>) {
-    app.insert_resource(Album { only, next: 0, frame: 0, since: 0.0 })
+    app.insert_resource(Album { only, next: 0, frame: 0, since: Instant::now() })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / sylva_sim::TICKS_PER_SECOND)))
         .add_systems(Update, take.after(crate::camera::command_hero));
 }
@@ -133,7 +136,7 @@ fn take(
     mut orbit: ResMut<Orbit>,
     mut hero: Single<(Entity, &mut Body, &mut Intent, &mut Vitals, &mut Arms, Option<&mut Delver>), With<Player>>,
     (mut menu, mut notices, mut regions, mut delve, mut last): (ResMut<Menu>, ResMut<Notices>, ResMut<Regions>, ResMut<Delve>, ResMut<Last>),
-    (place, stream, time): (Res<Place>, Res<Stream>, Res<Time<Real>>),
+    (place, stream): (Res<Place>, Res<Stream>),
     deep: Query<Entity, With<Deep>>,
     seen: Single<&VisibleEntities>,
     meshes: Query<(&Mesh3d, Option<&Triangles>)>,
@@ -184,7 +187,8 @@ fn take(
             menu.go(Some(Page::Roots));
             menu.focus = 2;
         }
-        What::Gifts(_) if frame == 60 => {
+        // Once the hero has been put together: an open board stops a lone game.
+        What::Gifts(_) if frame == 120 => {
             if let (Some(run), Some(delver)) = (delve.run.as_mut(), delver.as_mut()) {
                 run.stage = Stage::Choose(CHOOSE);
                 delver.offer = Some([Boon::Forked, Boon::Afterimage, Boon::Sapstorm]);
@@ -201,7 +205,7 @@ fn take(
         _ => {}
     }
     // The hero is never hurt in a picture.
-    vitals.health = vitals.health_most;
+    (vitals.health, vitals.down) = (vitals.health_most, 0.0);
     // Nothing is judged before all of the land stands.
     if frame == 5 && matches!(shot.what, What::Mouth | What::Enter) && !stream.is_ready() {
         album.frame = 5;
@@ -209,7 +213,7 @@ fn take(
     }
     // Frames are timed over the last half second before the picture.
     if frame + 30 == settle {
-        album.since = time.elapsed_secs_f64();
+        album.since = Instant::now();
     }
     if frame == settle {
         let triangles = |(mesh, known): (&Mesh3d, Option<&Triangles>)| known.map_or_else(|| shapes.get(&mesh.0).and_then(|mesh| mesh.try_indices().ok()).map_or(0, |i| i.len() / 3), |known| known.0);
@@ -219,7 +223,7 @@ fn take(
             shot.name,
             drawn.len(),
             meshes.iter_many(drawn).flatten().map(triangles).sum::<usize>() / 1000,
-            (time.elapsed_secs_f64() - album.since) / 30.0 * 1000.0,
+            album.since.elapsed().as_secs_f64() / 30.0 * 1000.0,
         );
         let path = capture.folder.join(format!("{}.png", shot.name));
         commands.spawn(Screenshot::image(capture.target.clone())).observe(save_to_disk(path));
