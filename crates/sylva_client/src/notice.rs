@@ -16,6 +16,7 @@ use crate::{
 use sylva_sim::ending::{KINDS, TO_OPEN};
 use bevy::prelude::*;
 use std::collections::VecDeque;
+use sylva_worldgen::GreatKind;
 use sylva_sim::{
     skills::{Skills, Spell},
     fight::Vitals,
@@ -85,6 +86,8 @@ pub enum Notice {
     Goal(Goal, i32),
     /// Came near the one who is wanted in this region of the world of this seed.
     Wanted(i32, RegionId),
+    /// Came into a great place, and whether its keeper is gone.
+    Place(GreatKind, bool),
 }
 
 /// A hero's name, small enough to be passed around.
@@ -157,7 +160,7 @@ fn listen(
     (wanted, mut met): (Query<(&Quarry, &Body)>, Local<HashSet<(i32, RegionId)>>),
     (mut earned, mut discovered): (MessageReader<Earned>, MessageReader<Discovered>),
     (mut called, mut over): (MessageReader<Called>, MessageReader<Over>),
-    (mut given, names, mut within): (MessageReader<Gave>, Query<&sylva_net::Identity>, Local<Option<(i32, RegionId)>>),
+    (mut given, names, mut within, mut entered): (MessageReader<Gave>, Query<&sylva_net::Identity>, Local<Option<(i32, RegionId)>>, Local<HashSet<(i32, RegionId)>>),
 ) {
     if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == me.0) {
         let land = place.0.terrain;
@@ -229,6 +232,16 @@ fn listen(
             if near && met.insert((place.0.terrain.seed, quarry.region)) {
                 notices.waiting.push_back(Notice::Wanted(place.0.terrain.seed, quarry.region));
             }
+        }
+    }
+    if let Some((_, body, _)) = heroes.iter().find(|(player, ..)| **player == me.0) {
+        let land = place.0.terrain;
+        let id = land.region(body.at.xz());
+        if let Some(great) = land.known_great(id).flatten()
+            && great.covers(body.at.xz(), 2.0)
+            && entered.insert((land.seed, id))
+        {
+            notices.waiting.push_back(Notice::Place(great.kind, regions.conquered.contains(&(id.x, id.y))));
         }
     }
     if let Some(planted) = planted.read().last() {
@@ -359,6 +372,10 @@ fn sheet(notice: Notice, arms: &Arms, skills: Skills, settings: &Settings, label
                 _ => ("The way to the First Tree is open".into(), format!("It waits to the {bearing}.")),
             };
             (title, text, key(Do::Map, "open the map"))
+        }
+        Notice::Place(kind, won) => {
+            picture = (9.0, What::Sign(Sign::Fort, 3.0));
+            (kind.name().into(), words::place(kind, won).into(), None)
         }
         Notice::Wanted(seed, region) => {
             picture = (9.0, What::Sign(Sign::Wanted, 3.0));
@@ -557,7 +574,7 @@ mod tests {
     #[test]
     fn every_notice_fits() {
         let mut arms = Arms::hero();
-        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road, 7), Notice::Goal(Goal::Rest, 7), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7), told: None }, 7)];
+        let mut all = vec![Notice::Carved(1), Notice::Carved(5), Notice::Root(1, 1, "north-west"), Notice::Root(5, 2, "south-east"), Notice::Root(5, 3, "north"), Notice::Turned(Dweller::Gardener), Notice::Turned(Dweller::Elder), Notice::Turned(Dweller::Lion), Notice::Fruit, Notice::HeartSeed, Notice::Full, Notice::Told, Notice::Place(GreatKind::Fort, false), Notice::Place(GreatKind::Fort, true), Notice::Bag(48), Notice::Reached(Some(Character::OldWood), 0), Notice::Reached(Some(Character::WhiteFields), 7), Notice::Reached(None, 6), Notice::Goal(Goal::Road, 7), Notice::Goal(Goal::Rest, 7), Notice::Goal(Goal::Next { biome: Biome::RedCanyon, way: Vec2::new(-0.7, 0.7), told: None }, 7)];
         all.extend((0..60).map(|i| Notice::Goal(Goal::Next { biome: Biome::CloudSea, way: Vec2::new(-0.7, -0.7), told: Some((RegionId::new(1 + i % 8, i / 8), true)) }, 7 + i / 8)));
         for kind in Weapon::HELD {
             all.extend(Knack::ALL.into_iter().chain(Seed::ALL.map(Knack::grown)).map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));

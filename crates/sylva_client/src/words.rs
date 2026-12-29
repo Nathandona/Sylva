@@ -765,6 +765,14 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
     }
 }
 
+/// What is said on coming into a great place.
+pub fn place(kind: sylva_worldgen::GreatKind, won: bool) -> &'static str {
+    match (kind, won) {
+        (sylva_worldgen::GreatKind::Fort, false) => "Something rare is kept at the top. A crack in the back wall leads round.",
+        (sylva_worldgen::GreatKind::Fort, true) => "Its keeper is gone.",
+    }
+}
+
 /// What a guardian does to its ground once half beaten: what to call it, and what to do.
 pub fn turned(kind: sylva_worldgen::Dweller) -> (&'static str, &'static str) {
     if kind == sylva_worldgen::Dweller::Gardener {

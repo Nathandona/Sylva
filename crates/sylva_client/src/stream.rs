@@ -19,7 +19,7 @@ use bevy::{
 use std::sync::Arc;
 use sylva_sim::Place;
 use sylva_worldgen::{
-    Assembly, Kind, Placement, RegionId, Terrain, flora, groves, isles, landmark, props, skyland,
+    Assembly, GreatKind, Kind, Placement, RegionId, Terrain, flora, groves, isles, landmark, props, skyland,
     woods::{PATCH, RANGE, TILE},
 };
 
@@ -54,9 +54,11 @@ enum Layer {
     Isle,
     /// The landmark of a region, by it.
     Sight,
+    /// A great place, by its region.
+    Great,
 }
 
-const LAYERS: [Layer; 8] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart, Layer::Isle, Layer::Sight];
+const LAYERS: [Layer; 9] = [Layer::Vast, Layer::Ground, Layer::Woods, Layer::Grass, Layer::Peak, Layer::Heart, Layer::Isle, Layer::Sight, Layer::Great];
 /// Room for this many islands in each column of regions, in the keys of `Layer::Isle`.
 const ISLES: i32 = 64;
 /// The voxels of an island, finest first.
@@ -74,7 +76,7 @@ impl Layer {
             Layer::Vast => TILE * VAST as f32,
             Layer::Grass => PATCH,
             Layer::Peak => RANGE,
-            Layer::Heart | Layer::Isle | Layer::Sight => 1.0,
+            Layer::Heart | Layer::Isle | Layer::Sight | Layer::Great => 1.0,
         }
     }
 
@@ -101,6 +103,7 @@ impl Layer {
             Layer::Heart => &[45.0, 130.0, 700.0],
             Layer::Isle => &[70.0, 190.0, 900.0],
             Layer::Sight => &[110.0, 900.0],
+            Layer::Great => &[70.0, 170.0, 900.0],
         }
     }
 }
@@ -350,6 +353,11 @@ impl Job {
         })
     }
 
+    /// Nothing grows where a great place stands.
+    fn clear_of_places(&self, plant: &Placement) -> bool {
+        !self.terrain.on_great(plant.at.xz(), 1.5)
+    }
+
     fn merge(&self, plants: impl Iterator<Item = Placement>, level: usize) -> Vec<Thing> {
         let mut builder = MeshBuilder::default();
         for plant in plants {
@@ -378,17 +386,17 @@ impl Job {
             }
             Layer::Woods => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom | Kind::Peak);
-                let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind)));
+                let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind))).filter(|plant| self.clear_of_places(plant));
                 if level > 0 {
                     return self.merge(plants.filter(|plant| is_far(plant.kind)), [DISTANT, HAZY][level - 1]);
                 }
                 // Reeds, lotus leaves and flowers are part of the woods here, one mesh for the square.
-                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at)).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift | Kind::Glowcaps));
+                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at).into_iter().filter(|plant| self.clear_of_places(plant))).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift | Kind::Glowcaps));
                 rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).chain(self.merge(low.into_iter(), MIDDLE)).collect()
             }
             Layer::Grass => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom);
-                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))), [FINE, MIDDLE][level])
+                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))).filter(|plant| self.clear_of_places(plant)), [FINE, MIDDLE][level])
             }
             Layer::Peak => {
                 let peaks = self.terrain.peak(at).into_iter().chain(self.by_hand(corner, RANGE).filter(|plant| plant.kind == Kind::Peak));
@@ -430,6 +438,15 @@ impl Job {
                 let shape = landmark::shape(sight.character, [flora::NEAR, flora::DISTANT][level]);
                 let strokes = if level == 0 { Strokes::Short } else { Strokes::Long };
                 vec![Thing::Sight(standing(&shape, strokes).packed(), sight.at, sight.yaw)]
+            }
+            Layer::Great => {
+                let Some(great) = self.terrain.great(at) else { return Vec::new() };
+                let shape = great.assembly([0.25, 0.5, 1.0][level]);
+                let mut things = vec![Thing::Mesh(standing(&shape, if level == 0 { Strokes::Short } else { Strokes::Long }).packed())];
+                if level < 2 {
+                    things.push(Thing::Shade(standing(&great.assembly(1.0), Strokes::None).packed()));
+                }
+                things
             }
             // The First Tree is another thing altogether: `firsttree.rs`.
             Layer::Heart if at == self.terrain.first_tree() => Vec::new(),
@@ -483,6 +500,20 @@ impl Stream {
                 for id in self.terrain.regions_near(eye, most + 300.0) {
                     if let Some(sight) = self.terrain.landmark(id) {
                         look((layer, id), sight.at.xz().distance(eye));
+                    }
+                }
+                continue;
+            }
+            if layer == Layer::Great {
+                for id in self.terrain.regions_near(eye, most + 300.0) {
+                    if self.terrain.character(id).and_then(GreatKind::of).is_none() {
+                        continue;
+                    }
+                    // Until its site is laid out, on another thread, it is somewhere near the heart.
+                    match self.terrain.known_great(id) {
+                        Some(None) => {}
+                        Some(Some(great)) => look((layer, id), great.at.xz().distance(eye)),
+                        None => look((layer, id), self.terrain.heart(id).distance(eye)),
                     }
                 }
                 continue;

@@ -255,24 +255,36 @@ const RUGGED: f32 = 7.0;
 /// Laid out once and kept: it costs a whole site, and several threads ask.
 type Kept = HashMap<(i32, RegionId), Option<Arc<Great>>>;
 
+fn kept() -> &'static Mutex<Kept> {
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    KEPT.get_or_init(Default::default)
+}
+
 impl Terrain {
+    /// Notes what a site that was laid out for another reason found, so that nobody lays it again.
+    pub(crate) fn keep_great(&self, id: RegionId, great: Option<Arc<Great>>) {
+        let mut kept = kept().lock().expect("never poisoned");
+        if kept.len() > 512 {
+            kept.clear();
+        }
+        kept.insert((self.seed, id), great);
+    }
+
+    /// The great place of a region if it is known already: never waits.
+    pub fn known_great(&self, id: RegionId) -> Option<Option<Arc<Great>>> {
+        kept().lock().expect("never poisoned").get(&(self.seed, id)).cloned()
+    }
+
     /// The great place of a region, if it has one.
     pub fn great(&self, id: RegionId) -> Option<Arc<Great>> {
         if id == HOME || id == self.first_tree() || self.character(id).and_then(GreatKind::of).is_none() {
             return None;
         }
-        static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
-        let kept = KEPT.get_or_init(Default::default);
-        let key = (self.seed, id);
-        if let Some(known) = kept.lock().expect("never poisoned").get(&key) {
-            return known.clone();
+        if let Some(known) = self.known_great(id) {
+            return known;
         }
         let found = Site::new(*self, id).great;
-        let mut kept = kept.lock().expect("never poisoned");
-        if kept.len() > 512 {
-            kept.clear();
-        }
-        kept.insert(key, found.clone());
+        self.keep_great(id, found.clone());
         found
     }
 

@@ -118,7 +118,9 @@ impl World {
             // Taken at a given distance, not when it happens to be ready: every machine agrees.
             for id in terrain.regions_near(*p, SITE_REACH) {
                 if let Some(site) = self.coming.remove(&id) {
-                    self.sites.insert(id, site.join().expect("a site can always be laid out"));
+                    let site = site.join().expect("a site can always be laid out");
+                    terrain.keep_great(id, site.great.clone());
+                    self.sites.insert(id, site);
                 }
             }
             let middle = tile_of(*p);

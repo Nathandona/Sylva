@@ -58,6 +58,7 @@ mod mushroomfolk;
 mod music;
 mod names;
 mod notice;
+mod places;
 mod poise;
 mod relief;
 mod remnant;
@@ -352,6 +353,7 @@ fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sy
             "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
             "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
             "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
+            "fort" => app.add_systems(PostStartup, places::try_out.after(save::load)),
             "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
             _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
         };
