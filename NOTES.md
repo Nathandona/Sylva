@@ -173,6 +173,7 @@ The first hour comes before anything else.
 
 ### 10d. A world worth walking in (decided with Nathan, 2026-12-28)
 He finds the regions empty and flat, and the same once one is done. True: each aims for the same six places (2 camps, 2 springs, lanterns, a waystone) and nobody lives there. In this order, before crafting:
+First wave, decided with Nathan on 2026-12-29, to be walked by him before the other kinds: the **fort on the red mesas** (climb and fight, a strong elite at the end) and the **sunken temple of the land of lakes** (go in, a puzzle), each with one rare piece for certain, once for each world. Then four small places: a caravan under attack, a cursed shrine, tracks to follow, a tower to climb.
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - [ ] **About 12 kinds of small places** instead of 4, each region with only some of them (a caravan under attack, a cursed shrine, tracks to follow, a tower to climb, a race on the wind)
 - [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
@@ -338,6 +339,11 @@ Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 are 
 - [ ] 13. The 120 s of Second spring are forgotten by leaving and coming back
 - [ ] 14. `Skills.spring`, `Double.left` and `Trials.age` are sent whole each tick: move them to `lean.rs`
 - [ ] 15. Second spring may miss a death by the Gardener, the ground or a vent (order of systems, not sure)
+
+Decided with Nathan from that review (2026-12-29), to build with the fixes above:
+- [ ] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
+- [ ] A fire seed gives its sap back only once, however many sparks or fuses it sets off (Sparks and Endless fuse gave it up to four times)
+- [ ] After 6 is fixed, measure the skill tree again before touching the numbers of Thorn
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
