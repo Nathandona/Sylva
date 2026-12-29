@@ -536,6 +536,7 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::finds::FindKind;
     use crate::world::World;
 
     /// The first regions of this character from the start, for each of so many worlds.
@@ -619,7 +620,9 @@ mod tests {
             for at in others {
                 assert!(!great.crowds(at.xz(), 1.0), "seed {}, {id}: the fort stands on what was there at {at}", terrain.seed);
             }
-            assert!(great.garrison.len() >= 6 && great.garrison.end == site.lairs.len(), "seed {}, {id}", terrain.seed);
+            // Only the guards of a caravan come after those of the fort.
+            let after = site.finds.iter().find(|find| find.kind == FindKind::Caravan).map_or(0, |find| find.lairs.len());
+            assert!(great.garrison.len() >= 6 && great.garrison.end + after == site.lairs.len(), "seed {}, {id}", terrain.seed);
         }
         assert!(placed * 100 >= all * 75, "only {placed} of {all} have a fort");
         assert!(shapes.len() > placed / 3, "{} shapes for {placed} forts", shapes.len());
