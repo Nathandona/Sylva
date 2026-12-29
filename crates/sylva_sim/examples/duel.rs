@@ -2,7 +2,7 @@
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
 //! `main` (default), `only <names> <far>`, `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
-//! `tree [names]` (the skill tree and strong mixes at 0, 6 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
+//! `tree [names] [--scenes a,b] [--heroes 1,2]` (the skill tree and strong mixes at 0, 6, 18 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
     arms::{Seed, Weapon},
@@ -202,14 +202,17 @@ fn wanted(fights: u32, threads: usize, only: Option<&str>) {
 }
 
 /// Each seed alone, in a weapon with one slot.
-/// Branches of the skill tree and strong mixes, at 0, 6 and 23 points, each last power beside the
-/// same points without it, for one, two and four heroes. `only` keeps the rows of those names.
-fn tree(fights: u32, threads: usize, only: Option<&str>) {
+/// Branches of the skill tree and strong mixes, at 0, 6, 18 and 23 points: 18 is all of a branch but
+/// its last power, 23 the same with one. `only` keeps the rows of those names (`branches`: no mix),
+/// `--scenes` the scenes named and `--heroes 1,2` those sizes of group.
+fn tree(fights: u32, threads: usize, only: Option<&str>, chosen: Option<&str>, counts: &[u8]) {
     const NONE: usize = usize::MAX;
-    let mut builds: Vec<(String, Vec<(Seed, u16)>, usize)> = vec![("no points".into(), Vec::new(), NONE)];
+    let mut builds: Vec<(String, Vec<(Seed, u16)>, usize)> = Vec::new();
     for seed in Seed::ALL {
-        builds.push((format!("{seed:?} 6"), vec![(seed, 6)], NONE));
-        builds.push((format!("{seed:?} 18"), vec![(seed, 18)], NONE));
+        // With no points, its own seed and the free spell of it, as anyone has it.
+        for points in [0, 6, 18] {
+            builds.push((format!("{seed:?} {points}"), vec![(seed, points)], NONE));
+        }
         for (i, last) in Knot::of(seed).filter(|skill| skill.row() == Row::Last).enumerate() {
             builds.push((format!("{seed:?} 23 {last:?}"), vec![(seed, 23)], i));
         }
@@ -225,23 +228,30 @@ fn tree(fights: u32, threads: usize, only: Option<&str>) {
         builds.push((format!("{} 12+11", mix(a, b)), vec![(a, 12), (b, 11)], NONE));
     }
     if let Some(only) = only {
-        builds.retain(|(name, ..)| name == "no points" || only.split(',').any(|part| name.contains(part)));
+        builds.retain(|(name, ..)| only.split(',').any(|part| if part == "branches" { !name.contains('+') } else { name.contains(part) }));
     }
-    let names = ["2 hollows+thistle", "camp of 4", "stalker", "elite lizard", "elder"];
-    for count in [1, 2, 4] {
-        println!("\n== {count} heroes, {fights} fights each, usual player: wins and seconds, mean and by scene ==");
-        for (name, branches, last) in &builds {
-            // With no points, the free spell of the first seed, as anyone has it.
-            let kits: Vec<Kit> = Weapon::HELD.map(|weapon| {
-                let kit = Kit { seeds: Vec::new(), ..Kit::at(1, weapon, false) };
-                if branches.is_empty() { Kit { seeds: vec![Seed::Ember], ..kit } } else { kit.grown(branches, *last) }
-            }).to_vec();
-            let mut cells: Vec<Cell> = scenes(0).into_iter().filter(|(scene, _)| names.contains(&scene.name.as_str())).map(|(scene, _)| Cell { scene, kits: kits.clone(), far: 0, skill: Skill::Usual }).collect();
-            cells.push(Cell { scene: alone(Dweller::Mantis), kits: kits.clone(), far: 1, skill: Skill::Usual });
-            let results = together(&cells, fights, threads, count);
-            let mean = |f: fn(&Tally) -> f32| results.iter().map(f).sum::<f32>() / results.len() as f32;
-            let each: Vec<String> = results.iter().map(|tally| format!("{:3.0} {:3.0}", tally.win(), tally.time())).collect();
-            println!("{name:28} {:5.1}% {:5.1}s  [{}]", mean(Tally::win), mean(Tally::time), each.join(" | "));
+    let names: Vec<&str> = chosen.unwrap_or("2 hollows+thistle,camp of 4,stalker,elite lizard,elder,mantis").split(',').collect();
+    let mut places: Vec<(Scene, u32)> = scenes(0).into_iter().filter(|(scene, _)| scene.name != "mantis" && names.contains(&scene.name.as_str())).map(|(scene, _)| (scene, 0)).collect();
+    if names.contains(&"mantis") {
+        places.push((alone(Dweller::Mantis), 1));
+    }
+    assert_eq!(places.len(), names.len(), "no such scene in {names:?}");
+    // All the rows at once, so that no thread waits.
+    let cells: Vec<Cell> = builds.iter().flat_map(|(_, branches, last)| {
+        let kits: Vec<Kit> = Weapon::HELD.map(|weapon| Kit { seeds: Vec::new(), ..Kit::at(1, weapon, false) }.grown(branches, *last)).to_vec();
+        places.iter().map(move |(scene, far)| Cell { scene: scene.clone(), far: *far, kits: kits.clone(), skill: Skill::Usual })
+    }).collect();
+    let scene_names: Vec<&str> = places.iter().map(|(scene, _)| scene.name.as_str()).collect();
+    for &count in counts {
+        println!("\n== {count} heroes, {fights} fights each, usual player: {} ==", scene_names.join(" | "));
+        println!("wins % and seconds, mean and by scene, then the falls of the first hero in a fight and fights lost to the clock %");
+        let results = together(&cells, fights, threads, count);
+        for ((name, ..), row) in builds.iter().zip(results.chunks(places.len())) {
+            let mean = |f: fn(&Tally) -> f32| row.iter().map(f).sum::<f32>() / row.len() as f32;
+            let each: Vec<String> = row.iter().map(|tally| format!("{:3.0} {:3.0}", tally.win(), tally.time())).collect();
+            let falls = mean(|t| t.each(t.blows.values().map(|blows| blows.killed).sum::<u32>() as f32));
+            let slow = mean(|t| 100.0 * t.each(t.slow as f32));
+            println!("{name:28} {:5.1}% {:5.1}s  [{}]  {falls:.2} {slow:3.0}", mean(Tally::win), mean(Tally::time), each.join(" | "));
         }
     }
 }
@@ -351,7 +361,11 @@ fn main() {
                 println!("{:10} {}", law.map_or("none".into(), |law| format!("{law:?}")), fights_in.iter().zip(&results).map(|(cell, tally)| format!("{} {:3.0}% {:3.0}s lost {:3.0}%", cell.scene.name, tally.win(), tally.time(), 100.0 * tally.each(tally.lost))).collect::<Vec<_>>().join(" | "));
             }
         }
-        "tree" => tree(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
+        "tree" => {
+            let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str);
+            let counts: Vec<u8> = after("--heroes").map_or_else(|| vec![1, 2, 4], |counts| counts.split(',').map(|n| n.parse().expect("heroes")).collect());
+            tree(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str), after("--scenes"), &counts);
+        }
         "roots" => roots(number("--fights", 24), threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "main" => {
             let pick = |scenes: Vec<(Scene, Vec<Kit>)>, far: u32| scenes.into_iter().filter(|(scene, _)| !scene.foes[0].kind().guards() || home_of(scene.foes[0].kind()) == far).collect::<Vec<_>>();
