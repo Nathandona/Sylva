@@ -177,7 +177,7 @@ First wave, decided with Nathan on 2026-12-29, to be walked by him before the ot
 Order decided with Nathan on 2026-12-29: four more great places first, one in each biome (the 12 others little by little after crafting), the look of each agreed with him before it is built, and a shared kit for places. The caravan and the tower are built before his walk, the great places after it.
 - [x] First wave built: the fort and the temple (`--try fort`, `--try temple`), with one rare piece for each hero who was there
 - [ ] Playtest the fort: is the climb worth it, is the keeper a fair fight alone and in a group, is the hidden way found
-- [ ] Playtest the temple: is the trap understood without a word, is the water too slow, does one look for the wheel. Climbing over the walls goes round the whole puzzle: keep it or forbid it
+- [ ] Playtest the temple: is the trap understood without a word, is the water too slow, does one look for the wheel.
 - [ ] Two more second halls for the temple, each with its own trap, once this one is walked
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
