@@ -238,6 +238,9 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
         it.round(Stuff::Rock, middle, 2.0, base + 2.5);
         it.round(Stuff::Wall, middle, 1.5, base + 5.5);
         it.round(Stuff::Rock, middle, 1.0, base + 6.25);
+        // A light on each, by which the gate is found at night.
+        let u = gate + side * 3.75;
+        it.block(Stuff::Lamp, (u - 0.375, -d - 2.25), (u + 0.375, -d - 1.5), base + 2.5, base + 3.25);
     }
 
     // The beacon over the keep, seen from the road, and the banner that says it is kept.
@@ -245,6 +248,8 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
     it.round(Stuff::Wall, beacon, 1.75, keep + 6.5);
     it.round(Stuff::Rock, beacon, 2.25, keep + 4.5);
     it.round(Stuff::Wall, beacon, 1.25, keep + 8.0);
+    // It burns, which is what is seen of the fort at night.
+    it.block(Stuff::Lamp, (beacon.x - 0.75, beacon.y - 0.75), (beacon.x + 0.75, beacon.y + 0.75), keep + 8.0, keep + 9.0);
     it.block(Stuff::Pole, (beacon.x - 0.25, beacon.y - 0.25), (beacon.x + 0.25, beacon.y), keep + 8.0, keep + 12.5);
     it.block(Stuff::Banner, (beacon.x, beacon.y - 0.25), (beacon.x + s * 2.75, beacon.y), keep + 9.75, keep + 12.25);
 
