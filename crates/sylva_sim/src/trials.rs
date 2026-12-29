@@ -12,6 +12,7 @@ use crate::{
     loot::{Fallen, Gift, Luck, SETTLED},
     region::{Regions, TREE_REACH},
     risk::{Beaten, Flasks},
+    spell::{Refused, Why},
     wild::Lair,
 };
 use bevy_ecs::prelude::*;
@@ -227,6 +228,20 @@ pub(crate) fn begin(
     trials.running = Some(Trial { heroes: taking, ..trial });
 }
 
+/// Takes the spells away where they are not allowed, before anything is done with the keys, and
+/// says no as when sap is missing.
+pub(crate) fn hinder(trials: Res<Trials>, mut heroes: Query<(Entity, &Player, &mut Intent, &Fighter)>, mut refused: MessageWriter<Refused>) {
+    let Some(trial) = trials.running.as_ref().filter(|trial| trial.has(Hardship::NoSpells)) else { return };
+    for (who, player, mut intent, fighter) in &mut heroes {
+        if trial.heroes.contains(&player.0)
+            && let Some(slot) = intent.cast.take()
+            && fighter.spells.get(slot as usize).is_some_and(Option::is_some)
+        {
+            refused.write(Refused { by: who, why: Why::Sap });
+        }
+    }
+}
+
 /// Follows the trial until it is won or lost.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn watch(
@@ -248,15 +263,12 @@ pub(crate) fn watch(
     let tree = place.0.site(trial.region).map(|site| site.heart_tree);
     let mut standing = 0;
     let mut gone = Vec::new();
-    for (_, player, body, mut intent, vitals, mut flasks, _) in &mut heroes {
+    for (_, player, body, _, vitals, mut flasks, _) in &mut heroes {
         if !trial.heroes.contains(&player.0) {
             continue;
         }
         // No light is left, and nothing is lost.
         flasks.fell = None;
-        if trial.has(Hardship::NoSpells) {
-            intent.cast = None;
-        }
         if trial.has(Hardship::NoHelp) {
             flasks.helping = None;
         }
@@ -346,7 +358,7 @@ pub(crate) fn leave(mut commands: Commands, time: Res<Time>, mut bodies: Query<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Place, fight::Side, testing::*};
+    use crate::{Place, fight::Side, skills::tests::learnt, testing::*};
     use bevy_app::App;
     use sylva_worldgen::{HOME, World};
 
@@ -373,6 +385,23 @@ mod tests {
 
     fn keeper(app: &mut App) -> Vec<Entity> {
         app.world_mut().query_filtered::<Entity, With<Tried>>().iter(app.world()).collect()
+    }
+
+    #[test]
+    fn no_spells_means_none() {
+        let (mut app, hero, _, _) = freed();
+        learnt(&mut app, hero, &[], [Some(crate::skills::Spell::Gale), None, None]);
+        ask(&mut app, hero, Hardship::NoSpells.bit());
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().sap = 100.0;
+        app.world_mut().resource_mut::<bevy_ecs::message::Messages<crate::spell::Spelled>>().clear();
+        wish(&mut app, hero, |i| i.cast = Some(0));
+        let (mut cast, mut refused) = (0, 0);
+        for _ in 0..90 {
+            app.update();
+            cast += app.world_mut().resource_mut::<bevy_ecs::message::Messages<crate::spell::Spelled>>().drain().count();
+            refused += app.world_mut().resource_mut::<bevy_ecs::message::Messages<Refused>>().drain().count();
+        }
+        assert_eq!((cast, refused, app.world().get::<Vitals>(hero).unwrap().sap), (0, 1, 100.0));
     }
 
     #[test]

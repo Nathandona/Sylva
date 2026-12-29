@@ -52,7 +52,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (foe::think, roots::hinder, crowd::press, night::lob, elites::rules, packs::work, packs::leave_again, fungal::shells).chain().in_set(Think),
+        (foe::think, roots::hinder, trials::hinder, crowd::press, night::lob, elites::rules, packs::work, packs::leave_again, fungal::shells).chain().in_set(Think),
     );
     app.add_systems(
         FixedUpdate,
