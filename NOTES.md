@@ -313,11 +313,31 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 
 | What | Written by | Main files | Reviewed |
 | --- | --- | --- | --- |
-| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] |
-| Foes against a group, far lands, trials | Sonnet 5.6 | `crowd.rs`, `laws.rs`, `trials.rs` | [ ] |
-| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] |
-| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] |
-| Gale, the combinations and their book | Sonnet 5.6 | `gale.rs`, `book.rs`, `menu/book.rs` | [ ] |
+| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] read, to fix: 4, 6, 13, 15 |
+| Foes against a group, far lands | Sonnet 5.6 | `crowd.rs`, `laws.rs` | [x] |
+| Trials | Sonnet 5.6 | `trials.rs` | [ ] read, to fix: 2, 3, 9, 11 |
+| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] read, to fix: 1, 8, 10, 12 |
+| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] read but for `rooms.rs`, `play.rs`, `tries.rs`, to fix: 2, 5, 12 |
+| Gale | Sonnet 5.6 | `gale.rs` | [ ] read, to fix: 7 |
+| The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
+
+### Found by the review of 2026-12-29
+Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 are fixed first, as they damage saves or lose what a hero carries. The others wait for the cleanup (step 10e), which moves the same code.
+- [ ] 1. Old oak's 40 health is written into the save (`Save::of`), and added again at each load
+- [ ] 2. A trial or a run of the Roots follows into another world: `journey::clear` forgets `Delve`, `Stash`, `Trials` and `Kept`
+- [ ] 3. Falling in a trial that is lost still leaves the sap and heart-seeds under a light (`trials::watch`)
+- [ ] 4. A heart-fruit taken with Old oak or Glass heart gives a wrong maximum of health (`loot::pick`)
+- [ ] 5. Seats 0 and 4 share one place in the `Stash` of the Roots
+- [ ] 6. Brambles and lasting fire together ignite on every tick (`spell::resolve`)
+- [ ] 7. Carried fire does nearly the same with two enemies in a burning whirlwind (`gale::carry`)
+- [ ] 8. Long winter stretches whatever holds an enemy at each Frost hit, without end (`frostthorn::linger`)
+- [ ] 9. "No spells" in a trial does not stop spells (`trials::watch` runs after `fight::act`)
+- [ ] 10. The ice statue can be hurt only once: its `mercy` never runs out
+- [ ] 11. Leaving during a trial saves the flasks it emptied
+- [ ] 12. The lotus and two gifts of the Roots take the ice statue for a hero or an enemy
+- [ ] 13. The 120 s of Second spring are forgotten by leaving and coming back
+- [ ] 14. `Skills.spring`, `Double.left` and `Trials.age` are sent whole each tick: move them to `lean.rs`
+- [ ] 15. Second spring may miss a death by the Gardener, the ground or a vent (order of systems, not sure)
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
