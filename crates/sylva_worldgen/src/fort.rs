@@ -201,7 +201,10 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
         if (u + 0.6 - gate).abs() > 3.5 {
             it.block(Stuff::Tooth, (u, -d), (u + 1.25, -d + 0.75), walk, walk + 1.25);
         }
-        it.block(Stuff::Tooth, (u, d - 0.75), (u + 1.25, d), walk, walk + 1.25);
+        // Broken away over the crack: the notch is what one sees from behind.
+        if (u + 0.6 - slot).abs() > 2.75 {
+            it.block(Stuff::Tooth, (u, d - 0.75), (u + 1.25, d), walk, walk + 1.25);
+        }
     }
     let front = d - WALL - DEEP;
     for u in teeth(-WIDE, WIDE + 0.5) {
@@ -259,6 +262,35 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
         let top = it.ground(at) + if i % 2 == 0 { 1.5 } else { 0.75 };
         it.round(Stuff::Rock, at, snap(rng.range(0.9, 1.5)), snap(top));
     }
+    // What is left in the court, to fight around: a dry well, crates against the far wall and the
+    // foot of a wall that fell. The way in to the stair stays open.
+    let well = vec2(-s * (inner - 2.0), -d + 5.0);
+    let ground = it.floor(well);
+    it.round(Stuff::Wall, well, 1.25, snap(ground + 1.0));
+    for side in [-1.0, 1.0] {
+        let u = well.x + side * 1.0;
+        it.stands(Stuff::Wood, (u - 0.25, well.y - 0.25), (u + 0.25, well.y + 0.25), snap(ground + 2.75));
+    }
+    it.block(Stuff::Wood, (well.x - 1.5, well.y - 0.25), (well.x + 1.5, well.y + 0.25), snap(ground + 2.75), snap(ground + 3.0));
+    for (u, v, high) in [(1.0, 1.5, 1.25), (2.25, 1.25, 1.0), (1.0, 2.75, 2.25)] {
+        let at = vec2(-s * (inner - u - 0.5), front - v);
+        let top = snap(it.floor(at) + high);
+        it.stands(Stuff::Wood, (at.x - 0.5, at.y - 0.5), (at.x + 0.5, at.y + 0.5), top);
+    }
+    for (u, high) in [(1.5, 2.0), (2.25, 1.25), (3.0, 1.25), (3.75, 0.75)] {
+        let at = vec2(gate - s * u, -d + 5.75);
+        let top = snap(it.floor(at) + high);
+        it.stands(Stuff::Wall, (at.x - 0.375, at.y - 0.5), (at.x + 0.375, at.y + 0.25), top);
+    }
+    // At the crack: stones that fell out of it, and a light left burning inside.
+    for (u, v, high) in [(-2.0, 0.75, 0.75), (-2.75, 2.25, 0.5), (-1.75, 4.0, 0.25)] {
+        let at = vec2(slot + s * u, d + v);
+        let top = snap(it.ground(at) + high);
+        it.round(Stuff::Step, at, 0.6, top);
+    }
+    let mouth = it.floor(vec2(slot, d - 1.0));
+    it.block(Stuff::Lamp, (slot - 1.25, d - 1.5), (slot - 0.75, d - 1.0), mouth + 1.75, mouth + 2.25);
+    it.block(Stuff::Lamp, (slot + 0.75, d - 1.5), (slot + 1.25, d - 1.0), mouth + 1.75, mouth + 2.25);
     // What hides the crack from whoever walks by.
     let screen = vec2(slot + s * 3.25, d + 3.0);
     let ground = it.ground(screen);

@@ -768,7 +768,7 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
 /// What is said on coming into a great place.
 pub fn place(kind: sylva_worldgen::GreatKind, won: bool) -> &'static str {
     match (kind, won) {
-        (sylva_worldgen::GreatKind::Fort, false) => "Something rare is kept at the top. A crack in the back wall leads round.",
+        (sylva_worldgen::GreatKind::Fort, false) => "Something rare is kept at the top.",
         (sylva_worldgen::GreatKind::Fort, true) => "Its keeper is gone.",
         (sylva_worldgen::GreatKind::Temple, false) => "Something rare lies beyond the water. The wheels raise it and lower it.",
         (sylva_worldgen::GreatKind::Temple, true) => "What it kept has been found.",
