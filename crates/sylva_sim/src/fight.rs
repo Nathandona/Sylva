@@ -728,46 +728,12 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             continue;
         }
         let (intent, fighter) = (&mut *intent, &mut *fighter);
-        fighter.shield.pass(dt);
-        (fighter.shield.spring, fighter.shield.light) = (arms.gear.knack == Some(Knack::Spring), arms.gear.tempered(Temper::Light));
-        (fighter.shield.quick, fighter.shield.all) = (fighter.has(Perk::Reparry), fighter.has(Perk::AllSides));
-        fighter.primed = (fighter.primed - dt).max(0.0);
-        fighter.boons.pass(dt);
-        for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed, &mut fighter.opening] {
-            *timer = (*timer - dt).max(0.0);
-        }
-        if arms.outfit.charmed(Charm::Warmth) {
-            fighter.chill = (fighter.chill - dt).max(0.0);
-        }
-        // Cold slows everything, the attack included.
-        let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
-        let wears = arms.outfit;
-        (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
-        (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.slowed() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
-        let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
-        // Neither is read past a few seconds, and one that stops growing need not be sent again.
-        vitals.rested = (vitals.rested + dt).min(RECOVERS_AFTER * 2.0);
-        vitals.calm = (vitals.calm + dt).min(SETTLED.max(vitals.calm));
-        vitals.arriving = (vitals.arriving - dt).max(0.0);
+        let slowed = pass_time(&mut body, fighter, &mut vitals, arms, dt);
         if vitals.is_down() || vitals.arriving > 0.0 {
-            *intent = Intent::default();
-            fighter.swing = None;
-            fighter.wants_blow = None;
-            fighter.wants_roll = false;
-            fighter.wants_cast = None;
-            fighter.flight = None;
-            fighter.shield = Shield::rested();
-            body.driven = Some(Vec2::ZERO);
+            lie_down(&mut body, intent, fighter);
             continue;
         }
-        if vitals.rested > RECOVERS_AFTER {
-            let held = if fighter.shield.up { shield::BREATHES } else { 1.0 };
-            vitals.stamina = (vitals.stamina + BREATH * wears.breath() * held * dt).min(vitals.stamina_most);
-        }
-        // Wounds of enemies close once left in peace. Those of heroes never do, see `risk.rs`.
-        if fighter.side == Side::Foes && vitals.calm > 12.0 {
-            vitals.health = (vitals.health + 7.0 * dt).min(vitals.health_most);
-        }
+        recover(fighter, &mut vitals, arms, dt);
 
         let slot = intent.cast.take();
         // The move of a spell goes on to its end, led by `spell::cast`.
@@ -775,46 +741,9 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             (intent.attack, intent.heavy, intent.roll) = (false, false, false);
             continue;
         }
-        if body.roll == 0.0 && !fighter.dashing() {
-            fighter.dodged = false;
-        }
         // The knight's heavy key raises the shield instead of striking.
         let knight = fighter.side == Side::Heroes && arms.weapon() == Weapon::Sword;
-        if knight {
-            if intent.attack || intent.roll || intent.jump || slot.is_some() || fighter.flinch > 0.0 {
-                fighter.shield.lower();
-                fighter.shield.wanted = 0.0;
-            }
-            if std::mem::take(&mut intent.heavy) {
-                fighter.shield.wanted = EARLY;
-                (fighter.wants_blow, fighter.wants_roll, fighter.wants_cast) = (None, false, None);
-            }
-        } else {
-            fighter.shield.lower();
-            fighter.shield.earned = None;
-        }
-        if intent.attack || intent.heavy {
-            fighter.wants_cast = None;
-            fighter.wants_blow = Some(intent.heavy);
-            fighter.wants_roll = false;
-            fighter.patience = EARLY;
-        }
-        if intent.roll {
-            fighter.wants_roll = true;
-            fighter.wants_blow = None;
-            fighter.wants_cast = None;
-            fighter.patience = EARLY;
-        }
-        let casts = fighter.side == Side::Heroes && Weapon::HELD.contains(&arms.weapon());
-        if let Some(spell) = slot.filter(|_| casts).and_then(|slot| fighter.spells.get(slot as usize).copied().flatten()) {
-            if vitals.sap < spell.cost(fighter.skills) {
-                refused.write(Refused { by: entity, why: Why::Sap });
-            } else {
-                (fighter.wants_cast, fighter.wants_blow, fighter.wants_roll) = (Some(spell), None, false);
-                fighter.patience = EARLY;
-            }
-        }
-        (intent.attack, intent.heavy, intent.roll) = (false, false, false);
+        listen(entity, &body, intent, fighter, &vitals, arms, knight, slot, &mut refused);
 
         if fighter.swing.is_some() {
             fighter.since += slowed * arms.gear.speed() * fighter.haste();
@@ -824,69 +753,14 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             body.driven = Some(Vec2::ZERO);
             continue;
         }
-        // Held back at the end of the windup, the attack grows.
-        if let Some(attack) = fighter.swing {
-            let blow = attack.blow();
-            if blow.charge > 0.0 && !fighter.released && fighter.since >= blow.windup && intent.heavy_held {
-                fighter.since = blow.windup - 0.0001;
-                fighter.charge = (fighter.charge + dt / blow.charge * if arms.gear.knack == Some(Knack::Spring) { 2.0 } else { 1.0 }).min(1.0);
-                vitals.rested = 0.0;
-            }
-        }
-        fighter.holding = fighter.swing.is_some_and(|attack| attack.blow().charge > 0.0 && !fighter.released && intent.heavy_held && fighter.since <= attack.blow().windup);
-        // A tree ends a boulder's roll, and leaves it dazed.
-        if fighter.swing == Some(Attack::Tumble) && fighter.striking() {
-            let ahead = body.at.xz() + body.forward() * 0.2;
-            if place.0.blocked(ahead, gait.radius) {
-                fighter.swing = None;
-                fighter.flinch = STUNNED;
-                fighter.firm = 0.0;
-                body.shove = body.forward() * -5.0;
-            }
-        }
-        // How far into the swing: a chain or a roll may start before it is quite over.
-        let (mut may_chain, mut may_roll, mut waiting) = (true, true, false);
-        if let Some(attack) = fighter.swing {
-            let blow = attack.blow();
-            let landed = blow.windup + blow.strike;
-            may_chain = fighter.since > landed + blow.recover * 0.4;
-            may_roll = fighter.since < blow.windup * if blow.charge > 0.0 || attack == Attack::Spell { 1.0 } else { 0.6 } || fighter.since > landed;
-            waiting = true;
-            if fighter.since > landed + blow.recover {
-                fighter.swing = None;
-                waiting = false;
-            }
-        }
+        hold_and_tumble(&mut body, intent, fighter, &mut vitals, arms, gait, &place, dt);
+        let (may_chain, may_roll, waiting) = progress(fighter);
         if fighter.flinch > 0.0 {
             body.driven = Some(Vec2::ZERO);
             continue;
         }
         if knight {
-            // Let go: a stop is answered.
-            if fighter.shield.up && !intent.heavy_held && fighter.shield.since >= shield::LEAST {
-                if let Some((attack, whom, _)) = fighter.shield.earned.take().filter(|_| vitals.stamina > TIRED) {
-                    let gap = standing.iter().find(|(foe, ..)| *foe == whom).map(|(_, _, at)| *at - body.at.xz()).filter(|gap| gap.length() < 7.0);
-                    fighter.target = gap.map(|_| whom);
-                    fighter.aim = gap.map_or(body.yaw, heading);
-                    fighter.swings += 1;
-                    vitals.spend(attack.blow().stamina * arms.gear.effort() * wears.effort(true));
-                    fighter.force = force(&wears, &arms.gear, true, attack, fighter.opening > 0.0) * fighter.glass();
-                    fighter.opening = 0.0;
-                    fighter.begin(attack);
-                    fighter.chain = 0.0;
-                }
-                fighter.shield.lower();
-            }
-            // The guard may cut a swing short before it strikes, or after.
-            let free = fighter.swing.is_none_or(|attack| {
-                let blow = attack.blow();
-                attack != Attack::Spell && (fighter.since < blow.windup * 0.6 || fighter.since > blow.windup + blow.strike)
-            });
-            let asked = fighter.shield.wanted > 0.0 || intent.heavy_held && fighter.swing.is_none();
-            if !fighter.shield.up && asked && free && body.grounded && body.roll == 0.0 && !intent.roll && vitals.stamina > 0.0 {
-                fighter.swing = None;
-                fighter.shield.raise(false);
-            }
+            guard(&body, intent, fighter, &mut vitals, arms, &standing);
         }
         // A press made during a swing waits for its turn, otherwise it is soon forgotten.
         if fighter.patience == 0.0 && !waiting {
@@ -895,6 +769,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             fighter.wants_cast = None;
         }
 
+        let wears = arms.outfit;
         if fighter.wants_roll && (may_roll || fighter.has(Perk::AnyRoll)) && body.can_roll() && (vitals.stamina > TIRED || fighter.boons.free_rolls > 0) {
             fighter.pays_roll(&mut vitals, ROLL_COST * wears.rolls_for());
             fighter.opening = ROLL_TIME + OPENING;
@@ -907,170 +782,377 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
             && body.grounded
             && body.roll == 0.0
         {
-            // Aims as attacks do, as far as a spell goes.
-            let here = body.at.xz();
-            let looks = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk));
-            let aim = looks.map_or(body.yaw, heading);
-            let target = standing
-                .iter()
-                .filter(|(_, side, _)| *side != fighter.side)
-                .map(|(foe, _, at)| (*foe, *at - here, angle_between(heading(*at - here), aim)))
-                .filter(|(_, gap, off)| gap.length() < spell::FAR && *off < 0.4)
-                .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
-            fighter.wants_cast = None;
-            if target.is_none() && arms.weapon() == Weapon::Daggers && spell.needs_someone(Weapon::Daggers) {
-                refused.write(Refused { by: entity, why: Why::Nobody });
-            } else {
-                fighter.target = target.map(|(foe, ..)| foe);
-                fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
-                fighter.casting = Some(spell);
-                fighter.swing = Some(Attack::Spell);
-                (fighter.since, fighter.charge, fighter.released) = (0.0, 0.0, false);
-                (fighter.passed, fighter.chain) = (false, 0.0);
-            }
+            begin_spell(entity, spell, &body, intent, fighter, arms, &standing, &mut refused);
         } else if let Some(heavy) = fighter.wants_blow
             && may_chain
             && body.grounded
             && body.roll == 0.0
             && vitals.stamina > TIRED
         {
-            let here = body.at.xz();
-            let foes = || standing.iter().filter(|(_, side, _)| *side != fighter.side).map(|(foe, _, at)| (*foe, *at - here));
-            let looks = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk));
-            let crossed = fighter.target.filter(|_| fighter.passed && !heavy && fighter.chain > 0.0);
-            let crossed = foes().find(|(foe, gap)| Some(*foe) == crossed && gap.length() < 4.5);
-            let aim = crossed.map(|(_, gap)| heading(gap)).unwrap_or(looks.map_or(body.yaw, heading));
-            let far = wears.reaches();
-            let arm = if arms.weapon() == Weapon::Mane { NEAR_LION } else { 1.9 };
-            let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < arm && angle_between(heading(gap), aim) < 1.4);
-            // A shot about to arrive calls for the push too, which sends it back.
-            let incoming = (arms.weapon() == Weapon::Staff && !heavy)
-                .then(|| {
-                    let coming = shots.iter().filter(|shot| shot.side != fighter.side).map(|shot| (shot.at.xz() - here, shot.way.xz()));
-                    // So does whatever the Gardener sends rolling over its garden.
-                    let rolling = rolls.0.iter().filter_map(gardener::Stroke::rolling).chain(rolls.1.iter().filter_map(gardener::Hex::rolling));
-                    let coming = coming.chain(rolling.filter(|_| fighter.side == Side::Heroes).map(|(at, way)| (at - here, way)));
-                    coming.filter(|(gap, way)| gap.length() < INCOMING && way.normalize_or_zero().dot(-gap.normalize_or_zero()) > 0.8).map(|(gap, _)| gap).next()
-                })
-                .flatten();
-            let close = close || incoming.is_some();
-            if fighter.chain == 0.0 {
-                fighter.step = 0;
-            }
-            let chosen = intent.art.filter(|_| fighter.side == Side::Foes);
-            let mut attack = chosen.unwrap_or_else(|| arms.weapon().attack(heavy, fighter.step, close));
-            // After a perfect dodge the next bolt is a great one.
-            if fighter.has(Perk::Primed) && fighter.primed > 0.0 && matches!(attack, Attack::Bolt) {
-                (attack, fighter.primed) = (Attack::GreatBolt, 0.0);
-            }
-            let blow = attack.blow();
-            // Turns to the enemy closest to where the attack is aimed.
-            let (reach, half) = match blow.shape {
-                _ if attack == Attack::Dash => (DASH.1, 0.6),
-                _ if attack.leaps() => (POUNCE.1 + 1.0, 0.6),
-                Shape::Arc { reach, half } => (reach * far + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
-                Shape::Shot { range, .. } => (range * far + 1.0, 0.4),
-                Shape::Roots { long, .. } => (long * far, 0.4),
-            };
-            let target = foes()
-                .map(|(foe, gap)| (foe, gap, angle_between(heading(gap), aim)))
-                .filter(|(_, gap, off)| gap.length() < reach && *off < half)
-                .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
-            fighter.target = target.map(|(foe, ..)| foe);
-            fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
-            if let Some(gap) = incoming.filter(|_| attack == Attack::Push) {
+            begin_attack(heavy, &body, intent, fighter, &mut vitals, arms, &standing, &shots, &rolls);
+        }
+
+        follow_dash(&mut body, fighter, &standing, dt);
+        aim_leap(&body, fighter, &standing);
+        drive(&mut body, intent, fighter, arms, &standing, slowed, dt);
+    }
+}
+
+/// Those standing: who they are, their side and where.
+type Standing = [(Entity, Side, Vec2)];
+
+/// Runs the timers, and puts on the body what cold, clothes and spells make of its pace. Returns
+/// how much of the tick goes by for an attack.
+fn pass_time(body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals, arms: &Arms, dt: f32) -> f32 {
+    fighter.shield.pass(dt);
+    (fighter.shield.spring, fighter.shield.light) = (arms.gear.knack == Some(Knack::Spring), arms.gear.tempered(Temper::Light));
+    (fighter.shield.quick, fighter.shield.all) = (fighter.has(Perk::Reparry), fighter.has(Perk::AllSides));
+    fighter.primed = (fighter.primed - dt).max(0.0);
+    fighter.boons.pass(dt);
+    for timer in [&mut fighter.flinch, &mut fighter.firm, &mut fighter.mercy, &mut fighter.chain, &mut fighter.patience, &mut fighter.chill, &mut fighter.held, &mut fighter.pushed, &mut fighter.opening] {
+        *timer = (*timer - dt).max(0.0);
+    }
+    if arms.outfit.charmed(Charm::Warmth) {
+        fighter.chill = (fighter.chill - dt).max(0.0);
+    }
+    // Cold slows everything, the attack included.
+    let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
+    let wears = arms.outfit;
+    (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
+    (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.slowed() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
+    let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
+    // Neither is read past a few seconds, and one that stops growing need not be sent again.
+    vitals.rested = (vitals.rested + dt).min(RECOVERS_AFTER * 2.0);
+    vitals.calm = (vitals.calm + dt).min(SETTLED.max(vitals.calm));
+    vitals.arriving = (vitals.arriving - dt).max(0.0);
+    slowed
+}
+
+fn lie_down(body: &mut Body, intent: &mut Intent, fighter: &mut Fighter) {
+    *intent = Intent::default();
+    fighter.swing = None;
+    fighter.wants_blow = None;
+    fighter.wants_roll = false;
+    fighter.wants_cast = None;
+    fighter.flight = None;
+    fighter.shield = Shield::rested();
+    body.driven = Some(Vec2::ZERO);
+}
+
+/// Breath comes back, and the wounds of enemies close.
+fn recover(fighter: &Fighter, vitals: &mut Vitals, arms: &Arms, dt: f32) {
+    let wears = arms.outfit;
+    if vitals.rested > RECOVERS_AFTER {
+        let held = if fighter.shield.up { shield::BREATHES } else { 1.0 };
+        vitals.stamina = (vitals.stamina + BREATH * wears.breath() * held * dt).min(vitals.stamina_most);
+    }
+    // Wounds of enemies close once left in peace. Those of heroes never do, see `risk.rs`.
+    if fighter.side == Side::Foes && vitals.calm > 12.0 {
+        vitals.health = (vitals.health + 7.0 * dt).min(vitals.health_most);
+    }
+}
+
+/// Takes in what was just pressed: what is wanted waits for its turn.
+#[allow(clippy::too_many_arguments)]
+fn listen(entity: Entity, body: &Body, intent: &mut Intent, fighter: &mut Fighter, vitals: &Vitals, arms: &Arms, knight: bool, slot: Option<u8>, refused: &mut MessageWriter<Refused>) {
+    if body.roll == 0.0 && !fighter.dashing() {
+        fighter.dodged = false;
+    }
+    if knight {
+        if intent.attack || intent.roll || intent.jump || slot.is_some() || fighter.flinch > 0.0 {
+            fighter.shield.lower();
+            fighter.shield.wanted = 0.0;
+        }
+        if std::mem::take(&mut intent.heavy) {
+            fighter.shield.wanted = EARLY;
+            (fighter.wants_blow, fighter.wants_roll, fighter.wants_cast) = (None, false, None);
+        }
+    } else {
+        fighter.shield.lower();
+        fighter.shield.earned = None;
+    }
+    if intent.attack || intent.heavy {
+        fighter.wants_cast = None;
+        fighter.wants_blow = Some(intent.heavy);
+        fighter.wants_roll = false;
+        fighter.patience = EARLY;
+    }
+    if intent.roll {
+        fighter.wants_roll = true;
+        fighter.wants_blow = None;
+        fighter.wants_cast = None;
+        fighter.patience = EARLY;
+    }
+    let casts = fighter.side == Side::Heroes && Weapon::HELD.contains(&arms.weapon());
+    if let Some(spell) = slot.filter(|_| casts).and_then(|slot| fighter.spells.get(slot as usize).copied().flatten()) {
+        if vitals.sap < spell.cost(fighter.skills) {
+            refused.write(Refused { by: entity, why: Why::Sap });
+        } else {
+            (fighter.wants_cast, fighter.wants_blow, fighter.wants_roll) = (Some(spell), None, false);
+            fighter.patience = EARLY;
+        }
+    }
+    (intent.attack, intent.heavy, intent.roll) = (false, false, false);
+}
+
+/// A held attack grows, and a tree ends a boulder's roll.
+#[allow(clippy::too_many_arguments)]
+fn hold_and_tumble(body: &mut Body, intent: &Intent, fighter: &mut Fighter, vitals: &mut Vitals, arms: &Arms, gait: &Gait, place: &Place, dt: f32) {
+    // Held back at the end of the windup, the attack grows.
+    if let Some(attack) = fighter.swing {
+        let blow = attack.blow();
+        if blow.charge > 0.0 && !fighter.released && fighter.since >= blow.windup && intent.heavy_held {
+            fighter.since = blow.windup - 0.0001;
+            fighter.charge = (fighter.charge + dt / blow.charge * if arms.gear.knack == Some(Knack::Spring) { 2.0 } else { 1.0 }).min(1.0);
+            vitals.rested = 0.0;
+        }
+    }
+    fighter.holding = fighter.swing.is_some_and(|attack| attack.blow().charge > 0.0 && !fighter.released && intent.heavy_held && fighter.since <= attack.blow().windup);
+    // A tree ends a boulder's roll, and leaves it dazed.
+    if fighter.swing == Some(Attack::Tumble) && fighter.striking() {
+        let ahead = body.at.xz() + body.forward() * 0.2;
+        if place.0.blocked(ahead, gait.radius) {
+            fighter.swing = None;
+            fighter.flinch = STUNNED;
+            fighter.firm = 0.0;
+            body.shove = body.forward() * -5.0;
+        }
+    }
+}
+
+/// How far into the swing: whether a chain or a roll may start before it is quite over, and whether
+/// one must wait. A swing that is over ends here.
+fn progress(fighter: &mut Fighter) -> (bool, bool, bool) {
+    let (mut may_chain, mut may_roll, mut waiting) = (true, true, false);
+    if let Some(attack) = fighter.swing {
+        let blow = attack.blow();
+        let landed = blow.windup + blow.strike;
+        may_chain = fighter.since > landed + blow.recover * 0.4;
+        may_roll = fighter.since < blow.windup * if blow.charge > 0.0 || attack == Attack::Spell { 1.0 } else { 0.6 } || fighter.since > landed;
+        waiting = true;
+        if fighter.since > landed + blow.recover {
+            fighter.swing = None;
+            waiting = false;
+        }
+    }
+    (may_chain, may_roll, waiting)
+}
+
+/// The knight's shield, and the answer to what it stopped.
+fn guard(body: &Body, intent: &Intent, fighter: &mut Fighter, vitals: &mut Vitals, arms: &Arms, standing: &Standing) {
+    let wears = arms.outfit;
+    // Let go: a stop is answered.
+    if fighter.shield.up && !intent.heavy_held && fighter.shield.since >= shield::LEAST {
+        if let Some((attack, whom, _)) = fighter.shield.earned.take().filter(|_| vitals.stamina > TIRED) {
+            let gap = standing.iter().find(|(foe, ..)| *foe == whom).map(|(_, _, at)| *at - body.at.xz()).filter(|gap| gap.length() < 7.0);
+            fighter.target = gap.map(|_| whom);
+            fighter.aim = gap.map_or(body.yaw, heading);
+            fighter.swings += 1;
+            vitals.spend(attack.blow().stamina * arms.gear.effort() * wears.effort(true));
+            fighter.force = force(&wears, &arms.gear, true, attack, fighter.opening > 0.0) * fighter.glass();
+            fighter.opening = 0.0;
+            fighter.begin(attack);
+            fighter.chain = 0.0;
+        }
+        fighter.shield.lower();
+    }
+    // The guard may cut a swing short before it strikes, or after.
+    let free = fighter.swing.is_none_or(|attack| {
+        let blow = attack.blow();
+        attack != Attack::Spell && (fighter.since < blow.windup * 0.6 || fighter.since > blow.windup + blow.strike)
+    });
+    let asked = fighter.shield.wanted > 0.0 || intent.heavy_held && fighter.swing.is_none();
+    if !fighter.shield.up && asked && free && body.grounded && body.roll == 0.0 && !intent.roll && vitals.stamina > 0.0 {
+        fighter.swing = None;
+        fighter.shield.raise(false);
+    }
+}
+
+/// The point someone looks at or walks towards, as a heading.
+fn looks(intent: &Intent) -> Option<Vec2> {
+    intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn begin_spell(entity: Entity, spell: Spell, body: &Body, intent: &Intent, fighter: &mut Fighter, arms: &Arms, standing: &Standing, refused: &mut MessageWriter<Refused>) {
+    // Aims as attacks do, as far as a spell goes.
+    let here = body.at.xz();
+        let aim = looks(intent).map_or(body.yaw, heading);
+    let target = standing
+        .iter()
+        .filter(|(_, side, _)| *side != fighter.side)
+        .map(|(foe, _, at)| (*foe, *at - here, angle_between(heading(*at - here), aim)))
+        .filter(|(_, gap, off)| gap.length() < spell::FAR && *off < 0.4)
+        .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
+    fighter.wants_cast = None;
+    if target.is_none() && arms.weapon() == Weapon::Daggers && spell.needs_someone(Weapon::Daggers) {
+        refused.write(Refused { by: entity, why: Why::Nobody });
+    } else {
+        fighter.target = target.map(|(foe, ..)| foe);
+        fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
+        fighter.casting = Some(spell);
+        fighter.swing = Some(Attack::Spell);
+        (fighter.since, fighter.charge, fighter.released) = (0.0, 0.0, false);
+        (fighter.passed, fighter.chain) = (false, 0.0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn begin_attack(
+    heavy: bool,
+    body: &Body,
+    intent: &Intent,
+    fighter: &mut Fighter,
+    vitals: &mut Vitals,
+    arms: &Arms,
+    standing: &Standing,
+    shots: &Query<&magic::Shot>,
+    rolls: &(Query<&gardener::Stroke>, Query<&gardener::Hex>),
+) {
+    let wears = arms.outfit;
+    let here = body.at.xz();
+    let foes = || standing.iter().filter(|(_, side, _)| *side != fighter.side).map(|(foe, _, at)| (*foe, *at - here));
+        let crossed = fighter.target.filter(|_| fighter.passed && !heavy && fighter.chain > 0.0);
+    let crossed = foes().find(|(foe, gap)| Some(*foe) == crossed && gap.length() < 4.5);
+    let aim = crossed.map(|(_, gap)| heading(gap)).unwrap_or(looks(intent).map_or(body.yaw, heading));
+    let far = wears.reaches();
+    let arm = if arms.weapon() == Weapon::Mane { NEAR_LION } else { 1.9 };
+    let close = fighter.pushed == 0.0 && foes().any(|(_, gap)| gap.length() < arm && angle_between(heading(gap), aim) < 1.4);
+    // A shot about to arrive calls for the push too, which sends it back.
+    let incoming = (arms.weapon() == Weapon::Staff && !heavy)
+        .then(|| {
+            let coming = shots.iter().filter(|shot| shot.side != fighter.side).map(|shot| (shot.at.xz() - here, shot.way.xz()));
+            // So does whatever the Gardener sends rolling over its garden.
+            let rolling = rolls.0.iter().filter_map(gardener::Stroke::rolling).chain(rolls.1.iter().filter_map(gardener::Hex::rolling));
+            let coming = coming.chain(rolling.filter(|_| fighter.side == Side::Heroes).map(|(at, way)| (at - here, way)));
+            coming.filter(|(gap, way)| gap.length() < INCOMING && way.normalize_or_zero().dot(-gap.normalize_or_zero()) > 0.8).map(|(gap, _)| gap).next()
+        })
+        .flatten();
+    let close = close || incoming.is_some();
+    if fighter.chain == 0.0 {
+        fighter.step = 0;
+    }
+    let chosen = intent.art.filter(|_| fighter.side == Side::Foes);
+    let mut attack = chosen.unwrap_or_else(|| arms.weapon().attack(heavy, fighter.step, close));
+    // After a perfect dodge the next bolt is a great one.
+    if fighter.has(Perk::Primed) && fighter.primed > 0.0 && matches!(attack, Attack::Bolt) {
+        (attack, fighter.primed) = (Attack::GreatBolt, 0.0);
+    }
+    let blow = attack.blow();
+    // Turns to the enemy closest to where the attack is aimed.
+    let (reach, half) = match blow.shape {
+        _ if attack == Attack::Dash => (DASH.1, 0.6),
+        _ if attack.leaps() => (POUNCE.1 + 1.0, 0.6),
+        Shape::Arc { reach, half } => (reach * far + if attack.is_dagger() { 2.5 } else { 1.8 }, half),
+        Shape::Shot { range, .. } => (range * far + 1.0, 0.4),
+        Shape::Roots { long, .. } => (long * far, 0.4),
+    };
+    let target = foes()
+        .map(|(foe, gap)| (foe, gap, angle_between(heading(gap), aim)))
+        .filter(|(_, gap, off)| gap.length() < reach && *off < half)
+        .min_by(|a, b| (a.1.length() * (1.0 + a.2 * 3.0)).total_cmp(&(b.1.length() * (1.0 + b.2 * 3.0))));
+    fighter.target = target.map(|(foe, ..)| foe);
+    fighter.aim = target.map_or(aim, |(_, gap, _)| heading(gap));
+    if let Some(gap) = incoming.filter(|_| attack == Attack::Push) {
+        fighter.aim = heading(gap);
+    }
+    fighter.swings += 1;
+    vitals.spend(blow.stamina * arms.gear.effort() * wears.effort(heavy));
+    fighter.force = force(&wears, &arms.gear, heavy, attack, fighter.opening > 0.0) * fighter.glass();
+    fighter.opening = 0.0;
+    fighter.swing = Some(attack);
+    fighter.since = 0.0;
+    fighter.charge = 0.0;
+    fighter.released = false;
+    fighter.passed = attack == Attack::Dash;
+    fighter.struck.clear();
+    fighter.wants_blow = None;
+    fighter.chain = blow.windup + blow.strike + blow.recover + 0.35;
+    match attack {
+        Attack::Push => fighter.pushed = PUSHED,
+        _ if heavy => fighter.step = 0,
+        _ => fighter.step = (fighter.step + 1) % 3,
+    }
+}
+
+/// A dash is measured on its prey, then turns round behind them.
+fn follow_dash(body: &mut Body, fighter: &mut Fighter, standing: &Standing, dt: f32) {
+    if fighter.swing == Some(Attack::Dash) {
+        let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| *at - body.at.xz());
+        if fighter.since < Attack::Dash.blow().windup {
+            let free = DASH.0 + (DASH.1 - DASH.0) * fighter.charge;
+            fighter.dash = prey.map_or(free, |gap| (gap.length() + PAST).clamp(DASH.0, DASH.1));
+            fighter.dash_from = body.at;
+            if let Some(gap) = prey {
                 fighter.aim = heading(gap);
             }
-            fighter.swings += 1;
-            vitals.spend(blow.stamina * arms.gear.effort() * wears.effort(heavy));
-            fighter.force = force(&wears, &arms.gear, heavy, attack, fighter.opening > 0.0) * fighter.glass();
-            fighter.opening = 0.0;
-            fighter.swing = Some(attack);
-            fighter.since = 0.0;
-            fighter.charge = 0.0;
-            fighter.released = false;
-            fighter.passed = attack == Attack::Dash;
-            fighter.struck.clear();
-            fighter.wants_blow = None;
-            fighter.chain = blow.windup + blow.strike + blow.recover + 0.35;
-            match attack {
-                Attack::Push => fighter.pushed = PUSHED,
-                _ if heavy => fighter.step = 0,
-                _ => fighter.step = (fighter.step + 1) % 3,
-            }
+        } else if !fighter.striking()
+            && let Some(gap) = prey
+        {
+            // Turns round at once, blade ready for their back.
+            body.yaw = turn_towards(body.yaw, heading(gap), 22.0 * dt);
         }
+    }
+}
 
-        if fighter.swing == Some(Attack::Dash) {
-            let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| *at - body.at.xz());
-            if fighter.since < Attack::Dash.blow().windup {
-                let free = DASH.0 + (DASH.1 - DASH.0) * fighter.charge;
-                fighter.dash = prey.map_or(free, |gap| (gap.length() + PAST).clamp(DASH.0, DASH.1));
-                fighter.dash_from = body.at;
-                if let Some(gap) = prey {
-                    fighter.aim = heading(gap);
-                }
-            } else if !fighter.striking()
-                && let Some(gap) = prey
-            {
-                // Turns round at once, blade ready for their back.
-                body.yaw = turn_towards(body.yaw, heading(gap), 22.0 * dt);
-            }
+fn aim_leap(body: &Body, fighter: &mut Fighter, standing: &Standing) {
+    let leap = fighter.swing.filter(|attack| attack.leaps()).map(|attack| attack.blow().windup);
+    if let Some(windup) = leap.filter(|windup| fighter.since < *windup) {
+        // Aims at where its prey is, until it commits.
+        if fighter.since < windup * COMMITS {
+            let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target));
+            fighter.dash = prey.map_or(4.0, |(_, _, at)| (at.distance(body.at.xz()) - 0.6).clamp(POUNCE.0, POUNCE.1));
         }
+        fighter.dash_from = body.at;
+    }
+}
 
-        let leap = fighter.swing.filter(|attack| attack.leaps()).map(|attack| attack.blow().windup);
-        if let Some(windup) = leap.filter(|windup| fighter.since < *windup) {
-            // Aims at where its prey is, until it commits.
-            if fighter.since < windup * COMMITS {
-                let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target));
-                fighter.dash = prey.map_or(4.0, |(_, _, at)| (at.distance(body.at.xz()) - 0.6).clamp(POUNCE.0, POUNCE.1));
+/// How the body moves while it attacks.
+fn drive(body: &mut Body, intent: &Intent, fighter: &mut Fighter, arms: &Arms, standing: &Standing, slowed: f32, dt: f32) {
+    let wears = arms.outfit;
+    // Blades close the last steps by themselves, and stop short of walking into someone.
+    let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| at.distance(body.at.xz()));
+    body.driven = fighter.swing.map(|attack| {
+        let blow = attack.blow();
+        // Casting does not stop the feet.
+        let wanted = intent.walk.clamp_length_max(1.0) * WALK * wears.glides(blow.glide) * body.pace;
+        // A faster strike still goes as far.
+        let speed = arms.gear.speed();
+        let glide = |body: &Body, rate: f32| wanted + (body.velocity.xz() - wanted) * (-rate * dt).exp();
+        if fighter.since < blow.windup {
+            // A foe follows its prey at first, then commits: that is the time to dodge.
+            // A hero aims until the last moment, and freely while charging.
+            let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * forest::commits(attack, COMMITS);
+            let charging = fighter.charge > 0.0 && fighter.target.is_none();
+            let homes = attack == Attack::Dash && fighter.target.is_some();
+            if follows && !homes && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
+                fighter.aim = heading(face);
             }
-            fighter.dash_from = body.at;
+            let quick = if fighter.side == Side::Foes { 7.0 } else { 20.0 };
+            body.yaw = turn_towards(body.yaw, fighter.aim, quick * dt);
+            glide(&body, 10.0)
+        } else if fighter.since < blow.windup + blow.strike {
+            match () {
+                _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike * speed,
+                // As fast as its time goes, so that anger or cold do not change where it lands.
+                _ if attack.leaps() => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
+                _ if let Some(far) = prey.filter(|_| fighter.side == Side::Foes)
+                    && let Some(fast) = forest::closing(attack, far, (blow.windup + blow.strike - fighter.since).max(dt)) => body.forward() * fast,
+                _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / ((blow.windup + blow.strike - fighter.since) / speed).max(dt)).clamp(0.0, LEAP),
+                _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge * speed * if attack == Attack::Riposte && fighter.has(Perk::Leap) { LEAPS_TO } else { 1.0 },
+                _ => glide(&body, 10.0),
+            }
+        } else {
+            glide(&body, 14.0)
         }
-
-        // Blades close the last steps by themselves, and stop short of walking into someone.
-        let prey = fighter.target.and_then(|target| standing.iter().find(|(foe, ..)| *foe == target)).map(|(_, _, at)| at.distance(body.at.xz()));
-        body.driven = fighter.swing.map(|attack| {
-            let blow = attack.blow();
-            // Casting does not stop the feet.
-            let wanted = intent.walk.clamp_length_max(1.0) * WALK * wears.glides(blow.glide) * body.pace;
-            // A faster strike still goes as far.
-            let speed = arms.gear.speed();
-            let glide = |body: &Body, rate: f32| wanted + (body.velocity.xz() - wanted) * (-rate * dt).exp();
-            if fighter.since < blow.windup {
-                // A foe follows its prey at first, then commits: that is the time to dodge.
-                // A hero aims until the last moment, and freely while charging.
-                let follows = fighter.side == Side::Heroes || fighter.since < blow.windup * forest::commits(attack, COMMITS);
-                let charging = fighter.charge > 0.0 && fighter.target.is_none();
-                let homes = attack == Attack::Dash && fighter.target.is_some();
-                if follows && !homes && let Some(face) = intent.face.or(intent.look.filter(|_| charging)) {
-                    fighter.aim = heading(face);
-                }
-                let quick = if fighter.side == Side::Foes { 7.0 } else { 20.0 };
-                body.yaw = turn_towards(body.yaw, fighter.aim, quick * dt);
-                glide(&body, 10.0)
-            } else if fighter.since < blow.windup + blow.strike {
-                match () {
-                    _ if attack == Attack::Dash => body.forward() * fighter.dash / blow.strike * speed,
-                    // As fast as its time goes, so that anger or cold do not change where it lands.
-                    _ if attack.leaps() => body.forward() * fighter.dash / blow.strike * slowed / dt.max(1e-6),
-                    _ if let Some(far) = prey.filter(|_| fighter.side == Side::Foes)
-                        && let Some(fast) = forest::closing(attack, far, (blow.windup + blow.strike - fighter.since).max(dt)) => body.forward() * fast,
-                    _ if attack.is_dagger() && prey.is_some() => body.forward() * ((prey.unwrap_or(0.0) - CLOSE) / ((blow.windup + blow.strike - fighter.since) / speed).max(dt)).clamp(0.0, LEAP),
-                    _ if blow.lunge > 0.0 || blow.glide == 0.0 => body.forward() * blow.lunge * speed * if attack == Attack::Riposte && fighter.has(Perk::Leap) { LEAPS_TO } else { 1.0 },
-                    _ => glide(&body, 10.0),
-                }
-            } else {
-                glide(&body, 14.0)
-            }
-        });
-        // Behind the shield one walks, and turns to what one looks at.
-        if fighter.shield.up {
-            if let Some(face) = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk)) {
-                body.yaw = turn_towards(body.yaw, heading(face), 11.0 * dt);
-            }
-            let wanted = intent.walk.clamp_length_max(1.0) * WALK * if fighter.has(Perk::Stride) { 1.0 } else { shield::WALKS } * body.pace;
-            body.driven = Some(wanted + (body.velocity.xz() - wanted) * (-14.0 * dt).exp());
+    });
+    // Behind the shield one walks, and turns to what one looks at.
+    if fighter.shield.up {
+        if let Some(face) = intent.face.or(intent.look).or((intent.walk.length_squared() > 0.01).then_some(intent.walk)) {
+            body.yaw = turn_towards(body.yaw, heading(face), 11.0 * dt);
         }
+        let wanted = intent.walk.clamp_length_max(1.0) * WALK * if fighter.has(Perk::Stride) { 1.0 } else { shield::WALKS } * body.pace;
+        body.driven = Some(wanted + (body.velocity.xz() - wanted) * (-14.0 * dt).exp());
     }
 }
 
