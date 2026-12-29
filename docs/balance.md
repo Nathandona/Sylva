@@ -146,19 +146,48 @@ Only the knight's numbers were tuned: cuts 11, 11 and 23, riposte 40, bash 22, a
 - **Past the first region ordinary enemies fall in 4 to 5 s** and the stalker becomes easy: three seeds in one weapon nearly double what it deals (thorns split in three on a large body, ember adds nearly half).
 - **The staff takes longer than daggers**: a mean of 35 s against 22 at the start, 23 against 18 two regions out (wins 94 and 99%). The gap was there before. It may be the bot: it keeps 6 m with the staff and never leaves the back of an enemy with daggers.
 
-## The skill tree (`tree`, usual player, 60 fights each)
+## The skill tree (`tree`, usual player, elder and mantis, 300 fights each)
 
-Weapons at distance 1 with the branch's seed planted, its free spell on a key and the new spells once learnt. Scenes: stalker, two hollows and a thistle, a camp of four, the elite lizard, the elder, the mantis. 6 points are the four boosts and one change, 12 add the two new spells. Each cell is the share won and the seconds of a fight.
+`duel -- tree branches --scenes elder,mantis --heroes 1,2 --fights 300`, on 2026-12-29. Weapons at distance 1 with the branch's seed planted, its free spell on a key and the new spells once learnt. 6 points are the four boosts and one change, 18 the whole branch but its last power, 23 the same with one of them. Each cell is the share won over the two guardians and the mean seconds of the fights won. With 300 fights a guardian, a gap of less than about 6 points means little.
 
-| Points | Bloom alone | Bloom, three | Ember alone | Ember, three |
-|---|---|---|---|---|
-| 0 | 93% 58 s | 100% 39 s | 89% 38 s | 100% 25 s |
-| 6 | 94% 58 s | 100% 39 s | 93% 34 s | 100% 23 s |
-| 12 | 96% 58 s | 100% 38 s | 93% 33 s | 100% 22 s |
-| 23, first last power | 96% 58 s (Second spring) | 100% 38 s | 91% 24 s (Glass heart) | 99% 17 s |
-| 23, second last power | 96% 56 s (Blood lotus) | 100% 38 s | 95% 29 s (Endless fuse) | 100% 21 s |
+| Branch, points | One hero | Two heroes |
+|---|---|---|
+| Frost 0 | 77% 107 s | 76% 99 s |
+| Frost 6 | 82% 103 s | 81% 93 s |
+| Frost 18 | 94% 87 s | 90% 78 s |
+| Frost 23, Absolute zero | 95% 89 s | 89% 78 s |
+| Frost 23, Ice billiards | 94% 87 s | 90% 78 s |
+| Thorn 0 | 73% 86 s | 65% 80 s |
+| Thorn 6 | 94% 77 s | 79% 76 s |
+| Thorn 18 | 97% 89 s | 93% 82 s |
+| Thorn 23, Punching bag | 97% 84 s | 94% 76 s |
+| Thorn 23, Old oak | 97% 96 s | 97% 83 s |
+| Bloom 0 | 81% 128 s | 93% 115 s |
+| Bloom 6 | 82% 128 s | 95% 115 s |
+| Bloom 18 | 85% 128 s | 99% 110 s |
+| Bloom 23, Second spring | 86% 129 s | 99% 110 s |
+| Bloom 23, Blood lotus | 87% 126 s | 99% 107 s |
+| Ember 0 | 75% 89 s | 73% 72 s |
+| Ember 6 | 79% 80 s | 79% 65 s |
+| Ember 18 | 84% 71 s | 87% 60 s |
+| Ember 23, Glass heart | 74% 53 s | 78% 47 s |
+| Ember 23, Endless fuse | 84% 69 s | 90% 57 s |
+| Gale 0 | 55% 120 s | 56% 95 s |
+| Gale 6 | 59% 111 s | 60% 88 s |
+| Gale 18 | 60% 110 s | 59% 88 s |
+| Gale 23, Storm | 80% 76 s | 76% 59 s |
+| Gale 23, Eye of storm | 60% 110 s | 58% 88 s |
 
-Nothing wins everything alone: the mantis stays at 57 to 77% for one hero. Three already win nearly all of these without any point, so a group shows only in the time. Bloom changes little in a bot that rarely fights long enough to need healing, and the bot casts the new spells by simple rules.
+What it shows, for this bot against these two:
+- Before any point Gale's free spell is well behind the four others, which are within 8 points of each other for one hero. The mantis is what tells them apart: the elder is won 79 to 99% of the time.
+- Thorn gains most from its points, then Frost. Storm is the only last power that changes a win rate by much. Glass heart wins faster and less often.
+- Bloom's losses alone are mostly fights the clock ends (13 to 15% of them), not deaths.
+- Second spring shows nothing because there is nothing to rise from: a hero with 18 points of Bloom falls about once in a hundred fights. The bench does let a fallen hero rise (a test in `bout.rs`).
+- Eye of storm needs two enemies close and Ice billiards someone to slide into: a lone guardian gives neither, so these two rows say nothing about them.
+
+What it does not show: anything about groups, packs or ordinary enemies, four heroes, mixes of branches, or how a person plays.
+
+**Gale's new spells are not measured.** Against a lone foe `bot.rs` rates Updraft below the free whirlwind, so it casts it only when the sap is enough for one and not the other, and it casts Step of wind only with daggers (or on a crowd). It also never dives from its own column of air nor glides on it. So Gale at 0 and 6 points and Storm can be trusted as much as any row, but Gale at 18 says little about Step of wind and Updraft, and no number of theirs should change on this table.
 
 ## The Wanted (`wanted`, distance 1, usual player, 40 fights)
 

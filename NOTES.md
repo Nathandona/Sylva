@@ -315,12 +315,12 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 
 | What | Written by | Main files | Reviewed |
 | --- | --- | --- | --- |
-| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] read, to fix: 6, 13, 15 |
+| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [x] read, 6, 13 and 15 seen to |
 | Foes against a group, far lands | Sonnet 5.6 | `crowd.rs`, `laws.rs` | [x] |
-| Trials | Sonnet 5.6 | `trials.rs` | [ ] read, to fix: 9, 11 |
-| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] read, to fix: 8, 10, 12 |
-| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] read but for `rooms.rs`, `play.rs`, `tries.rs`, to fix: 12, 16, 17 |
-| Gale | Sonnet 5.6 | `gale.rs` | [ ] read, to fix: 7 |
+| Trials | Sonnet 5.6 | `trials.rs` | [x] read, 9 and 11 fixed |
+| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [x] read, 8, 10 and 12 fixed |
+| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [x] read but for `rooms.rs`, `play.rs`, `tries.rs`, 12, 16 and 17 fixed |
+| Gale | Sonnet 5.6 | `gale.rs` | [x] read, 7 fixed |
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 | The cleanup before the places | Sonnet 5.6 | `schedule.rs`, `fingerprint.rs`, `spells/`, `menu/` | [x] the rules, their order and the menus by pictures, not every moved line |
 
@@ -331,28 +331,27 @@ Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were
 - [x] 3. Falling in a trial that is lost still leaves the sap and heart-seeds under a light (`trials::watch`)
 - [x] 4. A heart-fruit taken with Old oak or Glass heart gives a wrong maximum of health (`loot::pick`)
 - [x] 5. Seats 0 and 4 share one place in the `Stash` of the Roots
-- [ ] 6. Brambles and lasting fire together ignite on every tick (`spell::resolve`)
-- [ ] 7. Carried fire does nearly the same with two enemies in a burning whirlwind (`gale::carry`)
-- [ ] 8. Long winter stretches whatever holds an enemy at each Frost hit, without end (`frostthorn::linger`)
-- [ ] 9. "No spells" in a trial does not stop spells (`trials::watch` runs after `fight::act`)
-- [ ] 10. The ice statue can be hurt only once: its `mercy` never runs out
-- [ ] 11. Leaving during a trial saves the flasks it emptied
-- [ ] 12. The lotus and two gifts of the Roots take the ice statue for a hero or an enemy
-- [ ] 13. The 120 s of Second spring are forgotten by leaving and coming back
-- [ ] 14. `Skills.spring`, `Double.left` and `Trials.age` are sent whole each tick: move them to `lean.rs`
-- [ ] 15. Second spring may miss a death by the Gardener, the ground or a vent (order of systems, not sure)
-- [ ] 16. A high seat number lands far from the mouth of the Roots (`go_home`), and its weapon of a trial falls far from the tree (`trials::watch`)
-- [ ] 17. The end board of the Roots has 4 rows in the order of seats: friends who left can push someone present off it
-- [ ] 18. `journey::clear` still keeps an ending scene in progress (`Finale`) and the messages of trials and runs
+- [x] 6. Brambles and lasting fire together ignite on every tick (`spell::resolve`)
+- [x] 7. Carried fire does nearly the same with two enemies in a burning whirlwind (`gale::carry`)
+- [x] 8. Long winter stretches whatever holds an enemy at each Frost hit, without end (`frostthorn::linger`)
+- [x] 9. "No spells" in a trial does not stop spells (`trials::watch` runs after `fight::act`)
+- [x] 10. The ice statue can be hurt only once: its `mercy` never runs out
+- [x] 11. Leaving during a trial saves the flasks it emptied
+- [x] 12. The lotus and two gifts of the Roots take the ice statue for a hero or an enemy
+- [x] 13. The 120 s of Second spring are forgotten by leaving and coming back
+- [x] 14. `Skills.spring`, `Double.left` and `Trials.age` are sent whole each tick: move them to `lean.rs`
+- [x] 15. Second spring may miss a death by the Gardener, the ground or a vent (order of systems, not sure). Checked: it does not. Nothing after it in a tick takes a hero's health
+- [x] 16. A high seat number lands far from the mouth of the Roots (`go_home`), and its weapon of a trial falls far from the tree (`trials::watch`)
+- [x] 17. The end board of the Roots has 4 rows in the order of seats: friends who left can push someone present off it
+- [x] 18. `journey::clear` still keeps an ending scene in progress (`Finale`) and the messages of trials and runs
 
 Decided with Nathan from that review (2026-12-29), to build with the fixes above:
-- [ ] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
-- [ ] A fire seed gives its sap back only once, however many sparks or fuses it sets off (Sparks and Endless fuse gave it up to four times)
-- [ ] After 6 and 7 are fixed, measure the skill tree again (`duel tree`) before touching any number. The first table (1, 2 and 4 heroes) says that Gale is the weakest at every size and that Thorn does not stand out in groups, but:
-  - "no points" carried an Ember seed: compare each branch with its own seed and 0 points
-  - Second spring gave exactly the numbers of Bloom without it: does `bout.rs` let a fallen hero rise?
-  - the bot may play Step of wind and Updraft badly (`bot.rs`)
-  - only the elder and the mantis tell builds apart: more fights of those two, none of the easy ones
+- [x] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
+- [x] A fire seed gives its sap back only once, however many sparks or fuses it sets off (Sparks and Endless fuse gave it up to four times)
+- [x] After 6 and 7 are fixed, measure the skill tree again (`duel tree`) before touching any number. The table is in `docs/balance.md`:
+  - each branch now has a row with its own seed and 0 points
+  - Second spring works on the bench. A usual hero with 18 points of Bloom almost never falls, so it has nothing to do
+  - the bot hardly casts Step of wind and Updraft against a lone guardian (`bot.rs`): Gale's two new spells are still unmeasured
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
