@@ -136,6 +136,31 @@ impl Kit {
         Self { weapon, power: 10, slots: 1, health: 100.0, seeds: Vec::new(), taken: Vec::new(), keys: Vec::new() }
     }
 
+    /// The same hero with `points` of the tree in each branch named, taken the way a player takes
+    /// them: boosts, a change, both new spells, the last power (the first or the second of its row,
+    /// neither past that) and the other changes. The keys hold the new spells, then the free ones.
+    pub fn grown(mut self, branches: &[(Seed, u16)], last: usize) -> Self {
+        use crate::skills::{Row, Skill, Spell};
+        let mut new = Vec::new();
+        for &(seed, points) in branches {
+            let of = |row| Skill::of(seed).filter(move |skill| skill.row() == row);
+            let wanted = of(Row::Boost).chain(of(Row::Change).take(1)).chain(of(Row::Spell)).chain(of(Row::Last).skip(last).take(1)).chain(of(Row::Change).skip(1));
+            let mut spent = 0;
+            for skill in wanted {
+                let row = skill.row();
+                if spent + row.price() <= points && spent >= row.opens() {
+                    spent += row.price();
+                    new.extend(skill.teaches());
+                    self.taken.push(skill);
+                }
+            }
+            self.seeds.push(seed);
+        }
+        new.truncate(2);
+        self.keys = new.into_iter().chain(branches.iter().map(|(seed, _)| Spell::of(*seed))).take(3).collect();
+        self
+    }
+
     /// `seeded`: with the seeds one usually has there, or with none.
     pub fn at(far: u32, weapon: Weapon, seeded: bool) -> Self {
         let mut kit = Self::start(weapon);

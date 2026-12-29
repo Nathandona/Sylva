@@ -287,7 +287,7 @@ fn admit(
             names.truncate(NAMES_MOST);
             names.iter_mut().for_each(|name| *name = named(name));
         }
-        commands.spawn((skills, book, player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
+        commands.spawn(((skills, book), player, Body::new(at), arms, mastery, Fighter::new(Side::Heroes), vitals, flasks, carried,
             Identity { id: visitor.id, name }, Fortune(awaited.0, awaited.1), Owner(client), input::Queue::default(), Ack::default(), sylva_sim::roots::Deepest(visitor.deepest)));
         answers.write(ToClients { targets: SendTargets::Single(request.client_id), message: Welcome { player, world, seed: place.0.terrain.seed } });
     }

@@ -94,15 +94,18 @@ fn press(
     for (i, key) in menus.into_iter().enumerate() {
         keys.release(key);
         // Anywhere but on the way out of the game.
-        // Down in the Roots an arrow of the same tick could still bring it there.
-        let safe = key != KeyCode::Enter || menu.page != Some(Page::Pause) || menu.focus < 2 && seed < 500;
+        let safe = key != KeyCode::Enter || menu.page != Some(Page::Pause) || menu.focus < 2;
         if safe && dice(60 + i as i32) < if menu.is_open() { 0.1 } else { 0.002 } {
             keys.press(key);
         }
     }
-    if menu.page == Some(Page::Pause) && menu.focus >= 2 {
-        keys.release(KeyCode::Space);
-        keys.clear_just_pressed(KeyCode::Space);
+    // An arrow of the same tick could still bring it there.
+    let moves = [KeyCode::ArrowDown, KeyCode::ArrowUp, KeyCode::ArrowLeft, KeyCode::ArrowRight, settings.key(Do::Ahead), settings.key(Do::Back), settings.key(Do::Left), settings.key(Do::Right)];
+    if menu.page == Some(Page::Pause) && (menu.focus >= 2 || keys.any_just_pressed(moves)) {
+        for key in [KeyCode::Space, KeyCode::Enter] {
+            keys.release(key);
+            keys.clear_just_pressed(key);
+        }
     }
     let (body, vitals, arms, intent) = &mut *hero;
     monkey.crossed.0 += body.gliding as i32;

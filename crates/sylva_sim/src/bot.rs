@@ -607,6 +607,10 @@ impl Player {
                 Spell::Double => return (gap < 9.0).then_some(2.0 + crowd as f32 * 0.5),
                 Spell::Bark => return (hurt || gap < 4.0).then_some(2.6),
                 Spell::Roots => return (crowd > 1).then_some(1.5 + crowd as f32),
+                // The daggers come out behind one, the others go through several.
+                Spell::Step => return (gap < 8.0 && (daggers || crowd > 1)).then_some(if daggers { 2.2 } else { 1.2 + crowd as f32 * 0.5 }),
+                // Holds those around: worth most on several, and where they are.
+                Spell::Updraft => return (if knight || daggers { gap < 2.5 } else { gap < 10.0 }).then_some(1.0 + crowd as f32),
                 _ => {}
             }
             let much = match spell.seed() {

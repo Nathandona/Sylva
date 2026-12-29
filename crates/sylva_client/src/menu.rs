@@ -1733,7 +1733,7 @@ mod tests {
         for (i, here) in here.into_iter().enumerate() {
             for page in [Page::Roots, Page::Gifts, Page::Depths] {
                 let menu = Menu { page: Some(page), focus: i % 4, ..default() };
-                let sheet = sheet(&menu, page, &Seen { roots: here.clone(), trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5] });
+                let sheet = sheet(&menu, page, &Seen { roots: here.clone(), trial: default(), arms: &arms, at_root: true, may_take: false, settings: &Settings::default(), labels: &Labels::default(), map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5], found: &[] });
                 assert_spaced(&sheet, &format!("roots {page:?} {i}"));
             }
         }

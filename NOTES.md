@@ -178,6 +178,14 @@ He finds the regions empty and flat, and the same once one is done. True: each a
 - [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
 - [ ] **Height on the way**: hills, cliffs and bridges at the road, not only far from it
 
+### 10e. Cleanup before the places (decided with Nathan, 2026-12-29)
+The four crates are well separated, but some functions and files grew too long. The game must not change.
+- [ ] A fingerprint of fixed fights, to prove that nothing changed
+- [ ] A file for each new spell, and its long functions split
+- [ ] A file for each page of the menu
+- [ ] The other long functions
+- [ ] Named phases for the rules, and Bevy's check for systems whose order is not fixed
+
 ### 11. Sword and shield
 - [x] Block and parry, which feed sap and balance. Its five spells. Found in chests, as a Wanted prize and in planted regions, taken up at a great tree
 - [ ] Playtest (`cargo run -- --try spells` or `armor`): does the knight feel heavy and safe, is the parry too easy or too strict (`PARRY` in `shield.rs`), can one tell which blows a shield stops

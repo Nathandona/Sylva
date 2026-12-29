@@ -71,7 +71,7 @@ mod tests {
         let names = vec!["Wwwwwwwwwwwwww".to_string(); NAMES_MOST];
         let full: Vec<_> = Combo::ALL.into_iter().map(|combo| (combo, names.clone())).collect();
         for found in [&[][..], &full] {
-            let seen = Seen { trial: Default::default(), arms: &arms, at_root: true, may_take: false, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5], found };
+            let seen = Seen { roots: Default::default(), trial: Default::default(), arms: &arms, at_root: true, may_take: false, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5], found };
             let menu = Menu { page: Some(Page::Book), ..default() };
             let sheet = sheet(&menu, Page::Book, &seen);
             assert_spaced(&sheet, "the book");
