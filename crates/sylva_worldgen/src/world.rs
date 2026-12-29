@@ -7,7 +7,11 @@ use crate::site::Site;
 use crate::terrain::{HOME, RegionId, Terrain, WATER_LEVEL};
 use crate::woods::{RANGE, Solid, TILE};
 use glam::{IVec2, Vec2, Vec3, ivec2, vec2};
-use std::{collections::HashMap, thread::JoinHandle};
+use std::{
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::BuildHasherDefault,
+    thread::JoinHandle,
+};
 
 /// How much wider than its square a list of solids looks, so that one list is enough for anyone
 /// who stands in the square.
@@ -19,9 +23,13 @@ pub const HEADROOM: f32 = 1.8;
 const SITE_REACH: f32 = 420.0;
 const SITE_AHEAD: f32 = 520.0;
 
+/// Walked in the same order by every run: what is spawned from the sites then has the same ids, and
+/// a fight plays out the same way twice.
+type Sites = HashMap<RegionId, Site, BuildHasherDefault<DefaultHasher>>;
+
 pub struct World {
     pub terrain: Terrain,
-    sites: HashMap<RegionId, Site>,
+    sites: Sites,
     coming: HashMap<RegionId, JoinHandle<Site>>,
     tiles: HashMap<IVec2, Vec<Solid>>,
     /// The great caps over each of those squares, to stand on and to walk under.
@@ -39,7 +47,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: HashMap::from([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), room: None };
+        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), room: None };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {

@@ -14,6 +14,8 @@ pub mod clouds;
 pub mod crowd;
 pub mod ending;
 pub mod fight;
+#[cfg(test)]
+mod fingerprint;
 pub mod finds;
 pub mod foe;
 pub mod frostthorn;

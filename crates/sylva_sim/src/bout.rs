@@ -742,6 +742,8 @@ pub(crate) fn tick(app: &mut App) {
     let now = fixed.as_generic();
     *world.resource_mut::<Time>() = now;
     world.run_schedule(FixedUpdate);
+    #[cfg(test)]
+    crate::fingerprint::take(world);
 }
 
 /// Many fights of the same kind.
