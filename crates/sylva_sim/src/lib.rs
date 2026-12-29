@@ -49,6 +49,8 @@ pub mod spell;
 pub mod spells;
 pub mod trials;
 #[cfg(test)]
+mod detour_tests;
+#[cfg(test)]
 mod testing;
 pub mod wear;
 pub mod wild;

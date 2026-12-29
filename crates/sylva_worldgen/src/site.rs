@@ -94,6 +94,8 @@ pub struct Site {
     pub bands: Vec<std::ops::Range<usize>>,
     /// Places worth a detour.
     pub finds: Vec<Find>,
+    /// The old tower of this region, if it has one (`detours.rs`).
+    pub tower: Option<crate::tower::Tower>,
     /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
     pub crystals: Vec<(Vec3, f32)>,
     /// Where great lotuses open if it is planted with bloom.
@@ -272,6 +274,7 @@ impl Site {
             lairs: Vec::new(),
             bands: Vec::new(),
             finds: Vec::new(),
+            tower: None,
             crystals: Vec::new(),
             lotuses: Vec::new(),
             sprouts: Vec::new(),
@@ -346,6 +349,8 @@ impl Site {
         site.lay_sight(&|p| walked.reaches(p) && terrain.surface(p.x, p.y) > WATER_LEVEL - 0.3);
         site.lay_high();
         site.lay_wanted(&good);
+        // Last of all.
+        site.lay_detour(&good, &trees);
         site
     }
 

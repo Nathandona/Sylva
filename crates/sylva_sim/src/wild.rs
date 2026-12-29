@@ -15,7 +15,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{HOME, RegionId, World, terrain::CLOUD_LEVEL};
+use sylva_worldgen::{FindKind, HOME, RegionId, World, terrain::CLOUD_LEVEL};
 use sylva_worldgen::site::{HIGH_CHEST, SIGHT_CHEST};
 
 /// Enemies are there this close to a hero, and gone this far from all of them.
@@ -92,9 +92,12 @@ pub fn populate(
             if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.resting.contains_key(&lair) || beaten.down.contains(&lair) || slain.has(&regions, site, lair) {
                 continue;
             }
+            // Those around a cart are busy with it, and have their backs to whoever comes.
+            let busy = site.finds.iter().find(|find| find.kind == FindKind::Caravan && find.lairs.contains(&which));
+            let faces = busy.map_or(site.spawn, |find| find.at);
             let dice = 7919 * (which as u32 + 1) + (site.id.x * 31 + site.id.y * 1009).unsigned_abs();
             let mut foe = commands.spawn((foe(*kind, *home, dice), lair));
-            foe.insert(Body { yaw: heading((site.spawn - *home).xz()), ..Body::new(*home) });
+            foe.insert(Body { yaw: heading((faces - *home).xz()), ..Body::new(*home) });
             strengthen(&mut foe, *kind, *home, far);
         }
     }

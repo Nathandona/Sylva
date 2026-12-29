@@ -3,6 +3,7 @@
 
 pub mod character;
 pub mod country;
+pub mod detours;
 pub mod drafts;
 pub mod finds;
 pub mod first_steps;
@@ -23,6 +24,7 @@ pub mod roots;
 pub mod site;
 pub mod skyland;
 pub mod terrain;
+pub mod tower;
 pub mod voxel;
 pub mod woods;
 pub mod world;

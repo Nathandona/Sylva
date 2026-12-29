@@ -124,7 +124,7 @@ pub(crate) fn lay(mut commands: Commands, place: Res<Place>, regions: Res<Region
 /// What keeps this chest shut in a new game.
 pub(crate) fn seal(site: &Site, which: usize) -> Option<Seal> {
     site.keeper(which).and_then(|find| match find.kind {
-        FindKind::Camp => Some(Seal::Guards),
+        FindKind::Camp | FindKind::Caravan => Some(Seal::Guards),
         FindKind::Lanterns => Some(Seal::Lanterns),
         _ => None,
     })
@@ -164,7 +164,7 @@ pub(crate) fn storm(
         }
         for (_, mut chest) in chests.iter_mut().filter(|(own, chest)| own.region == lair.region && Some(own.which) == camp.chest && chest.seal.is_some()) {
             chest.seal = None;
-            news.write(Solved { kind: FindKind::Camp, region: lair.region, at: chest.at });
+            news.write(Solved { kind: camp.kind, region: lair.region, at: chest.at });
         }
     }
 }

@@ -19,6 +19,10 @@ pub enum FindKind {
     Spring,
     /// A carved stone that knows where everything is.
     Waystone,
+    /// A cart on its side, its porters behind it and those who stopped it (`detours.rs`).
+    Caravan,
+    /// An old watchtower with a chest at its top (`tower.rs`).
+    Tower,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +45,7 @@ impl FindKind {
             FindKind::Lanterns => (2.4, 0.8),
             FindKind::Spring => (3.4, 0.55),
             FindKind::Waystone => (2.8, 0.8),
+            FindKind::Caravan | FindKind::Tower => (6.0, 1.0),
         }
     }
 }
@@ -167,7 +172,7 @@ impl Site {
         }
     }
 
-    fn level(&self, p: Vec2, room: f32, rise: f32) -> bool {
+    pub(crate) fn level(&self, p: Vec2, room: f32, rise: f32) -> bool {
         let middle = self.terrain.height(p.x, p.y);
         (0..16).all(|i| {
             let q = p + Vec2::from_angle(i as f32 * TAU / 8.0) * room * if i < 8 { 0.5 } else { 0.95 };

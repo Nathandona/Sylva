@@ -198,7 +198,8 @@ impl World {
     /// The rock of islands over a point, bottom and top.
     fn isle_columns(&self, x: f32, z: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
         let caps = self.caps.get(&tile_of(vec2(x, z))).into_iter().flatten().filter_map(move |cap| cap.column(x, z));
-        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps)
+        let towers = self.sites.values().filter_map(|site| site.tower.as_ref()).flat_map(move |tower| tower.columns(x, z));
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers)
     }
 
     /// The top of the highest island or great cap over a point, if one is there.

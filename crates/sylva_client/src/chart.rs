@@ -408,6 +408,8 @@ pub enum Sign {
     Lanterns,
     Spring,
     Waystone,
+    Caravan,
+    Tower,
     Chest,
     /// Where the one who is wanted lives.
     Wanted,
@@ -433,6 +435,8 @@ const CAMP: [&str; 9] = ["...o...", "...##..", "..###..", "..####.", ".#####.", 
 const GOURD: [&str; 9] = ["...o...", "..###..", "..###..", "...o...", ".#####.", "#######", "#######", ".#####.", "..ooo.."];
 const DROP: [&str; 9] = ["...#...", "...#...", "..###..", "..###..", ".#####.", ".#####.", ".#o###.", ".##o##.", "..###.."];
 const STONE: [&str; 9] = ["...##..", "..####.", ".#####.", ".#ooo#.", ".#o###.", ".#o#o#.", ".#ooo#.", "######.", "#######"];
+const CART: [&str; 9] = [".o.......", ".o###....", ".o######.", ".o######.", "..######.", "..##oo##.", "...o..o..", "..ooo.ooo", "...o..o.."];
+const TOWER: [&str; 9] = ["#.#.#.#", "#######", ".#####.", "..#o#..", "..###..", "..#o#..", "..###..", ".#####.", "#######"];
 const CROWN: [&str; 9] = ["#..#..#", "#..#..#", "##.#.##", "#######", "#o#o#o#", "#######", ".ooooo.", ".......", "......."];
 const BOX: [&str; 7] = [".#####.", "#######", "#######", "ooo#ooo", "#######", "#######", "#######"];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
@@ -452,6 +456,8 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Lanterns => (&GOURD, [Mat::Glow, Mat::BarkDark], 0),
         Sign::Spring => (&DROP, [Mat::Ice, Mat::Flower], 0),
         Sign::Waystone => (&STONE, [Mat::Rock, Mat::Sprout], 0),
+        Sign::Caravan => (&CART, [Mat::Ochre, Mat::Cinnabar], 0),
+        Sign::Tower => (&TOWER, [Mat::Rock, Mat::Glow], 0),
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Wanted => (&CROWN, [Mat::Cinnabar, Mat::Ochre], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
@@ -495,6 +501,8 @@ impl Spot {
             Sign::Lanterns => "Gourd lights",
             Sign::Spring => "Healing spring",
             Sign::Waystone => "Waystone",
+            Sign::Caravan => "Caravan",
+            Sign::Tower => "Old tower",
             Sign::Wanted => "Wanted",
             _ => "Chest",
         }
@@ -508,6 +516,8 @@ fn spots(site: &Site) -> Vec<Spot> {
             FindKind::Lanterns => Sign::Lanterns,
             FindKind::Spring => Sign::Spring,
             FindKind::Waystone => Sign::Waystone,
+            FindKind::Caravan => Sign::Caravan,
+            FindKind::Tower => Sign::Tower,
         },
         at: find.at,
         chest: find.chest,
