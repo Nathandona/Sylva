@@ -4,6 +4,7 @@
 use crate::drafts::Draft;
 use crate::finds::{Find, FindKind};
 use crate::first_steps::{self, Lesson, Step};
+use crate::places::Great;
 use crate::flora::GATE;
 use crate::isles::Isle;
 use crate::landmark::CLEAR;
@@ -106,6 +107,8 @@ pub struct Site {
     /// Roots that close the way in to the First Tree, until the seal is broken.
     pub gate: Vec<Solid>,
     pub open: bool,
+    /// The fort or other great place of this region (`places.rs`).
+    pub great: Option<std::sync::Arc<Great>>,
 }
 
 /// The place among the chests of a region of the one that waits high up: apart from the others, so
@@ -281,6 +284,7 @@ impl Site {
             frozen: false,
             gate: Vec::new(),
             open: false,
+            great: None,
         };
         for side in [-1.0, 1.0] {
             site.solids.push(Solid::round(heart + Vec2::X * side * (GATE.0 + 1.1), 1.45));
@@ -349,7 +353,9 @@ impl Site {
         site.lay_sight(&|p| walked.reaches(p) && terrain.surface(p.x, p.y) > WATER_LEVEL - 0.3);
         site.lay_high();
         site.lay_wanted(&good);
-        // Last of all.
+        // After all the rest, so that nothing the region had has moved or changed its place. The
+        // great place first: a caravan or a tower keeps clear of it.
+        site.lay_great(&walked);
         site.lay_detour(&good, &trees);
         site
     }

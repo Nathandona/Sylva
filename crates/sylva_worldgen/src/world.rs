@@ -6,7 +6,7 @@ use crate::roots::{self, Room};
 use crate::site::Site;
 use crate::terrain::{HOME, RegionId, Terrain, WATER_LEVEL};
 use crate::woods::{RANGE, Solid, TILE};
-use glam::{IVec2, Vec2, Vec3, ivec2, vec2};
+use glam::{IVec2, Vec2, Vec3, Vec3Swizzles, ivec2, vec2};
 use std::{
     collections::{HashMap, hash_map::DefaultHasher},
     hash::BuildHasherDefault,
@@ -136,7 +136,10 @@ impl World {
         }
         let middle = (tile.as_vec2() + 0.5) * TILE;
         let inside = |solid: &Solid| (solid.at - middle).abs().max_element() < TILE / 2.0 + solid.radius + MARGIN;
-        let trees: Vec<_> = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile)).collect();
+        let mut trees: Vec<_> = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile)).collect();
+        // Nothing grows where a great place stands.
+        let places: Vec<_> = self.sites.values().filter_map(|site| site.great.as_deref()).collect();
+        trees.retain(|plant| !places.iter().any(|great| great.covers(plant.at.xz(), 1.5)));
         let over = |cap: &Cap| (cap.at - middle).abs().max_element() < TILE / 2.0 + cap.radius() + MARGIN;
         self.caps.insert(tile, trees.iter().filter_map(Cap::of).filter(over).collect());
         let range = (middle / RANGE).floor().as_ivec2();
@@ -199,7 +202,8 @@ impl World {
     fn isle_columns(&self, x: f32, z: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
         let caps = self.caps.get(&tile_of(vec2(x, z))).into_iter().flatten().filter_map(move |cap| cap.column(x, z));
         let towers = self.sites.values().filter_map(|site| site.tower.as_ref()).flat_map(move |tower| tower.columns(x, z));
-        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers)
+        let places = self.sites.values().filter_map(|site| site.great.as_deref()).flat_map(move |great| great.columns(x, z));
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers).chain(places)
     }
 
     /// The top of the highest island or great cap over a point, if one is there.
