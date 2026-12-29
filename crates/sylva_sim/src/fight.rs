@@ -328,6 +328,11 @@ impl Fighter {
         self.swing == Some(Attack::Burrow) && (blow.windup * COMMITS..blow.windup + blow.strike * ALOFT).contains(&self.since)
     }
 
+    /// For those who take no turn of their own.
+    pub(crate) fn mercy_runs_out(&mut self, dt: f32) {
+        self.mercy = (self.mercy - dt).max(0.0);
+    }
+
     /// Notes a blow or a shot of `by` that a roll or a dash has just slipped out of.
     pub(crate) fn slips(&mut self, by: Entity, side: Side, body: &Body, vitals: &Vitals, shot: bool) {
         let blow = Attack::Dash.blow();

@@ -75,6 +75,10 @@ pub(crate) fn burst(commands: &mut Commands, doubles: &mut Query<(Entity, &mut D
     }
     for (id, mut double) in doubles {
         double.left -= dt;
+        // It takes no turn of its own, so its mercy after a blow runs out here.
+        if let Ok((.., mut fighter, _)) = everyone.get_mut(id) {
+            fighter.mercy_runs_out(dt);
+        }
         // One statue for each hero: an older one breaks when another is made.
         let older = newest.iter().any(|(other, by, left)| *other != id && *by == double.by && *left > double.left + dt);
         let Ok((_, body, _, _, vitals)) = everyone.get(id) else { continue };
@@ -113,6 +117,22 @@ mod tests {
         run(&mut app, 60 * 6);
         assert_eq!(app.world_mut().query::<&Double>().iter(app.world()).count(), 0);
         assert!(app.world().get_entity(hunter).is_ok());
+    }
+
+    #[test]
+    fn a_statue_can_be_hurt_again() {
+        let (mut app, hero, spawn) = arena();
+        learnt(&mut app, hero, &[Skill::IceDouble], [Some(Spell::Double), None, None]);
+        cast(&mut app, hero, 40);
+        let foe = still(&mut app, spawn, 9.0);
+        let (statue, at) = app.world_mut().query_filtered::<(bevy_ecs::entity::Entity, &Body), bevy_ecs::query::With<Double>>().iter(app.world()).map(|(id, body)| (id, body.at)).next().unwrap();
+        let health = |app: &bevy_app::App| app.world().get::<Vitals>(statue).unwrap().health;
+        let first = health(&app);
+        for _ in 0..2 {
+            crate::frostthorn::tests::blow(&mut app, foe, at);
+            run(&mut app, 60);
+        }
+        assert!(app.world().get_entity(statue).is_err() || health(&app) <= first - 80.0, "{first} then {}", health(&app));
     }
 
     #[test]
