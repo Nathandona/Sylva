@@ -343,7 +343,11 @@ Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 are 
 Decided with Nathan from that review (2026-12-29), to build with the fixes above:
 - [ ] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
 - [ ] A fire seed gives its sap back only once, however many sparks or fuses it sets off (Sparks and Endless fuse gave it up to four times)
-- [ ] After 6 is fixed, measure the skill tree again before touching the numbers of Thorn
+- [ ] After 6 and 7 are fixed, measure the skill tree again (`duel tree`) before touching any number. The first table (1, 2 and 4 heroes) says that Gale is the weakest at every size and that Thorn does not stand out in groups, but:
+  - "no points" carried an Ember seed: compare each branch with its own seed and 0 points
+  - Second spring gave exactly the numbers of Bloom without it: does `bout.rs` let a fallen hero rise?
+  - the bot may play Step of wind and Updraft badly (`bot.rs`)
+  - only the elder and the mantis tell builds apart: more fights of those two, none of the easy ones
 
 ## Known limits
 - Objects outside the camera's view are skipped. Objects hidden behind others are still drawn.
