@@ -314,21 +314,21 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 
 | What | Written by | Main files | Reviewed |
 | --- | --- | --- | --- |
-| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] read, to fix: 4, 6, 13, 15 |
+| Skill tree, Bloom and Ember | Sonnet 5.6 | `skills.rs`, `newspells.rs`, `menu/tree.rs` | [ ] read, to fix: 6, 13, 15 |
 | Foes against a group, far lands | Sonnet 5.6 | `crowd.rs`, `laws.rs` | [x] |
-| Trials | Sonnet 5.6 | `trials.rs` | [ ] read, to fix: 2, 3, 9, 11 |
-| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] read, to fix: 1, 8, 10, 12 |
-| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] read but for `rooms.rs`, `play.rs`, `tries.rs`, to fix: 2, 5, 12 |
+| Trials | Sonnet 5.6 | `trials.rs` | [ ] read, to fix: 9, 11 |
+| Frost and Thorn, the page of the tree | Sonnet 5.6 | `frostthorn.rs`, `menu/tree.rs` | [ ] read, to fix: 8, 10, 12 |
+| The Roots | Sonnet 5.6 | `roots` in worldgen, sim and client | [ ] read but for `rooms.rs`, `play.rs`, `tries.rs`, to fix: 12, 16, 17 |
 | Gale | Sonnet 5.6 | `gale.rs` | [ ] read, to fix: 7 |
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 
 ### Found by the review of 2026-12-29
-Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 are fixed first, as they damage saves or lose what a hero carries. The others wait for the cleanup (step 10e), which moves the same code.
-- [ ] 1. Old oak's 40 health is written into the save (`Save::of`), and added again at each load
-- [ ] 2. A trial or a run of the Roots follows into another world: `journey::clear` forgets `Delve`, `Stash`, `Trials` and `Kept`
-- [ ] 3. Falling in a trial that is lost still leaves the sap and heart-seeds under a light (`trials::watch`)
-- [ ] 4. A heart-fruit taken with Old oak or Glass heart gives a wrong maximum of health (`loot::pick`)
-- [ ] 5. Seats 0 and 4 share one place in the `Stash` of the Roots
+Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others wait for the cleanup (step 10e), which moves the same code.
+- [x] 1. Old oak's 40 health is written into the save (`Save::of`), and added again at each load
+- [x] 2. A trial or a run of the Roots follows into another world: `journey::clear` forgets `Delve`, `Stash`, `Trials` and `Kept`
+- [x] 3. Falling in a trial that is lost still leaves the sap and heart-seeds under a light (`trials::watch`)
+- [x] 4. A heart-fruit taken with Old oak or Glass heart gives a wrong maximum of health (`loot::pick`)
+- [x] 5. Seats 0 and 4 share one place in the `Stash` of the Roots
 - [ ] 6. Brambles and lasting fire together ignite on every tick (`spell::resolve`)
 - [ ] 7. Carried fire does nearly the same with two enemies in a burning whirlwind (`gale::carry`)
 - [ ] 8. Long winter stretches whatever holds an enemy at each Frost hit, without end (`frostthorn::linger`)
@@ -339,6 +339,9 @@ Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 are 
 - [ ] 13. The 120 s of Second spring are forgotten by leaving and coming back
 - [ ] 14. `Skills.spring`, `Double.left` and `Trials.age` are sent whole each tick: move them to `lean.rs`
 - [ ] 15. Second spring may miss a death by the Gardener, the ground or a vent (order of systems, not sure)
+- [ ] 16. A high seat number lands far from the mouth of the Roots (`go_home`), and its weapon of a trial falls far from the tree (`trials::watch`)
+- [ ] 17. The end board of the Roots has 4 rows in the order of seats: friends who left can push someone present off it
+- [ ] 18. `journey::clear` still keeps an ending scene in progress (`Finale`) and the messages of trials and runs
 
 Decided with Nathan from that review (2026-12-29), to build with the fixes above:
 - [ ] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
