@@ -397,6 +397,35 @@ fn a_hero_alone_solves_it_in_every_plan() {
     }
 }
 
+/// A seat is kept for good in a world: the tenth hero who ever came finds their piece on the
+/// balcony all the same.
+#[test]
+fn the_pieces_lie_on_the_balcony_whatever_the_seats() {
+    let (seed, region, great) = plans().remove(0);
+    let mut play = Play::new(seed, region, great.clone());
+    play.app.world_mut().get_mut::<Player>(play.hero).unwrap().0 = 9;
+    *play.app.world_mut().get_mut::<Body>(play.hero).unwrap() = Body::new(great.keep);
+    run(&mut play.app, 10);
+    let owed = &play.app.world().resource::<Regions>().owed;
+    assert_eq!(owed.len(), 1);
+    let (_, at) = owed.values().next().unwrap();
+    assert!(at.distance(great.keep) < 0.5, "laid at {at}, the balcony is at {}", great.keep);
+}
+
+/// Water and pads that are gone are nothing to stand on.
+#[test]
+fn nothing_of_a_temple_that_is_gone_is_stood_on() {
+    let (seed, region, great) = plans().remove(0);
+    let mut play = Play::new(seed, region, great);
+    let temple = play.app.world_mut().query_filtered::<Entity, With<Sluice>>().single(play.app.world()).unwrap();
+    assert!(!play.app.world().resource::<Place>().0.floats().is_empty());
+    // Away, so that it does not wake again.
+    *play.app.world_mut().get_mut::<Body>(play.hero).unwrap() = Body::new(Vec3::ZERO);
+    play.app.world_mut().despawn(temple);
+    run(&mut play.app, 3);
+    assert!(play.app.world().resource::<Place>().0.floats().is_empty());
+}
+
 #[test]
 fn a_blow_at_high_water_does_not_pass_the_gate_and_nobody_swims() {
     let (seed, region, great) = plans().remove(0);

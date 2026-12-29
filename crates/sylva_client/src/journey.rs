@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::hash_map::RandomState, fs, hash::{BuildHasher, Hasher}, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use sylva_net::Me;
 use sylva_sim::{
+    places::temple::Sluice,
     forest::Turned,
     ending::{Chambers, Patrols, Tally},
     Body, Place,
@@ -316,7 +317,7 @@ pub fn migrate(root: &Path) -> io::Result<()> {
 pub fn clear(world: &mut World, seed: i32) {
     land(world, seed);
     let mut things = world.query_filtered::<(Entity, Has<Lasts>, Has<Bound>), (
-        Or<(With<Transform>, With<Body>, With<Chest>, With<Lantern>, With<Spring>, With<Fallen>, With<Sprout>, With<Field>, With<Shot>, With<Roots>, With<Blast>, With<Lotus>)>,
+        Or<(With<Transform>, With<Body>, With<Chest>, With<Lantern>, With<Spring>, With<Fallen>, With<Sprout>, With<Field>, With<Shot>, With<Roots>, With<Blast>, With<Lotus>, With<Sluice>)>,
         Without<ChildOf>,
     )>();
     let gone: Vec<Entity> = things.iter(world).filter(|(_, lasts, bound)| !lasts || *bound).map(|(thing, ..)| thing).collect();
@@ -597,6 +598,7 @@ mod tests {
         world.init_resource::<Messages<Over>>();
         world.init_resource::<Messages<Ended>>();
         world.insert_resource(Finale(3.0));
+        let temple = world.spawn(Sluice { region: sylva_worldgen::HOME, high: [true; 2], pads: [1, 3], hint: None }).id();
         world.write_message(Over { region: sylva_worldgen::HOME, won: true, score: 3, better: true });
         world.write_message(Called { by: Entity::PLACEHOLDER, region: sylva_worldgen::HOME, score: 3 });
         world.insert_resource(Delve { run: Some(Run::before(5, 1, vec![0])) });
@@ -604,6 +606,8 @@ mod tests {
         let who = world.spawn_empty().id();
         world.insert_resource(Last(Some(Ended { who, number: 5, depth: 1, seconds: 9.0, lost: true, rows: [None; 4] })));
         clear(&mut world, 8);
+        assert!(world.get_entity(temple).is_err(), "a temple does not follow either");
+        assert!(world.resource::<Place>().0.floats().is_empty());
         assert_eq!(world.resource::<Delve>().run, None);
         assert_eq!(world.resource::<Trials>().running, None);
         assert!(world.resource::<Last>().0.is_none());

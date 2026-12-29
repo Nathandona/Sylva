@@ -162,6 +162,10 @@ pub(crate) fn wake(mut commands: Commands, place: Res<Place>, heroes: Query<&Bod
 /// machine, host or guest.
 pub(crate) fn flow(mut commands: Commands, time: Res<Time>, mut place: ResMut<Place>, mut temples: Query<(Entity, &Sluice, Option<&mut Flow>)>) {
     if temples.is_empty() {
+        // Nothing left to stand on of one that is gone.
+        if !place.0.floats().is_empty() {
+            place.bypass_change_detection().0.set_floats(Vec::new());
+        }
         return;
     }
     let dt = time.delta_secs();
@@ -330,12 +334,14 @@ pub(crate) fn win(mut commands: Commands, place: Res<Place>, temples: Query<&Slu
             continue;
         }
         regions.conquered.insert((region.x, region.y));
-        for (player, body) in &heroes {
-            if great.covers(body.at.xz(), 2.0) {
-                // Side by side.
-                let at = great.keep + Vec3::X * (player.0 as f32 - 1.5) * 0.8;
-                super::award(&mut commands, &mut regions, &mut luck, region, *player, at);
-            }
+        // Side by side, by their place among those who are there: a seat is kept for good in a
+        // world, so its number says nothing of how many stand here.
+        let mut there: Vec<Player> = heroes.iter().filter(|(_, body)| great.covers(body.at.xz(), 2.0)).map(|(player, _)| *player).collect();
+        there.sort_unstable_by_key(|player| player.0);
+        let middle = (there.len() as f32 - 1.0) / 2.0;
+        for (i, player) in there.into_iter().enumerate() {
+            let along = great.world(Vec2::new((i as f32 - middle) * 0.8, 0.0)) - great.world(Vec2::ZERO);
+            super::award(&mut commands, &mut regions, &mut luck, region, player, great.keep + Vec3::new(along.x, 0.0, along.y));
         }
     }
 }
