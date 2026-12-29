@@ -5,7 +5,7 @@
 use crate::{
     Body, Intent, Place, Player,
     arms::{Arms, Temper},
-    fight::Vitals,
+    fight::{ARRIVAL, Fighter, Vitals},
     foe::{Brain, Foe, Mood, foe, strengthen},
     group::NEAR,
     laws::{TWIN, Twin},
@@ -239,6 +239,7 @@ pub(crate) fn watch(
     mut beaten: ResMut<Beaten>,
     mut luck: ResMut<Luck>,
     mut heroes: Takers,
+    mut fighters: Query<&mut Fighter, With<Player>>,
     mut tried: Query<(Entity, &Lair, &mut Vitals, Has<Twin>), (With<Tried>, Without<Leaving>, Without<Player>)>,
     mut news: MessageWriter<Over>,
 ) {
@@ -284,9 +285,17 @@ pub(crate) fn watch(
     let best = regions.best.get(&(trial.region.x, trial.region.y)).copied().unwrap_or(0);
     let better = won && score > best;
     if ended || !gone.is_empty() {
-        for (_, player, _, _, mut vitals, mut flasks, arms) in &mut heroes {
+        for (who, player, _, _, mut vitals, mut flasks, arms) in &mut heroes {
             if !trial.heroes.contains(&player.0) || !ended && !gone.contains(&player.0) {
                 continue;
+            }
+            // Whoever lies there is raised where they are: once the trial is over, the fall
+            // would be noted again, and cost a light.
+            if vitals.is_down() {
+                (vitals.health, vitals.down, vitals.arriving) = (vitals.health_most, 0.0, ARRIVAL);
+                if let Ok(mut fighter) = fighters.get_mut(who) {
+                    *fighter = Fighter::new(fighter.side);
+                }
             }
             back(player.0, &mut flasks, &mut vitals);
             if !better || gone.contains(&player.0) {
@@ -337,7 +346,7 @@ pub(crate) fn leave(mut commands: Commands, time: Res<Time>, mut bodies: Query<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Place, fight::Fighter, fight::Side, testing::*};
+    use crate::{Place, fight::Side, testing::*};
     use bevy_app::App;
     use sylva_worldgen::{HOME, World};
 
@@ -404,6 +413,51 @@ mod tests {
         assert_eq!(app.world().get::<Flasks>(friend).unwrap().left(), 3);
         assert!(keeper(&mut app).is_empty());
         assert!(app.world().resource::<Regions>().best.is_empty());
+    }
+
+    /// Both carry sap and a heart-seed, the trial is on, and an ordinary enemy was beaten before.
+    fn carrying() -> (App, Entity, Entity, Lair) {
+        let (mut app, hero, friend, _) = freed();
+        for who in [hero, friend] {
+            app.world_mut().get_mut::<Vitals>(who).unwrap().sap = 40.0;
+            app.world_mut().get_mut::<Arms>(who).unwrap().hearts = 1;
+        }
+        ask(&mut app, hero, 0);
+        let other = Lair { region: RegionId::new(3, 3), which: 0 };
+        app.world_mut().resource_mut::<Beaten>().down.insert(other);
+        (app, hero, friend, other)
+    }
+
+    /// Long after all are up again.
+    fn nothing_was_lost(app: &mut App, heroes: [Entity; 2], other: Lair) {
+        run(app, 60 * 20);
+        assert_eq!(app.world().resource::<Trials>().running, None);
+        assert!(app.world().resource::<crate::risk::Remnants>().0.is_empty(), "no light");
+        for who in heroes {
+            let vitals = app.world().get::<Vitals>(who).unwrap();
+            assert!(!vitals.is_down());
+            assert_eq!((vitals.sap, app.world().get::<Arms>(who).unwrap().hearts), (40.0, 1));
+        }
+        assert!(app.world().resource::<Beaten>().down.contains(&other), "nobody was brought back");
+    }
+
+    #[test]
+    fn a_fall_in_a_lost_trial_costs_nothing_later() {
+        let (mut app, hero, friend, other) = carrying();
+        for who in [hero, friend] {
+            app.world_mut().get_mut::<Vitals>(who).unwrap().health = 0.0;
+        }
+        nothing_was_lost(&mut app, [hero, friend], other);
+    }
+
+    #[test]
+    fn a_friend_down_when_a_trial_is_won_loses_nothing() {
+        let (mut app, hero, friend, other) = carrying();
+        app.world_mut().get_mut::<Vitals>(friend).unwrap().health = 0.0;
+        run(&mut app, 3);
+        let boss = keeper(&mut app)[0];
+        app.world_mut().get_mut::<Vitals>(boss).unwrap().health = 0.0;
+        nothing_was_lost(&mut app, [hero, friend], other);
     }
 
     #[test]
