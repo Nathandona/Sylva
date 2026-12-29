@@ -149,6 +149,36 @@ impl Lean for magic::Shot {}
 /// The run of the Roots counts its seconds: it changes on every tick while one is played.
 impl Lean for sylva_sim::roots::Delve {}
 
+/// The wait of a Second spring only counts down: whole seconds are enough, and the rest of the
+/// tree hardly ever changes.
+impl Lean for sylva_sim::skills::Skills {
+    fn said(&self) -> postcard::Result<Vec<u8>> {
+        let mut skills = *self;
+        skills.spring = skills.spring.ceil();
+        postcard::to_allocvec(&skills)
+    }
+}
+
+/// So does what a statue has left.
+impl Lean for sylva_sim::spells::double::Double {
+    fn said(&self) -> postcard::Result<Vec<u8>> {
+        let mut double = *self;
+        double.left = double.left.ceil();
+        postcard::to_allocvec(&double)
+    }
+}
+
+/// And the age of a trial.
+impl Lean for sylva_sim::trials::Trials {
+    fn said(&self) -> postcard::Result<Vec<u8>> {
+        let mut trials = self.clone();
+        if let Some(trial) = &mut trials.running {
+            trial.age = trial.age.floor();
+        }
+        postcard::to_allocvec(&trials)
+    }
+}
+
 /// What a foe has in mind changes slowly.
 impl Lean for foe::Brain {
     const EVERY: u32 = 3;

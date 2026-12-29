@@ -28,13 +28,12 @@ pub(super) fn install(app: &mut App) {
     app.register_required_components::<Body, Replicated>();
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
-        .replicate::<mastery::Mastery>().replicate::<sylva_sim::skills::Skills>().replicate::<foe::Foe>()
+        .replicate::<mastery::Mastery>().replicate::<foe::Foe>()
         .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
-        .replicate::<sylva_sim::spells::double::Double>()
         .replicate::<sylva_sim::book::Book>();
     app.register_required_components::<roots::Knot, Replicated>();
     app.replicate::<roots::Knot>();
@@ -54,6 +53,9 @@ pub(super) fn install(app: &mut App) {
     tell::<risk::Flasks>(app, Packing);
     tell::<hours::Clock>(app, Packing);
     tell::<roots::Delve>(app, Packing);
+    tell::<sylva_sim::skills::Skills>(app, Packing);
+    tell::<sylva_sim::spells::double::Double>(app, Packing);
+    tell::<trials::Trials>(app, Packing);
     // The HUD needs these even before a connection is established. Sign
     // the existing resource entities so replication reuses them.
     macro_rules! shared {
@@ -64,7 +66,7 @@ pub(super) fn install(app: &mut App) {
         )*};
     }
     shared!(hours::Clock => 1, region::Regions => 2, risk::Remnants => 3, ending::Tally => 4, risk::Beaten => 5, trials::Trials => 6, roots::Delve => 7);
-    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>().replicate::<trials::Trials>();
+    app.replicate::<region::Regions>().replicate::<risk::Remnants>().replicate::<ending::Tally>().replicate::<risk::Beaten>();
     // Those stay from one visit to the next, with the count of the host of before. A host that has
     // opened again counts from nothing, and replicon does not allow a count to go back.
     app.add_systems(OnEnter(ClientState::Connecting), |mut commands: Commands, shared: Query<Entity, (With<Signature>, With<ConfirmHistory>)>| {

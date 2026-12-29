@@ -504,6 +504,27 @@ mod tests {
     }
 
     #[test]
+    fn what_only_counts_down_is_told_once_a_second() {
+        use sylva_sim::skills::Skills;
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        server.insert_resource(wild::Quiet);
+        let mut client = visitor(port, Visitor::default());
+        run(&mut server, &mut client, 60);
+        let hero = server.world_mut().query::<(Entity, &Player)>().iter(server.world()).find(|(_, p)| p.0 == 1).unwrap().0;
+        server.world_mut().get_mut::<Skills>(hero).unwrap().spring = 100.0;
+        run(&mut server, &mut client, 10);
+        let (mut changes, mut last) = (0, 0.0);
+        for _ in 0..180 {
+            run(&mut server, &mut client, 1);
+            let spring = client.world_mut().query::<&Skills>().iter(client.world()).map(|skills| skills.spring).fold(0.0, f32::max);
+            changes += (spring != last) as u32;
+            last = spring;
+        }
+        assert!(last > 90.0 && changes <= 6, "{changes} words for three seconds, {last} left");
+    }
+
+    #[test]
     fn a_guest_who_has_forgotten_their_own_run_is_told_the_hosts() {
         use sylva_sim::roots::{Delve, Run};
         let _turn = crate::turn();
