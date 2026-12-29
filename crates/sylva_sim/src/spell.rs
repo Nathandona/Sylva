@@ -139,6 +139,8 @@ const SPLINTERS: f32 = 15.0;
 pub const SPLINTERED: f32 = 2.5;
 /// Ignite: the rest of the bleeding, at once and this much more.
 const IGNITES: f32 = 1.5;
+/// How long after it whoever was set alight cannot be again, whoever lights it.
+pub const IGNITES_AGAIN: f32 = 1.0;
 /// Slam: how long a throw counts, how fast one must still go to be stunned, how long, and the hurt.
 const THROWN: f32 = 0.4;
 const SLAM_SPEED: f32 = 3.0;
@@ -269,6 +271,9 @@ pub struct Marks {
     /// Seconds left of having stood in fire.
     #[serde(skip)]
     pub(crate) alight: f32,
+    /// Seconds left in which they cannot be set alight again.
+    #[serde(skip)]
+    pub(crate) kindled: f32,
     /// For the book: who pulled them a moment ago, whose meteor struck them, who froze them, and
     /// how far down a chain of sliding ones they are.
     #[serde(skip)]
@@ -1329,7 +1334,7 @@ fn on_people(
             *marks = Marks::default();
             continue;
         }
-        for timer in [&mut marks.frozen, &mut marks.mired, &mut marks.lotus, &mut marks.open, &mut marks.asleep, &mut marks.drowsy, &mut marks.dozy, &mut marks.iced, &mut marks.hangs, &mut marks.alight] {
+        for timer in [&mut marks.frozen, &mut marks.mired, &mut marks.lotus, &mut marks.open, &mut marks.asleep, &mut marks.drowsy, &mut marks.dozy, &mut marks.iced, &mut marks.hangs, &mut marks.alight, &mut marks.kindled] {
             *timer = (*timer - dt).max(0.0);
         }
         marks.pulled = marks.pulled.and_then(|(by, left)| (left > dt).then_some((by, left - dt)));
@@ -1669,10 +1674,10 @@ fn shatter(who: Entity, by: Entity, at: Vec3, might: f32, standing: &[(Entity, V
 fn ignite(who: Entity, by: Entity, at: Vec3, everyone: &mut Everyone, news: &mut MessageWriter<Struck>, reacted: &mut MessageWriter<Reacted>) {
     let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(who) else { return };
     let rest = fighter.marks.bleeding * fighter.marks.gash;
-    if rest <= 0.0 {
+    if rest <= 0.0 || fighter.marks.kindled > 0.0 {
         return;
     }
-    fighter.marks.bleeding = 0.0;
+    (fighter.marks.bleeding, fighter.marks.kindled) = (0.0, IGNITES_AGAIN);
     let tinder = everyone.get(by).is_ok_and(|(_, _, _, fighter, _)| fighter.knows(Skill::Tinder));
     Harm::new(by, Seed::Ember, rest * if tinder { TINDER } else { IGNITES }).land(who, everyone, news);
     jolt(who, everyone);

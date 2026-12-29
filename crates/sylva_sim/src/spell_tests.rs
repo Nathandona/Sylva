@@ -391,6 +391,24 @@ fn an_ember_heavy_blow_ignites() {
 }
 
 #[test]
+fn nobody_is_set_alight_twice_in_a_second_whoever_lights_it() {
+    let (mut app, hero, hollow) = scene(Weapon::Staff, &[Seed::Ember], 4.0);
+    sturdy(&mut app, hollow);
+    let at = body(&app, hollow).at;
+    let other = join(&mut app, Weapon::Staff, &[Seed::Ember], at + Vec3::X * 8.0);
+    // Brambles that wound on every tick, and fire that lasts under them.
+    app.world_mut().spawn(Field { lasts: 30.0, ..Field::brambles(hero, at - Vec3::X, at + Vec3::X, 1.0) });
+    let fire = app.world_mut().spawn(Field::new(Kind::Cinders, hero, at, 30.0, 1.0)).id();
+    let first = hear::<Reacted>(&mut app, 50);
+    assert_eq!(kinds(&first), [Reaction::Ignite]);
+    // Another takes their turn once the wait is over.
+    app.world_mut().despawn(fire);
+    app.world_mut().spawn(Field::new(Kind::Cinders, other, at, 30.0, 1.0));
+    let next = hear::<Reacted>(&mut app, 60);
+    assert_eq!((kinds(&next), next.first().map(|told| told.by)), (vec![Reaction::Ignite], Some(other)));
+}
+
+#[test]
 fn wind_and_fire_make_a_storm_in_either_order() {
     for fire_first in [true, false] {
         let seeds = if fire_first { [Seed::Ember, Seed::Gale] } else { [Seed::Gale, Seed::Ember] };
