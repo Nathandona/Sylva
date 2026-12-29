@@ -7,6 +7,7 @@ mod boulder;
 mod camera;
 mod canyonfolk;
 mod capture;
+mod caravan;
 mod cast;
 mod chart;
 mod chest;
@@ -17,6 +18,7 @@ mod countries;
 mod coop;
 use sylva_net::Me;
 mod damp;
+mod detourviews;
 mod effects;
 mod endtry;
 mod eye;
@@ -79,6 +81,7 @@ mod synth;
 mod thistle;
 mod tips;
 mod title;
+mod tower;
 mod trials;
 mod titles;
 mod wanderer;
@@ -124,7 +127,7 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin, caravan::CaravanPlugin, tower::TowerPlugin),
         (hud::HudPlugin, board::BoardPlugin, eye::EyePlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
         (chart, relief::ReliefPlugin),
         settings,
@@ -299,7 +302,7 @@ fn options() -> Option<Options> {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|caravan|tower|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -344,6 +347,8 @@ fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sy
     if let Some(tried) = tried {
         match tried.as_str() {
             "glide" => app.add_systems(PostStartup, glider::try_out.after(save::load)),
+            "caravan" => app.add_systems(PostStartup, detourviews::try_out("caravan").after(save::load)),
+            "tower" => app.add_systems(PostStartup, detourviews::try_out("tower").after(save::load)),
             "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
             "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
             "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),

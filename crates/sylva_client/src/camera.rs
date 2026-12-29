@@ -274,12 +274,17 @@ pub fn follow(
     let away = orbit.distance * (1.0 + *wide * FALLS_BACK + 0.4 * orbit.tall);
     let shoulder = hero.feet.with_y(hero.eye) + *behind + Vec3::Y * (1.75 + orbit.aside * 0.3 + orbit.tall * 0.7) + rotation * Vec3::X * (0.35 + orbit.aside * 0.75);
     let back = rotation * Vec3::Z;
+    // Nor does it start above what hangs over the hero.
+    let under = place.0.ceiling(hero.feet.x, hero.feet.z, hero.feet.y);
+    let shoulder = under.map_or(shoulder, |under| shoulder.with_y(shoulder.y.min(under - 0.35)));
 
     // Walk backwards from the hero and stop before entering the ground or a trunk.
     let mut distance = 0.6;
     while distance < away {
         let p = shoulder + back * (distance + 0.25);
-        let buried = place.0.floor(p.x, p.z, p.y) + 0.3 > p.y;
+        // In rock, not just under it: a ledge or the floor of a tower overhead is no wall.
+        let rock = |feet: f32| place.0.floor(p.x, p.z, feet) + 0.3 > p.y;
+        let buried = rock(p.y - 1.5) || rock(p.y) && place.0.ceiling(p.x, p.z, p.y - 1.5).is_none();
         let in_trunk = p.y - place.0.floor(p.x, p.z, p.y) < TREETOPS && place.0.blocked(p.xz(), -0.15);
         if buried || in_trunk {
             break;
