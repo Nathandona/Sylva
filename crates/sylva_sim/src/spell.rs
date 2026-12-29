@@ -274,6 +274,9 @@ pub struct Marks {
     /// Seconds left in which they cannot be set alight again.
     #[serde(skip)]
     pub(crate) kindled: f32,
+    /// Whose frosted weapon has just slowed or held them, and for how long each, for Long winter.
+    #[serde(skip)]
+    pub(crate) frosted: Option<(Entity, f32, f32)>,
     /// What each of the last winds that carried something to them has given them already.
     #[serde(skip)]
     winds: [(Option<Entity>, u8); 4],

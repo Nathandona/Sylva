@@ -693,6 +693,14 @@ impl Wound {
         if self.knack == Some(Knack::Squall) && self.attack.ends_chain() && !fighter.tough {
             body.shove += towards * THROWS;
         }
+        // What the weapon has just set, and nothing that was there before.
+        if self.seeds.has(Seed::Frost) {
+            let rimed = self.knack == Some(Knack::Rime) && self.attack.is_heavy();
+            let winter = self.knack == Some(Knack::Winter) && self.attack.ends_chain();
+            let roots = self.attack == Attack::Roots;
+            let holds = !fighter.tough && (roots || winter || rimed);
+            fighter.marks.frosted = Some((self.by, fighter.chill, if holds { fighter.held } else { 0.0 }));
+        }
         // Claws cut heroes too, where thorns grow.
         if self.seeds.has(Seed::Thorn) && (self.attack.is_dagger() || matches!(self.attack, Attack::Cleave | Attack::Riposte) || fighter.side == Side::Heroes && self.attack.is_swing() && self.attack != Attack::Blast) {
             fighter.cut(Some(self.by), BLEEDING * self.seeds.depth(Seed::Thorn));

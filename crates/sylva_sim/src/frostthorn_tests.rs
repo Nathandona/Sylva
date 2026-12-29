@@ -61,6 +61,28 @@ fn long_winter_holds_longer_but_never_the_tough_past_their_limit() {
 }
 
 #[test]
+fn long_winter_lengthens_what_the_weapon_sets_once_and_nothing_else() {
+    let hit = |taken: &[Skill]| {
+        let (mut app, hero, spawn) = arena();
+        learnt(&mut app, hero, taken, [None; 3]);
+        let foe = still(&mut app, spawn, 3.0);
+        // Already held by a spell that was lengthened, or sleeping.
+        app.world_mut().get_mut::<Fighter>(foe).unwrap().held = 6.0;
+        let at = place_of(&app, foe);
+        let mut frost = crate::arms::Seeds::default();
+        frost.toggle(Seed::Frost);
+        for _ in 0..3 {
+            app.world_mut().spawn(Blast::new(hero, Side::Heroes, frost, at, 1.0));
+            run(&mut app, 8);
+        }
+        (of(&app, foe).chill, of(&app, foe).held)
+    };
+    let (plain, long) = (hit(&[]), hit(&[Skill::LongWinter]));
+    assert!(long.0 > plain.0 && long.0 < plain.0 * (LONG_WINTER + 0.1), "{plain:?} {long:?}");
+    assert_eq!(long.1, plain.1, "what was there is not stretched");
+}
+
+#[test]
 fn wide_winter_reaches_further() {
     for (taken, caught) in [(&[][..], false), (&[Skill::WideWinter][..], true)] {
         let (mut app, hero, spawn) = arena();

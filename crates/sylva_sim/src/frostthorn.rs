@@ -179,15 +179,18 @@ fn off(field: &Field, at: Vec3) -> (f32, Vec3) {
     ((gap - along).length(), Vec3::new(field.at.x + along.x, at.y, field.at.z + along.y))
 }
 
-/// Long winter reaches what a frosted weapon slows and holds too.
-pub fn linger(mut struck: MessageReader<Struck>, mut everyone: Query<&mut Fighter>) {
-    for hit in struck.read().filter(|hit| hit.seeds.has(Seed::Frost)) {
-        let long = everyone.get(hit.by).map_or(1.0, |fighter| fighter.winter());
-        if long != 1.0
-            && let Ok(mut fighter) = everyone.get_mut(hit.victim)
-        {
-            fighter.chill *= long;
-            fighter.held *= long;
+/// Long winter reaches what a frosted weapon slows and holds too: once, when the weapon sets it.
+pub fn linger(mut everyone: Query<(Entity, &mut Fighter)>) {
+    let set: Vec<(Entity, Entity, f32, f32)> = everyone.iter().filter_map(|(who, fighter)| fighter.marks.frosted.map(|(by, chill, held)| (who, by, chill, held))).collect();
+    for (who, by, chill, held) in set {
+        let long = everyone.get(by).map_or(1.0, |(_, fighter)| fighter.winter());
+        let Ok((_, mut fighter)) = everyone.get_mut(who) else { continue };
+        fighter.marks.frosted = None;
+        if long != 1.0 {
+            fighter.chill = fighter.chill.max(chill * long);
+            if held > 0.0 {
+                fighter.held = fighter.held.max(held * long);
+            }
         }
     }
 }
