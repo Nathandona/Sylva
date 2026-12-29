@@ -264,6 +264,8 @@ fn admit(
         let at = seated.stood.take().unwrap_or_else(|| rests.unwrap_or(at));
         let mut vitals = Vitals::hero(at);
         vitals.health_most = visitor.health_most.clamp(vitals.health_most, HEALTH_MOST);
+        // An old oak or a glass heart first: the health they bring was measured with it.
+        visitor.skills.fit(&mut vitals);
         vitals.health = visitor.health.clamp(1.0, vitals.health_most);
         if let Some(rests) = rests {
             vitals.return_to(rests);

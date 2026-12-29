@@ -286,6 +286,11 @@ impl Skills {
         self.taken & skill.bit() != 0
     }
 
+    /// What these skills add to the most health one has, or hold back of it.
+    pub fn fit(&self, vitals: &mut Vitals) {
+        vitals.cut_back(if self.has(Skill::GlassHeart) { GLASS_TAKES } else { 0.0 }, if self.has(Skill::OldOak) { OAK_HEALTH } else { 0.0 });
+    }
+
     /// Points spent in a branch.
     pub fn spent(&self, seed: Seed) -> u16 {
         Skill::of(seed).filter(|skill| self.has(*skill)).map(|skill| skill.row().price()).sum()
@@ -438,7 +443,7 @@ pub fn equip(
             *skills = now;
         }
         (fighter.skills, fighter.spells) = (now.taken, now.keys);
-        vitals.cut_back(if now.has(Skill::GlassHeart) { GLASS_TAKES } else { 0.0 }, if now.has(Skill::OldOak) { OAK_HEALTH } else { 0.0 });
+        now.fit(&mut vitals);
     }
 }
 

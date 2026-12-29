@@ -447,10 +447,15 @@ impl Vitals {
         self.health <= 0.0
     }
 
+    /// The most health one has of one's own, without what the skills add or take: the one to keep.
+    pub fn whole(&self) -> f32 {
+        self.health_most + self.cut - self.grown
+    }
+
     /// Holds back this share of the most health one has, or gives it back.
     /// Also adds what an old oak grows.
     pub(crate) fn cut_back(&mut self, share: f32, grown: f32) {
-        let whole = self.health_most + self.cut - self.grown;
+        let whole = self.whole();
         let cut = (whole * share).round();
         if cut != self.cut || grown != self.grown {
             (self.health_most, self.cut, self.grown) = (whole + grown - cut, cut, grown);

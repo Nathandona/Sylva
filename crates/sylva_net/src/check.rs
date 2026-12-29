@@ -468,4 +468,25 @@ mod tests {
         assert!(host.distance(at) < 0.2, "the host has them {} m away", host.distance(at));
         assert_eq!(presses(server.world_mut()), presses(client.world_mut()));
     }
+
+    #[test]
+    fn a_guest_brings_an_old_oak_whole() {
+        use sylva_sim::skills::{Skill, Skills};
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        let mut brings = Visitor::default();
+        brings.skills = Skills::default();
+        brings.bounties = vec![(999, [23; 5])];
+        for skill in Skill::of(Skill::OldOak.branch()).filter(|skill| *skill != Skill::PunchingBag) {
+            assert!(brings.skills.take(skill, 23), "{skill:?}");
+        }
+        // One's own health, and what is left of what the oak makes of it.
+        (brings.health_most, brings.health) = (100.0, 120.0);
+        // Nobody on the road may lay a hand on them before it is read.
+        server.insert_resource(Held);
+        let mut client = visitor(port, brings);
+        run(&mut server, &mut client, 60);
+        let vitals = *server.world_mut().query::<(&Player, &Vitals)>().iter(server.world()).find(|(p, _)| p.0 == 1).unwrap().1;
+        assert_eq!((vitals.health_most, vitals.whole(), vitals.health), (140.0, 100.0, 120.0));
+    }
 }

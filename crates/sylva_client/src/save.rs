@@ -379,7 +379,7 @@ impl Default for Save {
 impl Save {
     fn of(arms: &Arms, vitals: &Vitals) -> Self {
         Self {
-            health_most: vitals.health_most + vitals.cut,
+            health_most: vitals.whole(),
             // At least 1: nobody comes back to a hero already down.
             health: (vitals.health < vitals.health_most).then(|| vitals.health.max(1.0)),
             found: Seed::ALL.into_iter().filter(|seed| arms.found.has(*seed)).filter_map(name_of).collect(),
@@ -643,7 +643,10 @@ impl Save {
                 None => {}
             }
         }
+        Skills::default().fit(vitals);
         vitals.health_most = if self.health_most.is_finite() { self.health_most.clamp(100.0, HEALTH_LIMIT) } else { 100.0 };
+        // The health left was measured against what the skills make of it.
+        self.tree(0).fit(vitals);
         vitals.health = self.health.filter(|health| health.is_finite()).map_or(vitals.health_most, |health| health.clamp(1.0, vitals.health_most));
     }
 }
@@ -766,7 +769,7 @@ pub fn visitor(file: &Path) -> Visitor {
     let mut vitals = Vitals::hero(Vec3::ZERO);
     save.give(&mut visitor.arms, &mut vitals);
     (visitor.id, visitor.name) = (save.id, sylva_net::named(&save.name));
-    (visitor.health_most, visitor.health) = (vitals.health_most, vitals.health);
+    (visitor.health_most, visitor.health) = (vitals.whole(), vitals.health);
     (visitor.flasks, visitor.awaited) = (save.flasks, save.awaited);
     visitor.grown = save.grown.clone();
     visitor.bounties = save.bounties.clone();
@@ -1180,6 +1183,44 @@ mod tests {
         let (at, second) = woken();
         assert_eq!(at, second.world().resource::<Place>().0.home().spawn);
         assert!(second.world().resource::<Regions>().rested.contains(&HOME));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_old_oak_is_not_written_into_the_save() {
+        use sylva_sim::fight::{Fighter, Side};
+        let folder = folder("old-oak");
+        let file = folder.join("hero.ron");
+        create(&file, 41, "Wren").unwrap();
+        let mut tree = Skills::default();
+        for skill in Skill::of(Skill::OldOak.branch()).filter(|skill| *skill != Skill::PunchingBag) {
+            assert!(tree.take(skill, 23), "{skill:?}");
+        }
+        let taken = TABLE.iter().map(|(skill, ..)| *skill).filter(|skill| tree.has(*skill)).collect();
+        write(&file, &Save { skills: taken, bounties: vec![(999, [23; 5])], ..read::<Save>(&file) }).unwrap();
+        let visit = || {
+            let mut app = game(&folder);
+            let hero = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+            app.world_mut().entity_mut(hero).insert(Fighter::new(Side::Heroes));
+            app.add_systems(Update, sylva_sim::skills::equip.before(keep));
+            (0..3).for_each(|_| app.update());
+            (app, hero)
+        };
+        // Whole, then hurt, but with more left than a hero without the oak could have.
+        for left in [140.0, 120.0] {
+            for _ in 0..3 {
+                let (mut app, hero) = visit();
+                let vitals = *app.world().get::<Vitals>(hero).unwrap();
+                assert_eq!((vitals.health_most, vitals.health), (140.0, left));
+                keep_now(app.world_mut());
+                assert_eq!(read::<Save>(&file).health_most, 100.0);
+                let brings = visitor(&file);
+                assert_eq!((brings.health_most, brings.health), (100.0, left));
+            }
+            let (mut app, hero) = visit();
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 120.0;
+            keep_now(app.world_mut());
+        }
         fs::remove_dir_all(&folder).unwrap();
     }
 
