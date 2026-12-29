@@ -3,7 +3,7 @@
 //! erased is moved aside, and what was saved before heroes and worlds were apart is copied, not
 //! moved.
 
-use crate::{camera::{Lock, Orbit}, chart::Chart, grown::{Air, Wave}, menu::Menu, notice::Notices, roots::Last, save, stream, words};
+use crate::{camera::{Lock, Orbit}, chart::Chart, finale::{Finale, Pending}, grown::{Air, Wave}, menu::Menu, notice::Notices, roots::Last, save, stream, words};
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::{collections::hash_map::RandomState, fs, hash::{BuildHasher, Hasher}, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
@@ -21,9 +21,9 @@ use sylva_sim::{
     region::{Lotus, Planted, Regions},
     spell::Field,
     risk::{Beaten, Remnants, Rested, Resting, Revived},
-    roots::{Delve, Stash},
+    roots::{Delve, Ended, Stash},
     roster::Roster,
-    trials::{Kept, Trials},
+    trials::{Called, Kept, Over, Trials},
     wild::Reached,
     Player,
 };
@@ -342,6 +342,9 @@ pub fn clear(world: &mut World, seed: i32) {
     world.insert_resource(Delve::default());
     world.insert_resource(Stash::default());
     world.insert_resource(Last::default());
+    // Nor does an end being shown, or one to come.
+    world.remove_resource::<Finale>();
+    world.insert_resource(Pending::default());
     world.insert_resource(Luck::new(now() as u32 ^ seed as u32));
     let distance = world.resource::<Orbit>().distance;
     world.insert_resource(Orbit { distance, ..default() });
@@ -359,6 +362,9 @@ pub fn clear(world: &mut World, seed: i32) {
     world.resource_mut::<Messages<Resting>>().clear();
     world.resource_mut::<Messages<Rested>>().clear();
     world.resource_mut::<Messages<Revived>>().clear();
+    world.resource_mut::<Messages<Called>>().clear();
+    world.resource_mut::<Messages<Over>>().clear();
+    world.resource_mut::<Messages<Ended>>().clear();
     world.resource_mut::<Chart>().open(None);
 }
 
@@ -571,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_trial_or_a_run_does_not_follow_into_another_world() {
-        use sylva_sim::{roots::{Ended, Run}, trials::Trial};
+        use sylva_sim::{roots::Run, trials::Trial};
         let mut world = World::new();
         world.insert_resource(stream::Stream::bare());
         world.init_resource::<Orbit>();
@@ -587,6 +593,12 @@ mod tests {
         world.init_resource::<Messages<Resting>>();
         world.init_resource::<Messages<Rested>>();
         world.init_resource::<Messages<Revived>>();
+        world.init_resource::<Messages<Called>>();
+        world.init_resource::<Messages<Over>>();
+        world.init_resource::<Messages<Ended>>();
+        world.insert_resource(Finale(3.0));
+        world.write_message(Over { region: sylva_worldgen::HOME, won: true, score: 3, better: true });
+        world.write_message(Called { by: Entity::PLACEHOLDER, region: sylva_worldgen::HOME, score: 3 });
         world.insert_resource(Delve { run: Some(Run::before(5, 1, vec![0])) });
         world.insert_resource(Trials { running: Some(Trial { region: sylva_worldgen::HOME, hardships: 0, age: 3.0, heroes: vec![0], came: Vec::new() }) });
         let who = world.spawn_empty().id();
@@ -595,5 +607,7 @@ mod tests {
         assert_eq!(world.resource::<Delve>().run, None);
         assert_eq!(world.resource::<Trials>().running, None);
         assert!(world.resource::<Last>().0.is_none());
+        assert!(!world.contains_resource::<Finale>(), "the end is left too");
+        assert!(world.resource::<Messages<Over>>().is_empty() && world.resource::<Messages<Called>>().is_empty());
     }
 }

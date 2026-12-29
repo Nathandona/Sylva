@@ -26,7 +26,8 @@ pub struct FinalePlugin;
 
 impl Plugin for FinalePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, board)
+        app.init_resource::<Pending>()
+            .add_systems(Startup, board)
             .add_systems(Update, (tell, begin, still).chain().after(SimSystems).after(command_hero))
             .add_systems(PostUpdate, (rise, words).chain().after(follow).before(TransformSystems::Propagate));
     }
@@ -50,6 +51,14 @@ const TITLE: f32 = 27.5;
 #[derive(Resource)]
 pub struct Finale(pub f32);
 
+/// What is to come of a planting: the seconds since it, for the words about a root and for the end.
+/// Nothing of it follows into another world.
+#[derive(Resource, Default)]
+pub struct Pending {
+    told: Option<f32>,
+    end: Option<f32>,
+}
+
 /// Hidden for the end, to be shown again.
 #[derive(Component)]
 struct Tucked(Visibility);
@@ -71,20 +80,20 @@ fn tell(
     place: Res<Place>,
     regions: Res<Regions>,
     mut planted: MessageReader<Planted>,
-    mut waits: Local<Option<f32>>,
+    mut pending: ResMut<Pending>,
     mut notices: ResMut<Notices>,
 ) {
     let land = place.0.terrain;
     let first = land.first_tree();
     if planted.read().any(|planted| planted.region != first) {
-        *waits = Some(0.0);
+        pending.told = Some(0.0);
     }
-    let Some(age) = waits.as_mut() else { return };
+    let Some(age) = pending.told.as_mut() else { return };
     *age += time.delta_secs();
     if *age < ROOT_AFTER {
         return;
     }
-    *waits = None;
+    pending.told = None;
     let how = progress(&regions, first);
     // Once the roots are open, further seeds break nothing.
     if how.planted > sylva_sim::ending::TO_OPEN && how.open() {
@@ -100,16 +109,16 @@ fn begin(
     time: Res<Time>,
     place: Res<Place>,
     mut planted: MessageReader<Planted>,
-    mut waits: Local<Option<f32>>,
+    mut pending: ResMut<Pending>,
 ) {
     let first = place.0.terrain.first_tree();
     if planted.read().any(|planted| planted.region == first) {
-        *waits = Some(0.0);
+        pending.end = Some(0.0);
     }
-    let Some(age) = waits.as_mut() else { return };
+    let Some(age) = pending.end.as_mut() else { return };
     *age += time.delta_secs();
     if *age >= AFTER {
-        *waits = None;
+        pending.end = None;
         commands.insert_resource(Finale(0.0));
     }
 }
