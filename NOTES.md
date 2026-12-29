@@ -185,6 +185,9 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
 - [ ] Questions for Nathan once he has walked them: is the keeper of the fort too easy (a new hero alone wins 80 % of fights on the bench, against 12 % for the guardian there), is the outside of the temple too much of a plain box, are 8 s of frost on a pad right
 - [ ] `--monkey swap` failed once at 0.63 % after the fort and the temple, then passed every time (0.30 to 0.37 %, the limit is 0.45): cause not found
+- [x] A shared kit for great places: a new one is a file with its plan and two lines (`AGENTS.md`, "To add a great place")
+- [ ] To decide with the next four: each keeper its own elite rule (all have the venom of the scorpion today), and walls painted by their land (`Wall`, `Court` and `Rock` carry the stripes of the canyon everywhere)
+- [ ] The network tests built alone (`cargo test -p sylva_net`) let the guest's hero jump by metres on a busy machine (18 of 27 runs), never when built with the whole workspace (0 of 27), on the kit and before it alike. Find which feature differs, and whether a slow computer could show it in the game
 - [ ] **About 12 kinds of small places** instead of 4, each region with only some of them (a caravan under attack, a cursed shrine, tracks to follow, a tower to climb, a race on the wind)
 - [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
 - [ ] **Height on the way**: hills, cliffs and bridges at the road, not only far from it
@@ -336,6 +339,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
 | The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [x] the rules, the placement and the pictures, not every line of the drawing |
 | The fort and the sunken temple | Sonnet 5.6 | `places.rs`, `fort.rs`, `temple.rs` in worldgen, sim and client | [x] the rules, the placement and the pictures |
+| The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.
