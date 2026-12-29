@@ -176,6 +176,9 @@ He finds the regions empty and flat, and the same once one is done. True: each a
 First wave, decided with Nathan on 2026-12-29, to be walked by him before the other kinds: the **fort on the red mesas** (climb and fight, a strong elite at the end) and the **sunken temple of the land of lakes** (go in, a puzzle), each with one rare piece for certain, once for each world. Then four small places: a caravan under attack, a cursed shrine, tracks to follow, a tower to climb.
 Order decided with Nathan on 2026-12-29: four more great places first, one in each biome (the 12 others little by little after crafting), the look of each agreed with him before it is built, and a shared kit for places. The caravan and the tower are built before his walk, the great places after it.
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
+- [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
+- [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
+- [ ] Questions for Nathan: the cart's chest opens by hand, as a camp's (or by itself?), and hands can climb the lower walls of the tower up to the gallery at 9 m (keep?). A quarter of the regions that should have a tower have no room for it
 - [ ] **About 12 kinds of small places** instead of 4, each region with only some of them (a caravan under attack, a cursed shrine, tracks to follow, a tower to climb, a race on the wind)
 - [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
 - [ ] **Height on the way**: hills, cliffs and bridges at the road, not only far from it
@@ -325,7 +328,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 | The cleanup before the places | Sonnet 5.6 | `schedule.rs`, `fingerprint.rs`, `spells/`, `menu/` | [x] the rules, their order and the menus by pictures, not every moved line |
 | The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
-| The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [ ] |
+| The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [x] the rules, the placement and the pictures, not every line of the drawing |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.
