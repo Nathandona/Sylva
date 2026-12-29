@@ -117,7 +117,7 @@ impl Brain {
     /// Hurt by an attack of this kind. Several seeds of the same cast count once.
     fn suffer(&mut self, heavy: bool) {
         self.hurt_by = match self.hurt_by {
-            (kind, times, ago) if kind == heavy => (heavy, times + (ago > 0.15 || times == 0) as u8, 0.0),
+            (kind, times, ago) if kind == heavy => (heavy, times.saturating_add((ago > 0.15 || times == 0) as u8), 0.0),
             _ => (heavy, 1, 0.0),
         };
     }
@@ -1443,5 +1443,15 @@ mod tests {
         // The best weapon out there is no better either.
         let best = |far| (0..400).map(|i| crate::loot::Luck::new(i * 77 + 5).find(1.0, far).power).max();
         assert_eq!(best(40), best(edge));
+    }
+
+    #[test]
+    fn a_long_fight_does_not_run_out_of_count() {
+        let mut brain = super::Brain::new(Vec3::ZERO, 1);
+        for _ in 0..300 {
+            brain.suffer(false);
+            brain.hurt_by.2 = 1.0;
+        }
+        assert_eq!(brain.hurt_by.1, u8::MAX);
     }
 }
