@@ -16,6 +16,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 /// Flat and free ground around the middle of each, in metres, and how much it may rise.
 const CART: (f32, f32) = (6.0, 1.0);
 const FOOT: (f32, f32) = (6.0, 0.6);
+/// What is left between either of them and a great place or its ways in.
+const APART: f32 = 6.0;
 /// Trunks keep this far from the middle of a tower, so that their crowns stay off its stairs.
 const CROWNS: [f32; 4] = [9.0, 7.5, 6.5, 5.8];
 /// Places of its own, around a cart: where its chest spills out, and how far the guards stand.
@@ -152,6 +154,10 @@ impl Site {
                 if !tower && !(0..24).all(|i| good(p + Vec2::from_angle(i as f32 * TAU / 12.0) * if i < 12 { GUARD.0 } else { GUARD.1 })) {
                     continue;
                 }
+                // The great place of the region was laid first: it keeps its ground and its ways in.
+                if self.great.as_ref().is_some_and(|great| great.comes_within(p, room + APART)) {
+                    continue;
+                }
                 // Nothing hangs over it.
                 if self.isles.iter().any(|isle| { let (middle, reach) = isle.bounds(); middle.distance(p) < reach + room }) || caps.iter().any(|cap| cap.at.distance(p) < cap.radius() + room - step as f32) {
                     continue;
@@ -188,6 +194,7 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::places::GreatKind;
     use crate::woods::Placement;
 
     const AROUND: [RegionId; 8] = [ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(1, 1), ivec2(-1, -1), ivec2(2, 0), ivec2(0, 2)];
@@ -237,5 +244,36 @@ mod tests {
         println!("caravans {}/{}, towers {}/{}", laid[0], wanted[0], laid[1], wanted[1]);
         assert!((15..55).contains(&wanted[0]) && (15..55).contains(&wanted[1]), "{wanted:?}");
         assert!(laid[0] * 10 >= wanted[0] * 8 && laid[1] * 10 >= wanted[1] * 7, "too often no room: {laid:?} of {wanted:?}");
+    }
+
+    /// In the first region of each character with a great place that may also hold one of these,
+    /// for 100 worlds: neither touches the other, and the garrison and chest come one after the
+    /// other.
+    #[test]
+    fn detours_keep_clear_of_the_great_places() {
+        let (mut both, mut bare) = ([0, 0], [0, 0]);
+        for seed in 0..100 {
+            let terrain = Terrain { seed };
+            for (which, kind) in [GreatKind::Fort, GreatKind::Temple].into_iter().enumerate() {
+                let near = (-4..=4).flat_map(|x| (-4..=4).map(move |y| ivec2(x, y)));
+                let Some(id) = near.filter(|id| terrain.detour(*id).is_some() && terrain.character(*id).and_then(GreatKind::of) == Some(kind)).min_by_key(|id| (id.abs().max_element(), id.x, id.y)) else { continue };
+                let site = Site::new(terrain, id);
+                let Some(great) = site.great.as_deref() else { continue };
+                let Some(find) = detour_of(&site) else {
+                    bare[which] += 1;
+                    continue;
+                };
+                both[which] += 1;
+                let flat = |at: Vec3| vec2(at.x, at.z);
+                let chest = flat(site.chests[find.chest.unwrap()].0);
+                let guards = site.lairs[find.lairs.clone()].iter().map(|(_, at)| flat(*at));
+                for p in guards.chain([chest, flat(find.at)]).chain(find.marks.iter().map(|mark| flat(*mark))) {
+                    assert!(!great.comes_within(p, APART - 1.0), "seed {seed}: {kind:?} of {id} touched by {:?}", find.kind);
+                }
+                assert!(find.lairs.is_empty() || great.garrison.end <= find.lairs.start, "seed {seed}");
+            }
+        }
+        println!("forts and temples beside a detour {both:?}, with no room left for one {bare:?}");
+        assert!(both[0] > 10 && both[1] > 10, "{both:?} {bare:?}");
     }
 }

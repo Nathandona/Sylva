@@ -164,6 +164,16 @@ impl Great {
         q.x < self.half.x + margin && q.y < self.half.y + margin
     }
 
+    /// Whether a point is within so many metres of the ground it takes or of one of its ways in,
+    /// which both begin outside it.
+    pub fn comes_within(&self, p: Vec2, margin: f32) -> bool {
+        let off = |a: Vec2, b: Vec2| {
+            let along = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+            p.distance(a.lerp(b, along))
+        };
+        self.covers(p, margin) || [&self.way, &self.hidden].iter().any(|line| line.windows(2).any(|pair| off(pair[0].xz(), pair[1].xz()) < margin))
+    }
+
     /// The solid blocks over a point, bottom and top.
     pub fn columns(&self, x: f32, z: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
         let p = vec2(x, z);
