@@ -8,7 +8,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use sylva_sim::{Body, Intent, Place, Player, fight::Vitals, foe::Foe, loot::Chest, wild::Lair};
-use sylva_worldgen::{Biome, Find, FindKind, RegionId, Site, Terrain, detours::turned};
+use sylva_worldgen::{Biome, Find, FindKind, RegionId, Site, Terrain, World, detours::turned};
 
 macro_rules! views {
     ($(($name:literal, $pitch:literal, $back:literal)),*) => {
@@ -76,13 +76,28 @@ pub fn spot(land: &Terrain, name: &str) -> Option<(Vec3, f32)> {
             _ => None,
         };
     }
-    match what {
-        "road" | "night" => look(middle + road * 17.0 + road.perp() * 3.0, middle),
-        "near" => look(beside(-2.0, -8.5), beside(0.3, 0.0)),
-        "porters" => look(beside(3.0, 4.6), beside(-1.7, 3.0)),
-        "freed" => look(beside(1.6, 5.2), beside(-2.2, 3.2)),
-        _ => None,
-    }
+    let (from, to, back) = match what {
+        "road" | "night" => (middle + road * 17.0 + road.perp() * 3.0, middle - road.perp() * 3.5, 7.0),
+        "near" => (beside(-2.0, -8.5), beside(0.3, 0.0), 7.5),
+        "porters" => (beside(3.0, 4.6), beside(-1.7, 3.0), 4.0),
+        "freed" => (beside(1.6, 5.2), beside(-2.2, 3.2), 5.0),
+        _ => return None,
+    };
+    let from = clear(land, from, to, back);
+    look(from, to)
+}
+
+/// Where to stand so that neither a trunk, a stem nor a rise hides what is looked at: the asked
+/// place, or else one turned around it. The camera hangs `back` metres behind.
+fn clear(land: &Terrain, from: Vec2, to: Vec2, back: f32) -> Vec2 {
+    let mut world = World::new(land.seed);
+    world.follow(&[to]);
+    let ground = land.surface(to.x, to.y);
+    let open = |from: Vec2| {
+        let eye = from + (from - to).normalize_or_zero() * back;
+        (0..=40).map(|i| eye.lerp(to, i as f32 / 40.0 * 0.8)).all(|p| !world.blocked(p, 1.2) && world.floor(p.x, p.y, ground) < ground + 2.5)
+    };
+    [0.0f32, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().map(|turn| to + Vec2::from_angle(turn).rotate(from - to)).find(|at| open(*at)).unwrap_or(from)
 }
 
 /// The views of the porters on their feet: those around the cart are gone and the chest free. And
