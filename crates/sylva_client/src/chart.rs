@@ -413,9 +413,8 @@ pub enum Sign {
     Chest,
     /// Where the one who is wanted lives.
     Wanted,
-    /// The two great places.
-    Fort,
-    Temple,
+    /// A great place.
+    Great(GreatKind),
     /// The hero, seen from above, and how many eighths of a turn they made to the left.
     Hero(u8),
 }
@@ -441,8 +440,6 @@ const STONE: [&str; 9] = ["...##..", "..####.", ".#####.", ".#ooo#.", ".#o###.",
 const CART: [&str; 9] = [".o.......", ".o###....", ".o######.", ".o######.", "..######.", "..##oo##.", "...o..o..", "..ooo.ooo", "...o..o.."];
 const TOWER: [&str; 9] = ["#.#.#.#", "#######", ".#####.", "..#o#..", "..###..", "..#o#..", "..###..", ".#####.", "#######"];
 const CROWN: [&str; 9] = ["#..#..#", "#..#..#", "##.#.##", "#######", "#o#o#o#", "#######", ".ooooo.", ".......", "......."];
-const FORT: [&str; 9] = ["##.....##", "##.#.#.##", "#########", "#o#####o#", "#########", "####o####", "###ooo###", "###ooo###", "###ooo###"];
-const TEMPLE: [&str; 9] = ["..#####..", ".##...##.", "##.....##", "##.....##", "##.....##", ".##...##.", "..#####..", "ooooooooo", ".ooooooo."];
 const BOX: [&str; 7] = [".#####.", "#######", "#######", "ooo#ooo", "#######", "#######", "#######"];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
 const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
@@ -465,8 +462,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Tower => (&TOWER, [Mat::Rock, Mat::Glow], 0),
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Wanted => (&CROWN, [Mat::Cinnabar, Mat::Ochre], 0),
-        Sign::Fort => (&FORT, [Mat::Path, Mat::BarkDark], 0),
-        Sign::Temple => (&TEMPLE, [Mat::Path, Mat::Water], 0),
+        Sign::Great(kind) => (&kind.design().sign, kind.design().inks, 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Mask => (&MASK, [Mat::Flower, Mat::Cinnabar], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
@@ -511,8 +507,7 @@ impl Spot {
             Sign::Caravan => "Caravan",
             Sign::Tower => "Old tower",
             Sign::Wanted => "Wanted",
-            Sign::Fort => GreatKind::Fort.name(),
-            Sign::Temple => GreatKind::Temple.name(),
+            Sign::Great(kind) => kind.name(),
             _ => "Chest",
         }
     }
@@ -533,14 +528,7 @@ fn spots(site: &Site) -> Vec<Spot> {
     });
     let hidden = site.chests.iter().enumerate().filter(|(which, _)| site.keeper(*which).is_none());
     let wanted = site.wanted.map(|at| Spot { sign: Sign::Wanted, at, chest: None });
-    let great = site.great.as_ref().map(|great| Spot {
-        sign: match great.kind {
-            GreatKind::Fort => Sign::Fort,
-            GreatKind::Temple => Sign::Temple,
-        },
-        at: great.at,
-        chest: None,
-    });
+    let great = site.great.as_ref().map(|great| Spot { sign: Sign::Great(great.kind), at: great.at, chest: None });
     finds.chain(hidden.map(|(which, (at, _))| Spot { sign: Sign::Chest, at: *at, chest: Some(which) })).chain(wanted).chain(great).collect()
 }
 

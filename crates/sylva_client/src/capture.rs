@@ -343,7 +343,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::places::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::places::VIEWS.iter()).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -1065,7 +1065,7 @@ fn run(
     }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.
-    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("fort-") || view.name.starts_with("temple-") {
+    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || crate::places::is_view(view.name) {
         regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
     }
     // No word of having arrived there, which would hide half the view.

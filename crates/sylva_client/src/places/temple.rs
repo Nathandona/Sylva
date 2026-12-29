@@ -2,6 +2,7 @@
 //! wheels and the fireflies, and what one hears when they move.
 
 use crate::{
+    places::Posed,
     look::Ink,
     meshing::mesh_of,
     stream::{Triangles, sent},
@@ -20,6 +21,27 @@ const FINE: f32 = 0.125;
 const WATER: f32 = 0.5;
 /// Fireflies over what they show.
 const FLIES: usize = 14;
+
+/// Sets the water and the pads for the view of `--capture` that is being drawn.
+pub(super) fn pose(mut commands: Commands, posed: Option<Res<Posed>>, mut temples: Query<(Entity, &mut Sluice)>) {
+    let Some(posed) = posed else { return };
+    for (entity, mut sluice) in &mut temples {
+        let (high, pads) = match posed.0 {
+            "temple-first-high" => ([true, false], [1, 0]),
+            "temple-second-high" | "temple-trap" => ([true, true], [1, 0]),
+            "temple-gate-clear" => ([true, false], [1, 1]),
+            "temple-balcony" => ([true, true], [1, 2]),
+            _ => ([true, false], [1, 0]),
+        };
+        let high = if matches!(posed.0, "temple-first-low") { [false, false] } else { high };
+        if (sluice.high, sluice.pads) != (high, pads) {
+            (sluice.high, sluice.pads) = (high, pads);
+            // Come upon as it is, without waiting for the water.
+            commands.entity(entity).remove::<Flow>();
+        }
+    }
+    commands.remove_resource::<Posed>();
+}
 
 /// What stands for one temple: a part of it, and which.
 #[derive(Component, Clone, Copy)]

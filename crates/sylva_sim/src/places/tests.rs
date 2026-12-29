@@ -10,13 +10,13 @@ use bevy_app::App;
 use bevy_math::{Vec2, Vec3};
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use std::{sync::Arc, time::Duration};
-use sylva_worldgen::{Character, Great, Terrain, World};
+use sylva_worldgen::{Great, GreatKind, Terrain, World};
 
-/// A world with a hero at a fort: the first that has one.
-fn at_a_fort(quiet: bool) -> (App, Vec<Entity>, Arc<Great>, RegionId) {
+/// A world with a hero at a great place of this kind: the first that has one.
+fn at_a(kind: GreatKind, quiet: bool) -> (App, Vec<Entity>, Arc<Great>, RegionId) {
     let terrain = Terrain { seed: 7 };
-    let id = terrain.first_of(Character::Mesas).expect("there are red mesas");
-    let great = terrain.great(id).expect("and a fort there");
+    let id = terrain.first_of(kind.design().character).expect("there are such regions");
+    let great = terrain.great(id).expect("and a place there");
     let mut world = World::new(7);
     world.follow(&[great.at.xz(), terrain.heart(id)]);
     let mut app = App::new();
@@ -42,8 +42,9 @@ fn keepers(app: &mut App) -> Vec<Entity> {
 /// everybody: stairs, walls, the crack and what hangs over it.
 #[test]
 fn a_hero_walks_both_ways_in() {
-    for hidden in [false, true] {
-        let (mut app, heroes, great, _) = at_a_fort(true);
+    let kept = GreatKind::ALL.iter().filter(|kind| kind.design().keeper.is_some());
+    for (&kind, hidden) in kept.flat_map(|kind| [(kind, false), (kind, true)]) {
+        let (mut app, heroes, great, _) = at_a(kind, true);
         let hero = heroes[0];
         let way = if hidden { great.hidden.clone() } else { great.way.clone() };
         *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::new(way[0]);
@@ -65,7 +66,7 @@ fn a_hero_walks_both_ways_in() {
 
 #[test]
 fn the_keeper_leaves_a_piece_for_each_who_was_there_and_only_once() {
-    let (mut app, heroes, great, id) = at_a_fort(false);
+    let (mut app, heroes, great, id) = at_a(GreatKind::Fort, false);
     // Three more: two beside, one who is far away.
     let friends: Vec<Entity> = (1..4).map(|seat| hero(&mut app, seat, great.keep + Vec3::X * if seat == 3 { 80.0 } else { 1.5 * seat as f32 })).collect();
     *app.world_mut().get_mut::<Body>(heroes[0]).unwrap() = Body::new(great.keep - Vec3::Z * 3.0);
@@ -101,7 +102,7 @@ fn the_keeper_leaves_a_piece_for_each_who_was_there_and_only_once() {
 
 #[test]
 fn what_was_not_taken_waits_after_a_quit() {
-    let (mut app, _, great, id) = at_a_fort(true);
+    let (mut app, _, great, id) = at_a(GreatKind::Fort, true);
     let owed = spoil(id, Player(0));
     let piece = Gift::Wear(Luck::new(1).sew(Wear::SilkHat, 1.0));
     app.world_mut().resource_mut::<Regions>().owed.insert(owed, (piece, great.keep));
@@ -112,7 +113,7 @@ fn what_was_not_taken_waits_after_a_quit() {
 
 #[test]
 fn one_thrown_off_its_wall_comes_back_to_it() {
-    let (mut app, heroes, great, _) = at_a_fort(false);
+    let (mut app, heroes, great, _) = at_a(GreatKind::Fort, false);
     *app.world_mut().get_mut::<Body>(heroes[0]).unwrap() = Body::new(great.way[0] + Vec3::X * 30.0);
     run(&mut app, 120);
     let (keeper, home) = (keepers(&mut app)[0], great.keep);

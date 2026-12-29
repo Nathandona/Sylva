@@ -374,12 +374,8 @@ fn sheet(notice: Notice, arms: &Arms, skills: Skills, settings: &Settings, label
             (title, text, key(Do::Map, "open the map"))
         }
         Notice::Place(kind, won) => {
-            let sign = match kind {
-                GreatKind::Fort => Sign::Fort,
-                GreatKind::Temple => Sign::Temple,
-            };
-            picture = (9.0, What::Sign(sign, 3.0));
-            (kind.name().into(), words::place(kind, won).into(), None)
+            picture = (9.0, What::Sign(Sign::Great(kind), 3.0));
+            (kind.name().into(), kind.design().says[usize::from(won)].into(), None)
         }
         Notice::Wanted(seed, region) => {
             picture = (9.0, What::Sign(Sign::Wanted, 3.0));

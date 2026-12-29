@@ -1,6 +1,7 @@
 //! The great places (`sylva_worldgen/src/places.rs`): who holds them, what stands at the end, and
-//! that the world remembers them as done. The one who keeps a fort is an elite far hardier than
-//! others, and leaves one rare piece for each hero who was there, once in each world.
+//! that the world remembers them as done. The one who keeps a place (`Design::keeper`) is an elite
+//! far hardier than others, and leaves one rare piece for each hero who was there, once in each
+//! world.
 
 use crate::{
     Body, Place, Player,
@@ -17,7 +18,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{Dweller, GreatKind, RegionId};
+use sylva_worldgen::RegionId;
 
 pub mod temple;
 
@@ -72,13 +73,13 @@ pub(crate) fn populate(
     }
     *wait = 0.4;
     for site in place.0.sites() {
-        let Some(great) = site.great.as_ref().filter(|great| great.kind == GreatKind::Fort) else { continue };
+        let Some(great) = site.great.as_ref() else { continue };
+        let Some(kind) = great.kind.design().keeper else { continue };
         let lair = Lair { region: site.id, which: KEEPER };
         let near = heroes.iter().any(|hero| hero.at.xz().distance(great.keep.xz()) < WAKES);
         if !near || regions.conquered.contains(&(site.id.x, site.id.y)) || there.iter().any(|other| *other == lair) || beaten.down.contains(&lair) {
             continue;
         }
-        let kind = Dweller::Scorpion;
         let dice = 7919 * (KEEPER as u32) + (site.id.x * 31 + site.id.y * 1009).unsigned_abs();
         let mut new = commands.spawn((foe(kind, great.keep, dice), lair));
         new.insert(Body { yaw: heading((great.way[0] - great.keep).xz()), ..Body::new(great.keep) });
