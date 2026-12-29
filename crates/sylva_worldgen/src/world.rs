@@ -236,7 +236,7 @@ impl World {
     /// It comes from the seed alone: a guest says the same as the host.
     pub fn sheer(&self, p: Vec2) -> bool {
         let places = self.sites.values().filter_map(|site| site.great.as_deref());
-        places.filter(|great| great.kind == crate::GreatKind::Temple && great.covers(p, 0.0)).any(|great| great.sheer(p))
+        places.filter(|great| great.covers(p, 0.0)).any(|great| great.sheer(p))
     }
 
     /// The top of the highest island or great cap over a point, if one is there.

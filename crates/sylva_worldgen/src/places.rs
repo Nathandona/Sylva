@@ -21,28 +21,71 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum GreatKind {
-    /// The fort of the red mesas.
-    Fort,
-    /// The sunken temple of the land of lakes.
-    Temple,
+macro_rules! great_places {
+    ($($kind:ident => $module:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum GreatKind {
+            $($kind),+
+        }
+
+        impl GreatKind {
+            pub const ALL: &[Self] = &[$(Self::$kind),+];
+
+            pub fn design(self) -> &'static Design {
+                match self {
+                    $(Self::$kind => &crate::$module::DESIGN),+
+                }
+            }
+        }
+    };
+}
+
+// Every great place there is, and the file that says its plan.
+great_places!(Fort => fort, Temple => temple);
+
+/// Where an enemy of a place stands, in its frame, and who it is if not any of the region.
+pub(crate) type Post = (Vec2, Option<Dweller>);
+
+/// All that makes one great place unlike another, but for the rules of its own.
+pub struct Design {
+    /// The character of the regions that have one.
+    pub character: Character,
+    pub name: &'static str,
+    /// What `--try` and the views of `--capture` call it.
+    pub short: &'static str,
+    /// What is said on coming into it, and again once it is won.
+    pub says: [&'static str; 2],
+    /// Its sign on the map, row by row from the top: `#` in the first colour, `o` in the second.
+    pub sign: [&'static str; 9],
+    pub inks: [Mat; 2],
+    /// Half the size of the ground it takes, and without its outer stairs.
+    pub(crate) room: fn(u32) -> (Vec2, Vec2),
+    /// Whether it is only turned by quarters.
+    pub(crate) quarters: bool,
+    /// Puts up its blocks, ways and keep, once `at` and `low` are known.
+    pub(crate) raise: fn(&Terrain, &mut Great),
+    /// Where its enemies stand, one list for each group.
+    pub(crate) posts: fn(&Great, &mut Rng) -> Vec<Vec<Post>>,
+    /// Who keeps it, if somebody does. One walks to the keeper by both ways.
+    pub keeper: Option<Dweller>,
+    /// Its walls give no hold higher than this over its ground, nor does a balcony.
+    pub sheer: Option<f32>,
+    /// How far along the road it is first looked at, in the view `road`.
+    pub seen_from: f32,
+    /// The views of `--capture`: name, pitch and how far the camera hangs.
+    pub views: &'static [(&'static str, f32, f32)],
+    /// Where a view of its own stands and what it looks at. `road`, `gate`, `night`, `hidden` and
+    /// `high` are known to all places.
+    pub spot: fn(&Great, &str) -> Option<(Vec3, Vec3)>,
 }
 
 impl GreatKind {
     pub fn of(character: Character) -> Option<Self> {
-        match character {
-            Character::Mesas => Some(GreatKind::Fort),
-            Character::Lakes => Some(GreatKind::Temple),
-            _ => None,
-        }
+        Self::ALL.iter().copied().find(|kind| kind.design().character == character)
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            GreatKind::Fort => "Mesa fort",
-            GreatKind::Temple => "Sunken temple",
-        }
+        self.design().name
     }
 }
 
@@ -146,6 +189,28 @@ pub struct Great {
 }
 
 impl Great {
+    /// The ground it asks for, with nothing on it yet.
+    fn plan(kind: GreatKind, seed: u32, middle: Vec2, yaw: f32) -> Self {
+        let design = kind.design();
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let (half, core) = (design.room)(seed);
+        Great {
+            kind,
+            at: vec3(middle.x, 0.0, middle.y),
+            yaw: if design.quarters { (yaw / quarter).round() * quarter } else { yaw },
+            half,
+            core,
+            low: 0.0,
+            seed,
+            blocks: Vec::new(),
+            way: Vec::new(),
+            hidden: Vec::new(),
+            keep: Vec3::ZERO,
+            garrison: 0..0,
+            halls: Vec::new(),
+        }
+    }
+
     /// A point of the world in its frame: across, and from the way in to the back.
     pub fn local(&self, p: Vec2) -> Vec2 {
         let (sin, cos) = self.yaw.sin_cos();
@@ -182,10 +247,11 @@ impl Great {
         self.blocks.iter().filter(move |block| near && block.solid() && block.holds(q)).map(|block| (block.bottom, block.top))
     }
 
-    /// What of a temple offers no hold at a point (`World::sheer`).
+    /// What offers no hold at a point (`World::sheer`).
     pub(crate) fn sheer(&self, p: Vec2) -> bool {
+        let Some(over) = self.kind.design().sheer else { return false };
         let q = self.local(p);
-        self.blocks.iter().any(|block| block.solid() && block.holds(q) && (block.stuff == Stuff::Balcony || block.top > self.at.y + crate::temple::UPPER + 0.1))
+        self.blocks.iter().any(|block| block.solid() && block.holds(q) && (block.stuff == Stuff::Balcony || block.top > self.at.y + over))
     }
 
     /// The highest solid top over a point of its frame.
@@ -462,8 +528,8 @@ impl Ground<'_> {
         let ways = [&great.way, &great.hidden];
         ways.into_iter().all(|way| {
             let mut points = way.clone();
-            // Nobody walks to the balcony of a temple: the water takes them there.
-            if great.kind == GreatKind::Fort {
+            // Where nobody keeps it, the last stretch may be no walk: the water of a temple.
+            if great.kind.design().keeper.is_some() {
                 points.push(great.keep);
             }
             way.first().is_some_and(|p| reached(*p)) && great.walks(&site.terrain, &points)
@@ -480,15 +546,10 @@ impl Site {
         let first = self.lairs.len();
         let folk = self.terrain.character(self.id).map_or(&[Dweller::Scorpion][..], Character::folk);
         let mut rng = Rng::new(great.seed + 71);
-        let holders = match kind {
-            GreatKind::Fort => crate::fort::garrison(&great, &mut rng).to_vec(),
-            GreatKind::Temple => temple::garrison(&great).to_vec(),
-        };
-        for (band, spots) in holders.into_iter().enumerate() {
+        for band in (kind.design().posts)(&great, &mut rng) {
             let from = self.lairs.len();
-            for (i, q) in spots.into_iter().enumerate() {
-                // Coal throwers hold the walls.
-                let who = if kind == GreatKind::Fort && band == 1 && i == 0 { Dweller::Whirl } else { folk[rng.index(folk.len())] };
+            for (q, who) in band {
+                let who = who.unwrap_or_else(|| folk[rng.index(folk.len())]);
                 let p = great.world(q);
                 let y = great.top_at(q).filter(|top| *top > self.terrain.surface(p.x, p.y)).unwrap_or_else(|| self.terrain.surface(p.x, p.y));
                 self.lairs.push((who, vec3(p.x, y, p.y)));
@@ -516,15 +577,12 @@ impl Site {
             let middle = from + Vec2::from_angle(rng.angle()) * rng.range(20.0, 90.0);
             let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
             let yaw = (-facing.x).atan2(-facing.y);
-            let mut great = match kind {
-                GreatKind::Fort => crate::fort::plan(seed, middle, yaw),
-                GreatKind::Temple => temple::plan(seed, middle, yaw),
-            };
+            let mut great = Great::plan(kind, seed, middle, yaw);
             let Some((low, high)) = ground.bears(&great) else { continue };
-            match kind {
-                GreatKind::Fort => crate::fort::raise(&terrain, &mut great, low, high),
-                GreatKind::Temple => temple::raise(&terrain, &mut great, low, high),
-            }
+            // It is measured from the highest ground under it.
+            great.at.y = (high * 2.0).ceil() / 2.0;
+            great.low = (low * 2.0).floor() / 2.0;
+            (kind.design().raise)(&terrain, &mut great);
             if ground.free(&great) {
                 return Some(great);
             }
@@ -580,24 +638,25 @@ mod tests {
     /// Both ways lead from outside to the keeper, the hidden one without the court.
     #[test]
     fn the_keeper_is_reached_by_both_ways() {
-        let mut seen = 0;
-        for (terrain, id) in [GreatKind::Fort, GreatKind::Temple].into_iter().flat_map(|kind| places(kind, 12, 2)) {
-            let Some(great) = terrain.great(id) else { continue };
-            let mut world = World::new(terrain.seed);
-            world.follow(&[great.at.xz(), terrain.heart(id)]);
-            for (name, way) in [("way", &great.way), ("hidden", &great.hidden)] {
-                let mut points = way.clone();
-                let mut end = great.at.y + temple::UPPER;
-                if great.kind == GreatKind::Fort {
-                    points.push(great.keep);
-                    end = great.keep.y;
+        for &kind in GreatKind::ALL {
+            let mut seen = 0;
+            for (terrain, id) in places(kind, 12, 2) {
+                let Some(great) = terrain.great(id) else { continue };
+                let mut world = World::new(terrain.seed);
+                world.follow(&[great.at.xz(), terrain.heart(id)]);
+                for (name, way) in [("way", &great.way), ("hidden", &great.hidden)] {
+                    let mut points = way.clone();
+                    if kind.design().keeper.is_some() {
+                        points.push(great.keep);
+                    }
+                    let end = great.keep.y;
+                    let top = walk(&world, &points).unwrap_or_else(|why| panic!("seed {}, {id}, {name}: {why} (local {:?}, base {}, way {:?})", terrain.seed, why.split_once('[').and_then(|(_, at)| at.split_once(']')).map(|(at, _)| { let (x, z) = at.split_once(", ").expect("two"); great.local(vec2(x.parse().expect("x"), z.parse().expect("z"))) }), great.at.y, points.iter().map(|p| (great.local(p.xz()), p.y)).collect::<Vec<_>>()));
+                    assert!((top - end).abs() < 0.1, "seed {}, {id}, {name}: ends at {top}, not {end}", terrain.seed);
                 }
-                let top = walk(&world, &points).unwrap_or_else(|why| panic!("seed {}, {id}, {name}: {why} (local {:?}, base {}, way {:?})", terrain.seed, why.split_once('[').and_then(|(_, at)| at.split_once(']')).map(|(at, _)| { let (x, z) = at.split_once(", ").expect("two"); great.local(vec2(x.parse().expect("x"), z.parse().expect("z"))) }), great.at.y, points.iter().map(|p| (great.local(p.xz()), p.y)).collect::<Vec<_>>()));
-                assert!((top - end).abs() < 0.1, "seed {}, {id}, {name}: ends at {top}, not {end}", terrain.seed);
+                seen += 1;
             }
-            seen += 1;
+            assert!(seen > 5, "{kind:?}: only {seen}");
         }
-        assert!(seen > 10, "only {seen}");
     }
 
     #[test]
