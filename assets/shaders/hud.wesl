@@ -1,7 +1,7 @@
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::mesh_view_bindings::view;
-import bevy_pbr::render::view_transformations::position_world_to_clip;
+import bevy_pbr::render::view_transformations::{position_view_to_clip, position_world_to_clip};
 import super::look::Look;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -12,6 +12,16 @@ struct Relief {
     at: vec4<f32>,
     way: vec4<f32>,
     size: vec4<f32>,
+}
+
+// The tag of what hangs from the camera and is placed from the eye, not in the world. See `eye.rs`.
+const FROM_EYE: u32 = 1u;
+
+fn to_clip(at: vec3<f32>, raw: u32) -> vec4<f32> {
+    if (mesh_functions::get_tag(raw) == FROM_EYE) {
+        return position_view_to_clip(at);
+    }
+    return position_world_to_clip(at);
 }
 
 // The slant at which the small map is seen, from level: sine and cosine of 52 degrees.
@@ -58,7 +68,7 @@ fn tipped(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, uv_b: vec2<f32>
     let world_from_local = mesh_functions::get_world_from_local(raw);
     let world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(spot, 0.0, 1.0));
     out.world_position = world;
-    out.position = position_world_to_clip(world.xyz);
+    out.position = to_clip(world.xyz, raw);
     // Flat on the screen, so that the perspective of the eye never leans it. The depth says only
     // what hides what, behind the signs and before the world.
     let near = -ahead * k * TIP.y + y * TIP.x;
@@ -86,9 +96,14 @@ fn vertex(raw: Vertex) -> VertexOutput {
     let world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     out.world_position = world;
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
-    out.position = position_world_to_clip(world.xyz);
+    out.position = to_clip(world.xyz, raw.instance_index);
+    let from_eye = mesh_functions::get_tag(raw.instance_index) == FROM_EYE;
+    // The fragment shader lights it from the eye.
+    if (!from_eye) {
+        out.world_normal = (view.view_from_world * vec4<f32>(out.world_normal, 0.0)).xyz;
+    }
     // What hangs right in front of the camera stays in front of the world.
-    if (distance(world.xyz, view.world_position.xyz) < 1.0) {
+    if (from_eye || distance(world.xyz, view.world_position.xyz) < 1.0) {
         out.position.z = out.position.w * 0.9 + out.position.z * 0.1;
     }
     out.uv = v.uv;
@@ -108,7 +123,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(color * in.uv.y, 1.0);
     }
     // Lit from above and in front of the screen.
-    let normal = normalize((view.view_from_world * vec4<f32>(in.world_normal, 0.0)).xyz);
+    let normal = normalize(in.world_normal);
     let light = 0.66 + 0.34 * max(normal.z, 0.0) + 0.42 * max(normal.y, 0.0);
     return vec4<f32>(color * light * (0.72 + 0.28 * in.uv.y), 1.0);
 }

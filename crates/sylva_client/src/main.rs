@@ -19,6 +19,7 @@ use sylva_net::Me;
 mod damp;
 mod effects;
 mod endtry;
+mod eye;
 mod fauna;
 mod finale;
 mod bossbar;
@@ -124,7 +125,7 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
         (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin),
-        (hud::HudPlugin, board::BoardPlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
+        (hud::HudPlugin, board::BoardPlugin, eye::EyePlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
         (chart, relief::ReliefPlugin),
         settings,
         (shatter::ShatterPlugin, signs::SignsPlugin, arena::ArenaPlugin, row::RowPlugin, remnant::RemnantPlugin),
