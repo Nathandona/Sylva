@@ -388,6 +388,6 @@ mod tests {
         run(&mut app, 30);
         let regions = app.world().resource::<Regions>();
         assert_eq!(regions.owed.len(), 1);
-        assert!(regions.owed.contains_key(&((0, 0), true, Some(0))));
+        assert!(regions.owed.contains_key(&((0, 0), true, Some(0), 0)));
     }
 }

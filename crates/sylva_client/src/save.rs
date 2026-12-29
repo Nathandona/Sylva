@@ -107,6 +107,8 @@ struct Waiting {
     owner: Option<u8>,
     region: (i32, i32),
     grown: bool,
+    #[serde(default, skip_serializing_if = "is_first")]
+    which: u16,
     #[serde(default)]
     tool: Option<Tool>,
     #[serde(default)]
@@ -371,6 +373,10 @@ fn is_none_left(seconds: &f32) -> bool {
     *seconds <= 0.0
 }
 
+fn is_first(which: &u16) -> bool {
+    *which == 0
+}
+
 fn is_zero_id(id: &u64) -> bool {
     *id == 0
 }
@@ -538,13 +544,13 @@ impl Save {
         self.armed.sort_unstable();
         self.equipped = regions.equipped.iter().copied().collect();
         self.victors = regions.victors.iter().copied().collect();
-        self.owed = regions.owed.iter().map(|((region, grown, owner), (gift, at))| {
+        self.owed = regions.owed.iter().map(|((region, grown, owner, which), (gift, at))| {
             let (tool, cloth) = match gift {
                 Gift::Gear(gear) => (Some(Tool::of(gear)), None),
                 Gift::Wear(piece) => (None, Some(cloth_of(piece, false))),
                 _ => (None, None),
             };
-            Waiting { owner: *owner, region: *region, grown: *grown, tool, cloth, at: (at.x, at.y, at.z) }
+            Waiting { owner: *owner, region: *region, grown: *grown, which: *which, tool, cloth, at: (at.x, at.y, at.z) }
         }).collect();
         self.offers = regions.offers.iter().flat_map(|(id, gifts)| {
             gifts.iter().map(move |(player, seed)| (*id, *player, seed.and_then(name_of)))
@@ -587,7 +593,7 @@ impl Save {
             let gift = waiting.tool.map(|tool| Gift::Gear(tool.gear())).or_else(|| waiting.cloth.as_ref().and_then(piece_of).map(Gift::Wear));
             let (x, y, z) = waiting.at;
             if let Some(gift) = gift.filter(|_| [x, y, z].iter().all(|value| value.is_finite())) {
-                regions.owed.insert((waiting.region, waiting.grown, waiting.owner), (gift, Vec3::new(x, y, z)));
+                regions.owed.insert((waiting.region, waiting.grown, waiting.owner, waiting.which), (gift, Vec3::new(x, y, z)));
             }
         }
         luck.resume((self.awaited.0, self.awaited.1.min(SPARED)));
@@ -1076,8 +1082,9 @@ mod tests {
         let mut regions = Regions::default();
         let prize = Gift::Gear(Gear { rank: Rank::Rare, power: 17, slots: 3, ..Gear::worn(Weapon::Sword) });
         let hat = Gift::Wear(Piece::plain(Wear::SilkHat));
-        regions.owed.insert(((1, 0), false, Some(3)), (hat, Vec3::new(1.0, 2.0, 3.0)));
-        regions.owed.insert(((0, 0), true, None), (prize, Vec3::new(4.0, 5.0, 6.0)));
+        regions.owed.insert(((1, 0), false, Some(3), 0), (hat, Vec3::new(1.0, 2.0, 3.0)));
+        regions.owed.insert(((1, 0), false, Some(3), 2), (prize, Vec3::new(1.0, 2.0, 4.0)));
+        regions.owed.insert(((0, 0), true, None, 0), (prize, Vec3::new(4.0, 5.0, 6.0)));
         regions.offers.insert((1, 0), [(1, Some(Seed::Frost)), (2, None)].into());
         regions.equipped.insert(((1, 0), 1));
         regions.victors.insert(((1, 0), 2));

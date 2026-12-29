@@ -335,7 +335,9 @@ pub(crate) fn watch(
             let place_in = trial.heroes.iter().position(|hero| *hero == player.0).unwrap_or(0);
             let at = tree + Vec3::new(place_in as f32 * 1.2 - 1.8, 0.0, 3.0);
             let at = at.with_y(place.0.floor(at.x, at.z, tree.y + 1.0));
-            commands.spawn(Fallen { owner: Some(*player), stays: true, ..Fallen::new(Gift::Gear(gear), at) });
+            // It waits with the world until taken, whatever becomes of the game.
+            let owed = regions.owe(trial.region, player.0, Gift::Gear(gear), at);
+            commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(Gift::Gear(gear), at) });
         }
         trial.heroes.retain(|hero| !gone.contains(hero));
     }
@@ -535,6 +537,30 @@ mod tests {
         let tree = app.world().resource::<Place>().0.home().heart_tree;
         let far: Vec<f32> = app.world_mut().query::<&Fallen>().iter(app.world()).map(|fallen| fallen.at.distance(tree)).collect();
         assert!(far.len() == 2 && far.iter().all(|far| *far < 8.0), "{far:?}");
+    }
+
+    #[test]
+    fn a_weapon_won_waits_with_the_world_until_taken() {
+        let (mut app, hero, friend, _) = freed();
+        ask(&mut app, hero, 0);
+        let boss = keeper(&mut app)[0];
+        app.world_mut().get_mut::<Vitals>(boss).unwrap().health = 0.0;
+        run(&mut app, 30);
+        assert_eq!(app.world().resource::<Regions>().owed.len(), 2);
+        let lying = |app: &mut App| app.world_mut().query::<(Entity, &Fallen)>().iter(app.world()).filter(|(_, gift)| gift.owed.is_some()).map(|(id, gift)| (id, gift.owner)).collect::<Vec<_>>();
+        // The game is closed and opened again: what lay there is gone, and is laid again, once.
+        for (id, _) in lying(&mut app) {
+            app.world_mut().despawn(id);
+        }
+        run(&mut app, 5);
+        let again = lying(&mut app);
+        assert_eq!(again.len(), 2);
+        for (id, owner) in again {
+            let taker = if owner == Some(Player(0)) { hero } else { friend };
+            app.world_mut().get_mut::<Fallen>(id).unwrap().called_by = Some(taker);
+        }
+        run(&mut app, 60);
+        assert!(app.world().resource::<Regions>().owed.is_empty() && lying(&mut app).is_empty());
     }
 
     #[test]

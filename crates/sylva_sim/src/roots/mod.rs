@@ -862,7 +862,7 @@ pub(crate) fn progress(
                     }
                     delver.offer = Some(gifts::offer(run.number, run.depth, index, &delver));
                     if paid && let Ok(mut arms) = arms.get_mut(who) {
-                        pay(&mut commands, &place, who, *player, &mut arms, &mut luck, run.depth, body.at, &mut found);
+                        pay(&mut commands, &place, &mut regions, who, *player, &mut arms, &mut luck, run.depth, body.at, &mut found);
                         delver.row.found = delver.row.found.saturating_add(1);
                     }
                 }
@@ -926,7 +926,7 @@ pub(crate) fn progress(
 
 /// A guardian pays each hero a weapon or a piece of clothing, better with depth.
 #[allow(clippy::too_many_arguments)]
-fn pay(commands: &mut Commands, place: &Place, who: Entity, player: Player, arms: &mut Arms, luck: &mut Luck, depth: u32, at: Vec3, found: &mut MessageWriter<Picked>) {
+fn pay(commands: &mut Commands, place: &Place, regions: &mut Regions, who: Entity, player: Player, arms: &mut Arms, luck: &mut Luck, depth: u32, at: Vec3, found: &mut MessageWriter<Picked>) {
     let which = depth / GUARDIAN_EVERY;
     let rare = (0.15 + 0.2 * which as f32).min(1.0);
     let luck = luck.of(player);
@@ -949,8 +949,9 @@ fn pay(commands: &mut Commands, place: &Place, who: Entity, player: Player, arms
         }
         found.write(Picked { by: who, gift, at, new: false });
     } else {
-        // No room for it: it waits at the way in until it is taken.
+        // No room for it: it waits at the way in, with the world, until it is taken.
         let at = mouth_of(&place.0.terrain);
-        commands.spawn(Fallen { owner: Some(player), stays: true, ..Fallen::new(gift, at) });
+        let owed = regions.owe(place.0.terrain.region(at.xz()), player.0, gift, at);
+        commands.spawn(Fallen { owner: Some(player), stays: true, owed: Some(owed), ..Fallen::new(gift, at) });
     }
 }

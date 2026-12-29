@@ -33,9 +33,10 @@ const LOTUS_HEALS: f32 = 12.0;
 const LOTUS_HOLDS: f32 = 36.0;
 const LOTUS_FILLS: f32 = 150.0;
 
-/// What is owed to the heroes: the region it is of, and whether it is the weapon of a planted
-/// one rather than what the wanted left.
-pub type Owed = ((i32, i32), bool, Option<u8>);
+/// What is owed to the heroes: the region it is of, whether it is the weapon of a planted one
+/// rather than a prize, who it is for, and which of theirs: 0 for what is won once (the wanted,
+/// the planting), from 1 for what can be won again (a trial, a guardian of the Roots).
+pub type Owed = ((i32, i32), bool, Option<u8>, u16);
 
 /// What heroes did to the world. All the rest of it comes from the seed.
 #[derive(Resource, Default, Debug)]
@@ -72,6 +73,14 @@ pub struct Regions {
 }
 
 impl Regions {
+    /// Keeps a prize that can be won again until it is taken, beside those that wait already.
+    pub(crate) fn owe(&mut self, region: RegionId, owner: u8, gift: Gift, at: Vec3) -> Owed {
+        let which = (1..=u16::MAX).find(|which| !self.owed.contains_key(&((region.x, region.y), false, Some(owner), *which))).unwrap_or(u16::MAX);
+        let owed = ((region.x, region.y), false, Some(owner), which);
+        self.owed.insert(owed, (gift, at));
+        owed
+    }
+
     /// What grows in the heart-tree of a region. Nothing if it is wild.
     pub fn planted(&self, region: RegionId) -> Option<Seed> {
         self.planted.get(&(region.x, region.y)).copied()

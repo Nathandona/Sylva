@@ -313,3 +313,27 @@ fn friends_who_left_take_no_row_on_the_end_board() {
     let seats: Vec<u8> = rows.expect("the run is over").iter().flatten().map(|row| row.seat).collect();
     assert_eq!(seats, [0, 5]);
 }
+
+#[test]
+fn a_guardians_prize_that_does_not_fit_waits_with_the_world() {
+    let (mut app, party) = game(1);
+    {
+        let mut arms = app.world_mut().get_mut::<Arms>(party[0]).unwrap();
+        while arms.has_room(Weapon::Staff) {
+            arms.bag.push(crate::arms::Gear::worn(Weapon::Staff));
+        }
+        let room = arms.room();
+        while arms.folded.len() < room {
+            arms.folded.push(crate::wear::Piece::plain(crate::wear::Wear::SilkHat));
+        }
+    }
+    ask(&mut app, party[0], Ask::Enter(5));
+    for _ in 0..GUARDIAN_EVERY {
+        win(&mut app);
+        if app.world().resource::<Regions>().owed.len() == 1 {
+            break;
+        }
+        onwards(&mut app, &party);
+    }
+    assert_eq!(app.world().resource::<Regions>().owed.len(), 1);
+}

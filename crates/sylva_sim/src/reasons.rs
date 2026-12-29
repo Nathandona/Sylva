@@ -223,7 +223,7 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, pla
                 Prize::Wear(wear) => Gift::Wear(luck.sew(wear, 1.0)),
                 Prize::Weapon(kind) => Gift::Gear(Gear { kind, ..luck.find(1.0, terrain.far(quarry.region)) }),
             };
-            let owed = ((quarry.region.x, quarry.region.y), false, Some(player.0));
+            let owed = ((quarry.region.x, quarry.region.y), false, Some(player.0), 0);
             regions.owed.insert(owed, (gift, body.at));
             commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
         }
@@ -250,7 +250,7 @@ pub(crate) fn arm(mut commands: Commands, mut rested: MessageReader<Rested>, pla
         let beside = bevy_math::Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 1.4;
         let at = body.at + beside;
         let at = at.with_y(place.0.floor(at.x, at.z, body.at.y + 0.5));
-        let owed = ((region.x, region.y), true, Some(player.0));
+        let owed = ((region.x, region.y), true, Some(player.0), 0);
         regions.owed.insert(owed, (Gift::Gear(gear), at));
         commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(Gift::Gear(gear), at) });
     }
@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn what_was_earned_waits_until_it_is_taken() {
         let (mut app, hero, spawn) = arena();
-        let owed = ((0, 0), true, None);
+        let owed = ((0, 0), true, None, 0);
         let gift = Gift::Gear(Gear::worn(Weapon::Sword));
         app.world_mut().resource_mut::<Regions>().owed.insert(owed, (gift, spawn + Vec3::X * 2.0));
         run(&mut app, 3);
