@@ -15,6 +15,7 @@ use sylva_sim::{
     loot::Gift,
     mastery::Mastery,
     ending::Tally,
+    trials::Trials,
     Body, Place, Player, SimSystems,
     arms::{Arms, BAGS, Gear, Knack, POWER_LIMIT, Rank, SLOTS_LIMIT, Seed, Temper, Weapon},
     fight::Vitals,
@@ -432,6 +433,14 @@ impl Save {
         self.deepest = deepest.map_or(0, |deepest| deepest.0);
         if let Some(delver) = delver {
             (self.flasks, self.health) = (delver.kept.0, None);
+        }
+        self
+    }
+
+    /// In a trial, what is written is what one came with: its emptied flasks are no loss.
+    fn trying(mut self, came: Option<u8>) -> Self {
+        if let Some(used) = came {
+            (self.flasks, self.health) = (used, None);
         }
         self
     }
@@ -896,7 +905,9 @@ fn keep(
     regions: Res<Regions>,
     clock: Res<Clock>,
     visiting: Option<Res<Visiting>>,
+    trials: Option<Res<Trials>>,
 ) {
+    let came = trials.as_ref().and_then(|trials| trials.came_with(me.0.0));
     let Some((_, arms, vitals, flasks, mastery, _, fortune, skills, deepest, delver, book)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
     // A guest writes a hero only once the host has said where they are.
     if slot.world.is_none() && visiting.is_none() {
@@ -909,7 +920,7 @@ fn keep(
     let was = &slot.last.0;
     (hero.id, hero.name) = (was.id, was.name.clone());
     hero.flasks = flasks.used;
-    let mut hero = hero.delving(deepest, delver);
+    let mut hero = hero.delving(deepest, delver).trying(came);
     hero.awaited = match slot.world {
         Some(_) => luck.awaited_for(me.0),
         None => fortune.map_or(was.awaited, |fortune| (fortune.0, fortune.1)),
@@ -1221,6 +1232,29 @@ mod tests {
             app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 120.0;
             keep_now(app.world_mut());
         }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_flasks_of_a_trial_are_not_lost_by_leaving() {
+        use sylva_sim::trials::Trial;
+        let folder = folder("trial");
+        let file = folder.join("hero.ron");
+        let mut app = game(&folder);
+        app.world_mut().query::<&mut Flasks>().single_mut(app.world_mut()).unwrap().used = 2;
+        app.insert_resource(Trials { running: Some(Trial { region: HOME, hardships: 0, age: 1.0, heroes: vec![0], came: vec![(0, 1)] }) });
+        keep_now(app.world_mut());
+        assert_eq!(read::<Save>(&file).flasks, 1, "what was come with, not what the trial emptied");
+        assert_eq!(visitor(&file).flasks, 1);
+        // A guest writes the same, from what they are told.
+        app.world_mut().remove_resource::<Slot>();
+        app.insert_resource(Slot::new(file.clone(), None)).insert_resource(Visiting(77));
+        app.world_mut().query::<&mut Flasks>().single_mut(app.world_mut()).unwrap().used = 3;
+        keep_now(app.world_mut());
+        assert_eq!(read::<Save>(&file).flasks, 1);
+        app.world_mut().resource_mut::<Trials>().running = None;
+        keep_now(app.world_mut());
+        assert_eq!(read::<Save>(&file).flasks, 3);
         fs::remove_dir_all(&folder).unwrap();
     }
 

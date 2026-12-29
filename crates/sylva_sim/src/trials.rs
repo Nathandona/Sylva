@@ -93,6 +93,9 @@ pub struct Trial {
     pub age: f32,
     /// Who takes part, by their number.
     pub heroes: Vec<u8>,
+    /// The empty flasks each of them came with, by their number: it is what their save says, so
+    /// that leaving costs nothing.
+    pub came: Vec<(u8, u8)>,
 }
 
 impl Trial {
@@ -109,6 +112,14 @@ impl Trial {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Trials {
     pub running: Option<Trial>,
+}
+
+impl Trials {
+    /// The empty flasks the hero of this number came to the trial with, if they are in one.
+    pub fn came_with(&self, player: u8) -> Option<u8> {
+        let trial = self.running.as_ref().filter(|trial| trial.heroes.contains(&player))?;
+        trial.came.iter().find(|(who, _)| *who == player).map(|(_, used)| *used)
+    }
 }
 
 /// A trial began.
@@ -196,15 +207,16 @@ pub(crate) fn begin(
     // Alone there is nobody to help up: it would be points for nothing.
     let friends = heroes.iter().filter(|(_, _, body, _, vitals, ..)| !vitals.is_down() && body.at.distance(tree) <= NEAR).count();
     let mask = if friends < 2 { mask & !Hardship::NoHelp.bit() } else { mask };
-    let trial = Trial { region: site.id, hardships: mask, age: 0.0, heroes: Vec::new() };
+    let trial = Trial { region: site.id, hardships: mask, age: 0.0, heroes: Vec::new(), came: Vec::new() };
     kept.0.clear();
-    let mut taking = Vec::new();
+    let (mut taking, mut came) = (Vec::new(), Vec::new());
     for (_, player, body, _, mut vitals, mut flasks, _) in &mut heroes {
         if vitals.is_down() || body.at.distance(tree) > NEAR {
             continue;
         }
         taking.push(player.0);
         kept.0.push((player.0, vitals.sap, flasks.used));
+        came.push((player.0, flasks.used));
         vitals.health = vitals.health_most;
         flasks.fill();
         if trial.has(Hardship::OneFlask) {
@@ -225,7 +237,7 @@ pub(crate) fn begin(
         });
     }
     news.write(Called { by, region: site.id, score: score(mask) });
-    trials.running = Some(Trial { heroes: taking, ..trial });
+    trials.running = Some(Trial { heroes: taking, came, ..trial });
 }
 
 /// Takes the spells away where they are not allowed, before anything is done with the keys, and

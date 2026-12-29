@@ -588,7 +588,7 @@ mod tests {
         world.init_resource::<Messages<Rested>>();
         world.init_resource::<Messages<Revived>>();
         world.insert_resource(Delve { run: Some(Run::before(5, 1, vec![0])) });
-        world.insert_resource(Trials { running: Some(Trial { region: sylva_worldgen::HOME, hardships: 0, age: 3.0, heroes: vec![0] }) });
+        world.insert_resource(Trials { running: Some(Trial { region: sylva_worldgen::HOME, hardships: 0, age: 3.0, heroes: vec![0], came: Vec::new() }) });
         let who = world.spawn_empty().id();
         world.insert_resource(Last(Some(Ended { who, number: 5, depth: 1, seconds: 9.0, lost: true, rows: [None; 4] })));
         clear(&mut world, 8);
