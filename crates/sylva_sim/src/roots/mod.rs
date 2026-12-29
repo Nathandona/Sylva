@@ -30,6 +30,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 pub use gifts::Boon;
+use std::collections::BTreeMap;
 use sylva_worldgen::{
     Dweller, Law, Laws,
     noise::hash,
@@ -288,9 +289,10 @@ pub struct Delver {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Deepest(pub u32);
 
-/// What each of a run has, kept by who decides for whoever loses the line and comes back.
+/// What each of a run has, by their seat, kept by who decides for whoever loses the line and
+/// comes back.
 #[derive(Resource, Default)]
-pub struct Stash([Option<Delver>; 4]);
+pub struct Stash(BTreeMap<u8, Delver>);
 
 /// Whatever belongs to a room, and goes with it.
 #[derive(Component)]
@@ -777,11 +779,12 @@ pub(crate) fn progress(
     };
     // What each has is kept, and handed back to whoever comes again.
     for (who, player, .., delver, _) in &heroes {
-        let seat = player.0 as usize % 4;
         match delver {
-            Some(delver) if run.heroes.contains(&player.0) => stash.0[seat] = Some(delver.clone()),
+            Some(delver) if run.heroes.contains(&player.0) => {
+                stash.0.insert(player.0, delver.clone());
+            }
             None if run.heroes.contains(&player.0) => {
-                commands.entity(who).insert(stash.0[seat].clone().unwrap_or_default());
+                commands.entity(who).insert(stash.0.get(&player.0).cloned().unwrap_or_default());
             }
             _ => {}
         }

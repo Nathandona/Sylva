@@ -228,3 +228,22 @@ fn a_friend_who_comes_back_once_the_run_is_over_is_at_the_way_in() {
     assert!(!roots::within(app.world().get::<Body>(back).unwrap().at.xz()));
     assert!(app.world().get::<Delver>(back).is_none());
 }
+
+#[test]
+fn seats_past_the_fourth_keep_their_own_gifts() {
+    let (mut app, party) = game(2);
+    // A seat is kept for good: the fifth who ever came can play beside the first.
+    app.world_mut().entity_mut(party[1]).insert(Player(4));
+    ask(&mut app, party[0], Ask::Enter(5));
+    for (who, boon) in [(party[0], Boon::ALL[0]), (party[1], Boon::ALL[1])] {
+        app.world_mut().get_mut::<Delver>(who).unwrap().take(boon);
+    }
+    ticks(&mut app, 2);
+    let had = party.iter().map(|who| app.world().get::<Delver>(*who).unwrap().boons).collect::<Vec<_>>();
+    assert_ne!(had[0], had[1]);
+    for (who, had) in party.iter().zip(had) {
+        let back = come_back(&mut app, *who);
+        ticks(&mut app, 4);
+        assert_eq!(app.world().get::<Delver>(back).unwrap().boons, had);
+    }
+}
