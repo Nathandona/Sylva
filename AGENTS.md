@@ -63,4 +63,4 @@ A spell learnt from the skill tree (the free spell of a seed is part of the seed
 - Bevy is pinned. Upgrade only between milestones.
 - Sylva is GPL-3.0-or-later. Learn from Veloren, but do not copy its code or assets: Sylva stays its own game.
 
-The C++ engine: last version at commit `ef22996` (branch `archive/cpp-latest`). `archive/cpp` holds older uncommitted edits from this machine.
+The C++ engine: last version at commit `ef22996`, in the history of `main`.

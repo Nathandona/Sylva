@@ -1,7 +1,7 @@
 # Status
 
 ## 2026-12-26: restart in Rust
-- New start, merged into `main`, built on top of the last C++ version (`ef22996`, also on `archive/cpp-latest`).
+- New start, merged into `main`, built on top of the last C++ version (`ef22996`).
 - Decided: Rust + Bevy, no digging, solo first with co-op kept possible, blue-green landscape art direction with a light Chinese touch.
 - Concept images are in `~/Pictures/sylva-directions`. They predate the Chinese direction.
 
