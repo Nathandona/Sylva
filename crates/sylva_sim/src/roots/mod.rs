@@ -25,7 +25,7 @@ use crate::{
     trials::Hardship,
     wear::Wear,
 };
-use bevy_app::{App, FixedUpdate};
+use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
@@ -346,16 +346,9 @@ pub fn lay(delve: Res<Delve>, mut place: ResMut<Place>) {
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    use crate::{SimSystems, fight, foe, movement, newspells, risk, spell, wild};
     app.init_resource::<Delve>()
         .init_resource::<Stash>()
-        .add_message::<Ended>()
-        .add_systems(FixedUpdate, (command, lay).chain().before(wild::follow).in_set(SimSystems))
-        .add_systems(FixedUpdate, (spawn, adopt).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
-        .add_systems(FixedUpdate, hinder.after(foe::think).before(risk::revive).in_set(SimSystems))
-        .add_systems(FixedUpdate, (gifts::sustain.before(fight::act), gifts::react.after(spell::resolve).after(spell::dodge).after(newspells::spring).before(crate::loot::leave)).in_set(SimSystems))
-        .add_systems(FixedUpdate, stay.after(risk::fall).before(fight::fall_and_return).in_set(SimSystems))
-        .add_systems(FixedUpdate, (hold_still, progress).chain().after(movement::step).in_set(SimSystems));
+        .add_message::<Ended>();
 }
 
 type Heroes<'w, 's> = Query<

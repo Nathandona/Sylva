@@ -41,6 +41,7 @@ pub mod region;
 pub mod risk;
 pub mod roots;
 pub mod roster;
+mod schedule;
 pub mod mastery;
 pub mod shield;
 pub mod skills;
@@ -52,7 +53,7 @@ mod testing;
 pub mod wear;
 pub mod wild;
 
-use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3};
 use bevy_time::{Fixed, Time};
@@ -98,49 +99,20 @@ impl Plugin for SimPlugin {
             .init_resource::<ending::Tally>()
             .init_resource::<ending::Patrols>()
             .init_resource::<ending::Chambers>()
-            // The way to the end, and its keeper.
-            .add_systems(FixedUpdate, (ending::unseal, ending::patrols, ending::chambers, ending::shelter, ending::stay_down, gardener::tend, gardener::works).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
-            .add_systems(FixedUpdate, (gardener::strokes, gardener::hexes, gardener::weak_points, ending::laws, ending::tally).chain().after(spell::resolve).before(loot::leave).in_set(SimSystems))
-            .add_systems(FixedUpdate, ending::light.after(risk::rise).in_set(SimSystems))
-            .add_systems(FixedUpdate, gardener::shut_in.after(movement::step).in_set(SimSystems))
-            .add_systems(FixedUpdate, goal::remember.after(risk::rest).in_set(SimSystems))
-            .add_systems(FixedUpdate, reasons::waits.after(wild::reach).before(foe::think).in_set(SimSystems))
-            .add_systems(FixedUpdate, (reasons::populate.after(wild::populate).before(elites::raise), reasons::harden.after(elites::raise).before(foe::think)).in_set(SimSystems))
-            .add_systems(FixedUpdate, reasons::arm.after(risk::rest).before(loot::leave).in_set(SimSystems))
-            .add_systems(FixedUpdate, reasons::claim.after(spell::resolve).before(loot::leave).in_set(SimSystems))
-            .add_systems(FixedUpdate, mastery::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
-            .add_systems(FixedUpdate, skills::equip.after(forest::wake).before(fight::act).in_set(SimSystems))
-            .add_systems(FixedUpdate, newspells::spring.after(spell::resolve).before(risk::count).in_set(SimSystems))
-            .add_systems(FixedUpdate, (frostthorn::linger, frostthorn::tend).chain().after(spell::dodge).after(shield::answer).before(balance::weigh).in_set(SimSystems))
-            .add_systems(FixedUpdate, (gale::count, gale::tend).chain().after(frostthorn::tend).before(balance::weigh).in_set(SimSystems))
-            .add_systems(FixedUpdate, (book::watch.after(balance::weigh).before(newspells::spring), book::write.after(newspells::spring).before(loot::leave)).in_set(SimSystems))
-            .add_systems(FixedUpdate, mastery::count.after(shield::answer).before(loot::leave).in_set(SimSystems))
-            .add_systems(FixedUpdate, crowd::press.after(foe::think).before(night::lob).in_set(SimSystems))
             .init_resource::<trials::Trials>()
             .init_resource::<trials::Kept>()
             .add_message::<trials::Called>()
             .add_message::<trials::Over>()
-            .add_systems(FixedUpdate, (trials::begin.after(region::plant).before(laws::mark), trials::watch.after(risk::fall).before(risk::rise), trials::leave.after(trials::watch)).in_set(SimSystems))
             .add_plugins(roots::plugin)
-            .add_systems(FixedUpdate, (laws::mark, laws::weigh_down).chain().after(wild::reach).before(foe::think).in_set(SimSystems))
-            .add_systems(FixedUpdate, laws::twins.after(wild::populate).before(elites::raise).in_set(SimSystems))
-            .add_systems(FixedUpdate, (laws::dodges, laws::fallen).after(spell::resolve).after(spell::dodge).before(loot::leave).in_set(SimSystems))
-            .add_systems(FixedUpdate, laws::restless.after(movement::step).in_set(SimSystems))
-            .init_resource::<night::Beaten>()
-            .add_systems(
-                FixedUpdate,
-                (
-                    (hours::tick, wild::follow, wild::populate, packs::mark, night::stir, elites::raise, wild::furnish, finds::lay, wild::reach, finds::read).chain(),
-                    (wild::travel, region::plant, region::adapt, group::gather.after(reasons::harden).after(gardener::tend), foe::think, (night::lob, elites::rules, packs::work, packs::leave_again, fungal::shells).chain(), (risk::revive, risk::take, loot::handle, risk::rest).chain(), (risk::drink, forest::wake, fight::act, spell::cast, fight::strike, fungal::sow, spell::send_back).chain(), fight::bleed, wild::fall, (magic::fly, magic::spread, magic::burst, spell::resolve, fungal::spores, spell::dodge, shield::answer, balance::weigh).chain(), (fight::answer, fight::tread, region::mend, ground::smoulder, ground::stir, canyon::vents).chain(), (region::nectar, finds::storm, finds::burn, finds::soak).chain(), loot::leave, night::leave, loot::pick, (risk::count, risk::fall, fight::fall_and_return, risk::rise, risk::remember).chain(), movement::keep_apart, movement::step, (forest::roots, clouds::tide).chain()).chain(),
-                )
-                    .chain()
-                    .in_set(SimSystems),
-            );
+            .init_resource::<night::Beaten>();
+        schedule::plugin(app);
     }
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimSystems;
+
+pub use schedule::Phase;
 
 /// The world everyone is in.
 #[derive(Resource)]
