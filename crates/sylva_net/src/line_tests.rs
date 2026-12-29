@@ -442,3 +442,76 @@ fn a_cut_line_keeps_a_guest_in_a_trial_and_going_home_does_not() {
     close(client.world_mut());
     close(server.world_mut());
 }
+
+#[test]
+fn a_guest_turns_the_wheel_of_a_temple_pushes_its_pad_and_rides_it() {
+    use sylva_sim::places::temple::{Flow, Sluice};
+    use sylva_worldgen::{Character, temple::{HIGH, LOW, PAD, UPPER}};
+    let _turn = crate::turn();
+    let (mut server, _) = check::far_server();
+    server.insert_resource(wild::Quiet);
+    let clear = Bad { delay: Duration::from_millis(40), jitter: Duration::ZERO, lost: 0.0, cut: Arc::new(AtomicBool::new(false)) };
+    let mut client = check::visitor(through(port(&server), clear), default());
+    assert!(until(&mut server, &mut [&mut client], 8.0, |_, guests| joined(guests[0])), "{:?}", line(&client));
+    let land = server.world().resource::<Place>().0.terrain;
+    let id = land.first_of(Character::Lakes).expect("there are lakes");
+    let great = land.great(id).expect("and a temple there");
+    for app in [&mut server, &mut client] {
+        app.world_mut().resource_mut::<Place>().0.follow(&[great.at.xz(), land.heart(id)]);
+    }
+    // In the frame of the temple as it is not mirrored.
+    let s = -great.halls[1].cells[0].x.signum();
+    let at = |u: f32, v: f32, y: f32| {
+        let p = great.world(Vec2::new(s * u, v));
+        Vec3::new(p.x, great.at.y + y, p.y)
+    };
+    let me = client.world().resource::<Me>().0;
+    let party: Vec<(Entity, Player)> = server.world_mut().query::<(Entity, &Player)>().iter(server.world()).map(|(who, player)| (who, *player)).collect();
+    let host = party.iter().find(|(_, player)| player.0 == 0).expect("the host").0;
+    let guest = party.iter().find(|(_, player)| *player == me).expect("the guest").0;
+    let put = |server: &mut App, who: Entity, p: Vec3| *server.world_mut().get_mut::<Body>(who).unwrap() = Body::new(p);
+    let mine = |app: &mut App| app.world_mut().query::<(&Player, &Body)>().iter(app.world()).find(|(player, _)| **player == me).map(|(_, body)| body.at).unwrap();
+    let flow = |app: &mut App| app.world_mut().query::<&Flow>().iter(app.world()).next().copied();
+    let key = |client: &mut App, f: &dyn Fn(&mut Intent)| {
+        for (player, mut intent) in client.world_mut().query::<(&Player, &mut Intent)>().iter_mut(client.world_mut()) {
+            if *player == me {
+                f(&mut intent);
+            }
+        }
+    };
+    put(&mut server, host, at(0.0, -8.0, LOW + PAD));
+    put(&mut server, guest, at(0.0, -12.5, UPPER));
+    assert!(until(&mut server, &mut [&mut client], 5.0, |_, guests| flow(guests[0]).is_some() && mine(guests[0]).distance(at(0.0, -12.5, UPPER)) < 0.5), "the temple wakes on both sides");
+
+    // The guest turns the wheel, and the host rides up.
+    key(&mut client, &|intent| intent.reach_out = true);
+    assert!(until(&mut server, &mut [&mut client], 10.0, |server, guests| {
+        let top = great.at.y + UPPER;
+        flow(guests[0]).is_some_and(|flow| (flow.level[0] - HIGH).abs() < 0.01) && (server.world().get::<Body>(host).unwrap().at.y - top).abs() < 0.1
+    }), "the water did not rise for both");
+
+    // The guest on the pad while the host lowers it: ridden down without a fall.
+    put(&mut server, guest, at(0.5, -8.0, UPPER));
+    put(&mut server, host, at(0.0, -12.5, UPPER));
+    until(&mut server, &mut [&mut client], 1.0, |_, _| false);
+    server.world_mut().get_mut::<Intent>(host).unwrap().reach_out = true;
+    let mut apart: f32 = 0.0;
+    assert!(until(&mut server, &mut [&mut client], 10.0, |server, guests| {
+        let (there, here) = (server.world().get::<Body>(guest).unwrap().at, mine(guests[0]));
+        apart = apart.max((there.y - here.y).abs());
+        flow(guests[0]).is_some_and(|flow| (flow.level[0] - LOW).abs() < 0.01) && (here.y - great.at.y - LOW - PAD).abs() < 0.1
+    }), "the guest was not carried down");
+    assert!(apart < 0.4, "the ride jumps by {apart}");
+
+    // From the walk of the second hall, a blow of the guest sends the pad on.
+    put(&mut server, guest, at(-5.0, 2.5, 1.25));
+    until(&mut server, &mut [&mut client], 1.0, |_, _| false);
+    let way = great.world(Vec2::new(s, 0.0)) - great.at.xz();
+    key(&mut client, &|intent| intent.face = Some(way));
+    until(&mut server, &mut [&mut client], 0.7, |_, _| false);
+    key(&mut client, &|intent| intent.attack = true);
+    assert!(until(&mut server, &mut [&mut client], 5.0, |_, guests| {
+        let world = guests[0].world_mut();
+        world.query::<&Sluice>().iter(world).any(|sluice| sluice.pads[1] == 1)
+    }), "the pad did not move");
+}

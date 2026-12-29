@@ -24,7 +24,7 @@ pub(super) fn install(app: &mut App) {
     }
     objects!(loot::Fallen, loot::Chest, finds::Lantern, finds::Spring, ground::Sprout,
         region::Lotus, magic::Roots, magic::Blast, canyon::Vent, forest::Spoke,
-        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field);
+        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field, places::temple::Sluice);
     app.register_required_components::<Body, Replicated>();
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
@@ -33,7 +33,7 @@ pub(super) fn install(app: &mut App) {
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>()
-        .replicate::<places::temple::Sluice>().replicate::<night::Prowls>()
+        .replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
         .replicate::<sylva_sim::book::Book>();
     app.register_required_components::<roots::Knot, Replicated>();
