@@ -181,11 +181,11 @@ First wave, decided with Nathan on 2026-12-29, to be walked by him before the ot
 
 ### 10e. Cleanup before the places (decided with Nathan, 2026-12-29)
 The four crates are well separated, but some functions and files grew too long. The game must not change.
-- [ ] A fingerprint of fixed fights, to prove that nothing changed
-- [ ] A file for each new spell, and its long functions split
-- [ ] A file for each page of the menu
-- [ ] The other long functions
-- [ ] Named phases for the rules, and Bevy's check for systems whose order is not fixed
+- [x] A fingerprint of fixed fights, to prove that nothing changed
+- [x] A file for each new spell, and its long functions split
+- [x] A file for each page of the menu
+- [x] The other long functions (`capture.rs::run` and `act`, `gardenerfolk.rs::animate` left as they are: they read from top to bottom)
+- [x] Named phases for the rules, and Bevy's check for systems whose order is not fixed
 
 ### 11. Sword and shield
 - [x] Block and parry, which feed sap and balance. Its five spells. Found in chests, as a Wanted prize and in planted regions, taken up at a great tree
