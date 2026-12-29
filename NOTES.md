@@ -175,6 +175,10 @@ The first hour comes before anything else.
 He finds the regions empty and flat, and the same once one is done. True: each aims for the same six places (2 camps, 2 springs, lanterns, a waystone) and nobody lives there. In this order, before crafting:
 First wave, decided with Nathan on 2026-12-29, to be walked by him before the other kinds: the **fort on the red mesas** (climb and fight, a strong elite at the end) and the **sunken temple of the land of lakes** (go in, a puzzle), each with one rare piece for certain, once for each world. Then four small places: a caravan under attack, a cursed shrine, tracks to follow, a tower to climb.
 Order decided with Nathan on 2026-12-29: four more great places first, one in each biome (the 12 others little by little after crafting), the look of each agreed with him before it is built, and a shared kit for places. The caravan and the tower are built before his walk, the great places after it.
+- [x] First wave built: the fort and the temple (`--try fort`, `--try temple`), with one rare piece for each hero who was there
+- [ ] Playtest the fort: is the climb worth it, is the keeper a fair fight alone and in a group, is the hidden way found
+- [ ] Playtest the temple: is the trap understood without a word, is the water too slow, does one look for the wheel. Climbing over the walls goes round the whole puzzle: keep it or forbid it
+- [ ] Two more second halls for the temple, each with its own trap, once this one is walked
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
@@ -329,6 +333,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The cleanup before the places | Sonnet 5.6 | `schedule.rs`, `fingerprint.rs`, `spells/`, `menu/` | [x] the rules, their order and the menus by pictures, not every moved line |
 | The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
 | The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [x] the rules, the placement and the pictures, not every line of the drawing |
+| The fort and the sunken temple | Sonnet 5.6 | `places.rs`, `fort.rs`, `temple.rs` in worldgen, sim and client | [ ] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.
