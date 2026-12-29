@@ -331,7 +331,9 @@ pub(crate) fn watch(
             if score >= FLAWLESS && let Some((temper, _)) = gear.temper {
                 gear.temper = Some((temper, temper.range().1));
             }
-            let at = tree + Vec3::new(player.0 as f32 * 1.2 - 1.8, 0.0, 3.0);
+            // By their place in the group: a seat may be far up.
+            let place_in = trial.heroes.iter().position(|hero| *hero == player.0).unwrap_or(0);
+            let at = tree + Vec3::new(place_in as f32 * 1.2 - 1.8, 0.0, 3.0);
             let at = at.with_y(place.0.floor(at.x, at.z, tree.y + 1.0));
             commands.spawn(Fallen { owner: Some(*player), stays: true, ..Fallen::new(Gift::Gear(gear), at) });
         }
@@ -520,6 +522,19 @@ mod tests {
         assert_eq!(gifts(&mut app), 2, "no better score, no more");
         win(&mut app, Hardship::Twin.bit() | Hardship::Swift.bit());
         assert_eq!(app.world().resource::<Regions>().best.get(&(0, 0)), Some(&1), "both have to fall");
+    }
+
+    #[test]
+    fn a_weapon_won_falls_near_the_tree_whatever_the_seat() {
+        let (mut app, hero, friend, _) = freed();
+        app.world_mut().entity_mut(friend).insert(Player(200));
+        ask(&mut app, hero, 0);
+        let boss = keeper(&mut app)[0];
+        app.world_mut().get_mut::<Vitals>(boss).unwrap().health = 0.0;
+        run(&mut app, 30);
+        let tree = app.world().resource::<Place>().0.home().heart_tree;
+        let far: Vec<f32> = app.world_mut().query::<&Fallen>().iter(app.world()).map(|fallen| fallen.at.distance(tree)).collect();
+        assert!(far.len() == 2 && far.iter().all(|far| *far < 8.0), "{far:?}");
     }
 
     #[test]

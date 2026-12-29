@@ -279,3 +279,15 @@ fn an_ice_statue_is_neither_an_enemy_to_the_gifts_nor_a_friend_to_the_lotus() {
     ticks(&mut app, 60);
     assert_eq!((app.world().get::<Vitals>(statue).unwrap().health, app.world().get::<Field>(flower).unwrap().left), (30.0, 100.0));
 }
+
+#[test]
+fn a_seat_far_up_comes_home_beside_the_mouth() {
+    let (mut app, party) = game(2);
+    app.world_mut().entity_mut(party[1]).insert(Player(200));
+    ask(&mut app, party[0], Ask::Enter(5));
+    party.iter().for_each(|who| app.world_mut().get_mut::<Vitals>(*who).unwrap().health = 0.0);
+    ticks(&mut app, (LOST_AFTER * 60.0) as u32 + 30);
+    let mouth = mouth_of(&app.world().resource::<Place>().0.terrain);
+    let at = app.world().get::<Body>(party[1]).unwrap().at;
+    assert!(at.distance(mouth) < 12.0, "{at} from {mouth}");
+}

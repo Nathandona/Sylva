@@ -424,8 +424,11 @@ fn rows(run: &Run, heroes: &Heroes) -> [Option<Row>; 4] {
 
 /// Back at the way in, whole, with what was had there and what was found.
 fn go_home(commands: &mut Commands, who: Entity, place: &Place, heroes: &mut Heroes) {
-    let Ok((_, player, mut body, _, mut vitals, mut flasks, mut fighter, delver, _)) = heroes.get_mut(who) else { return };
-    let beside = place.0.terrain.last().axis.perp() * (player.0 as f32 - 1.5) * 1.4;
+    // By their place among those who are here, not their seat, which may be far up.
+    let Ok(seat) = heroes.get(who).map(|(_, player, ..)| player.0) else { return };
+    let rank = heroes.iter().filter(|(_, player, ..)| player.0 < seat).count();
+    let Ok((_, _, mut body, _, mut vitals, mut flasks, mut fighter, delver, _)) = heroes.get_mut(who) else { return };
+    let beside = place.0.terrain.last().axis.perp() * (rank as f32 - 1.5) * 1.4;
     let mouth = mouth_of(&place.0.terrain);
     let at = mouth.xz() + beside + place.0.terrain.last().axis * RETURNS;
     let at = Vec3::new(at.x, place.0.terrain.surface(at.x, at.y), at.y);
