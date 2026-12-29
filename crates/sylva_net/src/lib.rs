@@ -29,6 +29,7 @@ use sylva_sim::{
     mastery::Mastery,
     region::Regions,
     risk::Flasks,
+    trials::{self, Kept, Trials},
     roster::{Carried, Roster, Seated},
 };
 use sylva_sim::{newspells::SPRING_AGAIN, skills::{PER_TREE, PER_WANTED, Skills}};
@@ -195,13 +196,16 @@ fn greet(visitor: Res<Visitor>, mut hello: MessageWriter<Join>) {
 
 /// The host's part of a hero who is leaving, written down before the hero goes.
 fn depart(world: &mut World, hero: Entity) {
-    let mut state = SystemState::<(Query<(&Identity, &Arms, &Vitals, &Body)>, ResMut<Roster>, Res<Place>, Res<Regions>)>::new(world);
-    if let Ok((heroes, mut roster, place, regions)) = state.get_mut(world)
-        && let Ok((who, arms, vitals, body)) = heroes.get(hero)
-        && let Some(seated) = roster.heroes.iter_mut().find(|seated| seated.id == who.id)
+    let mut state = SystemState::<(Query<(&Player, &Identity, &Arms, &Vitals, &Body, &Flasks)>, ResMut<Roster>, Res<Place>, Res<Regions>, ResMut<Trials>, ResMut<Kept>)>::new(world);
+    if let Ok((heroes, mut roster, place, regions, mut trials, mut kept)) = state.get_mut(world)
+        && let Ok((player, who, arms, vitals, body, flasks)) = heroes.get(hero)
     {
-        note(seated, arms, vitals, &place, &regions);
-        seated.stood = Some(body.at);
+        // The host closed: nobody was cut off.
+        trials::departs(&mut trials, &mut kept, player.0, false, vitals, flasks);
+        if let Some(seated) = roster.heroes.iter_mut().find(|seated| seated.id == who.id) {
+            note(seated, arms, vitals, &place, &regions);
+            seated.stood = Some(body.at);
+        }
     }
     world.despawn(hero);
 }
@@ -211,19 +215,21 @@ fn admit(
     mut commands: Commands,
     mut arrivals: MessageReader<FromClient<Join>>,
     clients: Query<(), With<AuthorizedClient>>,
-    heroes: Query<(Entity, &Player, &Body, &Arms, &Vitals, Option<&Identity>, Option<&Owner>)>,
+    heroes: Query<(Entity, &Player, &Body, &Arms, &Vitals, &Flasks, Option<&Identity>, Option<&Owner>)>,
     me: Res<Me>,
     (mut roster, mut luck, place, regions): (ResMut<Roster>, ResMut<Luck>, Res<Place>, Res<Regions>),
     mut answers: MessageWriter<ToClients<Welcome>>,
     mut close: MessageWriter<DisconnectRequest>,
+    (mut trials, mut kept, mut cuts): (ResMut<Trials>, ResMut<Kept>, ResMut<link::Cuts>),
 ) {
     let mut here: Vec<(Entity, u64)> = Vec::new();
     let mut home = None;
     let mut inside: Vec<u64> = Vec::new();
-    for (id, player, body, arms, vitals, who, owner) in &heroes {
+    for (id, player, body, arms, vitals, flasks, who, owner) in &heroes {
         if let Some(owner) = owner {
             if !clients.contains(owner.0) {
                 // Whoever drops does not stay as a punching bag.
+                trials::departs(&mut trials, &mut kept, player.0, cuts.0.contains(&owner.0), vitals, flasks);
                 if let Some(seated) = who.and_then(|who| roster.heroes.iter_mut().find(|seated| seated.id == who.id)) {
                     note(seated, arms, vitals, &place, &regions);
                     seated.stood = Some(body.at);
@@ -237,6 +243,7 @@ fn admit(
         }
         inside.extend(who.map(|who| who.id));
     }
+    cuts.0.clear();
     for request in arrivals.read() {
         let Some(client) = request.client_id.entity() else { continue };
         if !clients.contains(client) || here.iter().any(|(id, _)| *id == client) { continue }
@@ -276,6 +283,7 @@ fn admit(
         luck.resume_for(player, awaited);
         let mut flasks = Flasks::default();
         flasks.used = visitor.flasks.min(flasks.most);
+        trials::returns(&trials, &mut kept, player.0, &mut vitals, &mut flasks);
         here.push((client, visitor.id));
         inside.push(visitor.id);
         let carried = carried(&visitor.grown, visitor.arms.bags, world);

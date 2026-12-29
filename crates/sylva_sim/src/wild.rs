@@ -58,7 +58,7 @@ pub fn populate(
     place: Res<Place>,
     mut beaten: ResMut<Beaten>,
     heroes: Query<&Body, With<Player>>,
-    foes: Query<(Entity, &Lair, &Body, Option<&Brain>, &Vitals)>,
+    foes: Query<(Entity, &Lair, &Body, Option<&Brain>, &Vitals, Has<crate::trials::Tried>)>,
     quiet: Option<Res<Quiet>>,
     (slain, regions): (Res<Slain>, Res<Regions>),
     mut wait: Local<f32>,
@@ -74,8 +74,9 @@ pub fn populate(
     });
     let near = |p: Vec2, reach: f32| heroes.iter().any(|hero| hero.at.xz().distance(p) < reach);
     let mut here = Vec::new();
-    for (entity, lair, body, brain, vitals) in &foes {
-        if brain.is_none_or(|brain| brain.mood == Mood::Rest) && !near(body.at.xz(), LEAVES) {
+    for (entity, lair, body, brain, vitals, tried) in &foes {
+        // The one called for a trial stays for as long as the trial does.
+        if !tried && brain.is_none_or(|brain| brain.mood == Mood::Rest) && !near(body.at.xz(), LEAVES) {
             if vitals.is_down() && !beaten.down.contains(lair) {
                 beaten.resting.insert(*lair, vitals.returns_in());
             }

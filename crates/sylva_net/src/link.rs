@@ -93,6 +93,10 @@ pub struct Reach {
     pub delay: Duration,
 }
 
+/// Host: the guests whose line was cut, as told from those who said goodbye.
+#[derive(Resource, Default)]
+pub(super) struct Cuts(pub Vec<Entity>);
+
 enum Role {
     Host { peers: Vec<(net::Peer, Option<Entity>)> },
     Guest { host: Option<net::Peer>, joined: bool },
@@ -111,7 +115,7 @@ pub fn plugin(app: &mut App) {
     if !app.is_plugin_added::<StatesPlugin>() {
         app.add_plugins(StatesPlugin);
     }
-    app.init_resource::<Line>().init_resource::<Ways>().init_resource::<Reach>()
+    app.init_resource::<Line>().init_resource::<Ways>().init_resource::<Reach>().init_resource::<Cuts>()
         .add_systems(PreUpdate, receive.run_if(resource_exists::<Wire>)
             .in_set(ClientSystems::ReceivePackets).in_set(ServerSystems::ReceivePackets))
         .add_systems(PostUpdate, send.run_if(resource_exists::<Wire>)
@@ -256,9 +260,12 @@ fn receive(world: &mut World) {
                 }
                 world.resource_mut::<ClientMessages>().insert_received(channel, bytes);
             }
-            (net::Event::Gone { from, .. }, Role::Host { peers, .. }) => {
+            (net::Event::Gone { from, why }, Role::Host { peers, .. }) => {
                 if let Some(i) = peers.iter().position(|(peer, _)| peer.id == from) {
                     if let (_, Some(client)) = peers.remove(i) {
+                        if why != Some(net::LEFT) {
+                            world.resource_mut::<Cuts>().0.push(client);
+                        }
                         world.despawn(client);
                     }
                 }

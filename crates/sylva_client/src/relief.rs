@@ -720,7 +720,7 @@ fn turn(
     tag.shown = (tag.shown + dt * if ahead.is_some() { 8.0 } else { -6.0 }).clamp(0.0, 1.0);
     let size = if tag.shown == 0.0 { 0.0 } else { 1.0 };
     // Under the laws of the land, where there are any.
-    let low = under_block - LINE * (1 + under_name(&terrain, &trials, id).len()) as f32 - 2.0 * (1.0 - tag.shown);
+    let low = under_block - LINE * (1 + under_name(&terrain, &trials, me.0.0, id).len()) as f32 - 2.0 * (1.0 - tag.shown);
     **words_at = Transform::from_xyz(centred(letters::width(&tag.says)), low.round(), 3.0).with_scale(Vec3::new(size, size, 0.15 * size));
 }
 
@@ -734,11 +734,11 @@ fn centred(wide: i32) -> f32 {
     (-wide as f32 / 2.0).min(RADIUS + MARGIN - 10.0 - wide as f32).round()
 }
 
-/// What stands under the name of the land: its laws in a few words, and while a trial is fought
+/// What stands under the name of the land: its laws in a few words, and while one is in a trial
 /// here its score and the time left.
-fn under_name(terrain: &Terrain, trials: &Trials, id: RegionId) -> Vec<String> {
+fn under_name(terrain: &Terrain, trials: &Trials, me: u8, id: RegionId) -> Vec<String> {
     let mut lines: Vec<String> = terrain.laws(id).iter().map(|law| words::law_name(law).into()).collect();
-    if let Some(trial) = trials.running.as_ref().filter(|trial| trial.region == id) {
+    if let Some(trial) = trials.running.as_ref().filter(|trial| trial.region == id && trial.heroes.contains(&me)) {
         lines.push(format!("Trial of {}", score(trial.hardships)));
         if trial.has(Hardship::Hurried) {
             let left = (HURRIED - trial.age).max(0.0) as u32;
@@ -757,7 +757,7 @@ fn decreed(
 ) {
     let Some((_, body)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let terrain = place.0.terrain;
-    let says = under_name(&terrain, &trials, terrain.region(body.at.xz()));
+    let says = under_name(&terrain, &trials, me.0.0, terrain.region(body.at.xz()));
     for (mut line, mut mesh, mut shown) in &mut lines {
         let Some(says) = says.get(line.0) else {
             shown.scale = Vec3::ZERO;

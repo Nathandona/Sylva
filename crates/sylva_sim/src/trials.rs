@@ -33,6 +33,8 @@ pub const RARE: u8 = 8;
 pub const FLAWLESS: u8 = 14;
 /// Seconds before the guardian comes back by itself.
 const RESTS: f32 = 180.0;
+/// Seconds a trial waits for one whose line was cut: a guest tries again by itself for 30.
+const WAIT: f32 = 35.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hardship {
@@ -149,9 +151,45 @@ pub struct Tried;
 #[derive(Component)]
 pub struct Leaving(f32);
 
-/// What each hero carried before, to give it back: their number, sap and empty flasks.
+/// What only the host has to remember of a trial.
 #[derive(Resource, Default)]
-pub struct Kept(Vec<(u8, f32, u8)>);
+pub struct Kept {
+    /// What each hero carried before, to give it back: their number, sap and empty flasks.
+    carried: Vec<(u8, f32, u8)>,
+    /// Those whose line was cut, who are still in it.
+    away: Vec<Away>,
+}
+
+struct Away {
+    player: u8,
+    /// The age of the trial at which they are waited for no more.
+    until: f32,
+    vitals: Vitals,
+    flasks: Flasks,
+}
+
+/// A hero is going out of the world. Whoever chose to go is out of the trial. One whose line was
+/// cut is waited for a while, with what they had left.
+pub fn departs(trials: &mut Trials, kept: &mut Kept, player: u8, cut: bool, vitals: &Vitals, flasks: &Flasks) {
+    let Some(trial) = trials.running.as_mut().filter(|trial| trial.heroes.contains(&player)) else { return };
+    kept.away.retain(|away| away.player != player);
+    if cut {
+        kept.away.push(Away { player, until: trial.age + WAIT, vitals: *vitals, flasks: *flasks });
+    } else {
+        trial.heroes.retain(|hero| *hero != player);
+    }
+}
+
+/// A hero comes into the world. One who was waited for goes on as they were, not as their save
+/// says: it holds the flasks they came to the trial with.
+pub fn returns(trials: &Trials, kept: &mut Kept, player: u8, vitals: &mut Vitals, flasks: &mut Flasks) {
+    let Some(i) = kept.away.iter().position(|away| away.player == player) else { return };
+    let away = kept.away.swap_remove(i);
+    if trials.running.as_ref().is_some_and(|trial| trial.heroes.contains(&player)) {
+        (vitals.health, vitals.sap, vitals.down) = (away.vitals.health.min(vitals.health_most), away.vitals.sap, away.vitals.down);
+        (flasks.used, flasks.most) = (away.flasks.used, away.flasks.most);
+    }
+}
 
 /// The kind of guardian a region has, and where it stands.
 fn keeper(site: &Site) -> Option<(usize, sylva_worldgen::Dweller, Vec3)> {
@@ -208,14 +246,14 @@ pub(crate) fn begin(
     let friends = heroes.iter().filter(|(_, _, body, _, vitals, ..)| !vitals.is_down() && body.at.distance(tree) <= NEAR).count();
     let mask = if friends < 2 { mask & !Hardship::NoHelp.bit() } else { mask };
     let trial = Trial { region: site.id, hardships: mask, age: 0.0, heroes: Vec::new(), came: Vec::new() };
-    kept.0.clear();
+    *kept = Kept::default();
     let (mut taking, mut came) = (Vec::new(), Vec::new());
     for (_, player, body, _, mut vitals, mut flasks, _) in &mut heroes {
         if vitals.is_down() || body.at.distance(tree) > NEAR {
             continue;
         }
         taking.push(player.0);
-        kept.0.push((player.0, vitals.sap, flasks.used));
+        kept.carried.push((player.0, vitals.sap, flasks.used));
         came.push((player.0, flasks.used));
         vitals.health = vitals.health_most;
         flasks.fill();
@@ -262,7 +300,7 @@ pub(crate) fn watch(
     place: Res<Place>,
     mut regions: ResMut<Regions>,
     mut trials: ResMut<Trials>,
-    kept: Res<Kept>,
+    mut kept: ResMut<Kept>,
     mut beaten: ResMut<Beaten>,
     mut luck: ResMut<Luck>,
     mut heroes: Takers,
@@ -273,7 +311,16 @@ pub(crate) fn watch(
     let Some(mut trial) = trials.running.clone() else { return };
     trial.age += time.delta_secs();
     let tree = place.0.site(trial.region).map(|site| site.heart_tree);
-    let mut standing = 0;
+    // Whoever was cut off and has not come back in time is out too.
+    let age = trial.age;
+    kept.away.retain(|away| {
+        let waited = age <= away.until;
+        if !waited {
+            trial.heroes.retain(|hero| *hero != away.player);
+        }
+        waited
+    });
+    let (mut here, mut standing) = (0, 0);
     let mut gone = Vec::new();
     for (_, player, body, _, vitals, mut flasks, _) in &mut heroes {
         if !trial.heroes.contains(&player.0) {
@@ -287,17 +334,19 @@ pub(crate) fn watch(
         if tree.is_none_or(|tree| body.at.xz().distance(tree.xz()) > LEAVES) {
             gone.push(player.0);
         } else {
+            here += 1;
             standing += !vitals.is_down() as u32;
         }
     }
     let keeper_down = tried.iter().any(|(_, _, vitals, twin)| !twin && vitals.is_down());
     let won = keeper_down && tried.iter().all(|(_, _, vitals, _)| vitals.is_down());
     let late = trial.has(Hardship::Hurried) && trial.age > HURRIED;
-    let present = trial.heroes.iter().any(|hero| heroes.iter().any(|(_, player, ..)| player.0 == *hero));
-    let lost = !won && (late || standing == 0 || !present || tried.is_empty());
+    // With nobody of the trial here, it waits for those who were cut off.
+    let beaten_all = standing == 0 && (here > 0 || kept.away.is_empty());
+    let lost = !won && (late || beaten_all || tried.is_empty());
     // Whoever walked away takes back what they carried.
     let back = |player: u8, flasks: &mut Flasks, vitals: &mut Vitals| {
-        if let Some((_, sap, used)) = kept.0.iter().find(|(who, ..)| *who == player) {
+        if let Some((_, sap, used)) = kept.carried.iter().find(|(who, ..)| *who == player) {
             (vitals.sap, flasks.used) = (*sap, *used);
         }
         if !vitals.is_down() {
@@ -561,6 +610,156 @@ mod tests {
         }
         run(&mut app, 60);
         assert!(app.world().resource::<Regions>().owed.is_empty() && lying(&mut app).is_empty());
+    }
+
+    /// Both (or the hero alone) have one empty flask of their own, and a trial with one flask is on.
+    fn one_flask(alone: bool) -> (App, Entity, Entity, Vec3) {
+        let (mut app, hero, friend, at) = freed();
+        for who in [hero, friend] {
+            app.world_mut().get_mut::<Flasks>(who).unwrap().used = 1;
+        }
+        if alone {
+            app.world_mut().despawn(hero);
+        }
+        ask(&mut app, if alone { friend } else { hero }, Hardship::OneFlask.bit());
+        assert_eq!(left(&app, friend), 1);
+        // The guardian stands still: the waits are long, and it would win them.
+        let boss = keeper(&mut app)[0];
+        app.world_mut().entity_mut(boss).remove::<Brain>();
+        (app, hero, friend, at)
+    }
+
+    fn left(app: &App, who: Entity) -> u8 {
+        app.world().get::<Flasks>(who).unwrap().left()
+    }
+
+    fn takers(app: &App) -> Option<Vec<u8>> {
+        app.world().resource::<Trials>().running.as_ref().map(|trial| trial.heroes.clone())
+    }
+
+    /// The friend's game is gone, as the network tells it.
+    fn go(app: &mut App, friend: Entity, cut: bool) {
+        let (vitals, flasks) = (*app.world().get::<Vitals>(friend).unwrap(), *app.world().get::<Flasks>(friend).unwrap());
+        app.world_mut().resource_scope(|world, mut trials: Mut<Trials>| departs(&mut trials, &mut world.resource_mut::<Kept>(), 1, cut, &vitals, &flasks));
+        app.world_mut().despawn(friend);
+        run(app, 3);
+    }
+
+    /// And comes again, with what their save says: the flasks they came to the trial with.
+    fn come(app: &mut App, at: Vec3) -> Entity {
+        let (mut vitals, mut flasks) = (Vitals::hero(at), Flasks::default());
+        flasks.used = 1;
+        app.world_mut().resource_scope(|world, trials: Mut<Trials>| returns(&trials, &mut world.resource_mut::<Kept>(), 1, &mut vitals, &mut flasks));
+        let friend = app.world_mut().spawn((Player(1), Arms::hero(), Body::new(at + Vec3::X), Fighter::new(Side::Heroes), vitals, flasks)).id();
+        run(app, 3);
+        friend
+    }
+
+    fn win(app: &mut App) {
+        let boss = keeper(app)[0];
+        app.world_mut().get_mut::<Vitals>(boss).unwrap().health = 0.0;
+        run(app, 60 * 8);
+        assert_eq!(app.world().resource::<Trials>().running, None);
+    }
+
+    fn weapons(app: &mut App) -> Vec<Option<Player>> {
+        app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| matches!(fallen.gift, Gift::Gear(_))).map(|fallen| fallen.owner).collect()
+    }
+
+    /// A new trial is begun as usual, by and with whoever left the last one.
+    fn again(app: &mut App, by: Entity, at: Vec3) {
+        app.world_mut().get_mut::<Body>(by).unwrap().at = at;
+        app.world_mut().get_mut::<Vitals>(by).unwrap().calm = 100.0;
+        ask(app, by, Hardship::OneFlask.bit());
+        assert!(takers(app).is_some_and(|heroes| heroes.contains(&1)));
+    }
+
+    #[test]
+    fn whoever_walks_away_is_out_and_the_others_go_on() {
+        let (mut app, _, friend, at) = one_flask(false);
+        app.world_mut().get_mut::<Body>(friend).unwrap().at = at + Vec3::X * 200.0;
+        run(&mut app, 3);
+        assert_eq!((takers(&app), left(&app, friend)), (Some(vec![0]), 2));
+        app.world_mut().get_mut::<Body>(friend).unwrap().at = at;
+        run(&mut app, 3);
+        assert_eq!((takers(&app), left(&app, friend)), (Some(vec![0]), 2), "back, but not in it");
+        win(&mut app);
+        assert_eq!((weapons(&mut app), left(&app, friend)), (vec![Some(Player(0))], 2));
+        again(&mut app, friend, at);
+    }
+
+    #[test]
+    fn whoever_walks_away_alone_ends_it() {
+        let (mut app, _, friend, at) = one_flask(true);
+        app.world_mut().get_mut::<Body>(friend).unwrap().at = at + Vec3::X * 200.0;
+        run(&mut app, 3);
+        assert_eq!((takers(&app), left(&app, friend)), (None, 2));
+        assert!(keeper(&mut app).is_empty() && weapons(&mut app).is_empty());
+        again(&mut app, friend, at);
+    }
+
+    #[test]
+    fn a_guest_who_goes_home_is_out_when_they_come_back() {
+        let (mut app, hero, friend, at) = one_flask(false);
+        go(&mut app, friend, false);
+        assert_eq!(takers(&app), Some(vec![0]));
+        let friend = come(&mut app, at);
+        assert_eq!((takers(&app), left(&app, friend), left(&app, hero)), (Some(vec![0]), 2, 1));
+        win(&mut app);
+        assert_eq!((weapons(&mut app), left(&app, friend)), (vec![Some(Player(0))], 2));
+        again(&mut app, friend, at);
+    }
+
+    #[test]
+    fn a_guest_alone_who_goes_home_ends_it() {
+        let (mut app, _, friend, at) = one_flask(true);
+        go(&mut app, friend, false);
+        assert_eq!(takers(&app), None);
+        assert!(keeper(&mut app).is_empty());
+        let friend = come(&mut app, at);
+        assert_eq!(left(&app, friend), 2);
+        again(&mut app, friend, at);
+    }
+
+    #[test]
+    fn a_guest_cut_off_goes_on_with_what_was_left() {
+        for alone in [false, true] {
+            let (mut app, _, friend, at) = one_flask(alone);
+            app.world_mut().get_mut::<Flasks>(friend).unwrap().used += 1;
+            app.world_mut().get_mut::<Vitals>(friend).unwrap().health = 12.0;
+            go(&mut app, friend, true);
+            run(&mut app, 60 * 20);
+            assert!(takers(&app).is_some_and(|heroes| heroes.contains(&1)), "waited for, alone {alone}");
+            assert_eq!(keeper(&mut app).len(), 1);
+            let friend = come(&mut app, at);
+            assert_eq!((left(&app, friend), app.world().get::<Vitals>(friend).unwrap().health), (0, 12.0));
+            win(&mut app);
+            assert_eq!(left(&app, friend), 2, "their own, given back once");
+        }
+    }
+
+    #[test]
+    fn a_guest_cut_off_for_too_long_is_out() {
+        for alone in [false, true] {
+            let (mut app, _, friend, at) = one_flask(alone);
+            go(&mut app, friend, true);
+            run(&mut app, 60 * WAIT as usize + 30);
+            assert_eq!(takers(&app), (!alone).then(|| vec![0]));
+            let friend = come(&mut app, at);
+            assert_eq!(left(&app, friend), 2);
+            assert!(takers(&app).is_none_or(|heroes| heroes == [0]));
+        }
+    }
+
+    #[test]
+    fn a_fall_of_all_who_are_there_loses_it_though_one_is_waited_for() {
+        let (mut app, hero, friend, at) = one_flask(false);
+        go(&mut app, friend, true);
+        app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 0.0;
+        run(&mut app, 3);
+        assert_eq!(takers(&app), None);
+        let friend = come(&mut app, at);
+        assert_eq!(left(&app, friend), 2);
     }
 
     #[test]

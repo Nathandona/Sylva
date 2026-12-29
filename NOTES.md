@@ -348,7 +348,7 @@ Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were
 - [x] 18. `journey::clear` still keeps an ending scene in progress (`Finale`) and the messages of trials and runs
 
 Answered by Nathan (2026-12-29):
-- [ ] Whoever leaves a trial is out of that trial, so that coming back never gives flasks again
+- [x] Whoever leaves a trial is out of that trial, so that coming back never gives flasks again
 - [x] Long winter does not lengthen the freeze of the Winter and Rime traits without a Frost seed: kept
 - [x] Chain explosions can feed Endless fuse apart from the cast that began them: kept
 - The fort and the temple: no climbing on the inner walls of the temple, and their prizes come on top of the rest of the loot until he has played them

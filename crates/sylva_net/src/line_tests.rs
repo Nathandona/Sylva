@@ -389,3 +389,56 @@ fn a_guest_is_told_of_a_run_of_the_roots_and_of_their_gifts() {
         world.resource::<Delve>().run.as_ref().is_some_and(|run| run.depth == 1 && run.heroes.len() == 2) && world.query::<&Delver>().iter(world).count() == 2
     }));
 }
+
+/// A trial with one flask: the line is cut and found again, then the guest goes home and comes back.
+#[test]
+fn a_cut_line_keeps_a_guest_in_a_trial_and_going_home_does_not() {
+    use sylva_sim::trials::{Hardship, Trials};
+    let _turn = crate::turn();
+    let (mut server, _) = check::far_server();
+    server.insert_resource(wild::Quiet);
+    let cut = Arc::new(AtomicBool::new(false));
+    let relay = through(port(&server), Bad { delay: Duration::ZERO, jitter: Duration::ZERO, lost: 0.0, cut: cut.clone() });
+    // What their save holds all along: one empty flask of their own.
+    let brings = Visitor { id: 9, flasks: 1, ..default() };
+    let mut client = check::visitor(relay, brings.clone());
+    assert!(until(&mut server, &mut [&mut client], 8.0, |_, guests| joined(guests[0])));
+    let home = server.world().resource::<Place>().0.home().id;
+    let tree = server.world().resource::<Place>().0.home().heart_tree;
+    server.world_mut().resource_mut::<Regions>().tamed.insert(home);
+    for (player, mut body, mut vitals) in server.world_mut().query::<(&Player, &mut Body, &mut Vitals)>().iter_mut(server.world_mut()) {
+        *body = Body::new(tree + Vec3::new(player.0 as f32 - 0.5, 0.0, 3.0));
+        vitals.calm = 100.0;
+    }
+    until(&mut server, &mut [&mut client], 0.5, |_, _| false);
+    for (player, mut intent) in server.world_mut().query::<(&Player, &mut Intent)>().iter_mut(server.world_mut()) {
+        if player.0 == 0 {
+            intent.trial = Some(Hardship::OneFlask.bit());
+        }
+    }
+    let takes = |app: &App| app.world().resource::<Trials>().running.as_ref().is_some_and(|trial| trial.heroes.contains(&1));
+    let empty = |app: &mut App| app.world_mut().query::<(&Player, &Flasks)>().iter(app.world()).find(|(player, _)| player.0 == 1).map(|(_, flasks)| (flasks.used, flasks.most));
+    assert!(until(&mut server, &mut [&mut client], 4.0, |_, guests| takes(guests[0])));
+    let most = empty(&mut server).unwrap().1;
+
+    cut.store(true, Ordering::Relaxed);
+    assert!(until(&mut server, &mut [&mut client], 12.0, |server, guests| heroes(server) == 1 && matches!(line(guests[0]), Line::Lost(_))));
+    cut.store(false, Ordering::Relaxed);
+    check::again(&mut client, relay, brings.clone());
+    assert!(until(&mut server, &mut [&mut client], 8.0, |server, guests| heroes(server) == 2 && joined(guests[0])));
+    assert!(takes(&server));
+    assert_eq!(empty(&mut server), Some((most - 1, most)), "what was left, not what the save holds");
+    assert!(until(&mut server, &mut [&mut client], 4.0, |_, guests| takes(guests[0])), "they see that they are in");
+
+    close(client.world_mut());
+    assert!(until(&mut server, &mut [&mut client], 8.0, |server, _| heroes(server) == 1));
+    assert!(!takes(&server), "they chose to go");
+    check::again(&mut client, relay, brings);
+    assert!(until(&mut server, &mut [&mut client], 8.0, |server, guests| heroes(server) == 2 && joined(guests[0])));
+    until(&mut server, &mut [&mut client], 0.5, |_, _| false);
+    assert!(!takes(&server) && !takes(&client), "and are told that they are out");
+    assert!(server.world().resource::<Trials>().running.is_some(), "the host goes on");
+    assert_eq!(empty(&mut server).map(|(used, _)| used), Some(1));
+    close(client.world_mut());
+    close(server.world_mut());
+}
