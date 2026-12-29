@@ -120,7 +120,7 @@ fn give_memory_back() {
 fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings: settings::SettingsPlugin) {
     // The rules and the line are always there: a window may host, join and come home without
     // closing. The rules rest while it is a guest.
-    app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin));
+    app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin, places::PlacesPlugin));
     app.add_plugins((
         look::LookPlugin,
         (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin, laws::FarPlugin, trials::TrialsPlugin),
@@ -354,6 +354,7 @@ fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sy
             "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
             "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
             "fort" => app.add_systems(PostStartup, places::try_out.after(save::load)),
+            "temple" => app.add_systems(PostStartup, places::try_temple.after(save::load)),
             "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
             _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
         };

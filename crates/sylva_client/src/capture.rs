@@ -1059,9 +1059,13 @@ fn run(
             regions.reached.insert(RegionId::new(0, -1));
         }
     }
+    // Once the temple is there to be asked.
+    if frame == 2 && view.name.starts_with("temple-") {
+        commands.insert_resource(crate::places::Posed(view.name));
+    }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.
-    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("fort-") {
+    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("fort-") || view.name.starts_with("temple-") {
         regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
     }
     // No word of having arrived there, which would hide half the view.

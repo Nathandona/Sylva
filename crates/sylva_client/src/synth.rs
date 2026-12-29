@@ -80,6 +80,8 @@ sounds! {
     // Those of the mushroom hollow: a sac that swells and one that bursts, a cap that creaks open,
     // the glassy notes of the lure, and great soft wings.
     Swell: 1, Puff: 2, Creak: 1, Lure: 1, Flutter: 1,
+    // A temple: a stone wheel that grinds round, and the water that follows it.
+    Wheel: 1, Tide: 1,
 }
 
 /// Loops of the place, which are always playing, more or less loudly.
@@ -629,6 +631,24 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             for (i, note) in [74.0, 79.0, 81.0, 86.0].into_iter().enumerate() {
                 w.pluck(hertz(note), 0.22 + i as f32 * 0.085, 0.5, 0.35, 0.3);
             }
+            w
+        }
+        Snd::Wheel => {
+            let mut w = wave(1.1);
+            w.crackle(90.0, 180.0, 900.0, env(0.1, 0.15, 0.3), 0.7);
+            w.hiss(Pass::Low, 260.0, 140.0, 0.8, env(0.0, 0.2, 0.35), 0.6);
+            for i in 0..3 {
+                blow(&mut w, vary(64.0), vary(190.0), 0.2);
+                w.modes(vary(150.0), &WOOD, env(0.12 + i as f32 * 0.28, 0.004, 0.06));
+            }
+            w
+        }
+        Snd::Tide => {
+            // Nearly as long as the water takes.
+            let mut w = wave(3.6);
+            w.hiss(Pass::Low, 350.0, 1100.0, 0.7, env(0.0, 0.7, 2.0), 0.5);
+            w.hiss(Pass::Band, 900.0, 500.0, 0.5, env(0.3, 0.9, 1.7), 0.3);
+            w.crackle(60.0, 400.0, 1600.0, env(0.2, 0.6, 1.8), 0.35);
             w
         }
         Snd::Lantern => {

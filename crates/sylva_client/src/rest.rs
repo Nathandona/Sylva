@@ -281,6 +281,8 @@ fn hint(
             Some((body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), says.into(), Mat::Sprout))
         }
     });
+    let wheel = place.0.around(body.at).great.as_deref().filter(|great| sylva_sim::places::temple::wheel_in_reach(great, body.at).is_some());
+    let reached = wheel.map(|_| (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Turn the wheel".to_string(), Mat::Malachite)).or(reached);
     // A friend who is down comes before all the rest.
     let down = friends.iter().find(|(player, other, vitals, _)| **player != me.0 && vitals.is_down() && body.at.distance(other.at) < HELP_REACH);
     let reached = down.map(|(_, other, ..)| (other.at + Vec3::Y * 1.4 - left, "Help up".to_string(), Mat::Sprout)).or(reached);

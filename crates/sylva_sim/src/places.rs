@@ -15,9 +15,11 @@ use crate::{
     wild::{Lair, Quiet},
 };
 use bevy_ecs::prelude::*;
-use bevy_math::Vec3Swizzles;
+use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::{Dweller, RegionId};
+use sylva_worldgen::{Dweller, GreatKind, RegionId};
+
+pub mod temple;
 
 /// The place of a keeper among the enemies of a region: apart from all others.
 pub const KEEPER: usize = 201;
@@ -70,7 +72,7 @@ pub(crate) fn populate(
     }
     *wait = 0.4;
     for site in place.0.sites() {
-        let Some(great) = &site.great else { continue };
+        let Some(great) = site.great.as_ref().filter(|great| great.kind == GreatKind::Fort) else { continue };
         let lair = Lair { region: site.id, which: KEEPER };
         let near = heroes.iter().any(|hero| hero.at.xz().distance(great.keep.xz()) < WAKES);
         if !near || regions.conquered.contains(&(site.id.x, site.id.y)) || there.iter().any(|other| *other == lair) || beaten.down.contains(&lair) {
@@ -126,15 +128,20 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, mut
             if !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) {
                 continue;
             }
-            let luck = luck.of(*player);
-            let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
-            let wear = common[luck.below(common.len())];
-            let gift = Gift::Wear(luck.sew(wear, 1.0));
-            let owed = spoil(region, *player);
-            regions.owed.insert(owed, (gift, body.at));
-            commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
+            award(&mut commands, &mut regions, &mut luck, region, *player, body.at);
         }
     }
+}
+
+/// A rare piece of clothing for one hero, which lies there until they take it.
+fn award(commands: &mut Commands, regions: &mut Regions, luck: &mut Luck, region: RegionId, player: Player, at: Vec3) {
+    let luck = luck.of(player);
+    let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
+    let wear = common[luck.below(common.len())];
+    let gift = Gift::Wear(luck.sew(wear, 1.0));
+    let owed = spoil(region, player);
+    regions.owed.insert(owed, (gift, at));
+    commands.spawn(Fallen { owner: Some(player), stays: true, owed: Some(owed), ..Fallen::new(gift, at) });
 }
 
 /// A piece that was not taken lies there again after a quit.

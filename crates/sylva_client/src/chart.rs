@@ -413,8 +413,9 @@ pub enum Sign {
     Chest,
     /// Where the one who is wanted lives.
     Wanted,
-    /// A great place.
+    /// The two great places.
     Fort,
+    Temple,
     /// The hero, seen from above, and how many eighths of a turn they made to the left.
     Hero(u8),
 }
@@ -441,6 +442,7 @@ const CART: [&str; 9] = [".o.......", ".o###....", ".o######.", ".o######.", "..
 const TOWER: [&str; 9] = ["#.#.#.#", "#######", ".#####.", "..#o#..", "..###..", "..#o#..", "..###..", ".#####.", "#######"];
 const CROWN: [&str; 9] = ["#..#..#", "#..#..#", "##.#.##", "#######", "#o#o#o#", "#######", ".ooooo.", ".......", "......."];
 const FORT: [&str; 9] = ["##.....##", "##.#.#.##", "#########", "#o#####o#", "#########", "####o####", "###ooo###", "###ooo###", "###ooo###"];
+const TEMPLE: [&str; 9] = ["..#####..", ".##...##.", "##.....##", "##.....##", "##.....##", ".##...##.", "..#####..", "ooooooooo", ".ooooooo."];
 const BOX: [&str; 7] = [".#####.", "#######", "#######", "ooo#ooo", "#######", "#######", "#######"];
 const FRIEND: [&str; 7] = ["...#...", ".#####.", "#######", "..ooo..", ".ooooo.", ".ooooo.", "......."];
 const FELL: [&str; 7] = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"];
@@ -464,6 +466,7 @@ pub fn drawn(sign: Sign) -> Assembly {
         Sign::Chest => (&BOX, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Wanted => (&CROWN, [Mat::Cinnabar, Mat::Ochre], 0),
         Sign::Fort => (&FORT, [Mat::Path, Mat::BarkDark], 0),
+        Sign::Temple => (&TEMPLE, [Mat::Path, Mat::Water], 0),
         Sign::Bag => (&BAG, [Mat::Ochre, Mat::BarkDark], 0),
         Sign::Mask => (&MASK, [Mat::Flower, Mat::Cinnabar], 0),
         Sign::Hero(way) => (&HEROES[way as usize % 2], [Mat::Cinnabar, Mat::CinnabarDark], way / 2),
@@ -509,6 +512,7 @@ impl Spot {
             Sign::Tower => "Old tower",
             Sign::Wanted => "Wanted",
             Sign::Fort => GreatKind::Fort.name(),
+            Sign::Temple => GreatKind::Temple.name(),
             _ => "Chest",
         }
     }
@@ -532,6 +536,7 @@ fn spots(site: &Site) -> Vec<Spot> {
     let great = site.great.as_ref().map(|great| Spot {
         sign: match great.kind {
             GreatKind::Fort => Sign::Fort,
+            GreatKind::Temple => Sign::Temple,
         },
         at: great.at,
         chest: None,

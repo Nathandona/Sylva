@@ -36,11 +36,13 @@ pub enum Phase {
 pub(crate) fn plugin(app: &mut App) {
     use Phase::*;
     app.configure_sets(FixedUpdate, (World, Think, Act, Hits, Consequences, Loot, Falls, Move).chain().in_set(SimSystems));
+    // Outside the phases: a guest moves the water and the pads it was told of, too.
+    app.add_systems(FixedUpdate, places::temple::flow.before(World));
 
     app.add_systems(
         FixedUpdate,
         (
-            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::mark, packs::mark, night::stir, laws::twins).chain(),
+            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mark, packs::mark, night::stir, laws::twins).chain(),
             (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
@@ -57,8 +59,8 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (risk::revive, risk::take, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
-            (fight::act, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
+            (risk::revive, risk::take, places::temple::turn, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
+            (fight::act, places::temple::blows, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
         )
             .chain()
             .in_set(Act),
@@ -92,7 +94,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (movement::keep_apart, movement::step, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide).chain().in_set(Move),
+        (places::temple::carry, movement::keep_apart, movement::step, places::temple::ashore, places::temple::win, places::temple::hint, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide).chain().in_set(Move),
     );
 }
 

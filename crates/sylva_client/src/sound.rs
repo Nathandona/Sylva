@@ -26,6 +26,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
+use sylva_sim::places::temple::{Flow, Sluice};
 use sylva_sim::{
     skills::Spell,
     book::Discovered,
@@ -93,7 +94,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing));
+            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -524,6 +525,24 @@ fn finds(
     }
     for news in solved.read() {
         ears.at(Snd::Solved, news.at, 0.9, 1.0, 2);
+    }
+}
+
+/// A wheel that turns and the water that follows, a pad that is pushed: heard where they are.
+fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>) {
+    for (entity, sluice, flow) in &temples {
+        let Some(was) = before.insert(entity, *sluice) else { continue };
+        let Some(great) = place.0.site(sluice.region).and_then(|site| site.great.as_deref()) else { continue };
+        for i in 0..great.halls.len() {
+            let at = Vec3::new(flow.pads[i].x, flow.top(great, i), flow.pads[i].y);
+            if was.high[i] != sluice.high[i] {
+                ears.at(Snd::Wheel, at, 0.8, 1.0, 2);
+                ears.at(Snd::Tide, at, 0.7, if sluice.high[i] { 1.0 } else { 0.85 }, 2);
+            }
+            if was.pads[i] != sluice.pads[i] {
+                ears.at(Snd::Splash, at, 0.9, 0.7, 2);
+            }
+        }
     }
 }
 

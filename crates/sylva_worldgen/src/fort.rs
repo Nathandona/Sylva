@@ -53,6 +53,7 @@ pub(crate) fn plan(seed: u32, middle: Vec2, yaw: f32) -> Great {
         hidden: Vec::new(),
         keep: Vec3::ZERO,
         garrison: 0..0,
+        halls: Vec::new(),
     }
 }
 

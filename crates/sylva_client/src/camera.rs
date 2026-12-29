@@ -282,9 +282,8 @@ pub fn follow(
     let mut distance = 0.6;
     while distance < away {
         let p = shoulder + back * (distance + 0.25);
-        // In rock, not just under it: a ledge or the floor of a tower overhead is no wall.
-        let rock = |feet: f32| place.0.floor(p.x, p.z, feet) + 0.3 > p.y;
-        let buried = rock(p.y - 1.5) || rock(p.y) && place.0.ceiling(p.x, p.z, p.y - 1.5).is_none();
+        // In rock, not just under it: a ledge, an arch or the floor of a tower overhead is no wall.
+        let buried = place.0.buries(p);
         let in_trunk = p.y - place.0.floor(p.x, p.z, p.y) < TREETOPS && place.0.blocked(p.xz(), -0.15);
         if buried || in_trunk {
             break;

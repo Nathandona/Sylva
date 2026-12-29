@@ -32,6 +32,9 @@ pub struct World {
     sites: Sites,
     coming: HashMap<RegionId, JoinHandle<Site>>,
     tiles: HashMap<IVec2, Vec<Solid>>,
+    /// What floats on the water of a great place and is stood on: two corners and its top. The
+    /// rules of the game move these (`sylva_sim/src/places/temple.rs`).
+    floats: Vec<(Vec2, Vec2, f32)>,
     /// The great caps over each of those squares, to stand on and to walk under.
     caps: HashMap<IVec2, Vec<Cap>>,
     /// The room of the Roots that is laid out, on its own patch far from everything (`roots.rs`).
@@ -47,7 +50,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), room: None };
+        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), floats: Vec::new(), room: None };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {
@@ -55,6 +58,14 @@ impl World {
             }
         }
         world
+    }
+
+    pub fn floats(&self) -> &[(Vec2, Vec2, f32)] {
+        &self.floats
+    }
+
+    pub fn set_floats(&mut self, floats: Vec<(Vec2, Vec2, f32)>) {
+        self.floats = floats;
     }
 
     /// Lays a room of the Roots on their patch, or takes it away.
@@ -205,7 +216,19 @@ impl World {
         let caps = self.caps.get(&tile_of(vec2(x, z))).into_iter().flatten().filter_map(move |cap| cap.column(x, z));
         let towers = self.sites.values().filter_map(|site| site.tower.as_ref()).flat_map(move |tower| tower.columns(x, z));
         let places = self.sites.values().filter_map(|site| site.great.as_deref()).flat_map(move |great| great.columns(x, z));
-        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers).chain(places)
+        let p = vec2(x, z);
+        let afloat = self.floats.iter().filter(move |(min, max, _)| p.cmpge(*min).all() && p.cmple(*max).all()).map(|(_, _, top)| (top - 0.5, *top));
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers).chain(places).chain(afloat)
+    }
+
+    /// Whether an eye at this point would be inside something: in the ground, or in the rock of an
+    /// island, a great cap, a tower or a great place. It passes under what hangs, where someone
+    /// standing that high would not.
+    pub fn buries(&self, p: Vec3) -> bool {
+        // The ground without anything that hangs over it, and the deck of a bridge.
+        let ground = self.floor(p.x, p.z, f32::NEG_INFINITY);
+        let deck = self.home().deck(p.x, p.z, p.y).unwrap_or(ground);
+        ground.max(deck) + 0.3 > p.y || self.isle_columns(p.x, p.z).any(|(bottom, top)| p.y > bottom - 0.1 && p.y < top + 0.15)
     }
 
     /// The top of the highest island or great cap over a point, if one is there.

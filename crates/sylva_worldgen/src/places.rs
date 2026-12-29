@@ -8,11 +8,13 @@
 
 use crate::character::Character;
 use crate::noise::{Rng, hash};
+use crate::temple::{self, Hall};
 use crate::site::{Dweller, Site, Walked};
 use crate::terrain::{CENTRE, HOME, RegionId, Terrain, WATER_LEVEL, stratum};
 use crate::world::HEADROOM;
 use crate::voxel::{Assembly, Mat, Part, VoxelModel};
-use glam::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles, vec2, vec3};
+use crate::woods::RANGE;
+use glam::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles, ivec2, vec2, vec3};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -23,16 +25,23 @@ use std::{
 pub enum GreatKind {
     /// The fort of the red mesas.
     Fort,
+    /// The sunken temple of the land of lakes.
+    Temple,
 }
 
 impl GreatKind {
     pub fn of(character: Character) -> Option<Self> {
-        (character == Character::Mesas).then_some(GreatKind::Fort)
+        match character {
+            Character::Mesas => Some(GreatKind::Fort),
+            Character::Lakes => Some(GreatKind::Temple),
+            _ => None,
+        }
     }
 
     pub fn name(self) -> &'static str {
         match self {
             GreatKind::Fort => "Mesa fort",
+            GreatKind::Temple => "Sunken temple",
         }
     }
 }
@@ -56,6 +65,22 @@ pub enum Stuff {
     Banner,
     /// The pole that carries it, drawn only.
     Pole,
+    /// Courses of pale garden stone, marked where the water stood.
+    Garden,
+    /// The stone above a round opening.
+    Arch,
+    /// A walk of flat stones at the water.
+    Walk,
+    /// A garden laid high, with moss on it.
+    Terrace,
+    /// The thin floor that juts over the water.
+    Balcony,
+    /// The post a wheel is turned on.
+    Post,
+    /// The light in a stone lantern, drawn only.
+    Lamp,
+    /// The crown of a small tree, drawn only.
+    Leaf,
 }
 
 /// A box, or an upright round, from `bottom` to `top`, in the frame of its place.
@@ -81,7 +106,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf)
     }
 }
 
@@ -108,6 +133,8 @@ pub struct Great {
     pub keep: Vec3,
     /// Where the enemies of the place are among those of the region: after all the others.
     pub garrison: Range<usize>,
+    /// The halls of water of a temple, in order.
+    pub halls: Vec<Hall>,
 }
 
 impl Great {
@@ -245,6 +272,47 @@ impl Great {
                 if y - block.bottom < 0.4 + speck(3.0, salt + 15) * 0.6 { Mat::Ochre } else { Mat::CinnabarDark }
             }
             Stuff::Pole => Mat::BarkDark,
+            Stuff::Garden | Stuff::Arch | Stuff::Balcony => {
+                let over = y - self.at.y;
+                let course = (over / 0.75).floor();
+                let along = q.x + q.y + course * 1.1;
+                let joint = (over / 0.75).rem_euclid(1.0) < 0.34 * voxel / 0.25 || (along / 2.0).rem_euclid(1.0) < 0.1 * voxel / 0.25;
+                // Where the water stands when it is low, and when it is high.
+                let line = |level: f32| (level - 0.1..level + voxel.max(0.25)).contains(&over);
+                match () {
+                    _ if line(temple::LOW) || line(temple::HIGH) => Mat::MossDark,
+                    _ if top && speck(0.7, salt + 21) > 0.7 => Mat::Moss,
+                    _ if top => Mat::Path,
+                    _ if joint => Mat::RockDark,
+                    _ if over < temple::HIGH && speck(1.3, salt + 23) > 0.8 => Mat::MossDark,
+                    _ if speck(0.6, salt + 25) > 0.9 => Mat::Path,
+                    _ => Mat::Rock,
+                }
+            }
+            Stuff::Walk => {
+                let slab = q.floor();
+                match () {
+                    _ if top && (q.x - slab.x < voxel || q.y - slab.y < voxel) => Mat::RockDark,
+                    _ if top => Mat::Path,
+                    _ if speck(0.8, salt + 27) > 0.6 => Mat::MossDark,
+                    _ => Mat::Rock,
+                }
+            }
+            Stuff::Terrace => match () {
+                _ if top && speck(0.5, salt + 29) > 0.82 => Mat::Path,
+                _ if top && speck(0.9, salt + 31) > 0.8 => Mat::MossDark,
+                _ if top => Mat::Moss,
+                _ if y + 0.5 > block.top => Mat::Path,
+                _ if y.rem_euclid(1.0) < 0.25 => Mat::RockDark,
+                _ => Mat::Rock,
+            },
+            Stuff::Post => if ((y - self.at.y) / 0.5).rem_euclid(2.0) < 1.0 { Mat::RockDark } else { Mat::Rock },
+            Stuff::Lamp => Mat::Glow,
+            Stuff::Leaf => match speck(1.4, salt + 33) {
+                n if n > 0.66 => Mat::LeafLight,
+                n if n > 0.25 => Mat::LeafMid,
+                _ => Mat::LeafDark,
+            },
         }
     }
 }
@@ -339,6 +407,12 @@ impl Ground<'_> {
         if points.into_iter().any(|(p, room)| great.covers(p, room) && great.crowds(p, room)) {
             return false;
         }
+        // Nor may a rock or a peak stand in it: unlike trees, they are not cleared away.
+        let cell = (great.at.xz() / RANGE).floor().as_ivec2();
+        let peaks = (-1..=1).flat_map(|x| (-1..=1).map(move |z| cell + ivec2(x, z))).filter_map(|cell| site.terrain.peak(cell)).filter_map(|peak| peak.solid());
+        if site.solids.iter().copied().chain(peaks).any(|solid| great.crowds(solid.at, solid.radius)) {
+            return false;
+        }
         // A camp or a ring of gourds inside a fort would be two places at once.
         let finds = site.finds.iter().flat_map(|find| find.marks.iter().copied().chain([find.at]));
         if finds.into_iter().any(|at| great.covers(at.xz(), 4.0)) {
@@ -348,7 +422,10 @@ impl Ground<'_> {
         let ways = [&great.way, &great.hidden];
         ways.into_iter().all(|way| {
             let mut points = way.clone();
-            points.push(great.keep);
+            // Nobody walks to the balcony of a temple: the water takes them there.
+            if great.kind == GreatKind::Fort {
+                points.push(great.keep);
+            }
             way.first().is_some_and(|p| reached(*p)) && great.walks(&site.terrain, &points)
         })
     }
@@ -358,17 +435,20 @@ impl Site {
     /// Lays the great place of this region over what is there, and its enemies after the others.
     pub(crate) fn lay_great(&mut self, walked: &Walked) {
         let Some(kind) = self.terrain.character(self.id).and_then(GreatKind::of) else { return };
-        let GreatKind::Fort = kind;
-        let found = self.seek(walked);
+        let found = self.seek(kind, walked);
         let Some(mut great) = found else { return };
         let first = self.lairs.len();
         let folk = self.terrain.character(self.id).map_or(&[Dweller::Scorpion][..], Character::folk);
         let mut rng = Rng::new(great.seed + 71);
-        for (band, spots) in crate::fort::garrison(&great, &mut rng).into_iter().enumerate() {
+        let holders = match kind {
+            GreatKind::Fort => crate::fort::garrison(&great, &mut rng).to_vec(),
+            GreatKind::Temple => temple::garrison(&great).to_vec(),
+        };
+        for (band, spots) in holders.into_iter().enumerate() {
             let from = self.lairs.len();
             for (i, q) in spots.into_iter().enumerate() {
                 // Coal throwers hold the walls.
-                let who = if band == 1 && i == 0 { Dweller::Whirl } else { folk[rng.index(folk.len())] };
+                let who = if kind == GreatKind::Fort && band == 1 && i == 0 { Dweller::Whirl } else { folk[rng.index(folk.len())] };
                 let p = great.world(q);
                 let y = great.top_at(q).filter(|top| *top > self.terrain.surface(p.x, p.y)).unwrap_or_else(|| self.terrain.surface(p.x, p.y));
                 self.lairs.push((who, vec3(p.x, y, p.y)));
@@ -380,7 +460,7 @@ impl Site {
     }
 
     /// A place for it, off the road and seen from it.
-    fn seek(&self, walked: &Walked) -> Option<Great> {
+    fn seek(&self, kind: GreatKind, walked: &Walked) -> Option<Great> {
         let (terrain, id) = (self.terrain, self.id);
         let ground = Ground { site: self, walked };
         let heart = self.heart_tree.xz();
@@ -395,9 +475,16 @@ impl Site {
             let from = roads[rng.index(roads.len())];
             let middle = from + Vec2::from_angle(rng.angle()) * rng.range(20.0, 90.0);
             let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
-            let mut great = crate::fort::plan(seed, middle, (-facing.x).atan2(-facing.y));
+            let yaw = (-facing.x).atan2(-facing.y);
+            let mut great = match kind {
+                GreatKind::Fort => crate::fort::plan(seed, middle, yaw),
+                GreatKind::Temple => temple::plan(seed, middle, yaw),
+            };
             let Some((low, high)) = ground.bears(&great) else { continue };
-            crate::fort::raise(&terrain, &mut great, low, high);
+            match kind {
+                GreatKind::Fort => crate::fort::raise(&terrain, &mut great, low, high),
+                GreatKind::Temple => temple::raise(&terrain, &mut great, low, high),
+            }
             if ground.free(&great) {
                 return Some(great);
             }
@@ -412,11 +499,11 @@ mod tests {
     use crate::world::World;
 
     /// The first regions of this character from the start, for each of so many worlds.
-    fn places(seeds: i32, each: usize) -> impl Iterator<Item = (Terrain, RegionId)> {
+    fn places(kind: GreatKind, seeds: i32, each: usize) -> impl Iterator<Item = (Terrain, RegionId)> {
         (0..seeds).flat_map(move |seed| {
             let terrain = Terrain { seed };
             let near = (-4..=4).flat_map(|x| (-4..=4).map(move |y| RegionId::new(x, y)));
-            let mut ids: Vec<RegionId> = near.filter(|id| *id != HOME && *id != terrain.first_tree() && GreatKind::of(terrain.character(*id).unwrap_or(Character::OldWood)).is_some()).collect();
+            let mut ids: Vec<RegionId> = near.filter(|id| *id != HOME && *id != terrain.first_tree() && terrain.character(*id).and_then(GreatKind::of) == Some(kind)).collect();
             ids.sort_by_key(|id| (id.abs().max_element(), id.x, id.y));
             ids.truncate(each);
             ids.into_iter().map(move |id| (terrain, id))
@@ -453,15 +540,19 @@ mod tests {
     #[test]
     fn the_keeper_is_reached_by_both_ways() {
         let mut seen = 0;
-        for (terrain, id) in places(12, 2) {
+        for (terrain, id) in [GreatKind::Fort, GreatKind::Temple].into_iter().flat_map(|kind| places(kind, 12, 2)) {
             let Some(great) = terrain.great(id) else { continue };
             let mut world = World::new(terrain.seed);
             world.follow(&[great.at.xz(), terrain.heart(id)]);
             for (name, way) in [("way", &great.way), ("hidden", &great.hidden)] {
                 let mut points = way.clone();
-                points.push(great.keep);
+                let mut end = great.at.y + temple::UPPER;
+                if great.kind == GreatKind::Fort {
+                    points.push(great.keep);
+                    end = great.keep.y;
+                }
                 let top = walk(&world, &points).unwrap_or_else(|why| panic!("seed {}, {id}, {name}: {why} (local {:?}, base {}, way {:?})", terrain.seed, why.split_once('[').and_then(|(_, at)| at.split_once(']')).map(|(at, _)| { let (x, z) = at.split_once(", ").expect("two"); great.local(vec2(x.parse().expect("x"), z.parse().expect("z"))) }), great.at.y, points.iter().map(|p| (great.local(p.xz()), p.y)).collect::<Vec<_>>()));
-                assert!((top - great.keep.y).abs() < 0.1, "seed {}, {id}, {name}: ends at {top}, the keep is at {}", terrain.seed, great.keep.y);
+                assert!((top - end).abs() < 0.1, "seed {}, {id}, {name}: ends at {top}, not {end}", terrain.seed);
             }
             seen += 1;
         }
@@ -471,7 +562,7 @@ mod tests {
     #[test]
     fn two_forts_differ_and_each_is_in_its_place() {
         let (mut all, mut placed, mut shapes) = (0, 0, std::collections::HashSet::new());
-        for (terrain, id) in places(100, 1) {
+        for (terrain, id) in places(GreatKind::Fort, 100, 1) {
             all += 1;
             let Some(great) = terrain.great(id) else { continue };
             placed += 1;
@@ -493,5 +584,29 @@ mod tests {
         assert!(placed * 100 >= all * 75, "only {placed} of {all} have a fort");
         assert!(shapes.len() > placed / 3, "{} shapes for {placed} forts", shapes.len());
         println!("{placed} of {all} mesa regions have a fort, {} shapes", shapes.len());
+    }
+
+    #[test]
+    fn the_temples_are_laid_over_what_was_there() {
+        let (mut all, mut placed) = (0, 0);
+        for (terrain, id) in places(GreatKind::Temple, 100, 1) {
+            all += 1;
+            let Some(great) = terrain.great(id) else { continue };
+            placed += 1;
+            let site = Site::new(terrain, id);
+            assert_eq!(terrain.region(great.at.xz()), id, "seed {}", terrain.seed);
+            for q in [vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0)] {
+                let p = great.world(q * great.core);
+                let shape = terrain.shape(p.x, p.y);
+                assert!(shape.road > 1.0 && shape.height > WATER_LEVEL, "seed {}, {id}: a road or water at {p}", terrain.seed);
+            }
+            let old = &site.lairs[..great.garrison.start];
+            let others = site.chests.iter().map(|(at, _)| *at).chain(old.iter().map(|(_, at)| *at)).chain(site.finds.iter().map(|find| find.at)).chain([site.spawn, site.rest]);
+            for at in others {
+                assert!(!great.crowds(at.xz(), 1.0), "seed {}, {id}: the temple stands on what was there at {at}", terrain.seed);
+            }
+        }
+        println!("{placed} of {all} lake regions have a temple");
+        assert!(placed * 100 >= all * 50, "only {placed} of {all}");
     }
 }

@@ -21,6 +21,7 @@ pub mod massif;
 pub mod mingle;
 pub mod noise;
 pub mod places;
+pub mod temple;
 pub mod props;
 pub mod roots;
 pub mod site;
