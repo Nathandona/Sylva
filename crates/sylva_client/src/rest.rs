@@ -255,6 +255,8 @@ fn hint(
     fallen: Query<(Entity, &Fallen)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
+    camera: Query<&Transform, (With<Camera3d>, Without<Hint>)>,
+    mut shown: Local<f32>,
 ) {
     let Some((body, arms)) = own(me.0, &heroes) else { return };
     let facing = Quat::from_rotation_y(orbit.yaw);
@@ -297,10 +299,18 @@ fn hint(
             hint.0 = says;
         }
     }
-    let size = drawn.scale.x + (reached.is_some() as i32 as f32 - drawn.scale.x) * (1.0 - (-12.0 * time.delta_secs()).exp());
-    if let Some((at, ..)) = reached {
-        drawn.translation = at + Vec3::Y * (t * 2.0).sin() * 0.03;
+    *shown += (reached.is_some() as i32 as f32 - *shown) * (1.0 - (-12.0 * time.delta_secs()).exp());
+    let mut near = 1.0;
+    if let Some((at, verb, _)) = &reached {
+        let mut at = *at + Vec3::Y * (t * 2.0).sin() * 0.03;
+        // A temple is all walls: the words of its wheel are drawn near the eye, as large to look
+        // at, so that no wall cuts them.
+        if let (true, Ok(eye)) = (verb == "Turn the wheel", camera.single()) {
+            near = (2.0 / eye.translation.distance(at)).min(1.0);
+            at = eye.translation.lerp(at, near);
+        }
+        drawn.translation = at;
     }
     drawn.rotation = facing;
-    drawn.scale = Vec3::splat(size.max(0.001));
+    drawn.scale = Vec3::splat((*shown * near).max(0.001));
 }
