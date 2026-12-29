@@ -2,6 +2,7 @@
 //! and asks `mixer.rs` for the sounds, placed by where they are and by where the camera looks.
 //! It decides nothing: with no audio device, the game runs exactly the same.
 
+use crate::spells::{bark, cinders, double, grasp, hail, meteor, sleeping, step, swarm, updraft};
 use crate::{
     camera::Orbit,
     hero::Hero,
@@ -343,16 +344,16 @@ fn made_of(dweller: Dweller) -> Option<Snd> {
 /// in every hand.
 fn spell_of(spell: Spell, weapon: Weapon) -> Snd {
     match spell {
-        Spell::Swarm => return Snd::Petals,
-        Spell::Sleeping => return Snd::Lull,
-        Spell::Cinders => return Snd::Cinders,
-        Spell::Meteor => return Snd::Meteor,
-        Spell::Hail => return Snd::Hail,
-        Spell::Double => return Snd::Double,
-        Spell::Bark => return Snd::Bark,
-        Spell::Roots => return Snd::Grasp,
-        Spell::Step => return Snd::Step,
-        Spell::Updraft => return Snd::Spout,
+        Spell::Swarm => return swarm::SOUND,
+        Spell::Sleeping => return sleeping::SOUND,
+        Spell::Cinders => return cinders::SOUND,
+        Spell::Meteor => return meteor::SOUND,
+        Spell::Hail => return hail::SOUND,
+        Spell::Double => return double::SOUND,
+        Spell::Bark => return bark::SOUND,
+        Spell::Roots => return grasp::SOUND,
+        Spell::Step => return step::SOUND,
+        Spell::Updraft => return updraft::SOUND,
         _ => {}
     }
     let [staff, blade, knight] = match spell.seed() {

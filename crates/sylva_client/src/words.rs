@@ -1,5 +1,6 @@
 //! What things are called, and what they do, in plain words.
 
+use crate::spells::{bark, cinders, double, grasp, hail, meteor, sleeping, step, swarm, updraft};
 use sylva_sim::{
     book::Combo,
     skills::{Skill, Spell},
@@ -260,37 +261,17 @@ pub fn spell(spell: Spell, weapon: Weapon) -> &'static str {
 }
 
 fn learnt(spell: Spell, weapon: Weapon) -> &'static str {
-    match (spell, weapon) {
-        (Spell::Swarm, Weapon::Sword) => "Petals fly to the three most wounded heroes and heal them. Each one then stops the next blow.",
-        (Spell::Swarm, Weapon::Daggers) => "Petals fly to the three most wounded heroes and heal them. They run faster for a moment.",
-        (Spell::Swarm, _) => "Petals fly to the three most wounded heroes and heal them. Then they jump once more.",
-        (Spell::Sleeping, Weapon::Sword) => "A flower opens around you at once and puts enemies to sleep. The blow that wakes one hurts more.",
-        (Spell::Sleeping, Weapon::Daggers) => "Leap back and leave a bud that puts enemies to sleep. The blow that wakes one hurts more.",
-        (Spell::Sleeping, _) => "A bud opens where you aim and puts enemies to sleep. The blow that wakes one hurts more.",
-        (Spell::Cinders, Weapon::Sword) => "A ring of ground burns around you. It sets alight whatever stands in it.",
-        (Spell::Cinders, Weapon::Daggers) => "The ground burns behind your steps for a while. It sets alight whatever stands in it.",
-        (Spell::Cinders, _) => "A line of ground burns ahead of you. It sets alight whatever stands in it.",
-        (Spell::Meteor, Weapon::Sword) => "Leap, and come down with a falling rock. It spares you.",
-        (Spell::Meteor, Weapon::Daggers) => "A rock falls on the enemy you aim at and follows it. It burns you too if you stay close.",
-        (Spell::Meteor, _) => "A great rock falls where you aim. It burns you too if you stay close.",
-        (Spell::Hail, Weapon::Sword) => "Hail falls in a fan before you. Every third stone on an enemy freezes it.",
-        (Spell::Hail, Weapon::Daggers) => "Hail falls around you and goes where you go. Every third stone on an enemy freezes it.",
-        (Spell::Hail, _) => "Hail falls where you aim. Every third stone on an enemy freezes it.",
-        (Spell::Double, Weapon::Sword) => "A sturdy statue of you stands at your side and draws enemies. It freezes those near as it bursts.",
-        (Spell::Double, Weapon::Daggers) => "Leave a statue where you stood and pass unseen for a moment. It freezes those near as it bursts.",
-        (Spell::Double, _) => "A statue of you stands where you aim and draws enemies. It freezes those near as it bursts.",
-        (Spell::Bark, Weapon::Sword) => "Bark covers you and the friends close by, and blows hurt less. Whoever strikes you bleeds.",
-        (Spell::Bark, Weapon::Daggers) => "Bark covers you for a moment and stops the first blow whole. Whoever strikes you bleeds.",
-        (Spell::Bark, _) => "Bark covers you and the friend you look at, and blows hurt less. Whoever strikes bleeds.",
-        (Spell::Roots, Weapon::Sword) => "Roots drag up to four enemies to your feet and hold them.",
-        (Spell::Roots, Weapon::Daggers) => "Roots pull you to your target and hold up to four enemies around it.",
-        (Spell::Roots, _) => "Roots pull up to four enemies together where you aim, and hold them.",
-        (Spell::Step, Weapon::Sword) => "Cross 8 metres untouched, through everyone. Those you cross are thrown aside.",
-        (Spell::Step, Weapon::Daggers) => "Cross up to 8 metres untouched and end behind your target.",
-        (Spell::Step, _) => "Cross 8 metres untouched, through everyone. A little whirlwind stays where you were.",
-        (Spell::Updraft, Weapon::Sword) => "Air rises around you and holds enemies up. Jump in it to ride up and glide.",
-        (Spell::Updraft, Weapon::Daggers) => "You rise first in a column of air, and your next dive hurts half as much again.",
-        (Spell::Updraft, _) => "Air rises where you aim and holds enemies up. Any hero can jump in it and glide.",
+    match spell {
+        Spell::Swarm => swarm::about(weapon),
+        Spell::Sleeping => sleeping::about(weapon),
+        Spell::Cinders => cinders::about(weapon),
+        Spell::Meteor => meteor::about(weapon),
+        Spell::Hail => hail::about(weapon),
+        Spell::Double => double::about(weapon),
+        Spell::Bark => bark::about(weapon),
+        Spell::Roots => grasp::about(weapon),
+        Spell::Step => step::about(weapon),
+        Spell::Updraft => updraft::about(weapon),
         _ => "",
     }
 }
@@ -302,16 +283,16 @@ pub fn spell_name(spell: Spell) -> &'static str {
         Spell::Bloom => "Lotus",
         Spell::Ember => "Fire seed",
         Spell::Gale => "Whirlwind",
-        Spell::Swarm => "Swarm of petals",
-        Spell::Sleeping => "Sleeping flower",
-        Spell::Cinders => "Trail of cinders",
-        Spell::Meteor => "Meteor",
-        Spell::Hail => "Hail",
-        Spell::Double => "Ice double",
-        Spell::Bark => "Skin of bark",
-        Spell::Roots => "Grasping roots",
-        Spell::Step => "Step of wind",
-        Spell::Updraft => "Updraft",
+        Spell::Swarm => swarm::NAME,
+        Spell::Sleeping => sleeping::NAME,
+        Spell::Cinders => cinders::NAME,
+        Spell::Meteor => meteor::NAME,
+        Spell::Hail => hail::NAME,
+        Spell::Double => double::NAME,
+        Spell::Bark => bark::NAME,
+        Spell::Roots => grasp::NAME,
+        Spell::Step => step::NAME,
+        Spell::Updraft => updraft::NAME,
     }
 }
 

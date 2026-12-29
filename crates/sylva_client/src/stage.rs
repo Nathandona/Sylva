@@ -1,7 +1,7 @@
 //! The views of spells and reactions for `--capture`: each is played out tick by tick, and drawn at
 //! its moment.
 
-use crate::{camera::Orbit, capture::Capture, menu::Menu, notice::Notices};
+use crate::{camera::Orbit, capture::Capture, menu::Menu, notice::Notices, spells};
 use bevy::{
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
@@ -47,7 +47,7 @@ enum Until {
     After(News, u32),
 }
 
-struct Scene {
+pub(crate) struct Scene {
     name: &'static str,
     weapon: Weapon,
     seeds: &'static [Seed],
@@ -64,10 +64,10 @@ use Dweller::{Hollow, Thistle};
 use Seed::{Bloom, Ember, Frost, Gale, Thorn};
 use Weapon::{Daggers, Staff, Sword};
 
-const AHEAD: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 6.0), (Hollow, 1.4, 6.6), (Hollow, -1.5, 5.6)];
-const ROUND: &[(Dweller, f32, f32)] = &[(Hollow, 0.2, 1.8), (Hollow, 1.6, 0.6), (Hollow, -1.6, 0.9)];
+pub(crate) const AHEAD: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 6.0), (Hollow, 1.4, 6.6), (Hollow, -1.5, 5.6)];
+pub(crate) const ROUND: &[(Dweller, f32, f32)] = &[(Hollow, 0.2, 1.8), (Hollow, 1.6, 0.6), (Hollow, -1.6, 0.9)];
 /// Within reach of the staff's roots, when they are not charged.
-const NEAR: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 4.2), (Hollow, 1.4, 4.8), (Hollow, -1.5, 4.0)];
+pub(crate) const NEAR: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 4.2), (Hollow, 1.4, 4.8), (Hollow, -1.5, 4.0)];
 const ONE: &[(Dweller, f32, f32)] = &[(Hollow, 0.0, 3.6)];
 
 const fn scene(name: &'static str, weapon: Weapon, seeds: &'static [Seed], foes: &'static [(Dweller, f32, f32)], cues: &'static [(u32, Cue)], until: Until) -> Scene {
@@ -75,7 +75,7 @@ const fn scene(name: &'static str, weapon: Weapon, seeds: &'static [Seed], foes:
 }
 
 /// A scene of a spell that is learnt in the skill tree.
-const fn taught(name: &'static str, weapon: Weapon, learnt: &'static [Spell], foes: &'static [(Dweller, f32, f32)], until: u32) -> Scene {
+pub(crate) const fn taught(name: &'static str, weapon: Weapon, learnt: &'static [Spell], foes: &'static [(Dweller, f32, f32)], until: u32) -> Scene {
     Scene { name, weapon, seeds: &[], foes, cues: ONCE, until: Until::Tick(until), learnt }
 }
 
@@ -102,39 +102,6 @@ const SCENES: &[Scene] = &[
     scene("s84-dodge", Staff, &[Frost], &[(Hollow, 0.0, 1.7)], &[(10, Theirs), (11, Slip)], Until::After(News::Dodged, 6)),
     scene("s85-returned", Staff, &[Frost], &[(Thistle, 0.0, 5.5)], &[(10, Theirs), (11, Push)], Until::After(News::Returned, 7)),
     scene("s86-many", Staff, &[Thorn, Bloom, Gale], AHEAD, &[(60, Cast(0)), (120, Cast(1)), (180, Cast(2))], Until::Tick(330)),
-    taught("s87-swarm-staff", Staff, &[Spell::Swarm], AHEAD, 22),
-    taught("s88-bud-staff", Staff, &[Spell::Sleeping], AHEAD, 50),
-    taught("s88-asleep-staff", Staff, &[Spell::Sleeping], AHEAD, 100),
-    taught("s88-asleep-sword", Sword, &[Spell::Sleeping], ROUND, 40),
-    taught("s89-cinders-staff", Staff, &[Spell::Cinders], AHEAD, 60),
-    taught("s89-cinders-sword", Sword, &[Spell::Cinders], ROUND, 45),
-    taught("s89-meteor-falls", Staff, &[Spell::Meteor], AHEAD, 108),
-    taught("s89-meteor-staff", Staff, &[Spell::Meteor], AHEAD, 138),
-    taught("s89-meteor-sword", Sword, &[Spell::Meteor], ROUND, 70),
-    taught("s89-swarm-daggers", Daggers, &[Spell::Swarm], AHEAD, 22),
-    taught("s89-swarm-sword", Sword, &[Spell::Swarm], ROUND, 22),
-    taught("s88-bud-daggers", Daggers, &[Spell::Sleeping], ROUND, 50),
-    taught("s89-cinders-daggers", Daggers, &[Spell::Cinders], AHEAD, 130),
-    taught("s89-meteor-daggers", Daggers, &[Spell::Meteor], AHEAD, 108),
-    taught("k1-hail-staff", Staff, &[Spell::Hail], AHEAD, 80),
-    taught("k1-hail-daggers", Daggers, &[Spell::Hail], ROUND, 80),
-    taught("k1-hail-sword", Sword, &[Spell::Hail], AHEAD, 80),
-    taught("k2-double-staff", Staff, &[Spell::Double], AHEAD, 70),
-    taught("k2-double-daggers", Daggers, &[Spell::Double], ROUND, 50),
-    taught("k2-double-sword", Sword, &[Spell::Double], ROUND, 60),
-    taught("k2-double-bursts", Staff, &[Spell::Double], AHEAD, 330),
-    taught("k3-bark-staff", Staff, &[Spell::Bark], AHEAD, 60),
-    taught("k3-bark-daggers", Daggers, &[Spell::Bark], ROUND, 45),
-    taught("k3-bark-sword", Sword, &[Spell::Bark], ROUND, 45),
-    taught("k4-roots-staff", Staff, &[Spell::Roots], AHEAD, 36),
-    taught("k4-roots-daggers", Daggers, &[Spell::Roots], AHEAD, 36),
-    taught("k4-roots-sword", Sword, &[Spell::Roots], AHEAD, 36),
-    taught("k5-step-staff", Staff, &[Spell::Step], NEAR, 30),
-    taught("k5-step-daggers", Daggers, &[Spell::Step], AHEAD, 24),
-    taught("k5-step-sword", Sword, &[Spell::Step], NEAR, 26),
-    taught("k5-updraft-staff", Staff, &[Spell::Updraft], AHEAD, 50),
-    taught("k5-updraft-daggers", Daggers, &[Spell::Updraft], ROUND, 30),
-    taught("k5-updraft-sword", Sword, &[Spell::Updraft], ROUND, 50),
     Scene { name: "k6-storm", weapon: Sword, seeds: &[], foes: &[(Hollow, 0.0, 1.7)], cues: &[(0, Strike), (30, Strike), (60, Strike), (90, Strike), (120, Strike)], until: Until::Tick(152), learnt: &[Spell::Step] },
 ];
 
@@ -143,8 +110,13 @@ const MANY: &str = "s86-many";
 const CALM: (u32, u32) = (10, 58);
 const FULL: (u32, u32) = (210, 310);
 
+/// Those of this file, then those each learnt spell keeps in its own.
+fn scenes() -> impl Iterator<Item = &'static Scene> {
+    [SCENES, spells::swarm::VIEWS, spells::sleeping::VIEWS, spells::cinders::VIEWS, spells::meteor::VIEWS, spells::hail::VIEWS, spells::double::VIEWS, spells::bark::VIEWS, spells::grasp::VIEWS, spells::step::VIEWS, spells::updraft::VIEWS].into_iter().flatten()
+}
+
 pub fn is_scene(name: &str) -> bool {
-    SCENES.iter().any(|scene| scene.name == name)
+    scenes().any(|scene| scene.name == name)
 }
 
 /// The health of those a scene brings, which tells them from whoever lives there.
@@ -182,7 +154,7 @@ pub fn play(
         .chain(returned.read().map(|_| News::Returned))
         .collect();
     let Some((view, frame)) = capture.current() else { return };
-    let Some(scene) = SCENES.iter().find(|scene| scene.name == view.name) else {
+    let Some(scene) = scenes().find(|scene| scene.name == view.name) else {
         if matches!(*time, TimeUpdateStrategy::ManualDuration(_)) {
             *time = TimeUpdateStrategy::Automatic;
         }
