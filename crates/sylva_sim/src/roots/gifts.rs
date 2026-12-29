@@ -306,7 +306,7 @@ pub(crate) fn react(
     let mut lost: HashMap<Entity, f32> = HashMap::new();
     let mut foes: Vec<(Entity, Vec3, bool)> = Vec::new();
     let mut friends: Vec<(Entity, Vec3)> = Vec::new();
-    for (who, body, _, vitals, delver, _, foe, _, knot, hero) in &everyone {
+    for (who, body, fighter, vitals, delver, _, foe, _, knot, hero) in &everyone {
         let health = vitals.health.max(0.0);
         if let Some(before) = seen.insert(who, health)
             && before > health
@@ -315,7 +315,7 @@ pub(crate) fn react(
         }
         if hero && delver.is_some() {
             friends.push((who, body.at));
-        } else if !hero && health > 0.0 && sylva_worldgen::roots::within(body.at.xz()) {
+        } else if !hero && !fighter.decoy && health > 0.0 && sylva_worldgen::roots::within(body.at.xz()) {
             foes.push((who, body.at, knot || foe.is_some_and(|foe| foe.0.guards()) ));
         }
     }

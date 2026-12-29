@@ -247,3 +247,35 @@ fn seats_past_the_fourth_keep_their_own_gifts() {
         assert_eq!(app.world().get::<Delver>(back).unwrap().boons, had);
     }
 }
+
+#[test]
+fn an_ice_statue_is_neither_an_enemy_to_the_gifts_nor_a_friend_to_the_lotus() {
+    use crate::{Gait, arms::Attack, fight::Struck, spell::{Dodged, Field, Kind}, spells::double::Double};
+    let (mut app, party) = game(1);
+    let hero = party[0];
+    ask(&mut app, hero, Ask::Enter(5));
+    for boon in [Boon::Forked, Boon::Afterimage] {
+        app.world_mut().get_mut::<Delver>(hero).unwrap().take(boon);
+    }
+    ticks(&mut app, 2);
+    let foe = app.world_mut().query_filtered::<Entity, With<Deep>>().iter(app.world()).next().expect("a room has foes");
+    let at = app.world().get::<Body>(hero).unwrap().at;
+    *app.world_mut().get_mut::<Body>(foe).unwrap() = Body::new(at + Vec3::X * 2.0);
+    let mut fighter = Fighter::new(Side::Heroes);
+    fighter.decoy = true;
+    let gait = Gait { walk: 0.0, run: 0.0, turn: 0.0, radius: 0.35 };
+    let statue = app.world_mut().spawn((Double { by: hero, left: 100.0 }, Body::new(at + Vec3::X * 2.2), gait, fighter, Vitals::decoy(60.0, at))).id();
+    ticks(&mut app, 1);
+    app.world_mut().get_mut::<Vitals>(foe).unwrap().health -= 20.0;
+    app.world_mut().write_message(Struck { by: hero, victim: foe, at, towards: Vec2::X, attack: Attack::Bolt, seeds: Default::default(), deadly: false, behind: false });
+    app.world_mut().write_message(Dodged { by: hero, at, whom: foe });
+    ticks(&mut app, 3);
+    let health = app.world().get::<Vitals>(statue).unwrap().health;
+    let fighter = app.world().get::<Fighter>(statue).unwrap();
+    assert_eq!((health, fighter.held, fighter.marks.frozen), (60.0, 0.0, 0.0));
+    app.world_mut().get_mut::<Vitals>(statue).unwrap().health = 30.0;
+    let flower = app.world_mut().spawn(Field { half: 3.0, left: 100.0, ..Field::new(Kind::Lotus, hero, at + Vec3::X * 2.2, 10.0, 1.0) }).id();
+    app.world_mut().get_mut::<Vitals>(hero).unwrap().health = app.world().get::<Vitals>(hero).unwrap().health_most;
+    ticks(&mut app, 60);
+    assert_eq!((app.world().get::<Vitals>(statue).unwrap().health, app.world().get::<Field>(flower).unwrap().left), (30.0, 100.0));
+}

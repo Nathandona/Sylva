@@ -1430,7 +1430,7 @@ fn bloom(field: &mut Field, standing: &[(Entity, Vec3, f32)], everyone: &mut Eve
     for (hero, body, _, fighter, vitals) in &*everyone {
         let gap = body.at - at;
         let room = vitals.health < vitals.health_most || overflows && fighter.boons.skin < SKIN;
-        let hurt = fighter.side == Side::Heroes && !vitals.is_down() && room;
+        let hurt = fighter.side == Side::Heroes && !fighter.decoy && !vitals.is_down() && room;
         if hurt && field.left > 0.0 && gap.xz().length() < field.half && gap.y.abs() < 1.5 {
             let gives = (LOTUS_GIVES * power * dt).min(field.left);
             heals.push((by, hero, gives));
