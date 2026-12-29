@@ -905,33 +905,62 @@ fn steer(
     } else {
         None
     };
-    let go = |open: Option<Open>, then: Then| Some(Going { open, then, age: 0.0, done: false });
+    // Into the world of the journey that is open, or first into another.
+    let enter = obey(&mut front, &mut menu, &mut session, &mut exit, act, open, &settings, &mut paste);
+    // Only a real window has a clipboard: nothing without one may read the user's.
+    if paste && front.page == Page::Join && windows.single().is_ok() && let Some(text) = clipboard::get() {
+        front.code = text.trim().chars().filter(|c| !c.is_whitespace()).take(CODE_MOST).collect();
+        front.reason = None;
+    }
+    let Some(there) = enter else { return };
+    if let Some(root) = &front.root
+        && let Err(error) = journey::visit(root, there.hero, there.world)
+    {
+        warn!("could not note what is played: {error}");
+    }
+    let same = open == Some(there);
+    if same && act == Some(Act::Continue) {
+        commands.remove_resource::<AtTitle>();
+        commands.remove_resource::<Quiet>();
+        menu.title = false;
+        menu.swallow();
+    } else {
+        front.going = go((!same).then_some(there), Then::Play);
+    }
+}
+
+fn go(open: Option<Open>, then: Then) -> Option<Going> {
+    Some(Going { open, then, age: 0.0, done: false })
+}
+
+/// Does what was chosen. Says which world to go into, if one was.
+#[allow(clippy::too_many_arguments)]
+fn obey(front: &mut Front, menu: &mut Menu, session: &mut Session, exit: &mut MessageWriter<AppExit>, act: Option<Act>, open: Option<Open>, settings: &Settings, paste: &mut bool) -> Option<Open> {
     let root = front.root.clone();
     if act.is_some() && act != Some(Act::Paste) {
         front.reason = None;
     }
-    // Into the world of the journey that is open, or first into another.
     let mut enter = None;
     match act {
         None => {}
         Some(Act::Continue) => enter = open,
         Some(Act::Play) => {
             front.for_friend = false;
-            front.pick(Page::Heroes, open, &settings);
+            front.pick(Page::Heroes, open, settings);
         }
         Some(Act::Friend) => front.join_page(open),
         Some(Act::Settings) => menu.go(Some(MenuPage::Settings)),
         Some(Act::Quit) => drop(exit.write(AppExit::Success)),
         Some(Act::Back) => match front.page {
-            Page::Worlds => front.pick(Page::Heroes, open, &settings),
+            Page::Worlds => front.pick(Page::Heroes, open, settings),
             Page::NewHero if front.for_friend => front.go(Page::Main),
-            Page::NewHero => front.pick(Page::Heroes, open, &settings),
-            Page::NewWorld => front.pick(Page::Worlds, open, &settings),
+            Page::NewHero => front.pick(Page::Heroes, open, settings),
+            Page::NewWorld => front.pick(Page::Worlds, open, settings),
             _ => front.go(Page::Main),
         },
         Some(Act::Choose(slot)) => {
             front.hero = slot;
-            front.pick(Page::Worlds, open, &settings);
+            front.pick(Page::Worlds, open, settings);
         }
         Some(Act::NewHero(slot)) => front.new_hero(slot),
         Some(Act::Rename) => {
@@ -950,7 +979,7 @@ fn steer(
                         front.hero = front.slot;
                         match front.for_friend {
                             true => front.join_page(open),
-                            false => front.pick(Page::Worlds, open, &settings),
+                            false => front.pick(Page::Worlds, open, settings),
                         }
                         front.for_friend = false;
                     }
@@ -1001,7 +1030,7 @@ fn steer(
             }
         }
         Some(Act::As(slot)) => front.hero = slot,
-        Some(Act::Paste) => paste = true,
+        Some(Act::Paste) => *paste = true,
         Some(Act::Connect) => {
             if let Some(to) = coop::way(&front.code) {
                 session.ask = Some(Ask::Join { hero: Some(front.hero), to });
@@ -1010,26 +1039,7 @@ fn steer(
         }
         Some(Act::Cancel) => session.ask = Some(Ask::GoHome),
     }
-    // Only a real window has a clipboard: nothing without one may read the user's.
-    if paste && front.page == Page::Join && windows.single().is_ok() && let Some(text) = clipboard::get() {
-        front.code = text.trim().chars().filter(|c| !c.is_whitespace()).take(CODE_MOST).collect();
-        front.reason = None;
-    }
-    let Some(there) = enter else { return };
-    if let Some(root) = &root
-        && let Err(error) = journey::visit(root, there.hero, there.world)
-    {
-        warn!("could not note what is played: {error}");
-    }
-    let same = open == Some(there);
-    if same && act == Some(Act::Continue) {
-        commands.remove_resource::<AtTitle>();
-        commands.remove_resource::<Quiet>();
-        menu.title = false;
-        menu.swallow();
-    } else {
-        front.going = go((!same).then_some(there), Then::Play);
-    }
+    enter
 }
 
 impl Front {

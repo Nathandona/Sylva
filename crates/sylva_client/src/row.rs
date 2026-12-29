@@ -527,40 +527,8 @@ fn tell(
     told.beat = (told.beat + dt * (0.7 + weak * 1.6)).fract();
 }
 
-/// Lays everything out, and hangs what changed.
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    me: Res<crate::Me>,
-    mut commands: Commands,
-    time: Res<Time>,
-    heroes: Query<(&Player, &Vitals, &Arms, &Flasks, &Fighter)>,
-    (keys, mouse, settings, labels): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<Settings>, Res<Labels>),
-    (menu, told, ink, title): (Res<Menu>, Res<Told>, Res<HudInk>, Option<Res<crate::journey::AtTitle>>),
-    projection: Single<&Projection, With<Camera3d>>,
-    windows: Query<&Window>,
-    mut row: Single<(Entity, &mut Transform, &mut Visibility), With<Row>>,
-    mut items: Query<(&mut Mesh3d, &mut Transform), (With<Item>, Without<Row>)>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut hung: Local<HashMap<u16, (Entity, Shape, bool)>>,
-    mut shapes: Local<HashMap<String, Handle<Mesh>>>,
-    mut health_was: Local<f32>,
-) {
-    let Some((_, vitals, arms, flasks, fighter)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
-    let (root, place, seen) = &mut *row;
-    // Three keys from the start, however many places the weapon has.
-    let plan = plan(SLOTS_LIMIT, vitals.health_most);
-    let held = Held {
-        keys: std::array::from_fn(|i| settings.pressed(&keys, Do::SPELLS[i])),
-        light: mouse.pressed(MouseButton::Left) || settings.pressed(&keys, Do::Light),
-        heavy: mouse.pressed(MouseButton::Right) || settings.pressed(&keys, Do::Heavy),
-        drink: settings.pressed(&keys, Do::Drink),
-    };
-    let t = time.elapsed_secs();
-    let mut things = Things::default();
-    let shake = |left: f32| (t * 70.0).sin() * SHAKE * left / SHAKES;
-    let pop = |age: f32| 1.0 + (age / POPS).min(1.0).mul_add(PI, 0.0).sin() * POP;
-
-    // The two attacks.
+/// The two blocks of the plain and the heavy attack.
+fn attacks(things: &mut Things, plan: &Plan, arms: &Arms, vitals: &Vitals, fighter: &Fighter, held: &Held) {
     let knight = arms.weapon() == Weapon::Sword;
     let art: [&'static [&'static str]; 2] = match arms.weapon() {
         Weapon::Sword => [CUT, SHIELD],
@@ -586,8 +554,11 @@ fn draw(
         things.put(id + 3, Shape::Art(art[i], None, tired), at.x as f32, at.y as f32, 3.0);
         things.put(id + 4, Shape::Art(MOUSE, Some(i == 1), false), (x + 2) as f32, (top - 1 - MOUSE.len() as i32) as f32, 6.0);
     }
+}
 
-    // The spells.
+/// A block for each spell key.
+#[allow(clippy::too_many_arguments)]
+fn spells(things: &mut Things, plan: &Plan, vitals: &Vitals, fighter: &Fighter, held: &Held, told: &Told, settings: &Settings, labels: &Labels, shake: &impl Fn(f32) -> f32, pop: &impl Fn(f32) -> f32) {
     for slot in 0..plan.slots {
         let (from, id) = (things.0.len(), 40 + slot as u16 * 10);
         let x = plan.spells[slot];
@@ -629,8 +600,11 @@ fn draw(
         let shaken = if told.shook[slot] && seed.is_some() { shake(told.refused) } else { 0.0 };
         things.move_from(from, Vec2::new((x + BLOCK / 2) as f32, (FOOT + BLOCK / 2) as f32), if ready { pop(age) } else { 1.0 }, shaken);
     }
+}
 
-    // The gourds.
+/// The gourds that are left.
+#[allow(clippy::too_many_arguments)]
+fn gourds(things: &mut Things, plan: &Plan, flasks: &Flasks, held: &Held, told: &Told, settings: &Settings, labels: &Labels, shake: &impl Fn(f32) -> f32, pop: &impl Fn(f32) -> f32) {
     {
         let (from, x) = (things.0.len(), plan.flask);
         let drinking = flasks.drinking.map(|since| (since * 6.0).min(1.0));
@@ -648,8 +622,10 @@ fn draw(
         things.letters(90, &labels.short(settings.key(Do::Drink)), Mat::Gold, x + 3, top - 9);
         things.move_from(from, Vec2::new((x + BLOCK / 2) as f32, (FOOT + BLOCK / 2) as f32), pop(told.popped[SLOTS_LIMIT]), shake(told.rattle));
     }
+}
 
-    // Stamina over the attacks, sap over the spells.
+/// Stamina over the attacks, sap over the spells.
+fn bars(things: &mut Things, plan: &Plan, told: &Told, shake: &impl Fn(f32) -> f32) {
     let spells = run(plan.slots as i32);
     let refused = shake(told.refused);
     for (id, x, long, share, mat, low, aside) in [
@@ -663,8 +639,19 @@ fn draw(
         things.flat(id + 2, x + 1, THIN_AT + 5, IVec2::new(full, 1), mat, 1.3, 1.0);
         things.move_from(from, Vec2::ZERO, 1.0, aside);
     }
+}
 
-    // Health, cut into blocks of ten.
+/// What it takes to let a lost block of health fall.
+struct Falling<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    shapes: &'a mut HashMap<String, Handle<Mesh>>,
+    meshes: &'a mut Assets<Mesh>,
+    ink: &'a HudInk,
+    root: Entity,
+}
+
+/// Health, cut into blocks of ten. `health_was` is what was told the frame before.
+fn health(things: &mut Things, plan: &Plan, vitals: &Vitals, told: &Told, t: f32, health_was: f32, lost: Falling) {
     let count = (vitals.health_most / BERRY).ceil().max(1.0) as i32;
     let inner = plan.health - 2;
     let edge = |i: i32| plan.left + 1 + (i * (inner + 1) + count / 2) / count;
@@ -674,7 +661,6 @@ fn draw(
     // Two beats, as of a heart, in steps so that few shapes are cut.
     let thump = (-told.beat * 7.0).exp() + (-(told.beat - 0.22).rem_euclid(1.0) * 9.0).exp() * 0.6;
     let beat = if weak { (thump.min(1.0) * 4.0).round() / 4.0 } else { 0.0 };
-    let t = time.elapsed_secs();
     for i in 0..count {
         let (x, end) = (edge(i), edge(i + 1) - 1);
         let width = end - x;
@@ -692,21 +678,62 @@ fn draw(
             things.block(id + 2, slab, x, HEALTH_AT + 3, 3.0);
         }
         // A whole block falls off when it is lost.
-        if part(*health_was) > 0.3 && red < 0.05 && told.health < *health_was - 0.2 && width > 0 {
+        if part(health_was) > 0.3 && red < 0.05 && told.health < health_was - 0.2 && width > 0 {
             let dice = |salt: i32| hash(i, (t * 60.0) as i32, salt) - 0.5;
             let slab = Shape::Block(block(IVec2::new(width, 8), Mat::Cinnabar, 1.0, 2, (width > 4) as i32));
             let at = Vec3::new(x as f32 + width as f32 / 2.0, (HEALTH_AT + 7) as f32, 8.0);
-            let mesh = shapes.entry(format!("{slab:?}")).or_insert_with(|| meshes.add(cut(slab))).clone();
-            commands.spawn((
+            let mesh = lost.shapes.entry(format!("{slab:?}")).or_insert_with(|| lost.meshes.add(cut(slab))).clone();
+            lost.commands.spawn((
                 Lost { at, speed: Vec2::new(dice(1) * 70.0, 85.0 + dice(2) * 30.0), spin: dice(3) * 20.0, turned: 0.0 },
                 Mesh3d(mesh),
-                MeshMaterial3d(ink.0.clone()),
+                MeshMaterial3d(lost.ink.0.clone()),
                 Transform::from_translation(at),
                 NotShadowCaster,
-                ChildOf(*root),
+                ChildOf(lost.root),
             ));
         }
     }
+}
+
+/// Lays everything out, and hangs what changed.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    me: Res<crate::Me>,
+    mut commands: Commands,
+    time: Res<Time>,
+    heroes: Query<(&Player, &Vitals, &Arms, &Flasks, &Fighter)>,
+    (keys, mouse, settings, labels): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<Settings>, Res<Labels>),
+    (menu, told, ink, title): (Res<Menu>, Res<Told>, Res<HudInk>, Option<Res<crate::journey::AtTitle>>),
+    projection: Single<&Projection, With<Camera3d>>,
+    windows: Query<&Window>,
+    mut row: Single<(Entity, &mut Transform, &mut Visibility), With<Row>>,
+    mut items: Query<(&mut Mesh3d, &mut Transform), (With<Item>, Without<Row>)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut hung: Local<HashMap<u16, (Entity, Shape, bool)>>,
+    mut shapes: Local<HashMap<String, Handle<Mesh>>>,
+    mut health_was: Local<f32>,
+) {
+    let Some((_, vitals, arms, flasks, fighter)) = heroes.iter().find(|(player, ..)| **player == me.0) else { return };
+    let (root, place, seen) = &mut *row;
+    // Three keys from the start, however many places the weapon has.
+    let plan = plan(SLOTS_LIMIT, vitals.health_most);
+    let held = Held {
+        keys: std::array::from_fn(|i| settings.pressed(&keys, Do::SPELLS[i])),
+        light: mouse.pressed(MouseButton::Left) || settings.pressed(&keys, Do::Light),
+        heavy: mouse.pressed(MouseButton::Right) || settings.pressed(&keys, Do::Heavy),
+        drink: settings.pressed(&keys, Do::Drink),
+    };
+    let t = time.elapsed_secs();
+    let mut things = Things::default();
+    let shake = |left: f32| (t * 70.0).sin() * SHAKE * left / SHAKES;
+    let pop = |age: f32| 1.0 + (age / POPS).min(1.0).mul_add(PI, 0.0).sin() * POP;
+
+    attacks(&mut things, &plan, arms, vitals, fighter, &held);
+    spells(&mut things, &plan, vitals, fighter, &held, &told, &settings, &labels, &shake, &pop);
+    gourds(&mut things, &plan, flasks, &held, &told, &settings, &labels, &shake, &pop);
+    bars(&mut things, &plan, &told, &shake);
+    let lost = Falling { commands: &mut commands, shapes: &mut shapes, meshes: &mut meshes, ink: &ink, root: *root };
+    health(&mut things, &plan, vitals, &told, t, *health_was, lost);
     *health_was = told.health;
 
     // Where the whole row stands.
