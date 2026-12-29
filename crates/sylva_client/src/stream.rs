@@ -205,6 +205,14 @@ pub struct Stream {
     terrain: Terrain,
 }
 
+#[cfg(test)]
+impl Stream {
+    /// With nothing built, for tests of what throws the land away.
+    pub(crate) fn bare() -> Self {
+        Self { squares: default(), waiting: Vec::new(), planned: None, by_hand: default(), terrain: Terrain { seed: 7 } }
+    }
+}
+
 /// Where the land is built from, when that is not the camera: `flash.rs` looks at what changes on
 /// the screen as one walks, and at nothing else.
 #[derive(Resource, Default)]

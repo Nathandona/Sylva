@@ -290,7 +290,7 @@ pub struct Deepest(pub u32);
 
 /// What each of a run has, kept by who decides for whoever loses the line and comes back.
 #[derive(Resource, Default)]
-pub(crate) struct Stash([Option<Delver>; 4]);
+pub struct Stash([Option<Delver>; 4]);
 
 /// Whatever belongs to a room, and goes with it.
 #[derive(Component)]

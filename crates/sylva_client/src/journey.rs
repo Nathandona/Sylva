@@ -3,7 +3,7 @@
 //! erased is moved aside, and what was saved before heroes and worlds were apart is copied, not
 //! moved.
 
-use crate::{camera::{Lock, Orbit}, chart::Chart, grown::{Air, Wave}, menu::Menu, notice::Notices, save, stream, words};
+use crate::{camera::{Lock, Orbit}, chart::Chart, grown::{Air, Wave}, menu::Menu, notice::Notices, roots::Last, save, stream, words};
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::{collections::hash_map::RandomState, fs, hash::{BuildHasher, Hasher}, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
@@ -21,7 +21,9 @@ use sylva_sim::{
     region::{Lotus, Planted, Regions},
     spell::Field,
     risk::{Beaten, Remnants, Rested, Resting, Revived},
+    roots::{Delve, Stash},
     roster::Roster,
+    trials::{Kept, Trials},
     wild::Reached,
     Player,
 };
@@ -333,6 +335,13 @@ pub fn clear(world: &mut World, seed: i32) {
     world.insert_resource(sylva_sim::night::Beaten::default());
     world.insert_resource(Remnants::default());
     world.insert_resource(Roster::default());
+    // A trial or a run of the Roots does not follow into another world. A guest is told the
+    // host's again once they have joined.
+    world.insert_resource(Trials::default());
+    world.insert_resource(Kept::default());
+    world.insert_resource(Delve::default());
+    world.insert_resource(Stash::default());
+    world.insert_resource(Last::default());
     world.insert_resource(Luck::new(now() as u32 ^ seed as u32));
     let distance = world.resource::<Orbit>().distance;
     world.insert_resource(Orbit { distance, ..default() });
@@ -558,5 +567,33 @@ mod tests {
             }
         }
         assert!(seen.len() > 55, "the dice are not loaded");
+    }
+
+    #[test]
+    fn a_trial_or_a_run_does_not_follow_into_another_world() {
+        use sylva_sim::{roots::{Ended, Run}, trials::Trial};
+        let mut world = World::new();
+        world.insert_resource(stream::Stream::bare());
+        world.init_resource::<Orbit>();
+        world.init_resource::<Lock>();
+        world.init_resource::<Menu>();
+        world.init_resource::<Chart>();
+        world.init_resource::<Time<Virtual>>();
+        world.init_resource::<Messages<Picked>>();
+        world.init_resource::<Messages<Reached>>();
+        world.init_resource::<Messages<Planted>>();
+        world.init_resource::<Messages<Struck>>();
+        world.init_resource::<Messages<Turned>>();
+        world.init_resource::<Messages<Resting>>();
+        world.init_resource::<Messages<Rested>>();
+        world.init_resource::<Messages<Revived>>();
+        world.insert_resource(Delve { run: Some(Run::before(5, 1, vec![0])) });
+        world.insert_resource(Trials { running: Some(Trial { region: sylva_worldgen::HOME, hardships: 0, age: 3.0, heroes: vec![0] }) });
+        let who = world.spawn_empty().id();
+        world.insert_resource(Last(Some(Ended { who, number: 5, depth: 1, seconds: 9.0, lost: true, rows: [None; 4] })));
+        clear(&mut world, 8);
+        assert_eq!(world.resource::<Delve>().run, None);
+        assert_eq!(world.resource::<Trials>().running, None);
+        assert!(world.resource::<Last>().0.is_none());
     }
 }

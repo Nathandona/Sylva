@@ -489,4 +489,19 @@ mod tests {
         let vitals = *server.world_mut().query::<(&Player, &Vitals)>().iter(server.world()).find(|(p, _)| p.0 == 1).unwrap().1;
         assert_eq!((vitals.health_most, vitals.whole(), vitals.health), (140.0, 100.0, 120.0));
     }
+
+    #[test]
+    fn a_guest_who_has_forgotten_their_own_run_is_told_the_hosts() {
+        use sylva_sim::roots::{Delve, Run};
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        server.insert_resource(Held);
+        server.world_mut().resource_mut::<Delve>().run = Some(Run::before(5, 3, vec![0]));
+        let mut client = visitor(port, Visitor::default());
+        // As `journey::clear` does before setting out.
+        client.insert_resource(Delve::default());
+        run(&mut server, &mut client, 60);
+        assert_eq!(client.world().resource::<Delve>(), server.world().resource::<Delve>());
+        assert!(client.world().resource::<Delve>().run.is_some());
+    }
 }
