@@ -1,7 +1,7 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
+//! `main` (default), `only <names> <far>`, `fort [seed]` (the keeper of a fort beside the guardian and the wanted of its region), `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `tree [names] [--scenes a,b] [--heroes 1,2]` (the skill tree and strong mixes at 0, 6, 18 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
@@ -12,7 +12,7 @@ use sylva_sim::{
     skills::{Row, Skill as Knot},
 };
 use std::time::Instant;
-use sylva_worldgen::{Dweller, Law, Laws, Odd};
+use sylva_worldgen::{Character, Dweller, Law, Laws, Odd, RegionId, Terrain};
 
 const STAFF: Weapon = Weapon::Staff;
 const DAGGERS: Weapon = Weapon::Daggers;
@@ -305,6 +305,26 @@ fn hours(many: u32, threads: usize) {
     }
 }
 
+/// The keeper of a fort beside the guardian and the wanted of the same region, in the first
+/// three regions of red mesas that hold both, one hero and four. On flat ground, not on the keep.
+fn fort(seed: u32, fights: u32, threads: usize) {
+    let land = Terrain { seed: seed as i32 };
+    let mut near: Vec<RegionId> = (-8..=8).flat_map(|x| (-8..=8).map(move |y| RegionId::new(x, y))).filter(|id| land.character(*id) == Some(Character::Mesas)).collect();
+    near.sort_by_key(|id| (land.far(*id), id.x, id.y));
+    for (region, wanted) in near.into_iter().filter(|id| land.great(*id).is_some()).filter_map(|id| land.wanted(id).map(|wanted| (id, wanted))).take(3) {
+        let far = land.far(region);
+        let guardian = land.biome(region).guardian();
+        let scenes = [Scene::new("keeper", &[Who::Keeper]), alone(guardian), Scene::new(format!("wanted {} {:?}", name(wanted.kind), wanted.odd), &[Who::Wanted(wanted.kind, wanted.odd)])];
+        println!("\n== seed {seed}, region {},{}, distance {far} ({fights} fights a cell): won %, seconds, health lost % ==", region.x, region.y);
+        for (count, skill) in Skill::ALL.map(|skill| (1, skill)).into_iter().chain([(4, Skill::Usual)]) {
+            let cells: Vec<Cell> = scenes.iter().map(|scene| Cell { scene: scene.clone(), far, kits: guardian_kits(far, &Weapon::HELD), skill }).collect();
+            for (scene, t) in scenes.iter().zip(&together(&cells, fights, threads, count)) {
+                println!("{count} {:6} {:28} {:4.0} {:4.0} {:4.0}", skill.name(), scene.name, t.win(), t.time(), 100.0 * t.each(t.lost));
+            }
+        }
+    }
+}
+
 fn find(name: &str) -> Scene {
     let mut all: Vec<Scene> = ORDINARY.into_iter().chain(GUARDIANS).chain([Dweller::Strider]).map(alone).collect();
     all.extend(groups());
@@ -391,6 +411,7 @@ fn main() {
             table(&format!("distance {far}"), &picked, far, fights, threads);
         }
         "seeds" => seeds(fights, threads),
+        "fort" => fort(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(7), fights, threads),
         "wanted" => wanted(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "blows" => [0, 2].into_iter().for_each(|far| blows(far, fights, threads)),
         "hour" => hours(number("--fights", 100), threads),

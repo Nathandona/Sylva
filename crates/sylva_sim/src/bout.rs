@@ -2,6 +2,8 @@
 //! small world of its own: the first glade, a hero at the spawn, and enemies that hunt them.
 //! `cargo run -p sylva_sim --example duel` prints the tables, `docs/balance.md` reads them.
 
+use crate::elites::Rule;
+use crate::places;
 use crate::{
     Body, Intent, Place, Player as Hero, SimPlugin, SimSystems,
     arms::{Arms, Attack, Seed, Weapon},
@@ -55,11 +57,14 @@ pub enum Who {
     Role(Dweller, Role),
     /// The wanted of a region, with this rule.
     Wanted(Dweller, Odd),
+    /// The keeper of a fort.
+    Keeper,
 }
 
 impl Who {
     pub fn kind(self) -> Dweller {
         match self {
+            Who::Keeper => Dweller::Scorpion,
             Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) | Who::Wanted(kind, _) => kind,
         }
     }
@@ -486,6 +491,7 @@ impl Bench {
                 Who::Plain(_) => {}
                 Who::Elite(_) => drop(foe.insert(Elite::of(kind).expect("an elite of this kind"))),
                 Who::Role(_, role) => drop(foe.insert(*role)),
+                Who::Keeper => drop(foe.insert((Elite::with(Rule::Venom), places::Keeper { region: sylva_worldgen::RegionId::X }))),
                 Who::Wanted(_, odd) => {
                     let (rule, role) = reasons::rule(*odd);
                     foe.insert((Elite::with(rule), reasons::Quarry { region: sylva_worldgen::RegionId::X, odd: *odd }));
