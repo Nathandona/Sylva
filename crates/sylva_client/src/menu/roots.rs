@@ -1,7 +1,10 @@
 //! The boards of the Roots: the way down at the First Tree, the gift to take after a room, and
 //! what a run was once it is over.
 
-use super::{Act, Menu, Page, Seen, button};
+use super::{UNSAID, Act, Board, Frame, Hands, Menu, Page, Seen, action, button, frame};
+use crate::board::head;
+use crate::settings::Do;
+use sylva_sim::roots::Ask as Below;
 use crate::{
     board::{BETWEEN, BUTTON, CAPS, GAP, GROUP, HEADER, LINE, MARGIN, PLAIN, Sheet, What},
     letters,
@@ -31,6 +34,31 @@ const HEADS: [&str; 5] = ["Felled", "Damage", "Helped", "Fell", "Found"];
 pub const ENTER: Vec2 = Vec2::new(240.0, HEADER + Face::Title.caps() + 2.0 * GROUP + BUTTON + GROUP + CAPS + BETWEEN + CAPS + GROUP + BUTTON + MARGIN);
 pub const GIFTS_WIDE: f32 = 3.0 * CARD.x + 2.0 * GAP + 2.0 * MARGIN;
 pub const END_WIDE: f32 = NAME + 5.0 * COUNT + 2.0 * MARGIN;
+
+pub(super) const WAY: Board = Board {
+    wide: ENTER.x,
+    lay: |out, menu, seen| way(out, &told(menu, seen)),
+    closes: &[Do::Reach],
+    keys: type_number,
+    act,
+    ..UNSAID
+};
+
+pub(super) const GIFTS: Board = Board {
+    wide: GIFTS_WIDE,
+    lay: |out, menu, seen| offered(out, menu, &told(menu, seen)),
+    keys: digits,
+    act,
+    ..UNSAID
+};
+
+pub(super) const END: Board = Board {
+    wide: END_WIDE,
+    lay: |out, menu, seen| over(out, &told(menu, seen)),
+    closes: &[Do::Reach],
+    act,
+    ..UNSAID
+};
 
 /// What the boards know of the runs and of who reads them.
 #[derive(Clone, Default)]
@@ -90,8 +118,11 @@ pub fn end_high(here: &Here) -> f32 {
     HEADER + Face::Title.caps() + GROUP + CAPS + GROUP + CAPS + rows * (BETWEEN + CAPS) + MARGIN
 }
 
-pub(super) fn enter(out: &mut Sheet<Act>, seen: &Seen, top: f32) {
-    let here = &seen.roots;
+/// The way down, for what is known of the runs.
+fn way(out: &mut Sheet<Act>, here: &Here) {
+    let Frame { width, high, right, .. } = frame(out, ENTER.x, ENTER.y);
+    let top = out.header(width, high, "The Roots");
+    action(out, right, high, 50.0, "Close", Act::Close);
     let inner = ENTER.x - 2.0 * MARGIN;
     let mut y = top - Face::Title.caps();
     let number = here.running.unwrap_or(here.number).to_string();
@@ -111,8 +142,16 @@ pub(super) fn enter(out: &mut Sheet<Act>, seen: &Seen, top: f32) {
     button(out, Vec2::new(0.0, row), Vec2::new(inner, BUTTON), label, act);
 }
 
-pub(super) fn gifts(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, top: f32) {
-    let here = &seen.roots;
+/// The three gifts.
+fn offered(out: &mut Sheet<Act>, menu: &Menu, here: &Here) {
+    let Frame { width, high, right, .. } = frame(out, GIFTS_WIDE, gifts_high(here));
+    let top = out.header(width, high, "Choose a gift");
+    // The time left, where the other boards have their way out: this one has none.
+    // Alone nobody waits, and there is none.
+    if here.left > 0.0 {
+        let left = format!("{:.0} s", here.left.ceil());
+        out.text(right - letters::width(&left) as f32, head(high) - CAPS / 2.0, 1.0, Mat::Gold, left);
+    }
     let left = MARGIN - GIFTS_WIDE / 2.0;
     let y = top - CARD.y / 2.0;
     if let Some(offer) = here.offer {
@@ -143,8 +182,12 @@ pub(super) fn gifts(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, top: f32) {
     }
 }
 
-pub(super) fn end(out: &mut Sheet<Act>, seen: &Seen, top: f32) {
-    let Some(last) = &seen.roots.last else { return };
+/// What a run was.
+fn over(out: &mut Sheet<Act>, here: &Here) {
+    let Frame { width, high, right, .. } = frame(out, END_WIDE, end_high(here));
+    let top = out.header(width, high, "The run is over");
+    action(out, right, high, 50.0, "Close", Act::Close);
+    let Some(last) = &here.last else { return };
     let (left, right) = (MARGIN - END_WIDE / 2.0, END_WIDE / 2.0 - MARGIN);
     let mut y = top - Face::Title.caps();
     out.carve(left, y, Face::Title, Mat::Gold, format!("Room {}", last.depth));
@@ -166,6 +209,11 @@ pub(super) fn end(out: &mut Sheet<Act>, seen: &Seen, top: f32) {
             out.text(column(i) - letters::width(&count) as f32, y, 1.0, Mat::Silk, count);
         }
     }
+}
+
+/// What the boards are told, of the game as it is.
+fn told(menu: &Menu, seen: &Seen) -> Here {
+    here(seen.me, menu.number, seen.delve, seen.regions, seen.last, seen.delvers)
 }
 
 /// What the boards are told, read from the game.
@@ -273,5 +321,78 @@ pub fn call(
             }
         }
         _ => {}
+    }
+}
+
+fn type_number(menu: &mut Menu, hands: &Hands, _: &mut Option<Act>) {
+    for key in hands.keys.get_just_pressed() {
+        menu.number = typed(menu.number, *key).unwrap_or(menu.number);
+    }
+}
+
+/// The three gifts also go by the keys 1, 2 and 3.
+fn digits(_: &mut Menu, hands: &Hands, chosen: &mut Option<Act>) {
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+    *chosen = chosen.or(digits.iter().position(|key| hands.keys.just_pressed(*key)).map(|which| Act::Gift(which as u8)));
+}
+
+fn act(act: Act, _: f32, menu: &mut Menu, hands: &mut Hands) {
+    match act {
+        Act::Draw => menu.number = drawn(menu.number, menu.number as f32 * 0.37),
+        Act::Down => {
+            let number = menu.number.max(1);
+            hands.wish(|intent, _| intent.roots = Some(Below::Enter(number)));
+            menu.go(None);
+        }
+        Act::Follow => {
+            hands.wish(|intent, _| intent.roots = Some(Below::Join));
+            menu.go(None);
+        }
+        Act::Gift(which) => hands.wish(|intent, _| intent.roots = Some(Below::Pick(which))),
+        Act::Surface => {
+            hands.wish(|intent, _| intent.roots = Some(Below::Leave));
+            menu.go(None);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use super::*;
+    use crate::board::assert_spaced;
+
+    #[test]
+    fn the_boards_of_the_roots_fit_whatever_they_tell() {
+        use crate::roots::words;
+        use sylva_sim::roots::{Boon, Row};
+        let taken: Vec<(Boon, u8)> = Boon::ALL.into_iter().map(|boon| (boon, 9)).collect();
+        let row = Row { seat: 0, kills: 9999, dealt: 999_999, helped: 99, falls: 99, found: 99 };
+        let last = Ending { number: 999_999, depth: 99, seconds: 5999.0, lost: true, rows: vec![("A very long name".into(), row); 4] };
+        let mut here: Vec<Here> = vec![
+            Here::default(),
+            Here { number: 999_999, best: 99, world: 99, running: Some(999_999), last: Some(last), ..default() },
+        ];
+        // Every gift on a card, with much or nothing taken before.
+        for (i, three) in Boon::ALL.windows(3).enumerate() {
+            let offer = Some([three[0], three[1], three[2]]);
+            here.push(Here { offer, left: 30.0, may_leave: i % 2 == 0, taken: if i % 3 == 0 { Vec::new() } else { taken.clone() }, ..default() });
+        }
+        for boon in Boon::ALL {
+            assert!(!words::boon(boon)[0].is_empty());
+        }
+        for (i, here) in here.into_iter().enumerate() {
+            for page in [Page::Roots, Page::Gifts, Page::Depths] {
+                let menu = Menu { page: Some(page), focus: i % 4, ..default() };
+                let mut sheet = Sheet::default();
+                match page {
+                    Page::Roots => way(&mut sheet, &here),
+                    Page::Gifts => offered(&mut sheet, &menu, &here),
+                    _ => over(&mut sheet, &here),
+                }
+                assert_spaced(&sheet, &format!("roots {page:?} {i}"));
+            }
+        }
     }
 }

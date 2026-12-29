@@ -1,11 +1,11 @@
 //! The book of combinations, opened from the page of the tree: every name is there to be read,
 //! and what was done only once it was, with who was there.
 
+use super::{UNSAID, Act, Board, Menu, Page, Seen, action};
 use bevy::prelude::*;
 use sylva_sim::book::Combo;
 use sylva_worldgen::Mat;
 
-use super::{Act, Page, Seen, action};
 use crate::{
     board::{BETWEEN, CAPS, GAP, LINE, MARGIN, Sheet, What},
     letters, words,
@@ -18,8 +18,15 @@ const INSIDE: f32 = 8.0;
 /// A card holds a name and two lines under it.
 const CARD: f32 = 2.0 * INSIDE + CAPS + 2.0 * LINE;
 
+pub(super) const BOARD: Board = Board {
+    wide: WIDE,
+    lay,
+    escape: |menu, _| menu.go(Some(Page::Skills)),
+    ..UNSAID
+};
+
 /// Lays out the whole page. The only button is the way back.
-pub(super) fn lay(out: &mut Sheet<Act>, seen: &Seen) {
+fn lay(out: &mut Sheet<Act>, _: &Menu, seen: &Seen) {
     out.add(0.0, 0.0, 0.0, What::Wood(Vec2::new(WIDE, HIGH)));
     let top = out.header(WIDE, HIGH, "Combinations");
     action(out, WIDE / 2.0 - MARGIN, HIGH, 50.0, "Back", Act::Go(Page::Skills));
@@ -56,22 +63,19 @@ fn who(names: &[String], wide: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Menu, sheet};
+    use super::super::{Menu, fixture::Fixture, sheet};
     use super::*;
-    use crate::{
-        board::assert_spaced,
-        settings::{Labels, Settings},
-    };
+    use crate::board::assert_spaced;
     use sylva_sim::{arms::Arms, book::NAMES_MOST};
 
     #[test]
     fn the_book_fits_empty_and_full() {
         let arms = Arms::hero();
-        let (settings, labels) = (Settings::default(), Labels::default());
+        let fixture = Fixture::new();
         let names = vec!["Wwwwwwwwwwwwww".to_string(); NAMES_MOST];
         let full: Vec<_> = Combo::ALL.into_iter().map(|combo| (combo, names.clone())).collect();
         for found in [&[][..], &full] {
-            let seen = Seen { roots: Default::default(), trial: Default::default(), arms: &arms, at_root: true, may_take: false, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills: Default::default(), points: [0; 5], found };
+            let seen = Seen { found, ..fixture.seen(&arms, true, false) };
             let menu = Menu { page: Some(Page::Book), ..default() };
             let sheet = sheet(&menu, Page::Book, &seen);
             assert_spaced(&sheet, "the book");
@@ -86,3 +90,4 @@ mod tests {
         assert_eq!(who(&["Wren".into(), "Moss".into()], wide), "With Wren and Moss");
     }
 }
+

@@ -1,7 +1,10 @@
 //! The board of a trial, at a freed heart-tree: what makes it harder, the score that gives, the best
 //! won here, and the button that calls the guardian.
 
-use super::{Act, Menu, Seen, button, tab};
+use super::{UNSAID, Act, Board, Frame, Hands, Menu, Seen, action, button, frame, tab};
+use crate::settings::Do;
+use sylva_sim::group::NEAR;
+use sylva_sim::trials::at_peace;
 use crate::{
     board::{BETWEEN, BUTTON, CAPS, GAP, GROUP, HEADER, LINE, MARGIN, Sheet},
     letters, words,
@@ -17,6 +20,15 @@ const BEFORE: usize = 1;
 /// The button that calls the guardian, where one starts.
 pub const CALL: usize = BEFORE + 8;
 
+pub(super) const BOARD: Board = Board {
+    wide: WIDE,
+    lay,
+    focus: CALL,
+    closes: &[Do::Bag, Do::Reach],
+    act,
+    ..UNSAID
+};
+
 /// What the board knows of the tree and of who stands there.
 #[derive(Clone, Copy, Default)]
 pub struct Here {
@@ -28,8 +40,26 @@ pub struct Here {
     pub company: bool,
 }
 
-pub fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, top: f32) {
-    let here = seen.trial;
+/// What the board knows, from who stands where.
+fn here(seen: &Seen) -> Here {
+    let site = seen.place.0.around(seen.body.at);
+    let others = || seen.heroes.iter().map(|hero| (hero.body, hero.vitals));
+    Here {
+        best: seen.regions.best.get(&(site.id.x, site.id.y)).copied().unwrap_or(0),
+        quiet: seen.trials.running.is_none() && at_peace(site.heart_tree, others(), []),
+        company: others().filter(|(body, vitals)| !vitals.is_down() && body.at.distance(site.heart_tree) <= NEAR).count() > 1,
+    }
+}
+
+fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen) {
+    laid(out, menu, here(seen));
+}
+
+/// The whole board, for what is known of the tree.
+fn laid(out: &mut Sheet<Act>, menu: &Menu, here: Here) {
+    let Frame { width, high, right, .. } = frame(out, WIDE, HIGH);
+    let top = out.header(width, high, "Trial");
+    action(out, right, high, 50.0, "Close", Act::Close);
     let (left, right) = (MARGIN - WIDE / 2.0, WIDE / 2.0 - MARGIN);
     let half = (right - left - BETWEEN) / 2.0;
     let mask = chosen(menu.trial) & if here.company { u8::MAX } else { !Hardship::NoHelp.bit() };
@@ -58,4 +88,36 @@ pub fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, top: f32) {
     let row = MARGIN + BUTTON / 2.0 - HIGH / 2.0;
     let (label, act) = if here.quiet { ("Call the guardian", Act::Call) } else { ("Not while anyone is fighting", Act::Look) };
     button(out, bevy::math::Vec2::new(0.0, row), bevy::math::Vec2::new(right - left, BUTTON), label, act);
+}
+
+fn act(act: Act, _: f32, menu: &mut Menu, hands: &mut Hands) {
+    match act {
+        Act::Harden(hardship) => menu.trial = chosen(menu.trial ^ hardship.bit()),
+        Act::Call => {
+            let mask = menu.trial;
+            hands.wish(|intent, _| intent.trial = Some(mask));
+            menu.go(None);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use super::*;
+    use crate::board::assert_spaced;
+
+    #[test]
+    fn the_board_of_a_trial_fits_whatever_is_chosen() {
+        for (mask, company, quiet) in (0..=u8::MAX).flat_map(|mask| [(mask, false, true), (mask, true, false)]) {
+            for focus in [0, 1, 6, 8, trial::CALL] {
+                let menu = Menu { page: Some(Page::Trial), trial: mask, focus, ..default() };
+                let here = trial::Here { best: mask % 21, quiet, company };
+                let mut sheet = Sheet::default();
+                laid(&mut sheet, &menu, here);
+                assert_spaced(&sheet, &format!("trial {mask}, {focus}"));
+            }
+        }
+    }
 }

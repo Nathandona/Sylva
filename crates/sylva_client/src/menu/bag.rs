@@ -2,7 +2,7 @@
 //! the thing pointed at beside what they have, with what would change. A line under them says what
 //! the mouse and the keys do. The heart-tree shows what it keeps in the same way.
 
-use super::{Act, COLUMNS, Held, Menu, Page, ROWS, SEEDS, SHELF, SOCKETS, Seen, WORN, button};
+use super::{PULLS, UNSAID, Act, Board, Grip, Hands, Held, Heroes, Menu, Page, Pointer, Seen, button, wish};
 use crate::{
     board::{BETWEEN, CAPS, FINE, GAP, LINE, MARGIN, PLAIN, RARE, Shade, Sheet, What},
     letters,
@@ -11,6 +11,7 @@ use crate::{
     words,
 };
 use sylva_sim::{
+    Player,
     arms::{Arms, Gear, Own, Rank, SLOTS_LIMIT, Seed, Weapon},
     numbers::numbers,
     skills::Spell,
@@ -26,7 +27,6 @@ pub const WIDE: f32 = PANES[0] + PANES[1] + PANES[2] + 2.0 * APART;
 const TALL: f32 = 290.0;
 /// The line under them, and what the two take together, around the middle of the view.
 const LINE_TALL: f32 = 21.0;
-pub const HIGH: f32 = TALL + APART + LINE_TALL;
 const HIGHEST: f32 = (TALL + APART + LINE_TALL) / 2.0;
 const PANE_Y: f32 = HIGHEST - TALL / 2.0;
 const LINE_Y: f32 = LINE_TALL / 2.0 - HIGHEST;
@@ -60,6 +60,32 @@ const SOCKETS_Y: f32 = FOUND_Y + 12.0 + 11.0 + SOCKET_TALL / 2.0;
 const PLANTED_Y: f32 = SOCKETS_Y + SOCKET_TALL / 2.0 + BETWEEN;
 /// Over this much around the hero, dragging turns them.
 pub const DRAGS: (Vec2, Vec2) = (Vec2::new(HERO_X, HERO_Y), Vec2::new(98.0, HERO_ZONE));
+
+pub(super) const BAG: Board = Board {
+    wide: WIDE,
+    lay: |out, menu, seen| lay(out, menu, seen, false),
+    ready: |menu, seen, _| ready(menu, seen.arms, false),
+    focus: HAND,
+    closes: &[Do::Bag, Do::Reach],
+    keys: wheel,
+    scrolls: true,
+    mouse,
+    act,
+    ..UNSAID
+};
+
+pub(super) const TREE: Board = Board {
+    wide: WIDE,
+    lay: |out, menu, seen| lay(out, menu, seen, true),
+    ready: |menu, seen, _| ready(menu, seen.arms, true),
+    focus: SHELF,
+    closes: &[Do::Bag, Do::Reach],
+    keys: wheel,
+    scrolls: true,
+    mouse,
+    act,
+    ..UNSAID
+};
 
 /// Whether a place is outside of all three panes, where things are dropped.
 pub fn outside(at: Vec2) -> bool {
@@ -245,7 +271,7 @@ fn word(out: &mut Sheet<Act>, menu: &Menu, x: f32, y: f32, says: &str, lit: bool
 
 /// Lays out the whole of it. The buttons are: the way out, the weapon in hand, what is worn, the
 /// seeds, the sockets, the cells of the grid, then the words, and the way to the other page.
-pub fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool) {
+fn lay(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, tree: bool) {
     let mut x = -WIDE / 2.0;
     for wide in PANES {
         out.add(x + wide / 2.0, PANE_Y, 0.0, What::Wood(Vec2::new(wide, TALL)));
@@ -588,7 +614,7 @@ fn written(value: f32) -> String {
 /// The hero's numbers now, and as they would be with what is pointed at, at the foot of the pane.
 /// Against another thing, those that stay the same are left out.
 fn table(out: &mut Sheet<Act>, seen: &Seen, then: Option<&Arms>) {
-    let (health, stamina) = seen.hero;
+    let (health, stamina) = (seen.vitals.health_most, seen.vitals.stamina_most);
     let now = numbers(seen.arms, health, stamina);
     let new = then.map(|then| numbers(then, health, stamina));
     let (left, new_x) = TOLD;
@@ -683,5 +709,265 @@ fn keys(out: &mut Sheet<Act>, menu: &Menu, seen: &Seen, pointed: Option<Entry>, 
         out.text(x, LINE_Y - 3.0, 1.0, Mat::Gold, key.as_str());
         out.text(x + long, LINE_Y - 3.0, 1.0, if key.is_empty() { Mat::Warn } else { Mat::SilkDim }, does.as_str());
         x += long + letters::width(does) as f32 + 18.0;
+    }
+}
+
+/// Buttons of the bag, in their order: the way out, the weapon in hand, what is worn, the seeds,
+/// the places for them, then everything that is carried.
+pub(super) const HAND: usize = 1;
+pub(super) const WORN: usize = HAND + 1;
+pub(super) const SEEDS: usize = WORN + Spot::ALL.len();
+pub(super) const SOCKETS: usize = SEEDS + Seed::ALL.len();
+pub(super) const SHELF: usize = SOCKETS + SLOTS_LIMIT;
+pub(super) const COLUMNS: usize = 6;
+/// Rows of the bag that are seen at once.
+pub(super) const ROWS: usize = 4;
+
+
+/// The mouse in the bag, and the keys that act on what is pointed at. A thing is chosen when the
+/// button is let go over it, because until then it could be dragged: onto a key, onto the hero, or
+/// out of the bag. `left` says whether the button went down, is down, or came up.
+pub(super) fn handle(me: Player, menu: &mut Menu, heroes: &mut Heroes, keys: &ButtonInput<KeyCode>, left: (bool, bool, bool), (over, under): (Option<Vec2>, Option<usize>)) -> Option<Act> {
+    let Some(arms) = heroes.iter().find(|(player, ..)| **player == me).map(|(_, _, arms, _)| arms.clone()) else { return None };
+    let of = |act: Option<Act>, arms: &Arms| match act? {
+        Act::Use(own) => Some(Held::Own(own)),
+        Act::Seed(seed) => Some(Held::Seed(seed)),
+        Act::Socket(socket) => arms.in_socket(socket).map(Held::Seed),
+        _ => None,
+    };
+    let act = |menu: &Menu, which: Option<usize>| menu.buttons.get(which?).map(|(.., act)| *act);
+    let mut chosen = None;
+    if left.0 {
+        menu.pressing = under;
+        menu.focus = under.unwrap_or(menu.focus);
+        // A click beside what a seed could go to forgets it.
+        if !matches!(act(menu, under), Some(Act::Socket(_) | Act::Seed(_))) {
+            menu.picked = None;
+        }
+        let what = of(act(menu, under), &arms).filter(|_| menu.may_change() && menu.picked.is_none());
+        menu.grip = what.zip(over).map(|(what, over)| Grip { what, from: over, at: over, up: false, posed: false });
+    }
+    if let (Some(grip), Some(over)) = (&mut menu.grip, over) {
+        grip.at = over;
+        grip.up |= over.distance(grip.from) > PULLS;
+        (menu.outside, menu.on_hero) = (outside(over), on_hero(over));
+    }
+    if left.2 {
+        let pressing = menu.pressing.take();
+        match menu.grip.take().filter(|grip| grip.up) {
+            None if pressing.is_some() && pressing == under => chosen = act(menu, under),
+            None => {}
+            Some(grip) => {
+                let mut asked = (None, None, None, None);
+                match (grip.what, act(menu, under)) {
+                    (Held::Seed(seed), Some(Act::Socket(socket))) if arms.in_socket(socket) != Some(seed) => (asked.0, asked.1) = (Some(seed), Some(socket as u8)),
+                    (Held::Seed(seed), _) if menu.outside && arms.seeds.has(seed) => asked.0 = Some(seed),
+                    (Held::Own(own), _) if menu.outside && arms.may_toss(own) => asked.2 = Some(own),
+                    (Held::Own(own @ (Own::Gear(_) | Own::Folded(_))), _) if menu.on_hero => asked.3 = Some(own),
+                    // A piece the hero wears comes off over what is carried.
+                    (Held::Own(own @ Own::Worn(_)), Some(Act::Use(Own::Gear(_) | Own::Folded(_)))) => asked.3 = Some(own),
+                    _ => {}
+                }
+                if asked != (None, None, None, None) {
+                    wish(me, heroes, |intent, _| (intent.plant, intent.socket, intent.toss, intent.hold) = asked);
+                }
+            }
+        }
+    }
+    if !left.1 && !menu.grip.is_some_and(|grip| grip.posed) {
+        (menu.grip, menu.pressing) = (None, None);
+    }
+    let focused = act(menu, Some(menu.focus));
+    if keys.just_pressed(KeyCode::KeyX)
+        && let Some(Act::Use(own)) = focused
+    {
+        wish(me, heroes, |intent, _| intent.toss = Some(own));
+    }
+    chosen
+}
+
+/// Keeps what is known of the things in the bag up to date: how many rows they make, and which
+/// of them are new.
+fn ready(menu: &mut Menu, arms: &Arms, tree: bool) {
+    // Nothing is new that was dropped or taken.
+    if menu.fresh.iter().any(|gear| !arms.bag.contains(gear)) || menu.fresh_clothes.iter().any(|piece| !arms.folded.contains(piece)) {
+        menu.fresh.retain(|gear| arms.bag.contains(gear));
+        menu.fresh_clothes.retain(|piece| arms.folded.contains(piece));
+    }
+    let seeks = std::mem::take(&mut menu.seeks);
+    if seeks {
+        menu.came = (menu.fresh.clone(), menu.fresh_clothes.clone());
+    }
+    let shelf = shelf(menu, arms, tree);
+    let rows = places(menu, arms, tree, shelf.len()).div_ceil(COLUMNS);
+    if menu.rows != rows {
+        menu.rows = rows;
+        menu.scroll(0);
+    }
+    let fresh = |entry: &Entry| matches!(entry, Entry::Own(own) if menu.is_fresh(arms, *own));
+    if seeks && let Some(first) = shelf.iter().position(fresh) {
+        menu.row = (first / COLUMNS).saturating_sub(ROWS - 1);
+        menu.focus = SHELF + first - menu.row * COLUMNS;
+    }
+    if let Some(Entry::Own(own)) = menu.held().and_then(|i| shelf.get(i).copied())
+        && menu.is_fresh(arms, own)
+    {
+        match own {
+            Own::Gear(which) => menu.fresh.retain(|gear| *gear != arms.bag[which]),
+            Own::Folded(which) => menu.fresh_clothes.retain(|piece| *piece != arms.folded[which]),
+            Own::Worn(_) => {}
+        }
+    }
+}
+
+/// What only the bag asks of the menu.
+impl Menu {
+    /// Takes hold of something, as if it was dragged there. For `--capture`.
+    pub fn drag(&mut self, what: Held, at: Vec2) {
+        self.grip = Some(Grip { what, from: at, at, up: true, posed: true });
+        (self.outside, self.on_hero) = (outside(at), on_hero(at));
+    }
+
+    /// The place in the bag that is chosen, rows out of view included.
+    pub(super) fn held(&self) -> Option<usize> {
+        self.focus.checked_sub(SHELF).filter(|i| *i < COLUMNS * ROWS).map(|i| i + self.row * COLUMNS)
+    }
+
+    /// Up or down the bag.
+    pub(super) fn scroll(&mut self, way: isize) {
+        self.row = self.row.saturating_add_signed(way).min(self.rows.saturating_sub(ROWS));
+    }
+
+    pub(super) fn came(&self, arms: &Arms, own: Own) -> bool {
+        match own {
+            Own::Gear(which) => arms.bag.get(which).is_some_and(|gear| self.came.0.contains(gear)),
+            Own::Folded(which) => arms.folded.get(which).is_some_and(|piece| self.came.1.contains(piece)),
+            Own::Worn(_) => false,
+        }
+    }
+
+    pub(super) fn is_fresh(&self, arms: &Arms, own: Own) -> bool {
+        match own {
+            Own::Gear(which) => arms.bag.get(which).is_some_and(|gear| self.fresh.contains(gear)),
+            Own::Folded(which) => arms.folded.get(which).is_some_and(|piece| self.fresh_clothes.contains(piece)),
+            Own::Worn(_) => false,
+        }
+    }
+}
+
+/// The wheel goes up and down what is carried.
+fn wheel(menu: &mut Menu, hands: &Hands, _: &mut Option<Act>) {
+    if hands.wheel.delta.y != 0.0 {
+        menu.scroll(if hands.wheel.delta.y > 0.0 { -1 } else { 1 });
+    }
+}
+
+fn mouse(menu: &mut Menu, hands: &mut Hands, pointer: &Pointer, chosen: &mut Option<Act>, _: &mut f32) {
+    let (left, over, under) = (pointer.left, pointer.over, pointer.under);
+    *chosen = chosen.or(handle(hands.me.0, menu, &mut hands.heroes, &hands.keys, left, (over, under)));
+    // Dragged around the hero of the bag, they turn.
+    if left.1
+        && menu.pressing.is_none()
+        && under.is_none()
+        && over.is_some_and(|over| ((over - DRAGS.0).abs() * 2.0).cmplt(DRAGS.1).all())
+        && let Some(motion) = &hands.motion
+    {
+        menu.spin += motion.delta.x * 0.012;
+    }
+}
+
+fn act(act: Act, _: f32, menu: &mut Menu, hands: &mut Hands) {
+    match act {
+        // Clicked again, a thing goes back: the bag stays open to try them on.
+        Act::Use(own) if menu.may_change() => hands.wish(|intent, _| intent.hold = Some(own)),
+        Act::Seed(seed) if menu.may_change() => {
+            let mut waits = false;
+            let was = menu.picked;
+            hands.wish(|intent, arms| {
+                let free = arms.socket_of(seed).is_none() && arms.planted().count() < arms.gear.slots as usize;
+                // With a free place, or a single one, there is nothing to ask.
+                if free || arms.gear.slots <= 1 {
+                    (intent.plant, intent.socket) = (Some(seed), arms.socket_of(seed).is_none().then_some(0).filter(|_| !free));
+                } else {
+                    waits = was != Some(seed);
+                }
+            });
+            menu.picked = waits.then_some(seed);
+        }
+        Act::Socket(socket) if menu.may_change() => {
+            let picked = menu.picked.take();
+            hands.wish(|intent, arms| match picked {
+                Some(seed) => (intent.plant, intent.socket) = (Some(seed), Some(socket as u8)),
+                // What is in it comes out.
+                None => intent.plant = arms.in_socket(socket),
+            });
+        }
+        Act::Filter(filter) => (menu.filter, menu.row) = (filter, 0),
+        Act::Sort(sort) => (menu.sort, menu.row) = (sort, 0),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use super::*;
+    use super::super::fixture::Fixture;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Presses, pulls and lets go, as a hand would.
+    #[test]
+    fn the_mouse_drags_and_clicks() {
+        let fixture = Fixture::new();
+        let mut app = App::new();
+        app.insert_resource(crate::Me(Player(0)));
+        app.init_resource::<Settings>().init_resource::<ButtonInput<KeyCode>>();
+        let mut arms = Arms::hero();
+        for seed in [Seed::Frost, Seed::Ember] {
+            if !arms.found.has(seed) {
+                arms.found.toggle(seed);
+            }
+        }
+        arms.gear.slots = 2;
+        arms.place(Seed::Frost, 0);
+        arms.bag.insert(0, Gear { power: 15, ..Gear::worn(Weapon::Staff) });
+        let sheet = sheet(&Menu { page: Some(Page::Bag), ..default() }, Page::Bag, &fixture.seen(&arms, false, true));
+        app.world_mut().spawn((Player(0), Intent::default(), arms));
+        app.insert_resource(Menu { page: Some(Page::Bag), settled: true, buttons: sheet.buttons.clone(), ..default() });
+        // Goes down at one place, up at another. Says what was chosen and what was wished for.
+        let mut pull = |from: Vec2, to: Vec2, key: Option<KeyCode>| {
+            let chosen = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let says = chosen.clone();
+            app.world_mut().run_system_once(move |mut menu: ResMut<Menu>, mut heroes: Heroes| {
+                heroes.iter_mut().for_each(|(_, mut intent, ..)| *intent = Intent::default());
+                let none = ButtonInput::default();
+                let mut keys = ButtonInput::default();
+                key.into_iter().for_each(|key| keys.press(key));
+                let under = |menu: &Menu, over: Vec2| menu.buttons.iter().position(|(at, size, _)| ((over - *at).abs() * 2.0).cmplt(*size).all());
+                let mut act = None;
+                for (at, left, keys) in [(from, (true, true, false), &none), (to, (false, true, false), &none), (to, (false, false, true), &keys)] {
+                    let under = under(&menu, at);
+                    menu.focus = under.unwrap_or(menu.focus);
+                    act = act.or(handle(Player(0), &mut menu, &mut heroes, keys, left, (Some(at), under)));
+                }
+                *says.lock().unwrap() = act;
+            }).unwrap();
+            let intent = app.world_mut().query::<&Intent>().single(app.world()).unwrap().clone();
+            let act = *chosen.lock().unwrap();
+            (act, intent.plant, intent.socket, intent.toss, intent.hold)
+        };
+        let at = |button: usize| sheet.buttons[button].0;
+        let ember = SEEDS + Seed::Ember as usize;
+        let hero = bag::DRAGS.0;
+        let nothing = (None, None, None, None, None);
+        assert_eq!(pull(at(SHELF), at(SHELF), None), (Some(Act::Use(Own::Gear(0))), None, None, None, None), "a click");
+        assert_eq!(pull(at(SHELF), at(SHELF + 1), None), nothing, "let go over another cell");
+        assert_eq!(pull(at(SHELF), hero, None).4, Some(Own::Gear(0)), "onto the hero");
+        assert_eq!(pull(at(SHELF), Vec2::new(-400.0, 0.0), None).3, Some(Own::Gear(0)), "out of the bag");
+        assert_eq!(pull(at(ember), at(SOCKETS + 1), None), (None, Some(Seed::Ember), Some(1), None, None), "onto a key");
+        assert_eq!(pull(at(SOCKETS), at(SOCKETS + 1), None), (None, Some(Seed::Frost), Some(1), None, None), "from key to key");
+        assert_eq!(pull(at(SOCKETS), Vec2::new(400.0, 0.0), None), (None, Some(Seed::Frost), None, None, None), "out of the weapon");
+        assert_eq!(pull(at(ember), Vec2::new(400.0, 0.0), None), nothing, "one that is not in it");
+        assert_eq!(pull(at(HAND), Vec2::new(400.0, 0.0), None).3, None, "never without a weapon");
     }
 }

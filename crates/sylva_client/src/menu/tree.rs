@@ -2,6 +2,7 @@
 //! its knots from the free spell at its foot to the last ones at its top. The three keys stand under
 //! the trunk, and a spell is dragged there. What is pointed at is told at the right.
 
+use super::{UNSAID, Act, Board, Drawing, Hands, Menu, Page, Pointer, Seen, action, button};
 use bevy::prelude::*;
 use sylva_sim::{
     arms::{Arms, Seed},
@@ -9,7 +10,6 @@ use sylva_sim::{
 };
 use sylva_worldgen::Mat;
 
-use super::{Act, Seen, action, button};
 use crate::{
     board::{BETWEEN, CAPS, GAP, GROUP, LINE, MARGIN, PLAIN, Shade, Sheet, What},
     icons, letters,
@@ -68,6 +68,21 @@ const RISE: f32 = 3.0;
 const BLOCK: f32 = 3.0;
 const EARTH: f32 = KEYS_Y + KEY.y / 2.0 + GAP;
 const CROWN: f32 = LAST_Y + LAST.y / 2.0 + BLOCK;
+
+pub(super) const BOARD: Board = Board {
+    wide: WIDE,
+    lay,
+    ready,
+    enter: |menu, was, _| {
+        if was != Some(Page::Book) {
+            menu.from = was.unwrap_or(Page::Pause);
+        }
+    },
+    escape: |menu, _| menu.go(Some(menu.from)),
+    mouse,
+    act,
+    ..UNSAID
+};
 
 /// The colour of a branch.
 fn sap(seed: Seed) -> Mat {
@@ -436,7 +451,7 @@ fn hints(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen, about: Act) {
 }
 
 /// Lays out the whole page. The first button is the way back.
-pub(super) fn lay(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen) {
+fn lay(out: &mut Sheet<Act>, menu: &super::Menu, seen: &Seen) {
     for (x, wide) in [(-WIDE / 2.0, TREE_WIDE), (WIDE / 2.0 - TOLD_WIDE, TOLD_WIDE)] {
         out.add(x + wide / 2.0, PANE_Y, 0.0, What::Wood(Vec2::new(wide, TALL)));
     }
@@ -531,20 +546,82 @@ pub(super) fn handle(menu: &mut super::Menu, skills: &Skills, arms: &Arms, left:
     (chosen, asked)
 }
 
+/// A spell key pressed over a spell of the tree: that is its key from now on.
+fn bind_keys(menu: &mut Menu, hands: &mut Hands) {
+    let spell = menu.spell.or(match menu.buttons.get(menu.focus).map(|(.., act)| *act) {
+        Some(Act::Root(seed)) => Some(Spell::of(seed)),
+        Some(Act::Knot(skill)) => skill.teaches(),
+        _ => None,
+    });
+    let Some(spell) = spell.filter(|_| menu.at_root) else { return };
+    for (place, key) in Do::SPELLS.into_iter().enumerate() {
+        if hands.settings.just_pressed(&hands.keys, key) {
+            menu.spell = None;
+            hands.wish(|intent, _| intent.lesson = Some(Lesson::Bind(place as u8, Some(spell))));
+        }
+    }
+}
+
+/// What was last pointed at is still told when the mouse moves off it.
+fn ready(menu: &mut Menu, _: &Seen, _: &mut Drawing) {
+    if let Some(act @ (Act::Knot(_) | Act::Root(_))) = menu.buttons.get(menu.focus).map(|(.., act)| *act) {
+        menu.knot = Some(act);
+    }
+}
+
+/// Spells are carried to their keys, and a spell key pressed over one binds it.
+fn mouse(menu: &mut Menu, hands: &mut Hands, pointer: &Pointer, chosen: &mut Option<Act>, _: &mut f32) {
+    let me = hands.me.0;
+    let Some((arms, skills)) = hands.heroes.iter().find(|(player, ..)| **player == me).map(|(_, _, arms, skills)| (arms.clone(), skills.copied().unwrap_or_default())) else { return };
+    let (clicked, asked) = handle(menu, &skills, &arms, pointer.left, (pointer.over, pointer.under));
+    *chosen = chosen.or(clicked);
+    if asked.is_some() {
+        hands.wish(|intent, _| intent.lesson = asked);
+    }
+    bind_keys(menu, hands);
+}
+
+fn act(act: Act, _: f32, menu: &mut Menu, hands: &mut Hands) {
+    let me = hands.me.0;
+    match act {
+        // Taken if the rules agree: they alone know.
+        Act::Knot(skill) => {
+            let skills = hands.heroes.iter().find(|(player, ..)| **player == me).and_then(|(.., skills)| skills.copied()).unwrap_or_default();
+            if !skills.has(skill) {
+                hands.wish(|intent, _| intent.lesson = Some(Lesson::Take(skill)));
+            } else if menu.at_root && let Some(spell) = skill.teaches() {
+                menu.spell = (menu.spell != Some(spell)).then_some(spell);
+            }
+        }
+        Act::Root(seed) => {
+            let found = hands.heroes.iter().any(|(player, _, arms, _)| *player == me && arms.found.has(seed));
+            if menu.at_root && found {
+                let spell = Spell::of(seed);
+                menu.spell = (menu.spell != Some(spell)).then_some(spell);
+            }
+        }
+        Act::Key(key) => {
+            let spell = menu.spell.take();
+            hands.wish(|intent, _| intent.lesson = Some(Lesson::Bind(key as u8, spell)));
+        }
+        Act::Forget(seed) => hands.wish(|intent, _| intent.lesson = Some(Lesson::Forget(seed))),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::{Menu, Page, sheet};
+    use super::super::{Menu, Page, fixture::Fixture, sheet};
     use super::*;
     use crate::{
         board::assert_spaced,
-        settings::{Labels, Settings},
     };
 
     #[test]
     fn every_knot_has_a_page_that_fits() {
         let mut arms = Arms::hero();
         Seed::ALL.into_iter().for_each(|seed| arms.found.toggle(seed));
-        let (settings, labels) = (Settings::default(), Labels::default());
+        let fixture = Fixture::new();
         let mut skills = Skills { keys: [Some(Spell::Swarm), Some(Spell::Ember), Some(Spell::Meteor)], ..default() };
         for skill in Seed::ALL.into_iter().flat_map(Skill::of).filter(|skill| *skill != Skill::BloodLotus) {
             skills.taken |= skill.bit();
@@ -554,7 +631,7 @@ mod tests {
             arms.gear = sylva_sim::arms::Gear::worn(weapon);
             for at_root in [false, true] {
                 for points in [0, 23] {
-                    let seen = Seen { roots: Default::default(), trial: Default::default(), arms: &arms, at_root, may_take: at_root, settings: &settings, labels: &labels, map: None, hero: (100.0, 100.0), mastery: None, skills, points: [points; 5], found: &[] };
+                    let seen = Seen { skills, points: [points; 5], ..fixture.seen(&arms, at_root, at_root) };
                     let mut menu = Menu { page: Some(Page::Skills), at_root, ..default() };
                     let buttons = sheet(&menu, Page::Skills, &seen).buttons.len();
                     for focus in 0..buttons {
