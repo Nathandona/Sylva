@@ -268,6 +268,17 @@ fn might(delver: &Delver, vitals: &Vitals, friends: usize) -> f32 {
 
 type Fighting<'w, 's> = Query<'w, 's, (Entity, &'static mut Body, &'static mut Fighter, &'static mut Vitals, Option<&'static mut Delver>, Option<&'static Arms>, Option<&'static Foe>, Option<&'static Skills>, Has<Knot>, Has<Player>)>;
 
+/// What the gifts have decided of this tick, to be done once everything was read.
+#[derive(Default)]
+struct Tally {
+    /// Who is hurt, by how much, and by whom.
+    harm: Vec<(Entity, f32, Entity)>,
+    /// Who is healed. Below zero, a share of all their health.
+    heal: Vec<(Entity, f32)>,
+    /// Those whose loss was counted already.
+    done: std::collections::HashSet<Entity>,
+}
+
 /// What answers the blows of this tick, the dodges, the spells and what they set off. It works from
 /// the health that was lost, so that it counts every way of hurting.
 #[allow(clippy::too_many_arguments)]
@@ -308,153 +319,179 @@ pub(crate) fn react(
             foes.push((who, body.at, knot || foe.is_some_and(|foe| foe.0.guards()) ));
         }
     }
-    let mut harm: Vec<(Entity, f32, Entity)> = Vec::new();
-    let mut heal: Vec<(Entity, f32)> = Vec::new();
-    let mut done = std::collections::HashSet::new();
+    let mut tally = Tally::default();
     for hit in &hits {
         let dealt = lost.get(&hit.victim).copied().unwrap_or(0.0);
-        // What was struck by a hero of the run.
-        if friends.iter().any(|(who, _)| *who == hit.by)
-            && !friends.iter().any(|(who, _)| *who == hit.victim)
-        {
-            let at = everyone.get(hit.victim).map(|(_, body, ..)| body.at).ok();
-            let Some(at) = at else { continue };
-            let near = friends.iter().filter(|(who, there)| *who != hit.by && there.distance(at) < COMPANY_REACH).count();
-            let tough = foes.iter().any(|(who, _, tough)| *who == hit.victim && *tough);
-            let share = everyone.get(hit.victim).map_or(1.0, |(_, _, _, vitals, ..)| vitals.health / vitals.health_most);
-            let first = done.insert(hit.victim);
-            let Ok((_, _, _, vitals, Some(mut delver), Some(arms), ..)) = everyone.get_mut(hit.by) else { continue };
-            if first {
-                delver.row.dealt = delver.row.dealt.saturating_add(dealt.round() as u32);
-            }
-            if hit.deadly {
-                delver.row.kills = delver.row.kills.saturating_add(1);
-                delver.state.momentum = (delver.state.momentum + 1.0).min(MOMENTS);
-                delver.state.moment = LASTS;
-            }
-            let boons = delver.boons;
-            let n = |boon: Boon| boons[boon as usize] as f32;
-            let mut extra = might(&delver, &vitals, near);
-            if hit.behind {
-                extra += BACKSTAB * n(Boon::Backstab);
-            }
-            if tough {
-                extra += GIANTS * n(Boon::Giantslayer);
-            }
-            if delver.has(Boon::Executioner) && share < EXECUTES.0 {
-                if tough {
-                    extra += EXECUTES.1;
-                } else {
-                    harm.push((hit.victim, f32::MAX, hit.by));
-                }
-            }
-            if first && dealt > 0.0 {
-                let mut more = dealt * extra;
-                delver.state.frenzy = (delver.state.frenzy + 1).min(FRENZIED);
-                // Blasts do not count towards the next, or one would call the next for ever.
-                if hit.attack != Attack::Blast {
-                    delver.state.hits += 1;
-                    if delver.has(Boon::Echo) && delver.state.hits.is_multiple_of(ECHOES) {
-                        more += dealt * (1.0 + extra) * n(Boon::Echo);
-                    }
-                    if delver.has(Boon::Stars) && delver.state.hits.is_multiple_of(FALLS) {
-                        commands.spawn(Blast::new(hit.by, Side::Heroes, seeded(Seed::Ember), at, STARS * n(Boon::Stars) * arms.might()));
-                    }
-                }
-                harm.push((hit.victim, more, hit.by));
-                if delver.has(Boon::Forked) {
-                    let next = foes.iter().filter(|(who, there, _)| *who != hit.victim && there.distance(at) < FORK_REACH).min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
-                    if let Some((next, there, _)) = next {
-                        harm.push((*next, dealt * (1.0 + extra) * FORKS * n(Boon::Forked), hit.by));
-                        // The light that jumped shows where it went.
-                        commands.write_message(Struck { by: hit.by, victim: *next, at: *there + Vec3::Y, towards: (there.xz() - at.xz()).normalize_or(Vec2::Y), attack: Attack::Bolt, seeds: seeded(Seed::Bloom), deadly: false, behind: false });
-                        done.insert(*next);
-                    }
-                }
-                heal.push((hit.by, (dealt + more) * LEECH * n(Boon::Leech)));
-            }
-            if hit.deadly {
-                if delver.has(Boon::Kindling) {
-                    commands.spawn(Blast::new(hit.by, Side::Heroes, seeded(Seed::Ember), at, KINDLES * n(Boon::Kindling) * arms.might()));
-                }
-                if delver.has(Boon::Brambles) {
-                    let way = Vec2::from_angle(delver.row.kills as f32 * 2.4) * 1.6;
-                    let (from, to) = (at - Vec3::new(way.x, 0.0, way.y), at + Vec3::new(way.x, 0.0, way.y));
-                    commands.spawn(Field::brambles(hit.by, from, to, n(Boon::Brambles) * arms.might()));
-                }
-                let (sap, harvest) = (SAPSTORM * n(Boon::Sapstorm), HARVEST * n(Boon::Harvest));
-                if harvest > 0.0 {
-                    heal.extend(friends.iter().filter(|(_, there)| there.distance(at) < COMPANY_REACH * 2.0).map(|(who, _)| (*who, -harvest)));
-                }
-                if let Ok((_, _, _, mut vitals, ..)) = everyone.get_mut(hit.by) {
-                    vitals.draw(sap);
-                }
-            }
-        } else if friends.iter().any(|(who, _)| *who == hit.victim) && dealt > 0.0 && done.insert(hit.victim) {
-            // What a hero of the run took.
-            let Ok((_, _, _, mut vitals, Some(delver), Some(arms), ..)) = everyone.get_mut(hit.victim) else { continue };
-            let n = |boon| delver.count(boon) as f32;
-            let change = dealt * (GLASS.1 * n(Boon::Glass) - (BARK * n(Boon::Bark)).min(0.6));
-            if vitals.health > 0.0 {
-                // A gift never takes the last of it: only a blow does.
-                vitals.health = (vitals.health - change).max(1.0).min(vitals.health_most);
-            }
-            if delver.has(Boon::Spines) && hit.by != hit.victim {
-                let back = dealt * SPINES * n(Boon::Spines) * arms.might().max(1.0);
-                harm.push((hit.by, back, hit.victim));
-                if let Ok((_, _, mut fighter, ..)) = everyone.get_mut(hit.by) {
-                    fighter.cut(Some(hit.victim), BLEEDING);
-                }
-            }
-            if let Ok((.., Some(mut delver), _, _, _, _, _)) = everyone.get_mut(hit.victim) {
-                delver.state.frenzy = 0;
-            }
+        let ours = |who: Entity| friends.iter().any(|(friend, _)| *friend == who);
+        if ours(hit.by) && !ours(hit.victim) {
+            struck_by_run(&mut commands, &mut everyone, hit, dealt, &foes, &friends, &mut tally);
+        } else if ours(hit.victim) && dealt > 0.0 && tally.done.insert(hit.victim) {
+            taken_by_run(&mut everyone, hit, dealt, &mut tally);
         }
     }
     for dodge in &dodges {
-        let Ok((_, body, _, _, Some(delver), Some(arms), ..)) = everyone.get(dodge.by) else { continue };
-        if !delver.has(Boon::Afterimage) {
-            continue;
-        }
-        let (at, might) = (body.at, arms.might());
-        commands.spawn(Blast::new(dodge.by, Side::Heroes, seeded(Seed::Frost), at, KINDLES * 0.5 * might));
-        for (who, there, _) in &foes {
-            if there.distance(at) < FREEZES.1
-                && let Ok((_, _, mut fighter, ..)) = everyone.get_mut(*who)
-                && !fighter.tough
-            {
-                fighter.marks.frozen = FREEZES.0;
-                fighter.held = FREEZES.0;
-            }
-        }
+        slipped(&mut commands, &mut everyone, dodge, &foes);
     }
     for told in &spells {
-        let Ok((_, _, _, mut vitals, Some(delver), Some(arms), _, skills, ..)) = everyone.get_mut(told.by) else { continue };
-        if delver.has(Boon::Well) {
-            let back = told.spell.cost(skills.map_or(0, |skills| skills.taken)) * WELL * delver.count(Boon::Well) as f32;
-            vitals.sap = (vitals.sap + back).min(crate::spell::SAP_MOST);
-        }
-        if delver.has(Boon::Resound) {
-            let mut blast = Blast::new(told.by, Side::Heroes, seeded(told.seed), told.at, RESOUNDS * delver.count(Boon::Resound) as f32 * arms.might());
-            blast.fuse = 0.7;
-            commands.spawn(blast);
-        }
+        after_spell(&mut commands, &mut everyone, told);
     }
     for told in &reactions {
-        let at = told.victim.and_then(|who| everyone.get(who).ok()).map(|(_, body, ..)| body.at);
-        let Ok((_, _, _, mut vitals, Some(delver), Some(arms), ..)) = everyone.get_mut(told.by) else { continue };
-        let n = delver.count(Boon::Reaction) as f32;
-        if n > 0.0 && let Some(at) = at {
-            vitals.draw(REACTS.1 * n);
-            commands.spawn(Blast::new(told.by, Side::Heroes, seeded(Seed::Ember), at, REACTS.0 * n * arms.might()));
-        }
+        after_reaction(&mut commands, &mut everyone, told);
     }
     for help in &helps {
         if let Ok((.., Some(mut delver), _, _, _, _, _)) = everyone.get_mut(help.by) {
             delver.row.helped = delver.row.helped.saturating_add(1);
         }
     }
-    for (victim, amount, by) in harm {
+    hurt_and_heal(&mut commands, &mut everyone, tally, &mut seen);
+    rise(&mut everyone);
+}
+
+/// A blow of a hero of the run landed.
+fn struck_by_run(commands: &mut Commands, everyone: &mut Fighting, hit: &Struck, dealt: f32, foes: &[(Entity, Vec3, bool)], friends: &[(Entity, Vec3)], tally: &mut Tally) {
+    let at = everyone.get(hit.victim).map(|(_, body, ..)| body.at).ok();
+    let Some(at) = at else { return };
+    let near = friends.iter().filter(|(who, there)| *who != hit.by && there.distance(at) < COMPANY_REACH).count();
+    let tough = foes.iter().any(|(who, _, tough)| *who == hit.victim && *tough);
+    let share = everyone.get(hit.victim).map_or(1.0, |(_, _, _, vitals, ..)| vitals.health / vitals.health_most);
+    let first = tally.done.insert(hit.victim);
+    let Ok((_, _, _, vitals, Some(mut delver), Some(arms), ..)) = everyone.get_mut(hit.by) else { return };
+    if first {
+        delver.row.dealt = delver.row.dealt.saturating_add(dealt.round() as u32);
+    }
+    if hit.deadly {
+        delver.row.kills = delver.row.kills.saturating_add(1);
+        delver.state.momentum = (delver.state.momentum + 1.0).min(MOMENTS);
+        delver.state.moment = LASTS;
+    }
+    let boons = delver.boons;
+    let n = |boon: Boon| boons[boon as usize] as f32;
+    let mut extra = might(&delver, &vitals, near);
+    if hit.behind {
+        extra += BACKSTAB * n(Boon::Backstab);
+    }
+    if tough {
+        extra += GIANTS * n(Boon::Giantslayer);
+    }
+    if delver.has(Boon::Executioner) && share < EXECUTES.0 {
+        if tough {
+            extra += EXECUTES.1;
+        } else {
+            tally.harm.push((hit.victim, f32::MAX, hit.by));
+        }
+    }
+    if first && dealt > 0.0 {
+        let mut more = dealt * extra;
+        delver.state.frenzy = (delver.state.frenzy + 1).min(FRENZIED);
+        // Blasts do not count towards the next, or one would call the next for ever.
+        if hit.attack != Attack::Blast {
+            delver.state.hits += 1;
+            if delver.has(Boon::Echo) && delver.state.hits.is_multiple_of(ECHOES) {
+                more += dealt * (1.0 + extra) * n(Boon::Echo);
+            }
+            if delver.has(Boon::Stars) && delver.state.hits.is_multiple_of(FALLS) {
+                commands.spawn(Blast::new(hit.by, Side::Heroes, seeded(Seed::Ember), at, STARS * n(Boon::Stars) * arms.might()));
+            }
+        }
+        tally.harm.push((hit.victim, more, hit.by));
+        if delver.has(Boon::Forked) {
+            let next = foes.iter().filter(|(who, there, _)| *who != hit.victim && there.distance(at) < FORK_REACH).min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
+            if let Some((next, there, _)) = next {
+                tally.harm.push((*next, dealt * (1.0 + extra) * FORKS * n(Boon::Forked), hit.by));
+                // The light that jumped shows where it went.
+                commands.write_message(Struck { by: hit.by, victim: *next, at: *there + Vec3::Y, towards: (there.xz() - at.xz()).normalize_or(Vec2::Y), attack: Attack::Bolt, seeds: seeded(Seed::Bloom), deadly: false, behind: false });
+                tally.done.insert(*next);
+            }
+        }
+        tally.heal.push((hit.by, (dealt + more) * LEECH * n(Boon::Leech)));
+    }
+    if hit.deadly {
+        if delver.has(Boon::Kindling) {
+            commands.spawn(Blast::new(hit.by, Side::Heroes, seeded(Seed::Ember), at, KINDLES * n(Boon::Kindling) * arms.might()));
+        }
+        if delver.has(Boon::Brambles) {
+            let way = Vec2::from_angle(delver.row.kills as f32 * 2.4) * 1.6;
+            let (from, to) = (at - Vec3::new(way.x, 0.0, way.y), at + Vec3::new(way.x, 0.0, way.y));
+            commands.spawn(Field::brambles(hit.by, from, to, n(Boon::Brambles) * arms.might()));
+        }
+        let (sap, harvest) = (SAPSTORM * n(Boon::Sapstorm), HARVEST * n(Boon::Harvest));
+        if harvest > 0.0 {
+            tally.heal.extend(friends.iter().filter(|(_, there)| there.distance(at) < COMPANY_REACH * 2.0).map(|(who, _)| (*who, -harvest)));
+        }
+        if let Ok((_, _, _, mut vitals, ..)) = everyone.get_mut(hit.by) {
+            vitals.draw(sap);
+        }
+    }
+}
+
+/// A hero of the run was struck.
+fn taken_by_run(everyone: &mut Fighting, hit: &Struck, dealt: f32, tally: &mut Tally) {
+    let Ok((_, _, _, mut vitals, Some(delver), Some(arms), ..)) = everyone.get_mut(hit.victim) else { return };
+    let n = |boon| delver.count(boon) as f32;
+    let change = dealt * (GLASS.1 * n(Boon::Glass) - (BARK * n(Boon::Bark)).min(0.6));
+    if vitals.health > 0.0 {
+        // A gift never takes the last of it: only a blow does.
+        vitals.health = (vitals.health - change).max(1.0).min(vitals.health_most);
+    }
+    if delver.has(Boon::Spines) && hit.by != hit.victim {
+        let back = dealt * SPINES * n(Boon::Spines) * arms.might().max(1.0);
+        tally.harm.push((hit.by, back, hit.victim));
+        if let Ok((_, _, mut fighter, ..)) = everyone.get_mut(hit.by) {
+            fighter.cut(Some(hit.victim), BLEEDING);
+        }
+    }
+    if let Ok((.., Some(mut delver), _, _, _, _, _)) = everyone.get_mut(hit.victim) {
+        delver.state.frenzy = 0;
+    }
+}
+
+/// A perfect dodge.
+fn slipped(commands: &mut Commands, everyone: &mut Fighting, dodge: &Dodged, foes: &[(Entity, Vec3, bool)]) {
+    let Ok((_, body, _, _, Some(delver), Some(arms), ..)) = everyone.get(dodge.by) else { return };
+    if !delver.has(Boon::Afterimage) {
+        return;
+    }
+    let (at, might) = (body.at, arms.might());
+    commands.spawn(Blast::new(dodge.by, Side::Heroes, seeded(Seed::Frost), at, KINDLES * 0.5 * might));
+    for (who, there, _) in foes {
+        if there.distance(at) < FREEZES.1
+            && let Ok((_, _, mut fighter, ..)) = everyone.get_mut(*who)
+            && !fighter.tough
+        {
+            fighter.marks.frozen = FREEZES.0;
+            fighter.held = FREEZES.0;
+        }
+    }
+}
+
+/// A spell was cast.
+fn after_spell(commands: &mut Commands, everyone: &mut Fighting, told: &Spelled) {
+    let Ok((_, _, _, mut vitals, Some(delver), Some(arms), _, skills, ..)) = everyone.get_mut(told.by) else { return };
+    if delver.has(Boon::Well) {
+        let back = told.spell.cost(skills.map_or(0, |skills| skills.taken)) * WELL * delver.count(Boon::Well) as f32;
+        vitals.sap = (vitals.sap + back).min(crate::spell::SAP_MOST);
+    }
+    if delver.has(Boon::Resound) {
+        let mut blast = Blast::new(told.by, Side::Heroes, seeded(told.seed), told.at, RESOUNDS * delver.count(Boon::Resound) as f32 * arms.might());
+        blast.fuse = 0.7;
+        commands.spawn(blast);
+    }
+}
+
+/// Two spells reacted.
+fn after_reaction(commands: &mut Commands, everyone: &mut Fighting, told: &Reacted) {
+    let at = told.victim.and_then(|who| everyone.get(who).ok()).map(|(_, body, ..)| body.at);
+    let Ok((_, _, _, mut vitals, Some(delver), Some(arms), ..)) = everyone.get_mut(told.by) else { return };
+    let n = delver.count(Boon::Reaction) as f32;
+    if n > 0.0 && let Some(at) = at {
+        vitals.draw(REACTS.1 * n);
+        commands.spawn(Blast::new(told.by, Side::Heroes, seeded(Seed::Ember), at, REACTS.0 * n * arms.might()));
+    }
+}
+
+/// What the gifts themselves hurt and heal.
+fn hurt_and_heal(commands: &mut Commands, everyone: &mut Fighting, tally: Tally, seen: &mut HashMap<Entity, f32>) {
+    for (victim, amount, by) in tally.harm {
         let Ok((_, body, _, mut vitals, ..)) = everyone.get_mut(victim) else { continue };
         if vitals.health <= 0.0 || amount <= 0.0 {
             continue;
@@ -467,7 +504,7 @@ pub(crate) fn react(
             commands.write_message(Struck { by, victim, at: body.at + Vec3::Y, towards: Vec2::Y, attack: Attack::Blast, seeds: Seeds::default(), deadly: true, behind: false });
         }
     }
-    for (who, amount) in heal {
+    for (who, amount) in tally.heal {
         let Ok((_, _, _, mut vitals, ..)) = everyone.get_mut(who) else { continue };
         // Below zero, a share of all one's health.
         let amount = if amount < 0.0 { -amount * vitals.health_most } else { amount };
@@ -475,8 +512,11 @@ pub(crate) fn react(
             vitals.heal(amount);
         }
     }
+}
+
+fn rise(everyone: &mut Fighting) {
     // Rising from the ashes.
-    for (_, _, mut fighter, mut vitals, delver, ..) in &mut everyone {
+    for (_, _, mut fighter, mut vitals, delver, ..) in everyone {
         let Some(mut delver) = delver else { continue };
         if vitals.is_down() && delver.state.lives < delver.count(Boon::Phoenix) {
             delver.state.lives += 1;

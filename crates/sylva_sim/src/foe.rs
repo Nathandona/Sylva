@@ -312,7 +312,7 @@ pub fn think(
     let mut calls: Vec<Vec2> = Vec::new();
 
     for (me, Foe(kind), mut brain, mut intent, body, fighter, mut vitals) in &mut foes {
-        let ways = ways(*kind);
+        let kin = ways(*kind);
         brain.great -= dt;
         brain.hurt_by.2 += dt;
         if brain.hurt_by.2 > FORGETS {
@@ -342,138 +342,13 @@ pub fn think(
             brain.mood = Mood::Rest;
         }
         brain.met &= brain.mood != Mood::Rest;
-        // It has seen this too often: it gets out of the way as the attack leaves, or strikes back
-        // without waiting. Whoever changes between light and heavy attacks never meets this.
-        let (heavy, times, _) = brain.hurt_by;
-        if brain.mood != Mood::Rest
-            && times >= ways.learns
-            && fighter.swing.is_none()
-            && fighter.flinch == 0.0
-            && let Some((.., hero)) = hunted
-            && let Some(attack) = hero.swing.filter(|attack| lesson(*attack) == Some(heavy) && hero.target == Some(me))
-            && (attack.is_swing() && attack != Attack::Dash || hero.since >= attack.blow().windup)
-            && (!ways.leaps || body.can_roll())
-        {
-            brain.hurt_by.1 = 0;
-            (brain.mood, brain.wait) = (Mood::Hunt, 1.5);
-            if ways.leaps {
-                brain.great = 0.0;
-                let way = if brain.roll() < 0.5 { 1.0 } else { -1.0 };
-                (intent.roll, intent.walk) = (true, ahead.perp() * way);
-                continue;
-            }
+        if slips_it(&kin, me, &mut brain, &mut intent, body, fighter, hunted, ahead) {
+            continue;
         }
         match brain.mood {
-            Mood::Rest => {
-                let hurt = vitals.calm < 1.0;
-                if !strayed && (far < ways.notices || (hurt && far < GIVES_UP)) {
-                    brain.mood = Mood::Hunt;
-                    calls.push(here);
-                    continue;
-                }
-                if !hurt && vitals.health < vitals.health_most {
-                    vitals.health = (vitals.health + vitals.health_most * MENDS * dt).min(vitals.health_most);
-                }
-                let back = brain.home.xz() - here;
-                if back.length() > if ways.strolls { 5.0 } else { 0.6 } {
-                    intent.walk = back.normalize();
-                    continue;
-                }
-                if !ways.strolls {
-                    continue;
-                }
-                brain.wait -= dt;
-                if brain.wait < 0.0 {
-                    // A few slow steps, then a pause.
-                    let angle = brain.roll() * std::f32::consts::TAU;
-                    brain.stroll = if brain.stroll == Vec2::ZERO { Vec2::from_angle(angle) * 0.4 } else { Vec2::ZERO };
-                    brain.wait = 1.0 + brain.roll() * 2.5;
-                }
-                intent.walk = brain.stroll;
-            }
-            Mood::Hunt => {
-                intent.face = Some(ahead);
-                if let Some(attack) = fighter.swing {
-                    let calm = if fighter.is_angry(&vitals) { 0.4 } else { 1.0 };
-                    let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm * fights.get(me).map_or(1.0, crate::group::Fight::brisk);
-                    brain.mood = Mood::Circle(pause);
-                    match attack {
-                        Attack::Quake => brain.great = QUAKE_REST * calm,
-                        Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
-                        Attack::Claw if matches!(*kind, Dweller::Stalker | Dweller::Strider) => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
-                        Attack::Scythe | Attack::Buffet => {
-                            if brain.roll() < canyon::BACKSWINGS {
-                                (intent.attack, intent.art) = (true, Some(Attack::Backswing));
-                            }
-                        }
-                        _ => {
-                            brain.great = canyon::rests(attack).or_else(|| fungal::rests(attack)).or_else(|| forest::rests(attack)).map_or(brain.great, |rest| rest * calm);
-                            if let Some(second) = forest::follows(attack) {
-                                (intent.attack, intent.art) = (true, Some(second));
-                            }
-                        }
-                    }
-                    continue;
-                }
-                // Others around the same hero wait for their turn, and come from another side.
-                let hero = hunted.map(|(hero, ..)| hero);
-                let mine = || turns.iter().filter(|(prey, _)| Some(*prey) == hero);
-                let between = if fights.get(me).is_ok_and(|fight| fight.together()) { TOGETHER } else { BETWEEN };
-                let waits = mine().count() >= TURNS || mine().any(|(_, since)| *since < between);
-                let beside = |at: Vec2| (here - at).normalize_or(Vec2::X) * (1.0 - here.distance(at) / 3.5).max(0.0);
-                let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
-                let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;
-                let angry = fighter.is_angry(&vitals);
-                if let Some(attack) = clouds::opens(*kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
-                    (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
-                    turns.extend(hero.map(|hero| (hero, 0.0)));
-                } else if *kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
-                    || *kind == Dweller::Lion && brain.great < 0.0 && far < POUNCE.1
-                    || matches!(*kind, Dweller::Stalker | Dweller::Strider) && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
-                {
-                    (intent.heavy, intent.art, brain.met) = (true, None, true);
-                    turns.extend(hero.map(|hero| (hero, 0.0)));
-                } else if let Some(attack) = canyon::opens(*kind, far, fighter.is_angry(&vitals), brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
-                    (intent.attack, intent.art) = (true, Some(attack));
-                    turns.extend(hero.map(|hero| (hero, 0.0)));
-                } else if let Some(attack) = fungal::opens(*kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
-                    (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
-                    turns.extend(hero.map(|hero| (hero, 0.0)));
-                } else if far > ways.strikes.1 {
-                    intent.walk = (ahead + apart).normalize_or_zero();
-                    intent.run = far > ways.strikes.1 + 1.9;
-                } else if far < ways.strikes.0 && brain.wait > 0.0 {
-                    // Makes room first, but not for ever: cornered, it spits anyway.
-                    brain.wait -= dt;
-                    intent.walk = -ahead;
-                    intent.run = true;
-                } else if waits {
-                    let away = (ways.keeps - far).clamp(-1.0, 1.0);
-                    intent.walk = (apart - ahead * away).clamp_length_max(1.0);
-                } else {
-                    brain.wait = 1.5;
-                    intent.attack = true;
-                    let met = std::mem::replace(&mut brain.met, true);
-                    intent.art = canyon::picks(*kind, far, || brain.roll())
-                        .or_else(|| fungal::picks(*kind, far, || brain.roll()))
-                        .or_else(|| forest::picks(*kind, far, angry, met, || brain.roll()))
-                        .or_else(|| clouds::picks(*kind, far, angry, met, || brain.roll()));
-                    turns.extend(hero.map(|hero| (hero, 0.0)));
-                }
-            }
-            Mood::Circle(left) => {
-                intent.face = Some(ahead);
-                if fighter.winding_up() && fighter.swing.is_some_and(|attack| forest::creeps(attack, far)) {
-                    intent.walk = ahead;
-                }
-                if fighter.swing.is_some() || fighter.flinch > 0.0 {
-                    continue;
-                }
-                let way = if brain.dice & 64 == 0 { 1.0 } else { -1.0 };
-                let apart = (ways.keeps - far).clamp(-1.0, 1.0);
-                intent.walk = (ahead.perp() * way * 0.7 - ahead * apart).clamp_length_max(1.0);
-                brain.mood = if left > dt { Mood::Circle(left - dt) } else { Mood::Hunt };
-            }
+            Mood::Rest => rest(*kind, &mut brain, &mut intent, &mut vitals, here, far, strayed, dt, &mut calls),
+            Mood::Hunt => hunt(*kind, me, &mut brain, &mut intent, fighter, &vitals, &fights, hunted, far, ahead, here, dt, &pack, &mut turns),
+            Mood::Circle(left) => circle(&mut brain, &mut intent, fighter, ways(*kind), left, far, ahead, dt),
         }
     }
 
@@ -485,6 +360,164 @@ pub fn think(
             }
         }
     }
+}
+
+/// Who a foe hunts, as `think` finds them.
+type Quarry<'a> = (Entity, &'a Body, &'a Vitals, &'a Fighter);
+
+/// Whether it has seen this attack too often: it gets out of the way as it leaves, or strikes back
+/// without waiting. Whoever changes between light and heavy attacks never meets this. True when it
+/// has rolled and has nothing else to do.
+#[allow(clippy::too_many_arguments)]
+fn slips_it(ways: &Ways, me: Entity, brain: &mut Brain, intent: &mut Intent, body: &Body, fighter: &Fighter, hunted: Option<Quarry>, ahead: Vec2) -> bool {
+    let (heavy, times, _) = brain.hurt_by;
+    if brain.mood != Mood::Rest
+        && times >= ways.learns
+        && fighter.swing.is_none()
+        && fighter.flinch == 0.0
+        && let Some((.., hero)) = hunted
+        && let Some(attack) = hero.swing.filter(|attack| lesson(*attack) == Some(heavy) && hero.target == Some(me))
+        && (attack.is_swing() && attack != Attack::Dash || hero.since >= attack.blow().windup)
+        && (!ways.leaps || body.can_roll())
+    {
+        brain.hurt_by.1 = 0;
+        (brain.mood, brain.wait) = (Mood::Hunt, 1.5);
+        if ways.leaps {
+            brain.great = 0.0;
+            let way = if brain.roll() < 0.5 { 1.0 } else { -1.0 };
+            (intent.roll, intent.walk) = (true, ahead.perp() * way);
+            return true;
+        }
+    }
+    false
+}
+
+/// At home: notices who comes near, mends, goes back, strolls.
+#[allow(clippy::too_many_arguments)]
+fn rest(kind: Dweller, brain: &mut Brain, intent: &mut Intent, vitals: &mut Vitals, here: Vec2, far: f32, strayed: bool, dt: f32, calls: &mut Vec<Vec2>) {
+    let ways = ways(kind);
+    let hurt = vitals.calm < 1.0;
+    if !strayed && (far < ways.notices || (hurt && far < GIVES_UP)) {
+        brain.mood = Mood::Hunt;
+        calls.push(here);
+        return;
+    }
+    if !hurt && vitals.health < vitals.health_most {
+        vitals.health = (vitals.health + vitals.health_most * MENDS * dt).min(vitals.health_most);
+    }
+    let back = brain.home.xz() - here;
+    if back.length() > if ways.strolls { 5.0 } else { 0.6 } {
+        intent.walk = back.normalize();
+        return;
+    }
+    if !ways.strolls {
+        return;
+    }
+    brain.wait -= dt;
+    if brain.wait < 0.0 {
+        // A few slow steps, then a pause.
+        let angle = brain.roll() * std::f32::consts::TAU;
+        brain.stroll = if brain.stroll == Vec2::ZERO { Vec2::from_angle(angle) * 0.4 } else { Vec2::ZERO };
+        brain.wait = 1.0 + brain.roll() * 2.5;
+    }
+    intent.walk = brain.stroll;
+}
+
+/// A blow is under way: how long it will circle after it, and what may follow it.
+#[allow(clippy::too_many_arguments)]
+fn follow_up(kind: Dweller, me: Entity, brain: &mut Brain, intent: &mut Intent, fighter: &Fighter, vitals: &Vitals, fights: &Query<&crate::group::Fight>, attack: Attack) {
+    let ways = ways(kind);
+    let calm = if fighter.is_angry(&vitals) { 0.4 } else { 1.0 };
+    let pause = (ways.waits.0 + brain.roll() * ways.waits.1) * calm * fights.get(me).map_or(1.0, crate::group::Fight::brisk);
+    brain.mood = Mood::Circle(pause);
+    match attack {
+        Attack::Quake => brain.great = QUAKE_REST * calm,
+        Attack::Pounce | Attack::Roar => brain.great = POUNCE_REST * calm,
+        Attack::Claw if matches!(kind, Dweller::Stalker | Dweller::Strider) => (intent.attack, intent.art) = (brain.roll() < RAKES, None),
+        Attack::Scythe | Attack::Buffet => {
+            if brain.roll() < canyon::BACKSWINGS {
+                (intent.attack, intent.art) = (true, Some(Attack::Backswing));
+            }
+        }
+        _ => {
+            brain.great = canyon::rests(attack).or_else(|| fungal::rests(attack)).or_else(|| forest::rests(attack)).map_or(brain.great, |rest| rest * calm);
+            if let Some(second) = forest::follows(attack) {
+                (intent.attack, intent.art) = (true, Some(second));
+            }
+        }
+    }
+}
+
+/// After someone: comes near, waits for its turn and picks what to do.
+#[allow(clippy::too_many_arguments)]
+fn hunt(kind: Dweller, me: Entity, brain: &mut Brain, intent: &mut Intent, fighter: &Fighter, vitals: &Vitals, fights: &Query<&crate::group::Fight>, hunted: Option<Quarry>, far: f32, ahead: Vec2, here: Vec2, dt: f32, pack: &[(Entity, Entity, Vec2)], turns: &mut Vec<(Entity, f32)>) {
+    let ways = ways(kind);
+    intent.face = Some(ahead);
+    if let Some(attack) = fighter.swing {
+        follow_up(kind, me, brain, intent, fighter, vitals, fights, attack);
+        return;
+    }
+    // Others around the same hero wait for their turn, and come from another side.
+    let hero = hunted.map(|(hero, ..)| hero);
+    let mine = || turns.iter().filter(|(prey, _)| Some(*prey) == hero);
+    let between = if fights.get(me).is_ok_and(|fight| fight.together()) { TOGETHER } else { BETWEEN };
+    let waits = mine().count() >= TURNS || mine().any(|(_, since)| *since < between);
+    let beside = |at: Vec2| (here - at).normalize_or(Vec2::X) * (1.0 - here.distance(at) / 3.5).max(0.0);
+    let apart: Vec2 = pack.iter().filter(|(foe, prey, _)| *foe != me && Some(*prey) == hero).map(|(.., at)| beside(*at)).sum();
+    let apart = ahead.perp() * apart.dot(ahead.perp()) * 1.2;
+    let angry = fighter.is_angry(vitals);
+    if let Some(attack) = clouds::opens(kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+        (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
+        turns.extend(hero.map(|hero| (hero, 0.0)));
+    } else if kind == Dweller::Elder && brain.great < 0.0 && far < 9.0
+        || kind == Dweller::Lion && brain.great < 0.0 && far < POUNCE.1
+        || matches!(kind, Dweller::Stalker | Dweller::Strider) && brain.great < 0.0 && (3.2..POUNCE.1).contains(&far)
+    {
+        (intent.heavy, intent.art, brain.met) = (true, None, true);
+        turns.extend(hero.map(|hero| (hero, 0.0)));
+    } else if let Some(attack) = canyon::opens(kind, far, fighter.is_angry(vitals), brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+        (intent.attack, intent.art) = (true, Some(attack));
+        turns.extend(hero.map(|hero| (hero, 0.0)));
+    } else if let Some(attack) = fungal::opens(kind, far, angry, brain.great < 0.0, || brain.roll()).filter(|_| !waits) {
+        (intent.attack, intent.art, brain.met) = (true, Some(attack), true);
+        turns.extend(hero.map(|hero| (hero, 0.0)));
+    } else if far > ways.strikes.1 {
+        intent.walk = (ahead + apart).normalize_or_zero();
+        intent.run = far > ways.strikes.1 + 1.9;
+    } else if far < ways.strikes.0 && brain.wait > 0.0 {
+        // Makes room first, but not for ever: cornered, it spits anyway.
+        brain.wait -= dt;
+        intent.walk = -ahead;
+        intent.run = true;
+    } else if waits {
+        let away = (ways.keeps - far).clamp(-1.0, 1.0);
+        intent.walk = (apart - ahead * away).clamp_length_max(1.0);
+    } else {
+        brain.wait = 1.5;
+        intent.attack = true;
+        let met = std::mem::replace(&mut brain.met, true);
+        intent.art = canyon::picks(kind, far, || brain.roll())
+            .or_else(|| fungal::picks(kind, far, || brain.roll()))
+            .or_else(|| forest::picks(kind, far, angry, met, || brain.roll()))
+            .or_else(|| clouds::picks(kind, far, angry, met, || brain.roll()));
+        turns.extend(hero.map(|hero| (hero, 0.0)));
+    }
+}
+
+/// Turns about its quarry between two blows.
+#[allow(clippy::too_many_arguments)]
+fn circle(brain: &mut Brain, intent: &mut Intent, fighter: &Fighter, ways: Ways, left: f32, far: f32, ahead: Vec2, dt: f32) {
+    intent.face = Some(ahead);
+    if fighter.winding_up() && fighter.swing.is_some_and(|attack| forest::creeps(attack, far)) {
+        intent.walk = ahead;
+    }
+    if fighter.swing.is_some() || fighter.flinch > 0.0 {
+        return;
+    }
+    let way = if brain.dice & 64 == 0 { 1.0 } else { -1.0 };
+    let apart = (ways.keeps - far).clamp(-1.0, 1.0);
+    intent.walk = (ahead.perp() * way * 0.7 - ahead * apart).clamp_length_max(1.0);
+    brain.mood = if left > dt { Mood::Circle(left - dt) } else { Mood::Hunt };
 }
 
 #[cfg(test)]

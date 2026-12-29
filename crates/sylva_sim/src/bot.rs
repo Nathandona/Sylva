@@ -55,6 +55,65 @@ pub struct Hands {
     lingers: f32,
 }
 
+/// A known blow that is on its way to the hero.
+#[derive(Clone, Copy)]
+struct Coming<'a> {
+    foe: &'a Seen,
+    attack: Attack,
+    /// Seconds before it lands, and how long it keeps hurting.
+    left: f32,
+    lasts: f32,
+    /// From the foe to the hero, and the same of length one.
+    gap: Vec2,
+    away: Vec2,
+}
+
+/// A blow walked out of.
+fn step_blow(blow: &Coming, read: &mut Read, intent: &mut Intent, acting: &mut bool) {
+    let Coming { foe, attack, left, gap, away, .. } = *blow;
+    let way = match attack {
+        // Aside from the line it rolls along.
+        Attack::Tumble | Attack::Butt => {
+            let across = foe.forward.perp();
+            across * if across.dot(gap) >= 0.0 { 1.0 } else { -1.0 }
+        }
+        // Into the gap between two lines of roots, straight ahead or an eighth over.
+        Attack::Quake | Attack::Upheaval => {
+            let angle = foe.forward.angle_to(gap);
+            let eighth = std::f32::consts::TAU / 8.0;
+            let off = angle - (angle / eighth).round() * eighth;
+            let around = away.perp() * -off.signum();
+            if gap.length() < 3.2 { away } else if off.abs() * gap.length() > 0.35 { around } else { Vec2::ZERO }
+        }
+        _ => away,
+    };
+    if (intent.walk == Vec2::ZERO || !*acting) && left < 1.2 {
+        (intent.walk, intent.run) = (way, true);
+        *acting = true;
+    }
+    // Too late to walk: roll.
+    let clear = matches!(attack, Attack::Scour) && gap.length() > 3.0 || matches!(attack, Attack::Quake | Attack::Upheaval) && way == Vec2::ZERO;
+    if !read.done && left < 0.15 - read.slip && !clear && !matches!(attack, Attack::Quake | Attack::Upheaval) && !(matches!(attack, Attack::Tumble | Attack::Butt) && gap.perp_dot(foe.forward).abs() > 1.4) {
+        (intent.roll, intent.walk) = (true, way);
+        read.done = true;
+    }
+}
+
+/// A blow that is safest from close up.
+fn close_in(early: f32, blow: &Coming, read: &mut Read, intent: &mut Intent, acting: &mut bool) {
+    let Coming { attack, left, gap, away, .. } = *blow;
+    let out = gap.length() - (forest::safe_within(attack) - 0.7);
+    if out > 0.0 {
+        (intent.walk, intent.run) = (-away, true);
+        // Too far to run in: through it.
+        if !read.done && out / 7.0 > left && left < early - read.slip {
+            intent.roll = true;
+            read.done = true;
+        }
+    }
+    *acting = true;
+}
+
 impl Skill {
     pub const ALL: [Skill; 3] = [Skill::New, Skill::Usual, Skill::Good];
 
@@ -324,8 +383,6 @@ impl Player {
         let me = sight.me.at.xz();
         let mut soonest = f32::MAX;
         let mut acting = false;
-        let early = self.hands.early;
-        let daggers = sight.me.weapon == Weapon::Daggers;
         let good = self.skill != Skill::New;
 
         for foe in &sight.foes {
@@ -352,93 +409,85 @@ impl Player {
             }
             // Whoever knows better does not take on a shield what it has no breath for.
             let cost = shield::COSTS.0 + shield::COSTS.1 * attack.blow().damage;
+            let blow = Coming { foe, attack, left, lasts, gap, away };
             let reply = match read.reply {
                 Reply::Guard if good && sight.me.stamina < cost && self.guard <= 0.0 => Reply::Roll,
                 reply => reply,
             };
             match reply {
-                Reply::Guard => {
-                    if !read.done && left <= self.hands.guards - read.slip && left > -0.05 {
-                        if self.guard <= 0.0 {
-                            intent.heavy = true;
-                        }
-                        self.guard = self.guard.max(left.max(0.0) + lasts + self.hands.lingers).max(shield::LEAST);
-                        read.done = true;
-                    }
-                    if read.done {
-                        (intent.face, intent.look) = (Some(-away), Some(-away));
-                        acting = true;
-                    }
-                }
-                Reply::Roll => {
-                    if !read.done && left <= early - read.slip {
-                        let from = foe.lands.map_or(away, |at| (me - at.xz()).normalize_or(away));
-                        let way = (from + from.perp() * read.side).normalize_or(from);
-                        // Daggers may go straight through instead, and come out behind.
-                        if daggers && good && gap.length() < 5.0 && !attack.leaps() && sight.me.stamina > 30.0 && sight.me.swing.is_none() {
-                            intent.heavy = true;
-                            intent.face = Some(-away);
-                        } else {
-                            (intent.roll, intent.walk) = (true, way);
-                        }
-                        read.done = true;
-                        acting = true;
-                    }
-                }
-                Reply::Jump => {
-                    // Pressed until the feet leave: a swing of one's own may be in the way.
-                    if left <= early + 0.1 - read.slip && (!read.done || sight.me.swing.is_some()) && left > -0.1 {
-                        intent.jump = true;
-                        self.jumping = 0.4;
-                        read.done = sight.me.swing.is_none();
-                        acting = true;
-                    }
-                }
-                Reply::Step => {
-                    let way = match attack {
-                        // Aside from the line it rolls along.
-                        Attack::Tumble | Attack::Butt => {
-                            let across = foe.forward.perp();
-                            across * if across.dot(gap) >= 0.0 { 1.0 } else { -1.0 }
-                        }
-                        // Into the gap between two lines of roots, straight ahead or an eighth over.
-                        Attack::Quake | Attack::Upheaval => {
-                            let angle = foe.forward.angle_to(gap);
-                            let eighth = std::f32::consts::TAU / 8.0;
-                            let off = angle - (angle / eighth).round() * eighth;
-                            let around = away.perp() * -off.signum();
-                            if gap.length() < 3.2 { away } else if off.abs() * gap.length() > 0.35 { around } else { Vec2::ZERO }
-                        }
-                        _ => away,
-                    };
-                    if (intent.walk == Vec2::ZERO || !acting) && left < 1.2 {
-                        (intent.walk, intent.run) = (way, true);
-                        acting = true;
-                    }
-                    // Too late to walk: roll.
-                    let clear = matches!(attack, Attack::Scour) && gap.length() > 3.0 || matches!(attack, Attack::Quake | Attack::Upheaval) && way == Vec2::ZERO;
-                    if !read.done && left < 0.15 - read.slip && !clear && !matches!(attack, Attack::Quake | Attack::Upheaval) && !(matches!(attack, Attack::Tumble | Attack::Butt) && gap.perp_dot(foe.forward).abs() > 1.4) {
-                        (intent.roll, intent.walk) = (true, way);
-                        read.done = true;
-                    }
-                }
-                Reply::In => {
-                    let out = gap.length() - (forest::safe_within(attack) - 0.7);
-                    if out > 0.0 {
-                        (intent.walk, intent.run) = (-away, true);
-                        // Too far to run in: through it.
-                        if !read.done && out / 7.0 > left && left < early - read.slip {
-                            intent.roll = true;
-                            read.done = true;
-                        }
-                    }
-                    acting = true;
-                }
+                Reply::Guard => self.guard_blow(&blow, &mut read, intent, &mut acting),
+                Reply::Roll => self.roll_blow(sight, &blow, &mut read, intent, &mut acting),
+                Reply::Jump => self.jump_blow(sight, &blow, &mut read, intent, &mut acting),
+                Reply::Step => step_blow(&blow, &mut read, intent, &mut acting),
+                Reply::In => close_in(self.hands.early, &blow, &mut read, intent, &mut acting),
                 Reply::Nothing => {}
             }
             self.reads.insert(foe.who, read);
         }
 
+        self.defend_dangers(sight, intent, &mut soonest, &mut acting);
+        // Getting away lets the shield down.
+        if intent.roll || intent.jump || intent.run {
+            self.guard = self.guard.min(0.0);
+        }
+        (acting || self.guard > -SETTLES, soonest)
+    }
+
+    /// A blow met with the shield.
+    fn guard_blow(&mut self, blow: &Coming, read: &mut Read, intent: &mut Intent, acting: &mut bool) {
+        let Coming { left, lasts, away, .. } = *blow;
+        if !read.done && left <= self.hands.guards - read.slip && left > -0.05 {
+            if self.guard <= 0.0 {
+                intent.heavy = true;
+            }
+            self.guard = self.guard.max(left.max(0.0) + lasts + self.hands.lingers).max(shield::LEAST);
+            read.done = true;
+        }
+        if read.done {
+            (intent.face, intent.look) = (Some(-away), Some(-away));
+            *acting = true;
+        }
+    }
+
+    /// A blow rolled through.
+    fn roll_blow(&mut self, sight: &Sight, blow: &Coming, read: &mut Read, intent: &mut Intent, acting: &mut bool) {
+        let Coming { foe, attack, left, gap, away, .. } = *blow;
+        let me = sight.me.at.xz();
+        let early = self.hands.early;
+        let daggers = sight.me.weapon == Weapon::Daggers;
+        let good = self.skill != Skill::New;
+        if !read.done && left <= early - read.slip {
+            let from = foe.lands.map_or(away, |at| (me - at.xz()).normalize_or(away));
+            let way = (from + from.perp() * read.side).normalize_or(from);
+            // Daggers may go straight through instead, and come out behind.
+            if daggers && good && gap.length() < 5.0 && !attack.leaps() && sight.me.stamina > 30.0 && sight.me.swing.is_none() {
+                intent.heavy = true;
+                intent.face = Some(-away);
+            } else {
+                (intent.roll, intent.walk) = (true, way);
+            }
+            read.done = true;
+            *acting = true;
+        }
+    }
+
+    /// A blow jumped over.
+    fn jump_blow(&mut self, sight: &Sight, blow: &Coming, read: &mut Read, intent: &mut Intent, acting: &mut bool) {
+        let left = blow.left;
+        let early = self.hands.early;
+        // Pressed until the feet leave: a swing of one's own may be in the way.
+        if left <= early + 0.1 - read.slip && (!read.done || sight.me.swing.is_some()) && left > -0.1 {
+            intent.jump = true;
+            self.jumping = 0.4;
+            read.done = sight.me.swing.is_none();
+            *acting = true;
+        }
+    }
+
+    /// What flies, what lies on the ground and what walls in.
+    fn defend_dangers(&mut self, sight: &Sight, intent: &mut Intent, soonest: &mut f32, acting: &mut bool) {
+        let me = sight.me.at.xz();
+        let early = self.hands.early;
         // Several at once leave no room to step into.
         // Whoever misread the quake does not see its lines coming either.
         let misread = self.reads.values().any(|read| matches!(read.attack, Attack::Quake | Attack::Upheaval) && read.reply != Reply::Step);
@@ -455,7 +504,7 @@ impl Player {
                     }
                     // It touches before its middle arrives.
                     let left = (along - 0.75).max(0.0) / speed;
-                    soonest = soonest.min(left);
+                    *soonest = soonest.min(left);
                     let pushes = self.skill == Skill::Good && sight.me.weapon == Weapon::Staff;
                     if sight.me.weapon == Weapon::Sword {
                         if !read.done && left < self.hands.guards - read.slip {
@@ -467,7 +516,7 @@ impl Player {
                         }
                         if read.done {
                             (intent.face, intent.look) = (Some(-way), Some(-way));
-                            acting = true;
+                            *acting = true;
                         }
                     } else if pushes && sight.me.swing.is_none() {
                         if !read.done && left < 0.27 - read.slip {
@@ -475,17 +524,17 @@ impl Player {
                             intent.face = Some(-way);
                             read.done = true;
                         }
-                        acting = true;
+                        *acting = true;
                     } else if !read.done {
                         let aside = way.perp() * if way.perp().dot(gap) >= 0.0 { 1.0 } else { -1.0 };
                         if left > 0.35 && !spread {
                             (intent.walk, intent.run) = (aside, true);
-                            acting = true;
+                            *acting = true;
                         } else if left < early + 0.05 - read.slip {
                             // Through a spread, not across it.
                             (intent.roll, intent.walk) = (true, if spread { -way } else { aside });
                             read.done = true;
-                            acting = true;
+                            *acting = true;
                         }
                     }
                     self.shots.insert(id, read);
@@ -496,14 +545,14 @@ impl Player {
                     let seen = (id.to_bits().wrapping_mul(2654435761) % 1000) as f32 >= 1000.0 * self.hands.wrong;
                     if seen && gap.length() < 2.9 && fuse < 1.2 - self.hands.reacts.0 {
                         (intent.walk, intent.run) = (gap.normalize_or(Vec2::X), true);
-                        acting = true;
-                        soonest = soonest.min(fuse);
+                        *acting = true;
+                        *soonest = soonest.min(fuse);
                     }
                 }
                 Danger::Stroke { id, fuse, low, out } => {
                     let seen = (id.to_bits().wrapping_mul(2654435761) % 1000) as f32 >= 1000.0 * self.hands.wrong;
                     if seen && fuse < 1.4 - self.hands.reacts.0 {
-                        soonest = soonest.min(fuse);
+                        *soonest = soonest.min(fuse);
                         if low {
                             if fuse < 0.25 {
                                 intent.jump = true;
@@ -512,15 +561,15 @@ impl Player {
                         } else {
                             (intent.walk, intent.run) = (out, true);
                         }
-                        acting = true;
+                        *acting = true;
                     }
                 }
                 Danger::Burst { at, fuse } => {
                     let gap = me - at.xz();
                     if gap.length() < 2.9 && fuse < 1.2 - self.hands.reacts.0 {
                         (intent.walk, intent.run) = (gap.normalize_or(Vec2::X), true);
-                        acting = true;
-                        soonest = soonest.min(fuse);
+                        *acting = true;
+                        *soonest = soonest.min(fuse);
                     }
                 }
                 Danger::Roots { from, way, reached, length } => {
@@ -529,14 +578,14 @@ impl Player {
                     let off = way.perp_dot(gap);
                     if along > reached - 0.3 && along < length && off.abs() < 1.15 && self.skill != Skill::New && !misread {
                         (intent.walk, intent.run) = (way.perp() * off.signum(), true);
-                        acting = true;
+                        *acting = true;
                     }
                 }
                 Danger::Clouds { middle, radius } => {
                     let back = middle.xz() - me;
                     if back.length() > radius - 1.0 {
                         (intent.walk, intent.run) = (back.normalize_or(Vec2::X), true);
-                        acting = true;
+                        *acting = true;
                     }
                 }
                 Danger::Wall { home, way, from, to } => {
@@ -549,11 +598,6 @@ impl Player {
                 }
             }
         }
-        // Getting away lets the shield down.
-        if intent.roll || intent.jump || intent.run {
-            self.guard = self.guard.min(0.0);
-        }
-        (acting || self.guard > -SETTLES, soonest)
     }
 
     /// Who to go for: casters first for those who know, else the closest, without hopping about.

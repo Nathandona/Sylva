@@ -137,50 +137,8 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
 fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     give_memory_back();
-    let together = std::env::args().nth(1).as_deref() == Some("--capture") && std::env::args().nth(3).as_deref() == Some("coop");
-    let mut args = std::env::args().skip(1);
-    let (mut motion, mut monkey, mut tried, mut walks, mut flashes, mut swaps) = (false, None, None, false, false, false);
-    let (mut host, mut join) = (None, None);
-    let folder = match args.next().as_deref() {
-        Some(option @ ("--capture" | "--motion")) => {
-            motion = option == "--motion";
-            Some(PathBuf::from(args.next().unwrap_or("captures".into())))
-        }
-        Some("--monkey") => {
-            let which = args.next();
-            match which.as_deref() {
-                Some("coop") => return coop::check::run(),
-                Some("coop-guest") => return coop::check::play(false),
-                Some("coop-host") => return coop::check::play(true),
-                _ => {}
-            }
-            walks = which.as_deref() == Some("title");
-            flashes = which.as_deref() == Some("flash");
-            swaps = which.as_deref() == Some("swap");
-            monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
-            Some(PathBuf::new())
-        }
-        Some("--host") => {
-            host = Some(args.next().map_or(Ok(sylva_net::PORT), |port| port.parse()).unwrap_or_else(|_| {
-                eprintln!("Use --host followed by a UDP port.");
-                std::process::exit(2)
-            }));
-            None
-        }
-        Some("--join") => {
-            join = Some(args.next().unwrap_or_default());
-            None
-        }
-        Some("--try") => {
-            tried = Some(args.next().unwrap_or_default());
-            None
-        }
-        Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
-            std::process::exit(2);
-        }
-        None => None,
-    };
+    // `None`: the two windows of `--monkey coop` are run from there, without a game here.
+    let Some(Options { folder, motion, monkey, tried, walks, flashes, swaps, host, join, mut args, together }) = options() else { return };
 
     // A hero and a world are only kept in a game that is played: --try reads the last ones and
     // writes nothing, pictures and tests read none.
@@ -264,74 +222,184 @@ fn main() {
         app.add_plugins(sound::SoundPlugin { counted: monkey.is_some() });
     }
     if real {
-        // Every game finds something else.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
-        app.insert_resource(sylva_sim::loot::Luck::new(now));
-        // Without the files, everything starts over, and they stay as they are.
-        app.add_plugins(save::SavePlugin { keeps: plays, files });
-        if plays {
-            app.add_plugins(title::TitlePlugin { root: root.clone(), opens: host.is_none() });
-        }
-        if let Some(to) = join {
-            app.insert_resource(coop::Session::asking(coop::Ask::Join { hero, to }));
-        }
-        if let Some(port) = host {
-            app.add_systems(PostStartup, (move |world: &mut World| match sylva_net::host(world, Some(port)) {
-                Ok(()) => println!("Hosting Sylva on UDP port {port}"),
-                Err(error) => {
-                    eprintln!("Could not host the game: {error}");
-                    world.write_message(AppExit::error());
-                }
-            })
-            .after(save::load));
-        }
-        if let Some(tried) = tried {
-            match tried.as_str() {
-                "glide" => app.add_systems(PostStartup, glider::try_out.after(save::load)),
-                "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
-                "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
-                "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
-                "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
-                _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
-            };
-        }
+        let played = Played { plays, root: root.clone(), files, hero };
+        add_playing(&mut app, played, host, join, tried);
     }
     if let Some(folder) = folder {
-        if together {
-            capture::install_bare(&mut app, folder);
-        } else if walks {
-            title::walk::install(&mut app, root.expect("checked above"));
-        } else if flashes {
-            flash::install(&mut app);
-        } else if swaps {
-            swap::install(&mut app);
-        } else if let Some(seed) = monkey {
-            monkey::install(&mut app, seed);
-        } else if motion {
-            app.insert_resource(capture::Acts(args.collect()));
-            capture::install_motion(&mut app, folder);
-        } else {
-            let mut rest: Vec<String> = args.collect();
-            if let Some(place) = rest.iter().position(|word| ["wild", "spells", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
-                app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
-            }
-            if rest.iter().any(|word| word.starts_with("title")) {
-                app.add_plugins(title::TitlePlugin { root: None, opens: false });
-            }
-            // The end has pictures of its own: `sylva --capture <folder> ending [shot...]`.
-            if let Some(place) = rest.iter().position(|word| word == "ending") {
-                rest.remove(place);
-                capture::install_bare(&mut app, folder);
-                endtry::install(&mut app, rest);
-            } else if let Some(place) = rest.iter().position(|word| word == "roots") {
-                // So have the Roots: `sylva --capture <folder> roots [shot...]`.
-                rest.remove(place);
-                capture::install_bare(&mut app, folder);
-                roots::tries::install(&mut app, rest);
-            } else {
-                capture::install(&mut app, folder, rest);
-            }
-        }
+        let tool = Tool { folder, together, walks, flashes, swaps, monkey, motion, root };
+        add_tool(&mut app, tool, &mut args);
     }
     app.run();
+}
+
+/// What was asked on the command line.
+struct Options {
+    /// Where pictures go. Empty for the monkey, which keeps none.
+    folder: Option<PathBuf>,
+    motion: bool,
+    monkey: Option<i32>,
+    tried: Option<String>,
+    walks: bool,
+    flashes: bool,
+    swaps: bool,
+    host: Option<u16>,
+    join: Option<String>,
+    /// What was not read yet: the views or the acts.
+    args: std::iter::Skip<std::env::Args>,
+    /// Pictures of playing together.
+    together: bool,
+}
+
+fn options() -> Option<Options> {
+    let together = std::env::args().nth(1).as_deref() == Some("--capture") && std::env::args().nth(3).as_deref() == Some("coop");
+    let mut args = std::env::args().skip(1);
+    let (mut motion, mut monkey, mut tried, mut walks, mut flashes, mut swaps) = (false, None, None, false, false, false);
+    let (mut host, mut join) = (None, None);
+    let folder = match args.next().as_deref() {
+        Some(option @ ("--capture" | "--motion")) => {
+            motion = option == "--motion";
+            Some(PathBuf::from(args.next().unwrap_or("captures".into())))
+        }
+        Some("--monkey") => {
+            let which = args.next();
+            match which.as_deref() {
+                Some("coop") => {
+                    coop::check::run();
+                    return None;
+                }
+                Some("coop-guest") => {
+                    coop::check::play(false);
+                    return None;
+                }
+                Some("coop-host") => {
+                    coop::check::play(true);
+                    return None;
+                }
+                _ => {}
+            }
+            walks = which.as_deref() == Some("title");
+            flashes = which.as_deref() == Some("flash");
+            swaps = which.as_deref() == Some("swap");
+            monkey = Some(which.and_then(|seed| seed.parse().ok()).unwrap_or(1));
+            Some(PathBuf::new())
+        }
+        Some("--host") => {
+            host = Some(args.next().map_or(Ok(sylva_net::PORT), |port| port.parse()).unwrap_or_else(|_| {
+                eprintln!("Use --host followed by a UDP port.");
+                std::process::exit(2)
+            }));
+            None
+        }
+        Some("--join") => {
+            join = Some(args.next().unwrap_or_default());
+            None
+        }
+        Some("--try") => {
+            tried = Some(args.next().unwrap_or_default());
+            None
+        }
+        Some(other) => {
+            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            std::process::exit(2);
+        }
+        None => None,
+    };
+    Some(Options { folder, motion, monkey, tried, walks, flashes, swaps, host, join, args, together })
+}
+
+/// What a game that is played starts from.
+struct Played {
+    /// Nothing is written of a game that is only tried.
+    plays: bool,
+    root: Option<PathBuf>,
+    files: Option<(PathBuf, PathBuf)>,
+    hero: Option<usize>,
+}
+
+/// Everything a real window has and pictures do not: chance, saves, the title screen, friends and
+/// what `--try` sets up.
+fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sylva_net::Where>, tried: Option<String>) {
+    let Played { plays, root, files, hero } = played;
+    // Every game finds something else.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u32);
+    app.insert_resource(sylva_sim::loot::Luck::new(now));
+    // Without the files, everything starts over, and they stay as they are.
+    app.add_plugins(save::SavePlugin { keeps: plays, files });
+    if plays {
+        app.add_plugins(title::TitlePlugin { root: root.clone(), opens: host.is_none() });
+    }
+    if let Some(to) = join {
+        app.insert_resource(coop::Session::asking(coop::Ask::Join { hero, to }));
+    }
+    if let Some(port) = host {
+        app.add_systems(PostStartup, (move |world: &mut World| match sylva_net::host(world, Some(port)) {
+            Ok(()) => println!("Hosting Sylva on UDP port {port}"),
+            Err(error) => {
+                eprintln!("Could not host the game: {error}");
+                world.write_message(AppExit::error());
+            }
+        })
+        .after(save::load));
+    }
+    if let Some(tried) = tried {
+        match tried.as_str() {
+            "glide" => app.add_systems(PostStartup, glider::try_out.after(save::load)),
+            "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
+            "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
+            "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
+            "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
+            _ => app.add_systems(PostStartup, grown::try_out(&tried).after(save::load)),
+        };
+    }
+}
+
+/// Which tool takes the game over: pictures, or a monkey of one kind or another.
+struct Tool {
+    folder: PathBuf,
+    together: bool,
+    walks: bool,
+    flashes: bool,
+    swaps: bool,
+    monkey: Option<i32>,
+    motion: bool,
+    root: Option<PathBuf>,
+}
+
+fn add_tool(app: &mut App, tool: Tool, args: &mut std::iter::Skip<std::env::Args>) {
+    let Tool { folder, together, walks, flashes, swaps, monkey, motion, root } = tool;
+    if together {
+        capture::install_bare(app, folder);
+    } else if walks {
+        title::walk::install(app, root.expect("checked above"));
+    } else if flashes {
+        flash::install(app);
+    } else if swaps {
+        swap::install(app);
+    } else if let Some(seed) = monkey {
+        monkey::install(app, seed);
+    } else if motion {
+        app.insert_resource(capture::Acts(args.collect()));
+        capture::install_motion(app, folder);
+    } else {
+        let mut rest: Vec<String> = args.collect();
+        if let Some(place) = rest.iter().position(|word| ["wild", "spells", "frost", "thorn", "bloom", "ember", "gale", "dusk", "night", "rain"].contains(&word.as_str())) {
+            app.add_systems(PostStartup, grown::try_out(&rest.remove(place)));
+        }
+        if rest.iter().any(|word| word.starts_with("title")) {
+            app.add_plugins(title::TitlePlugin { root: None, opens: false });
+        }
+        // The end has pictures of its own: `sylva --capture <folder> ending [shot...]`.
+        if let Some(place) = rest.iter().position(|word| word == "ending") {
+            rest.remove(place);
+            capture::install_bare(app, folder);
+            endtry::install(app, rest);
+        } else if let Some(place) = rest.iter().position(|word| word == "roots") {
+            // So have the Roots: `sylva --capture <folder> roots [shot...]`.
+            rest.remove(place);
+            capture::install_bare(app, folder);
+            roots::tries::install(app, rest);
+        } else {
+            capture::install(app, folder, rest);
+        }
+    }
 }
