@@ -353,6 +353,10 @@ Answered by Nathan (2026-12-29):
 - [x] Chain explosions can feed Endless fuse apart from the cast that began them: kept
 - The fort and the temple: no climbing on the inner walls of the temple, and their prizes come on top of the rest of the loot until he has played them
 
+Waiting for Nathan's answer (from the fix of the trials, Sonnet 5.6, read by Opus 5.6):
+- [ ] A guest still cut off when a trial is won gets no weapon: should it wait for them by the tree?
+- [ ] One who is out of a trial can still hit its guardian and help others up, even with "no helping up": block it?
+
 Decided with Nathan from that review (2026-12-29), to build with the fixes above:
 - [x] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
 - [x] A fire seed gives its sap back only once, however many sparks or fuses it sets off (Sparks and Endless fuse gave it up to four times)
