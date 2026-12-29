@@ -371,19 +371,19 @@ fn a_hero_alone_solves_it_in_every_plan() {
     for (seed, region, great) in plans() {
         let mut play = Play::new(seed, region, great);
         // The first hall: onto the pad, and up with it.
-        play.walk(&[(0.0, -10.2), (0.0, -8.2)]);
+        play.walk(&[(0.0, -10.2), (0.8, -8.8)]);
         assert!((play.height() - LOW - PAD).abs() < 0.1, "seed {seed}: on the pad, not at {}", play.height());
         play.turn();
         assert!((play.height() - UPPER).abs() < 0.1, "seed {seed}: carried up, not at {}", play.height());
         play.walk(&[(0.0, -5.0), (0.0, -2.5)]);
         // The second: the pad across, through the gate while the water is low, and up.
-        play.walk(&[(-3.0, -2.0), (-3.0, -0.25), (-5.0, -0.25), (-5.0, 2.5)]);
+        play.walk(&[(-3.0, -2.0), (-3.0, -0.75), (-5.4, -0.75), (-5.4, 2.5)]);
         play.strike(1.0, 0.0);
         assert_eq!(play.sluice().pads[1], 1, "seed {seed}");
-        play.walk(&[(-5.0, -0.25), (-1.0, -0.75), (2.0, -0.6)]);
+        play.walk(&[(-5.4, -0.75), (-1.0, -0.75), (2.0, -0.6)]);
         play.strike(0.0, 1.0);
         assert_eq!(play.sluice().pads[1], 3, "seed {seed}: through the gate");
-        play.walk(&[(5.0, -0.5), (5.0, 7.5), (2.0, 8.5)]);
+        play.walk(&[(5.3, -0.5), (5.3, 7.5), (2.0, 8.5)]);
         assert!(!play.done());
         play.turn();
         assert!((play.height() - UPPER).abs() < 0.1, "seed {seed}: carried up, not at {}", play.height());
@@ -531,6 +531,30 @@ fn nobody_is_stuck_for_lack_of_climbing() {
     }
 }
 
+/// The round gate is too low to ride under: the pad goes on, its rider is left to the water and
+/// found again on dry stone, and nobody ends on top of the wall.
+#[test]
+fn nobody_is_thrown_over_the_wall_by_riding_through_the_gate() {
+    for (seed, region, great) in plans() {
+        let mut play = Play::new(seed, region, great.clone());
+        // Near the edge of the pad, where the side of the gate comes down to head height.
+        let rider = great.world(Vec2::new(play.s * 3.6, 3.5));
+        let temple = play.app.world_mut().query_filtered::<Entity, With<Sluice>>().single(play.app.world()).unwrap();
+        play.app.world_mut().get_mut::<Sluice>(temple).unwrap().pads[1] = 1;
+        run(&mut play.app, 180);
+        *play.app.world_mut().get_mut::<Body>(play.hero).unwrap() = Body::new(Vec3::new(rider.x, great.at.y + LOW + PAD, rider.y));
+        run(&mut play.app, 10);
+        play.app.world_mut().get_mut::<Sluice>(temple).unwrap().pads[1] = 3;
+        let mut highest: f32 = 0.0;
+        for _ in 0..240 {
+            play.app.update();
+            highest = highest.max(play.height());
+        }
+        assert!(highest < UPPER + 0.2, "seed {seed}: thrown up to {highest}");
+        assert!(play.height() > LOW, "seed {seed}: in the water at {}", play.height());
+    }
+}
+
 #[test]
 fn a_blow_at_high_water_does_not_pass_the_gate_and_nobody_swims() {
     let (seed, region, great) = plans().remove(0);
@@ -539,9 +563,9 @@ fn a_blow_at_high_water_does_not_pass_the_gate_and_nobody_swims() {
     let start = great.world(Vec2::new(0.0, -2.0));
     *play.app.world_mut().get_mut::<Body>(play.hero).unwrap() = Body::new(Vec3::new(start.x, great.at.y + UPPER, start.y));
     run(&mut play.app, 10);
-    play.walk(&[(-3.0, -2.0), (-3.0, -0.25), (-5.0, -0.25), (-5.0, 2.5)]);
+    play.walk(&[(-3.0, -2.0), (-3.0, -0.75), (-5.4, -0.75), (-5.4, 2.5)]);
     play.strike(1.0, 0.0);
-    play.walk(&[(-5.0, -0.25), (0.0, -0.9), (0.0, -2.0)]);
+    play.walk(&[(-5.4, -0.75), (-2.0, -0.9), (-2.0, -1.7)]);
     play.turn();
     assert!(play.sluice().high[1]);
     let flow = *play.app.world_mut().query::<&Flow>().single(play.app.world()).unwrap();

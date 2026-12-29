@@ -521,7 +521,7 @@ fn a_guest_turns_the_wheel_of_a_temple_pushes_its_pad_and_rides_it() {
 
     // Ridden sideways too: the guest on the pad of the second hall, which the host sends on.
     put(&mut server, guest, at(-2.0, 2.5, LOW + PAD));
-    put(&mut server, host, at(-5.0, 2.5, 1.25));
+    put(&mut server, host, at(-5.4, 2.5, 1.25));
     until(&mut server, &mut [&mut client], 1.0, |_, _| false);
     let way = great.world(Vec2::new(s, 0.0)) - great.at.xz();
     server.world_mut().get_mut::<Intent>(host).unwrap().face = Some(way);
@@ -547,7 +547,7 @@ fn a_guest_turns_the_wheel_of_a_temple_pushes_its_pad_and_rides_it() {
     until(&mut server, &mut [&mut client], 2.0, |_, _| false);
 
     // From the walk of the second hall, a blow of the guest sends the pad on.
-    put(&mut server, guest, at(-5.0, 2.5, 1.25));
+    put(&mut server, guest, at(-5.4, 2.5, 1.25));
     until(&mut server, &mut [&mut client], 1.0, |_, _| false);
     key(&mut client, &|intent| intent.face = Some(way));
     until(&mut server, &mut [&mut client], 0.7, |_, _| false);

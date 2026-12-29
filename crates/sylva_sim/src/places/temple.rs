@@ -7,7 +7,7 @@
 //! Every machine moves its own water and pads towards it (`flow`), and stands on what it moved.
 
 use crate::{
-    Body, Intent, Place, Player,
+    Body, Gait, movement, Intent, Place, Player,
     fight::{Fighter, Vitals},
     loot::Luck,
     region::Regions,
@@ -25,7 +25,7 @@ use sylva_worldgen::{
 pub const TIDE: f32 = 0.6;
 pub const GLIDE: f32 = 3.0;
 /// From how far a wheel is turned, and from how far off its edge a blow reaches a pad.
-pub const WHEEL_REACH: f32 = 3.2;
+pub const WHEEL_REACH: f32 = 4.2;
 const BLOW_REACH: f32 = 2.5;
 /// When in an attack the blow is struck.
 const STRUCK: f32 = 0.15;
@@ -200,8 +200,9 @@ pub(crate) fn flow(mut commands: Commands, time: Res<Time>, mut place: ResMut<Pl
     }
 }
 
-/// Who rides a pad goes with it.
-pub(crate) fn carry(place: Res<Place>, temples: Query<(&Sluice, &Flow)>, mut heroes: Query<&mut Body, With<Player>>) {
+/// Who rides a pad goes with it, unless something stands in the way at their height: the round
+/// gate is too low to ride under, so the pad goes on and leaves them to the water.
+pub(crate) fn carry(place: Res<Place>, temples: Query<(&Sluice, &Flow)>, mut heroes: Query<(&mut Body, &Gait), With<Player>>) {
     for (sluice, flow) in &temples {
         let Some(great) = great_of(&place, sluice.region) else { continue };
         for i in 0..great.halls.len() {
@@ -209,10 +210,11 @@ pub(crate) fn carry(place: Res<Place>, temples: Query<(&Sluice, &Flow)>, mut her
                 continue;
             }
             let from = flow.pads[i] - flow.drift[i];
-            for mut body in &mut heroes {
+            for (mut body, gait) in &mut heroes {
                 let rides = (body.at.xz() - from).abs().max_element() <= CELL / 2.0 && (body.at.y - flow.top(&great, i)).abs() < 0.3;
-                if rides {
-                    body.at += Vec3::new(flow.drift[i].x, 0.0, flow.drift[i].y);
+                let next = body.at + Vec3::new(flow.drift[i].x, 0.0, flow.drift[i].y);
+                if rides && movement::floor(&place.0, next.xz(), next.y, gait.radius) - next.y <= 0.3 {
+                    body.at = next;
                 }
             }
         }

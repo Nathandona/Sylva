@@ -24,8 +24,10 @@ pub const WALKS: f32 = LOW + PAD;
 pub const CELL: f32 = 4.0;
 /// The walls are low enough for the eye to pass over them, and high enough not to be jumped. The
 /// round gate at the way in is tall and its keystone has fallen, so that the eye passes through it,
-/// and the door between the halls has no arch for the same reason.
-const WALL: f32 = UPPER + 2.25;
+/// and the door between the halls is wide and has no arch for the same reason.
+const WALL: f32 = UPPER + 2.0;
+/// The half width of the round gate under the water, and how high its sides stand before it turns.
+const MOON: (f32, f32) = (2.0, 1.5);
 const FRAME: f32 = UPPER + 3.25;
 const GATE: f32 = UPPER + 5.0;
 
@@ -106,6 +108,98 @@ impl Builder<'_> {
         for (from, to, drop) in [(0.0, 0.5, 0.0), (0.5, 0.75, 0.25), (0.75, 0.9, 0.5), (0.9, 1.0, 1.0)].into_iter().skip(usize::from(broken)) {
             for way in [-1.0, 1.0] {
                 self.block(Stuff::Arch, (middle + way * from * half, middle + way * to * half), v, crown - drop, top);
+            }
+        }
+    }
+
+    /// The round gate in the wall across the second hall: a half circle over its sides, `MOON.1`
+    /// over the bed at `middle`, so that high water covers it to the crown. A ring of another
+    /// stone follows it on both faces and stands out of the water, with a lamp at its top.
+    fn water_gate(&mut self, middle: f32, v: (f32, f32), top: f32) {
+        let (radius, spring) = MOON;
+        let outer = radius + 1.25;
+        for i in 0..26 {
+            let u = (middle - outer + i as f32 * 0.25, middle - outer + (i + 1) as f32 * 0.25);
+            // Short of the door of the walk.
+            if u.0 >= 4.75 {
+                break;
+            }
+            let off = (u.0 + u.1) / 2.0 - middle;
+            let rise = |r: f32| (off.abs() < r).then(|| spring + (r * r - off * off).sqrt());
+            let open = rise(radius);
+            if let Some(open) = open {
+                self.block(Stuff::Arch, u, v, open, top);
+            }
+            let Some(edge) = rise(outer) else { continue };
+            let foot = open.unwrap_or(0.0);
+            for face in [(v.0 - 0.25, v.0), (v.1, v.1 + 0.25)] {
+                self.block(Stuff::Ring, u, face, foot, edge);
+            }
+        }
+        let crown = spring + outer;
+        for face in [(v.0 - 0.5, v.0), (v.1, v.1 + 0.5)] {
+            self.block(Stuff::Lamp, (middle - 0.25, middle + 0.25), face, crown - 0.25, crown + 0.25);
+        }
+    }
+
+    /// The great ring of stone that stands behind the balcony, seen from the road and from the
+    /// halls: what one comes for waits in front of it.
+    fn moon_ring(&mut self, v: (f32, f32), foot: f32) {
+        let (inner, outer, middle) = (3.25, 4.5, UPPER + 4.5);
+        for i in 0..36 {
+            let u = (-outer + i as f32 * 0.25, -outer + (i + 1) as f32 * 0.25);
+            let off = (u.0 + u.1) / 2.0;
+            let half = |r: f32| if off.abs() < r { (r * r - off * off).sqrt() } else { 0.0 };
+            let (out, within) = (half(outer), half(inner));
+            if within == 0.0 {
+                self.block(Stuff::Moon, u, v, (middle - out).max(foot), middle + out);
+                continue;
+            }
+            self.block(Stuff::Moon, u, v, middle + within, middle + out);
+            if middle - within > foot {
+                self.block(Stuff::Moon, u, v, (middle - out).max(foot), middle - within);
+            }
+        }
+    }
+
+    /// Old pillars along each terrace, some broken, with what is left of the roof they carried.
+    /// None is low enough to be a step up to a wall.
+    fn colonnade(&mut self, way: f32) {
+        const TALL: f32 = 4.5;
+        let heights = [TALL, TALL, TALL, 0.25, TALL, 2.75];
+        let at = [-12.5, -8.5, -4.75, 1.0, 5.0, 9.0];
+        for (i, (v, tall)) in at.into_iter().zip(heights).enumerate() {
+            // The two sides did not fall alike.
+            let tall = if way > 0.0 { heights[(i + 2) % heights.len()] } else { tall };
+            self.round(Stuff::Garden, (way * 9.0, v), 0.8, UPPER, UPPER + 0.25);
+            self.round(Stuff::Pillar, (way * 9.0, v), 0.55, UPPER, UPPER + tall);
+            if tall >= TALL {
+                self.block(Stuff::Garden, (way * 9.0 - 0.75, way * 9.0 + 0.75), (v - 0.75, v + 0.75), UPPER + tall, UPPER + tall + 0.35);
+            }
+        }
+        // A beam from one pillar to the next where both stand, and a slab of roof left on two.
+        let lintel = (way * 9.0 - 0.45, way * 9.0 + 0.45);
+        for (from, to) in if way > 0.0 { [(-4.75, 1.0), (5.0, 9.0)] } else { [(-12.5, -8.5), (-8.5, -4.75)] } {
+            self.block(Stuff::Garden, lintel, (from, to), UPPER + TALL + 0.35, UPPER + TALL + 0.85);
+        }
+        let (from, to) = if way > 0.0 { (6.0, 8.5) } else { (-11.5, -9.0) };
+        self.block(Stuff::Roof, (way * 6.25, way * 10.0), (from, to), UPPER + TALL + 0.85, UPPER + TALL + 1.15);
+        self.block(Stuff::Roof, (way * 7.5, way * 10.0), (from + 0.5, to - 0.5), UPPER + TALL + 1.15, UPPER + TALL + 1.45);
+    }
+
+    /// Creepers that hang from the head of a face, `u` or `v` thin, of lengths the seed gives.
+    fn creepers(&mut self, along_u: bool, face: (f32, f32), from: f32, to: f32, top: f32, salt: i32) {
+        let mut at = from;
+        for i in 0.. {
+            at += 1.0 + hash(salt, i, 41) * 3.0;
+            if at + 0.75 > to {
+                break;
+            }
+            for k in 0..3 {
+                let long = 0.5 + hash(salt, i * 3 + k, 43) * 1.75;
+                let strip = (at + k as f32 * 0.25, at + (k + 1) as f32 * 0.25);
+                let (u, v) = if along_u { (strip, face) } else { (face, strip) };
+                self.block(Stuff::Leaf, u, v, top - long, top + 0.25);
             }
         }
     }
@@ -194,11 +288,11 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
     }
 
     // Between the halls: the sill of the door, and the door.
-    it.stands(Stuff::Garden, (-6.0, -1.75), (-5.5, -4.0), WALL);
-    it.stands(Stuff::Garden, (1.75, 6.0), (-5.5, -4.0), WALL);
-    it.stands(Stuff::Garden, (-1.75, 1.75), (-5.5, -4.0), UPPER);
+    it.stands(Stuff::Garden, (-6.0, -3.25), (-5.5, -4.0), WALL);
+    it.stands(Stuff::Garden, (3.25, 6.0), (-5.5, -4.0), WALL);
+    it.stands(Stuff::Garden, (-3.25, 3.25), (-5.5, -4.0), UPPER);
     for way in [-1.0, 1.0] {
-        it.stands(Stuff::Garden, (way * 1.75, way * 2.75), (-5.5, -4.0), FRAME);
+        it.stands(Stuff::Garden, (way * 3.25, way * 4.0), (-5.5, -4.0), FRAME);
     }
 
     // The second hall: a stone walk along each side, and the wall across its water with the round
@@ -206,19 +300,35 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
     for way in [-1.0, 1.0] {
         it.stands(Stuff::Walk, (way * 4.0, way * 6.0), (0.5, 9.5), WALKS);
         // The door of the walk through the wall.
-        it.stands(Stuff::Garden, (way * 5.75, way * 6.0), (4.5, 5.5), WALL);
-        it.block(Stuff::Arch, (way * 4.25, way * 5.75), (4.5, 5.5), WALKS + 2.0, WALL);
+        it.block(Stuff::Arch, (way * 4.75, way * 6.0), (4.5, 5.5), WALKS + 2.0, WALL);
     }
-    it.stands(Stuff::Garden, (-4.25, 0.0), (4.5, 5.5), WALL);
-    it.stands(Stuff::Garden, (4.0, 4.25), (4.5, 5.5), WALL);
-    it.moon(2.0, (4.5, 5.5), 2.0, WALKS + 2.25, WALL, false);
+    it.stands(Stuff::Garden, (-4.75, 0.0), (4.5, 5.5), WALL);
+    it.stands(Stuff::Garden, (4.0, 4.75), (4.5, 5.5), WALL);
+    it.water_gate(2.0, (4.5, 5.5), WALL);
 
     // The balcony, which juts over the water with nothing under it to climb, and the back wall.
     it.block(Stuff::Balcony, (-6.0, 6.0), (9.5, 12.5), UPPER - 0.5, UPPER);
     it.stands(Stuff::Garden, (-6.0, 6.0), (12.5, 14.0), WALL);
 
-    // The wheels.
-    let posts = [vec2(1.5, -9.9), vec2(0.0, 0.1), vec2(0.0, 9.9)];
+    it.moon_ring((13.0, 13.75), WALL);
+    for way in [-1.0, 1.0] {
+        it.colonnade(way);
+        // Stone ribs hold the terraces, and creepers hang between them.
+        for v in [-13.5, -9.5, -5.5, 2.5, 6.5, 10.5] {
+            it.stands(Stuff::Garden, (way * 13.0, way * 13.5), (v - 0.5, v + 0.5), UPPER - 0.5);
+        }
+        let salt = it.great.seed as i32 + way as i32;
+        it.creepers(false, (way * 13.0, way * 13.25), -15.0, -3.5, UPPER, salt);
+        it.creepers(false, (way * 13.0, way * 13.25), 0.0, 13.5, UPPER, salt + 7);
+        // And down the walls inside, well over the water lines.
+        it.creepers(false, (way * 5.75, way * 6.0), -13.0, -6.0, WALL - 0.25, salt + 13);
+        it.creepers(false, (way * 5.75, way * 6.0), 6.0, 9.0, WALL - 0.25, salt + 17);
+        let salt = salt + 23;
+        it.creepers(true, (-15.75, -15.5), if way > 0.0 { 4.0 } else { -12.0 }, if way > 0.0 { 12.0 } else { -4.0 }, UPPER, salt);
+    }
+
+    // The wheels, each to a side of where its pad lies, so that neither hides the other.
+    let posts = [vec2(3.2, -9.9), vec2(-4.25, 0.1), vec2(0.0, 9.9)];
     for post in posts {
         it.round(Stuff::Post, (post.x, post.y), 0.35, 0.0, UPPER + 0.75);
     }
@@ -231,7 +341,7 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
         it.block(Stuff::Lamp, (u - 0.3, u + 0.3), (v - 0.3, v + 0.3), foot + 1.75, foot + 2.25);
         it.block(Stuff::Garden, (u - 0.6, u + 0.6), (v - 0.6, v + 0.6), foot + 2.25, foot + 2.5);
     }
-    for (u, v) in [(-12.5, -11.0), (-12.5, 5.0), (12.5, -11.0), (12.5, 9.0)] {
+    for (u, v) in [(-12.0, -11.0), (-12.0, 4.0), (12.0, -11.0), (12.0, 9.0)] {
         it.block(Stuff::Garden, (u - 0.35, u + 0.35), (v - 0.35, v + 0.35), UPPER, UPPER + 1.25);
         it.block(Stuff::Lamp, (u - 0.25, u + 0.25), (v - 0.25, v + 0.25), UPPER + 1.25, UPPER + 1.75);
         it.block(Stuff::Garden, (u - 0.5, u + 0.5), (v - 0.5, v + 0.5), UPPER + 1.75, UPPER + 2.0);
@@ -250,6 +360,23 @@ pub(crate) fn raise(terrain: &Terrain, great: &mut Great, low: f32, high: f32) {
     // and so does the room the temple takes.
     let front = it.descent(terrain, -15.5, (-2.25, 2.25), false, -1.0);
     let flank = it.descent(terrain, 13.0, (-3.25, -1.25), true, 1.0);
+    // Cheeks of stone beside the great stair, with a lantern where it starts.
+    for way in [-1.0, 1.0] {
+        let u = (way * 2.25, way * 3.0);
+        let mut at = -15.5;
+        for i in 0.. {
+            if at <= front {
+                break;
+            }
+            let top = UPPER - 0.5 * (2 * (i / 2)) as f32;
+            it.stands(Stuff::Garden, u, (at - 1.0, at), top + 0.25);
+            at -= 1.0;
+        }
+        let foot = it.ground(terrain, way * 2.6, front - 0.5) - base;
+        it.block(Stuff::Garden, u, (front - 1.0, front), foot - 1.0, foot + 1.75);
+        it.block(Stuff::Lamp, (way * 2.35, way * 2.9), (front - 0.85, front - 0.15), foot + 1.75, foot + 2.25);
+        it.block(Stuff::Garden, (way * 2.15, way * 3.1), (front - 1.1, front + 0.1), foot + 2.25, foot + 2.5);
+    }
     it.great.half = it.great.blocks.iter().fold(vec2(13.0, 17.0), |half, block| half.max(block.min.abs()).max(block.max.abs()));
 
     let spot = |it: &Builder, u: f32, v: f32| {

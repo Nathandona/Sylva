@@ -79,6 +79,14 @@ pub enum Stuff {
     Post,
     /// The light in a stone lantern, drawn only.
     Lamp,
+    /// The ring of another stone round a gate, on the face of its wall, drawn only.
+    Ring,
+    /// The great ring of stone behind a balcony.
+    Moon,
+    /// An old pillar.
+    Pillar,
+    /// What is left of a roof.
+    Roof,
     /// The crown of a small tree, drawn only.
     Leaf,
 }
@@ -106,7 +114,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring)
     }
 }
 
@@ -280,13 +288,17 @@ impl Great {
             Stuff::Pole => Mat::BarkDark,
             Stuff::Garden | Stuff::Arch | Stuff::Balcony => {
                 let over = y - self.at.y;
-                let course = (over / 0.75).floor();
+                let course = (over / 1.5).floor();
                 let along = q.x + q.y + course * 1.1;
-                let joint = (over / 0.75).rem_euclid(1.0) < 0.34 * voxel / 0.25 || (along / 2.0).rem_euclid(1.0) < 0.1 * voxel / 0.25;
-                // Where the water stands when it is low, and when it is high.
-                let line = |level: f32| (level - 0.1..level + voxel.max(0.25)).contains(&over);
+                let joint = (over / 1.5).rem_euclid(1.0) < 0.17 * voxel / 0.25 || (along / 2.0).rem_euclid(1.0) < 0.1 * voxel / 0.25;
+                // Where the water stands when it is low, and when it is high: a dark band the
+                // water left on the walls of the halls, pale along its head.
+                let inside = self.halls.iter().any(|hall| q.cmpgt(hall.min - 0.3).all() && q.cmplt(hall.max + 0.3).all());
+                let band = |from: f32, to: f32| inside && (from..to).contains(&over);
+                let line = |level: f32| band(level, level + 0.3);
                 match () {
-                    _ if line(temple::LOW) || line(temple::HIGH) => Mat::MossDark,
+                    _ if line(temple::LOW) || line(temple::HIGH) => Mat::LeafDark,
+                    _ if band(temple::LOW + 0.3, temple::LOW + 0.55) || band(temple::HIGH + 0.3, temple::HIGH + 0.55) => Mat::Path,
                     _ if top && speck(0.7, salt + 21) > 0.7 => Mat::Moss,
                     _ if top => Mat::Path,
                     _ if joint => Mat::RockDark,
@@ -314,6 +326,18 @@ impl Great {
             },
             Stuff::Post => if ((y - self.at.y) / 0.5).rem_euclid(2.0) < 1.0 { Mat::RockDark } else { Mat::Rock },
             Stuff::Lamp => Mat::Glow,
+            // Carved stones laid round, gold where the light catches them.
+            Stuff::Ring | Stuff::Moon => match () {
+                _ if (q.x / 1.0).rem_euclid(1.0) < 0.2 && ((y - self.at.y) / 1.0).rem_euclid(1.0) < 0.5 => Mat::RockDark,
+                _ if speck(1.6, salt + 35) > 0.82 => Mat::Path,
+                _ => Mat::Ochre,
+            },
+            Stuff::Pillar => match () {
+                _ if ((y - self.at.y) / 1.5).rem_euclid(1.0) < 0.17 => Mat::RockDark,
+                _ if y - self.at.y < temple::UPPER + 1.5 && speck(1.3, salt + 37) > 0.7 => Mat::MossDark,
+                _ => Mat::Rock,
+            },
+            Stuff::Roof => if y + voxel > block.top && speck(0.9, salt + 39) > 0.6 { Mat::MossDark } else if y + voxel > block.top { Mat::Path } else { Mat::RockDark },
             Stuff::Leaf => match speck(1.4, salt + 33) {
                 n if n > 0.66 => Mat::LeafLight,
                 n if n > 0.25 => Mat::LeafMid,
