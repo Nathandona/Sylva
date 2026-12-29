@@ -500,11 +500,17 @@ pub struct Field {
     /// Whom it follows.
     #[entities]
     pub on: Option<Entity>,
+    /// For what an explosion threw: the hot ground of that explosion, which says for its whole
+    /// cast whether sap was given back. On hot ground: whether it was.
+    #[serde(skip)]
+    pub(crate) thrown_by: Option<Entity>,
+    #[serde(skip)]
+    pub(crate) gave: bool,
 }
 
 impl Field {
     pub(crate) fn new(kind: Kind, by: Entity, at: Vec3, lasts: f32, power: f32) -> Self {
-        Self { kind, by, at, way: Vec2::X, half: 0.0, age: 0.0, lasts, burning: false, power, left: 0.0, on: None }
+        Self { kind, by, at, way: Vec2::X, half: 0.0, age: 0.0, lasts, burning: false, power, left: 0.0, on: None, thrown_by: None, gave: false }
     }
 
     /// How full a lotus is, 0 to 1.
@@ -1158,6 +1164,8 @@ struct Fire {
     reach: f32,
     damage: f32,
     blast: Blasts,
+    /// The hot ground of the explosion that threw this one.
+    thrown_by: Option<Entity>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1244,13 +1252,13 @@ pub fn resolve(
         match field.kind {
             Kind::Brambles => catch(&field, &standing, &mut everyone),
             Kind::Lotus => bloom(&mut field, &standing, &mut everyone, &mut due.heals, dt),
-            Kind::FireSeed if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: FIRE, damage: FIRE_HURTS * power, blast: Blasts::Plain }),
+            Kind::FireSeed if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: FIRE, damage: FIRE_HURTS * power, blast: Blasts::Plain, thrown_by: None }),
             Kind::Embers if field.half > 0.0 => due.burning.push((by, at, HOT_REACH, field.half)),
             Kind::Cinders => due.burning.push((by, at, CINDER, CINDERS_HURT * power)),
-            Kind::Spark if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: SPARKS.1, damage: field.power, blast: Blasts::Spark }),
+            Kind::Spark if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: SPARKS.1, damage: field.power, blast: Blasts::Spark, thrown_by: field.thrown_by }),
             Kind::Meteor => {
                 if let Some((at, reach, damage)) = meteor::fall(&mut field, &everyone) {
-                    due.fires.push(Fire { by, at, reach, damage, blast: Blasts::Meteor { spares: field.burning } });
+                    due.fires.push(Fire { by, at, reach, damage, blast: Blasts::Meteor { spares: field.burning }, thrown_by: None });
                 }
             }
             Kind::Bud if field.age >= field.lasts => sleeping::open(by, at, field.half, &standing, &mut everyone),
@@ -1320,7 +1328,7 @@ fn on_people(
             due.drinks.push((marks.lotus_by.unwrap_or(by), by, drunk));
         }
         if let Some(by) = marks.chain.take() {
-            due.fires.push(Fire { by, at: body.at, reach: CHAIN.1, damage: CHAIN.0, blast: Blasts::Chain });
+            due.fires.push(Fire { by, at: body.at, reach: CHAIN.1, damage: CHAIN.0, blast: Blasts::Chain, thrown_by: None });
         }
         if std::mem::take(&mut marks.woke) {
             fighter.held = 0.0;
@@ -1344,7 +1352,7 @@ fn on_people(
                 None => (stuck.by, BY_ITSELF),
             };
             if set_off.is_some() || stuck.left <= 0.0 || vitals.is_down() {
-                due.fires.push(Fire { by, at: body.at, reach: FIRE, damage: damage * stuck.power, blast: Blasts::Plain });
+                due.fires.push(Fire { by, at: body.at, reach: FIRE, damage: damage * stuck.power, blast: Blasts::Plain, thrown_by: None });
                 marks.seed = None;
             }
         }
@@ -1622,11 +1630,19 @@ fn explode(
     if let Some(other) = shared {
         deeds.write(Deed::new(Combo::MeteorShower, [fire.by, other], fire.at));
     }
+    // Once for each cast, whatever it throws after.
+    let ground = fire.thrown_by.filter(|ground| fields.get_mut(*ground).is_ok_and(|(_, field)| !field.gave));
+    let mut gave = false;
     if fuse
         && (caught >= FUSE_FOES || twice)
+        && (fire.thrown_by.is_none() || ground.is_some())
         && let Ok((.., mut vitals)) = everyone.get_mut(fire.by)
     {
         vitals.sap = (vitals.sap + FUSE_SAP).min(SAP_MOST);
+        gave = true;
+        if let Some(Ok((_, mut field))) = ground.map(|ground| fields.get_mut(ground)) {
+            field.gave = true;
+        }
     }
     // The rock also falls on whoever called it.
     if fire.blast == (Blasts::Meteor { spares: false }) && up && caster_at.distance(fire.at) < reach {
@@ -1648,16 +1664,16 @@ fn explode(
         bursts.write(Burst { at: fire.at, strong: false });
         return;
     }
+    let embers = commands.spawn(Field { half: if hot { HOT_GROUND } else { 0.0 }, gave, ..Field::new(Kind::Embers, fire.by, fire.at, HOT, 1.0) }).id();
     if sparks {
         let turn = fire.at.x * 3.1 + fire.at.z * 1.7;
         for i in 0..3 {
             let way = Vec2::from_angle(turn + i as f32 * std::f32::consts::TAU / 3.0) * SPARKS.2;
             let there = fire.at + Vec3::new(way.x, 0.0, way.y);
             let there = there.with_y(place.0.floor(there.x, there.z, fire.at.y + 0.5));
-            commands.spawn(Field::new(Kind::Spark, fire.by, there, SPARK_FLIES, fire.damage * SPARKS.0));
+            commands.spawn(Field { thrown_by: Some(embers), ..Field::new(Kind::Spark, fire.by, there, SPARK_FLIES, fire.damage * SPARKS.0) });
         }
     }
-    commands.spawn(Field { half: if hot { HOT_GROUND } else { 0.0 }, ..Field::new(Kind::Embers, fire.by, fire.at, HOT, 1.0) });
     bursts.write(Burst { at: fire.at, strong: true });
 }
 

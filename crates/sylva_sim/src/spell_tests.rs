@@ -409,6 +409,21 @@ fn nobody_is_set_alight_twice_in_a_second_whoever_lights_it() {
 }
 
 #[test]
+fn a_fire_seed_gives_its_sap_back_once_whatever_it_sets_off() {
+    let (mut app, hero, hollow) = scene(Weapon::Staff, &[Seed::Ember], 4.0);
+    crate::skills::tests::learnt(&mut app, hero, &[Skill::Sparks, Skill::EndlessFuse], [None; 3]);
+    let at = body(&app, hollow).at;
+    let gap = at - body(&app, hero).at;
+    let mut all = vec![hollow];
+    all.extend((0..14).map(|i| enemy(&mut app, Dweller::Hollow, hero, gap + Vec3::new((i % 5) as f32 - 2.0, 0.0, (i / 5) as f32 - 1.0))));
+    all.iter().for_each(|foe| sturdy(&mut app, *foe));
+    sap(&mut app, hero, 0.0);
+    app.world_mut().spawn(Field::new(Kind::FireSeed, hero, at, 0.0, 1.0));
+    run(&mut app, 60);
+    assert_eq!(vitals(&app, hero).sap, crate::newspells::FUSE_SAP);
+}
+
+#[test]
 fn wind_and_fire_make_a_storm_in_either_order() {
     for fire_first in [true, false] {
         let seeds = if fire_first { [Seed::Ember, Seed::Gale] } else { [Seed::Gale, Seed::Ember] };
