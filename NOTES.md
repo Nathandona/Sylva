@@ -323,6 +323,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | Gale | Sonnet 5.6 | `gale.rs` | [x] read, 7 fixed |
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 | The cleanup before the places | Sonnet 5.6 | `schedule.rs`, `fingerprint.rs`, `spells/`, `menu/` | [x] the rules, their order and the menus by pictures, not every moved line |
+| The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.
@@ -344,6 +345,11 @@ Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were
 - [x] 16. A high seat number lands far from the mouth of the Roots (`go_home`), and its weapon of a trial falls far from the tree (`trials::watch`)
 - [x] 17. The end board of the Roots has 4 rows in the order of seats: friends who left can push someone present off it
 - [x] 18. `journey::clear` still keeps an ending scene in progress (`Finale`) and the messages of trials and runs
+
+Waiting for Nathan's answer:
+- [ ] Whoever leaves a trial and comes back gets back the flasks they came with, which gets around "one flask": out of that trial once gone?
+- [ ] Long winter does not lengthen the freeze of the Winter and Rime traits without a Frost seed: keep it so?
+- [ ] Chain explosions can feed Endless fuse apart from the cast that began them: keep it so?
 
 Decided with Nathan from that review (2026-12-29), to build with the fixes above:
 - [x] A weapon won in a trial, or left by a guardian of the Roots when the bag is full, is kept with the world until taken, as the prize of a Wanted is (`regions.owed`)
