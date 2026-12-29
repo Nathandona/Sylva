@@ -178,7 +178,7 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
-- [ ] Questions for Nathan: the cart's chest opens by hand, as a camp's (or by itself?), and hands can climb the lower walls of the tower up to the gallery at 9 m (keep?). A quarter of the regions that should have a tower have no room for it
+- Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
 - [ ] **About 12 kinds of small places** instead of 4, each region with only some of them (a caravan under attack, a cursed shrine, tracks to follow, a tower to climb, a race on the wind)
 - [ ] **Villages, few of them, that grow where a heart-seed is planted**: people come back, the look follows the seed, with a smith (crafting goes there), someone who gives hunts, and a place to meet friends
 - [ ] **Height on the way**: hills, cliffs and bridges at the road, not only far from it
