@@ -1,0 +1,125 @@
+use super::*;
+use crate::{
+    Intent, SimPlugin,
+    arms::{Arms, Attack, Seeds, Weapon},
+    fight::{Fighter, Side},
+    foe::Foe,
+    testing::{run, vitals, wish},
+};
+use bevy_app::App;
+use bevy_math::{Vec2, Vec3};
+use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use std::{sync::Arc, time::Duration};
+use sylva_worldgen::{Character, Great, Terrain, World};
+
+/// A world with a hero at a fort: the first that has one.
+fn at_a_fort(quiet: bool) -> (App, Vec<Entity>, Arc<Great>, RegionId) {
+    let terrain = Terrain { seed: 7 };
+    let id = terrain.first_of(Character::Mesas).expect("there are red mesas");
+    let great = terrain.great(id).expect("and a fort there");
+    let mut world = World::new(7);
+    world.follow(&[great.at.xz(), terrain.heart(id)]);
+    let mut app = App::new();
+    app.insert_resource(Place(world)).add_plugins((TimePlugin, SimPlugin)).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+    if quiet {
+        app.insert_resource(Quiet);
+    }
+    let start = great.way[0];
+    let heroes = (0..1).map(|seat| hero(&mut app, seat, start)).collect();
+    app.update();
+    (app, heroes, great, id)
+}
+
+fn hero(app: &mut App, seat: u8, at: Vec3) -> Entity {
+    app.world_mut().spawn((Player(seat), Arms::new(Weapon::Staff), Body::new(at), Fighter::new(Side::Heroes), Vitals::hero(at))).id()
+}
+
+fn keepers(app: &mut App) -> Vec<Entity> {
+    app.world_mut().query_filtered::<Entity, With<Keeper>>().iter(app.world()).collect()
+}
+
+/// A hero who walks from point to point gets to the keeper by both ways, under the rules that move
+/// everybody: stairs, walls, the crack and what hangs over it.
+#[test]
+fn a_hero_walks_both_ways_in() {
+    for hidden in [false, true] {
+        let (mut app, heroes, great, _) = at_a_fort(true);
+        let hero = heroes[0];
+        let way = if hidden { great.hidden.clone() } else { great.way.clone() };
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::new(way[0]);
+        for (leg, point) in way.iter().skip(1).chain([&great.keep]).enumerate() {
+            let there = (0..600).any(|_| {
+                let at = app.world().get::<Body>(hero).unwrap().at;
+                let to: Vec2 = point.xz() - at.xz();
+                wish(&mut app, hero, |intent: &mut Intent| (intent.walk, intent.run) = (to.normalize_or_zero(), false));
+                app.update();
+                to.length() < 0.3
+            });
+            let at = app.world().get::<Body>(hero).unwrap().at;
+            assert!(there, "hidden {hidden}: stopped on the way to point {leg} {point}, at {at}");
+        }
+        let at = app.world().get::<Body>(hero).unwrap().at;
+        assert!((at.y - great.keep.y).abs() < 0.3, "hidden {hidden}: on the keep, not at {at}");
+    }
+}
+
+#[test]
+fn the_keeper_leaves_a_piece_for_each_who_was_there_and_only_once() {
+    let (mut app, heroes, great, id) = at_a_fort(false);
+    // Three more: two beside, one who is far away.
+    let friends: Vec<Entity> = (1..4).map(|seat| hero(&mut app, seat, great.keep + Vec3::X * if seat == 3 { 80.0 } else { 1.5 * seat as f32 })).collect();
+    *app.world_mut().get_mut::<Body>(heroes[0]).unwrap() = Body::new(great.keep - Vec3::Z * 3.0);
+    run(&mut app, 120);
+    let keeper = keepers(&mut app)[0];
+    assert_eq!(keepers(&mut app).len(), 1);
+    let elite = app.world().get::<Elite>(keeper).expect("it is an elite");
+    assert_eq!(elite.rule, Rule::Venom);
+    assert!(vitals(&app, keeper).health_most > 250.0, "{:?}", vitals(&app, keeper));
+    let holds = app.world_mut().query_filtered::<&Lair, (With<Foe>, With<Garrison>)>().iter(app.world()).count();
+    assert!(holds > great.garrison.len() / 2, "only {holds} hold the fort");
+
+    let at = app.world().get::<Body>(keeper).unwrap().at;
+    app.world_mut().write_message(Struck { by: heroes[0], victim: keeper, at, towards: Vec2::Y, attack: Attack::Bolt, seeds: Seeds::default(), deadly: true, behind: false });
+    app.update();
+    let regions = app.world().resource::<Regions>();
+    assert!(regions.conquered.contains(&(id.x, id.y)));
+    let prizes: Vec<_> = regions.owed.iter().filter(|(owed, _)| owed.0.0 == id.x + APART).collect();
+    let mut seats: Vec<_> = prizes.iter().map(|(owed, _)| owed.2).collect();
+    seats.sort();
+    assert_eq!(seats, [Some(0), Some(1), Some(2)], "those who were there, each once");
+    assert!(prizes.iter().all(|(_, (gift, _))| matches!(gift, Gift::Wear(piece) if piece.charm.is_some())), "rare pieces");
+    let _ = friends;
+
+    // Struck again, or met again, it gives nothing more.
+    app.world_mut().write_message(Struck { by: heroes[0], victim: keeper, at, towards: Vec2::Y, attack: Attack::Bolt, seeds: Seeds::default(), deadly: true, behind: false });
+    app.update();
+    assert_eq!(app.world().resource::<Regions>().owed.len(), 3);
+    app.world_mut().despawn(keeper);
+    run(&mut app, 120);
+    assert!(keepers(&mut app).is_empty(), "a place that was won stays won");
+}
+
+#[test]
+fn what_was_not_taken_waits_after_a_quit() {
+    let (mut app, _, great, id) = at_a_fort(true);
+    let owed = spoil(id, Player(0));
+    let piece = Gift::Wear(Luck::new(1).sew(Wear::SilkHat, 1.0));
+    app.world_mut().resource_mut::<Regions>().owed.insert(owed, (piece, great.keep));
+    run(&mut app, 5);
+    let lying = app.world_mut().query::<&Fallen>().iter(app.world()).filter(|fallen| fallen.owed == Some(owed)).count();
+    assert_eq!(lying, 1);
+}
+
+#[test]
+fn one_thrown_off_its_wall_comes_back_to_it() {
+    let (mut app, heroes, great, _) = at_a_fort(false);
+    *app.world_mut().get_mut::<Body>(heroes[0]).unwrap() = Body::new(great.way[0] + Vec3::X * 30.0);
+    run(&mut app, 120);
+    let (keeper, home) = (keepers(&mut app)[0], great.keep);
+    *app.world_mut().get_mut::<Body>(keeper).unwrap() = Body::new(home - Vec3::Y * 6.0 + Vec3::X * 0.5);
+    run(&mut app, 60 * 5);
+    let again = keepers(&mut app);
+    assert_eq!(again.len(), 1);
+    let at = app.world().get::<Body>(again[0]).unwrap().at;
+    assert!((at.y - home.y).abs() < 0.5, "back on the keep, not at {at}");
+}

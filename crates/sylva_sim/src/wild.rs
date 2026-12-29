@@ -89,7 +89,8 @@ pub fn populate(
         let far = place.0.terrain.far(site.id);
         for (which, (kind, home)) in site.lairs.iter().enumerate() {
             let lair = Lair { region: site.id, which };
-            if !near(home.xz(), WAKES) || here.contains(&lair) || beaten.resting.contains_key(&lair) || beaten.down.contains(&lair) || slain.has(&regions, site, lair) {
+            let won = regions.conquered.contains(&(site.id.x, site.id.y)) && site.great.as_ref().is_some_and(|great| great.garrison.contains(&which));
+            if won || !near(home.xz(), WAKES) || here.contains(&lair) || beaten.resting.contains_key(&lair) || beaten.down.contains(&lair) || slain.has(&regions, site, lair) {
                 continue;
             }
             // Those around a cart are busy with it, and have their backs to whoever comes.

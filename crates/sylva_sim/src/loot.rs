@@ -457,7 +457,7 @@ pub fn leave(
     mut news: MessageReader<Struck>,
     mut luck: ResMut<Luck>,
     (place, mut regions, remnants, roster): (Res<Place>, ResMut<Regions>, Res<Remnants>, Option<Res<crate::roster::Roster>>),
-    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight, Has<crate::trials::Tried>, Has<crate::laws::Twin>, Has<crate::laws::Risen>)>,
+    foes: Query<(&Foe, &Body, Has<Elite>, Has<crate::reasons::Quarry>, &crate::group::Fight, Has<crate::trials::Tried>, Has<crate::laws::Twin>, Has<crate::laws::Risen>, Has<crate::places::Garrison>)>,
     heroes: Query<(Entity, &Player, &Body, &Arms)>,
     fallen: Query<&Fallen>,
 ) {
@@ -466,11 +466,11 @@ pub fn leave(
         // Those who are away keep theirs: none is given twice.
         + roster.map_or(0, |roster| roster.hearts() as usize);
     for hit in news.read().filter(|hit| hit.deadly) {
-        let Ok((Foe(kind), body, elite, wanted, fight, tried, twin, risen)) = foes.get(hit.victim) else { continue };
+        let Ok((Foe(kind), body, elite, wanted, fight, tried, twin, risen, holds)) = foes.get(hit.victim) else { continue };
         // What the wanted leave is their prize, in `reasons.rs`. One called for a trial, a second
         // guardian and one who got up again leave nothing.
         // Nor do those of the Roots, whose guardians pay on their own (`roots/`).
-        if *kind == Dweller::Strider || wanted || tried || twin || risen || sylva_worldgen::roots::within(body.at.xz()) {
+        if *kind == Dweller::Strider || wanted || tried || twin || risen || holds || sylva_worldgen::roots::within(body.at.xz()) {
             continue;
         }
         let guards = kind.guards();

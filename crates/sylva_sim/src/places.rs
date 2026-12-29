@@ -1,0 +1,152 @@
+//! The great places (`sylva_worldgen/src/places.rs`): who holds them, what stands at the end, and
+//! that the world remembers them as done. The one who keeps a fort is an elite far hardier than
+//! others, and leaves one rare piece for each hero who was there, once in each world.
+
+use crate::{
+    Body, Place, Player,
+    elites::{Elite, Rule},
+    fight::{Struck, Vitals},
+    foe::{Brain, Mood, foe, strengthen},
+    loot::{Fallen, Gift, Luck},
+    movement::heading,
+    region::{Owed, Regions},
+    risk::Beaten,
+    wear::Wear,
+    wild::{Lair, Quiet},
+};
+use bevy_ecs::prelude::*;
+use bevy_math::Vec3Swizzles;
+use bevy_time::Time;
+use sylva_worldgen::{Dweller, RegionId};
+
+/// The place of a keeper among the enemies of a region: apart from all others.
+pub const KEEPER: usize = 201;
+/// They are there this close to a hero, as all enemies are.
+const WAKES: f32 = 88.0;
+/// How much hardier than an elite, and how much harder its blows.
+const HARDY: f32 = 2.6;
+const MIGHT: f32 = 1.2;
+/// Metres from its post, up or down, at which one of the holders is lost, and for how long.
+const LOST: f32 = 2.0;
+const PATIENCE: f32 = 3.0;
+
+/// The one who keeps the great place of a region.
+#[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Keeper {
+    pub region: RegionId,
+}
+
+/// Holds a great place. It leaves nothing: what is there to be won is with the keeper.
+#[derive(Component, Default)]
+pub struct Garrison {
+    lost: f32,
+}
+
+/// Where a prize of a great place waits among what is owed: beside the regions of the world, so
+/// that it is nobody else's.
+const APART: i32 = 1 << 20;
+
+fn spoil(region: RegionId, player: Player) -> Owed {
+    ((region.x + APART, region.y), false, Some(player.0), 0)
+}
+
+/// The keeper stands at its post as long as nobody has beaten it.
+#[allow(clippy::type_complexity)]
+pub(crate) fn populate(
+    mut commands: Commands,
+    time: Res<Time>,
+    place: Res<Place>,
+    regions: Res<Regions>,
+    beaten: Res<Beaten>,
+    heroes: Query<&Body, With<Player>>,
+    there: Query<&Lair, With<Keeper>>,
+    quiet: Option<Res<Quiet>>,
+    mut wait: Local<f32>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 || quiet.is_some() {
+        return;
+    }
+    *wait = 0.4;
+    for site in place.0.sites() {
+        let Some(great) = &site.great else { continue };
+        let lair = Lair { region: site.id, which: KEEPER };
+        let near = heroes.iter().any(|hero| hero.at.xz().distance(great.keep.xz()) < WAKES);
+        if !near || regions.conquered.contains(&(site.id.x, site.id.y)) || there.iter().any(|other| *other == lair) || beaten.down.contains(&lair) {
+            continue;
+        }
+        let kind = Dweller::Scorpion;
+        let dice = 7919 * (KEEPER as u32) + (site.id.x * 31 + site.id.y * 1009).unsigned_abs();
+        let mut new = commands.spawn((foe(kind, great.keep, dice), lair));
+        new.insert(Body { yaw: heading((great.way[0] - great.keep).xz()), ..Body::new(great.keep) });
+        strengthen(&mut new, kind, great.keep, place.0.terrain.far(site.id));
+        new.insert((Elite::with(Rule::Venom), Keeper { region: site.id }, Garrison::default()));
+    }
+}
+
+/// Marks those of the garrison as they come.
+pub(crate) fn mark(mut commands: Commands, place: Res<Place>, new: Query<(Entity, &Lair), Added<Lair>>) {
+    for (entity, lair) in &new {
+        if place.0.site(lair.region).and_then(|site| site.great.as_ref()).is_some_and(|great| great.garrison.contains(&lair.which)) {
+            commands.entity(entity).insert(Garrison::default());
+        }
+    }
+}
+
+/// Once it is an elite (`elites::raise`), the health that is its alone.
+pub(crate) fn harden(mut new: Query<(&mut Vitals, &mut crate::arms::Arms), (With<Keeper>, Added<Elite>)>) {
+    for (mut vitals, mut arms) in &mut new {
+        *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * HARDY).round(), f32::MAX);
+        arms.gear.power = (arms.gear.power as f32 * MIGHT).round() as u32;
+    }
+}
+
+/// One who was thrown off its wall and lost its way back is at its post again.
+pub(crate) fn unstick(mut commands: Commands, time: Res<Time>, mut lost: Query<(Entity, &Body, &Brain, &mut Garrison)>) {
+    for (entity, body, brain, mut garrison) in &mut lost {
+        let astray = brain.mood == Mood::Rest && (body.at.y - brain.home().y).abs() > LOST;
+        garrison.lost = if astray { garrison.lost + time.delta_secs() } else { 0.0 };
+        if garrison.lost > PATIENCE {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Whoever beats the keeper finds their piece, which waits, and the place is done for this world.
+pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, keepers: Query<(&Keeper, &Body, &crate::group::Fight)>, heroes: Query<(Entity, &Player, &Body)>) {
+    for hit in news.read().filter(|hit| hit.deadly) {
+        let Ok((keeper, body, fight)) = keepers.get(hit.victim) else { continue };
+        let region = keeper.region;
+        if !regions.conquered.insert((region.x, region.y)) {
+            continue;
+        }
+        let alone = heroes.iter().count() == 1;
+        for (who, player, hero) in &heroes {
+            if !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) {
+                continue;
+            }
+            let luck = luck.of(*player);
+            let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
+            let wear = common[luck.below(common.len())];
+            let gift = Gift::Wear(luck.sew(wear, 1.0));
+            let owed = spoil(region, *player);
+            regions.owed.insert(owed, (gift, body.at));
+            commands.spawn(Fallen { owner: Some(*player), stays: true, owed: Some(owed), ..Fallen::new(gift, body.at) });
+        }
+    }
+}
+
+/// A piece that was not taken lies there again after a quit.
+pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regions>, fallen: Query<&Fallen>) {
+    for (owed, (gift, at)) in &regions.owed {
+        let ((x, y), _, owner, _) = owed;
+        let near = place.0.sites().any(|site| (site.id.x + APART, site.id.y) == (*x, *y));
+        if near && !fallen.iter().any(|fallen| fallen.owed == Some(*owed)) {
+            commands.spawn(Fallen { owner: owner.map(Player), stays: true, owed: Some(*owed), ..Fallen::new(*gift, *at) });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

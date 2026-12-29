@@ -36,6 +36,7 @@ pub mod newspells;
 pub mod night;
 pub mod numbers;
 pub mod packs;
+pub mod places;
 pub mod reasons;
 pub mod region;
 pub mod risk;

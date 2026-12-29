@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 
 use crate::{
     SimSystems, balance, book, canyon, clouds, crowd, elites, ending, fight, finds, foe, forest, frostthorn, fungal, gale, gardener, goal, ground, group, hours, laws, loot,
-    magic, mastery, movement, newspells, night, packs, reasons, region, risk, roots, shield, skills, spell, trials, wild,
+    magic, mastery, movement, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, trials, wild,
 };
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -40,8 +40,8 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, packs::mark, night::stir, laws::twins).chain(),
-            (elites::raise, reasons::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, finds::read).chain(),
+            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::mark, packs::mark, night::stir, laws::twins).chain(),
+            (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
             (wild::travel, region::plant, trials::begin, region::adapt, roots::spawn, ending::unseal, ending::patrols, ending::chambers, roots::adopt, laws::mark).chain(),
@@ -66,7 +66,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, fungal::spores).chain(),
+            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, fungal::spores).chain(),
             (gardener::hexes, spell::dodge, laws::fallen, laws::dodges, shield::answer, mastery::count, frostthorn::linger, frostthorn::tend).chain(),
             (gardener::weak_points, gale::count, gale::tend, ending::laws, balance::weigh).chain(),
         )

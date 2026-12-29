@@ -68,6 +68,9 @@ pub struct Regions {
     /// Those who took their first rest after planting, and those who beat each guardian.
     pub equipped: std::collections::BTreeSet<((i32, i32), u8)>,
     pub victors: std::collections::BTreeSet<((i32, i32), u8)>,
+    /// The regions whose great place was won (`places.rs`).
+    #[serde(default)]
+    pub conquered: std::collections::BTreeSet<(i32, i32)>,
     /// What was earned for good and not yet taken, and where it lies.
     pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }
