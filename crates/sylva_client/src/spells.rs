@@ -18,13 +18,12 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
-    newspells::{CINDER, METEOR},
     Body, Place, Player, SimSystems,
     arms::{Seed, Seeds},
     fight::{Fighter, Side, Vitals},
     foe::Foe,
-    frostthorn::Double,
-    gale::{BLADE_HALF, UPDRAFT_HIGH},
+    gale::BLADE_HALF,
+    spells::{cinders::CINDER, double::Double, meteor::METEOR, updraft::UPDRAFT_HIGH},
     spell::{Dodged, FIRE, FAN_HALF, Field, GUST, Kind, LOTUS, Reacted, Reaction, Returned, SPLINTERED, STUCK, Spelled, WHIRL},
 };
 use sylva_worldgen::{Assembly, Mat, Part, VoxelModel, noise::hash};

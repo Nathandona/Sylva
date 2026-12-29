@@ -4,7 +4,7 @@ use crate::{
     clouds::Tide,
     fight::{Fighter, Side, Struck, Vitals},
     forest::Spoke,
-    gale::{HANGS_AT, Spout},
+    spells::updraft::{HANGS_AT, Spout},
     gardener::Gardener,
     glide,
     spell::Field,

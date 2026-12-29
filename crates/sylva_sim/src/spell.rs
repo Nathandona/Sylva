@@ -6,6 +6,13 @@ use crate::{
     book::{Combo, Deed},
     gale,
     skills::{Skill, Spell},
+    spells::{
+        self, Aimed,
+        cinders::{self, CINDER, CINDERS_HURT},
+        meteor::{self, METEOR_FALLS, SHOWER},
+        sleeping::{self, DOZY_PACE, WAKES_HURT},
+        step, updraft,
+    },
     Gait, Place,
     frostthorn::{self, HUNGRY, SLOWEST, BRITTLE, ICE_SLOWS},
     answers::{Answer, RINGS_AWAY},
@@ -125,7 +132,6 @@ const REACT_FREEZE: f32 = 0.11;
 const SHOWS: f32 = 0.5;
 /// For the book: how long a pull counts after it ends, and how close two meteors must fall.
 pub(crate) const PULLED: f32 = 1.0;
-const SHOWER: f32 = 2.0;
 
 /// Shatter: what it hurts the frozen one, those around it, and how far.
 const SHATTERS: f32 = 40.0;
@@ -554,7 +560,7 @@ pub struct Returned {
     pub whom: Entity,
 }
 
-fn only(seed: Seed) -> Seeds {
+pub(crate) fn only(seed: Seed) -> Seeds {
     let mut seeds = Seeds::default();
     seeds.toggle(seed);
     seeds
@@ -751,140 +757,228 @@ pub fn cast(
     mut refused: MessageWriter<Refused>,
 ) {
     let dt = time.delta_secs();
+    for leaving in leaving(&mut everyone) {
+        let_go(&mut commands, leaving, &place, &mut everyone, &arms, &gaits, &mut news, &mut spelled, &mut refused);
+    }
+
+    // The moves themselves.
+    for (by, flight, at, forward) in fly(&mut everyone, dt) {
+        arrive(&mut commands, by, flight, at, forward, &mut everyone, &arms, &gaits, &mut news);
+    }
+}
+
+/// A spell whose windup is over, as its caster stands.
+struct Leaving {
+    by: Entity,
+    spell: Spell,
+    from: Vec3,
+    forward: Vec2,
+    target: Option<Entity>,
+    aim: f32,
+    skills: u64,
+    /// How wide petals and frost are, and how old and wide brambles.
+    petals: f32,
+    wide: f32,
+    brambles: (f32, f32),
+}
+
+fn leaving(everyone: &mut Everyone) -> Vec<Leaving> {
     let mut casts = Vec::new();
-    for (by, body, _, mut fighter, vitals) in &mut everyone {
+    for (by, body, _, mut fighter, vitals) in everyone {
         let Some(spell) = fighter.casting.filter(|_| fighter.swing == Some(Attack::Spell)) else { continue };
         if fighter.released || fighter.since < Attack::Spell.blow().windup || vitals.is_down() || body.freeze > 0.0 {
             continue;
         }
         fighter.released = true;
-        casts.push((by, spell, body.at, body.forward(), fighter.target, fighter.aim, fighter.skills, (fighter.petals(), fighter.wide_winter(), fighter.brambles())));
+        casts.push(Leaving { by, spell, from: body.at, forward: body.forward(), target: fighter.target, aim: fighter.aim, skills: fighter.skills, petals: fighter.petals(), wide: fighter.wide_winter(), brambles: fighter.brambles() });
+    }
+    casts
+}
+
+/// Pays for one spell and lets it go, or says why it cannot be.
+#[allow(clippy::too_many_arguments)]
+fn let_go(
+    commands: &mut Commands,
+    leaving: Leaving,
+    place: &Place,
+    everyone: &mut Everyone,
+    arms: &Query<&Arms>,
+    gaits: &Query<&Gait>,
+    news: &mut MessageWriter<Struck>,
+    spelled: &mut MessageWriter<Spelled>,
+    refused: &mut MessageWriter<Refused>,
+) {
+    let Leaving { by, spell, from, forward, target, aim, skills, .. } = leaving;
+    let seed = spell.seed();
+    let Ok(arms) = arms.get(by) else { return };
+    let weapon = arms.weapon();
+    let power = arms.might() * arms.seeds.depth(seed);
+    let target = target.and_then(|target| {
+        let (_, body, _, _, vitals) = everyone.get(target).ok()?;
+        (!vitals.is_down()).then_some((target, body.at))
+    });
+    let ahead = Vec2::new(-aim.sin(), -aim.cos());
+    let gap = target.map_or(ahead * AHEAD, |(_, at)| (at - from).xz().clamp_length_max(FAR));
+    let at = from + Vec3::new(gap.x, 0.0, gap.y);
+    let at = at.with_y(place.0.floor(at.x, at.z, target.map_or(from.y, |(_, at)| at.y) + 0.5));
+    if target.is_none() && spell.needs_someone(weapon) {
+        refused.write(Refused { by, why: Why::Nobody });
+        return;
+    }
+    let Ok((.., mut vitals)) = everyone.get_mut(by) else { return };
+    if vitals.sap < spell.cost(skills) {
+        refused.write(Refused { by, why: Why::Sap });
+        return;
+    }
+    vitals.sap -= spell.cost(skills);
+    let at_hand = weapon == Weapon::Daggers && (seed != Seed::Gale || spell != Spell::Gale) || weapon == Weapon::Sword || matches!(spell, Spell::Bark | Spell::Step);
+    spelled.write(Spelled { by, seed, spell, weapon, at: if at_hand { from } else { at } });
+    newspells::begin(everyone, by);
+    if seed == Seed::Gale {
+        gale::blown(by, everyone);
+    }
+    let aimed = Aimed { by, weapon, from, forward, ahead, at, target: target.map(|(target, _)| target), power };
+    if spell.taught_by().is_some() {
+        let leaves = spells::cast(commands, place, spell, &aimed, everyone, gaits);
+        if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
+            fighter.flight = leaves;
+        }
+        return;
     }
 
-    for (by, spell, from, forward, target, aim, skills, (petals, wide, (older, grows))) in casts {
-        let seed = spell.seed();
-        let Ok(arms) = arms.get(by) else { continue };
-        let weapon = arms.weapon();
-        let power = arms.might() * arms.seeds.depth(seed);
-        let target = target.and_then(|target| {
-            let (_, body, _, _, vitals) = everyone.get(target).ok()?;
-            (!vitals.is_down()).then_some((target, body.at))
-        });
-        let ahead = Vec2::new(-aim.sin(), -aim.cos());
-        let gap = target.map_or(ahead * AHEAD, |(_, at)| (at - from).xz().clamp_length_max(FAR));
-        let at = from + Vec3::new(gap.x, 0.0, gap.y);
-        let at = at.with_y(place.0.floor(at.x, at.z, target.map_or(from.y, |(_, at)| at.y) + 0.5));
-        if target.is_none() && spell.needs_someone(weapon) {
-            refused.write(Refused { by, why: Why::Nobody });
-            continue;
+    let free = Free { aimed, gap, petals: leaving.petals, wide: leaving.wide, brambles: leaving.brambles };
+    let leaves = match weapon {
+        Weapon::Daggers => daggers(commands, seed, &free, everyone, gaits, news),
+        Weapon::Sword => sword(commands, seed, &free, everyone, gaits, news),
+        _ => {
+            staff(commands, seed, &free, everyone, gaits, news);
+            None
         }
-        let Ok((.., mut vitals)) = everyone.get_mut(by) else { continue };
-        if vitals.sap < spell.cost(skills) {
-            refused.write(Refused { by, why: Why::Sap });
-            continue;
+    };
+    if let Some(leaves) = leaves
+        && let Ok((_, mut body, _, mut fighter, _)) = everyone.get_mut(by)
+    {
+        if leaves.kind == Flies::Dive {
+            (body.velocity.y, body.grounded, body.borne) = (UP, false, false);
         }
-        vitals.sap -= spell.cost(skills);
-        let at_hand = weapon == Weapon::Daggers && (seed != Seed::Gale || spell != Spell::Gale) || weapon == Weapon::Sword || matches!(spell, Spell::Bark | Spell::Step);
-        spelled.write(Spelled { by, seed, spell, weapon, at: if at_hand { from } else { at } });
-        newspells::begin(&mut everyone, by);
-        if seed == Seed::Gale {
-            gale::blown(by, &mut everyone);
+        fighter.flight = Some(leaves);
+    }
+}
+
+/// What the free spell of a seed needs to know.
+struct Free {
+    aimed: Aimed,
+    /// From the caster to where the spell falls, flat.
+    gap: Vec2,
+    petals: f32,
+    wide: f32,
+    brambles: (f32, f32),
+}
+
+impl Free {
+    fn flight(&self, kind: Flies, left: f32, to: Vec3) -> Flight {
+        let Aimed { from, target, power, .. } = self.aimed;
+        Flight { kind, age: 0.0, left, from, to, target, power }
+    }
+}
+
+/// The free spell of a seed with daggers. What it returns is the move that comes with it.
+fn daggers(commands: &mut Commands, seed: Seed, free: &Free, everyone: &mut Everyone, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) -> Option<Flight> {
+    let Aimed { by, from, at, target, power, .. } = free.aimed;
+    match seed {
+        Seed::Frost => {
+            prison(commands, by, from, power, free.wide, everyone, gaits, news);
+            Some(free.flight(Flies::Back, BACK.1, from))
         }
-        if spell.taught_by().is_some() {
-            let aimed = Aimed { by, weapon, from, forward, ahead, at, target: target.map(|(target, _)| target), power };
-            let leaves = match seed {
-                Seed::Frost | Seed::Thorn => frostthorn::cast(&mut commands, &place, spell, &aimed, &mut everyone, &gaits),
-                Seed::Gale => gale::cast(&mut commands, &place, spell, &aimed, &mut everyone),
-                _ => newspells::cast(&mut commands, spell, &aimed, &mut everyone),
+        Seed::Thorn => Some(free.flight(Flies::Forth, FORTH.1, from)),
+        Seed::Bloom | Seed::Ember => {
+            let Some(Ok((_, _, _, mut marked, _))) = target.map(|target| everyone.get_mut(target)) else { return None };
+            if seed == Seed::Bloom {
+                (marked.marks.lotus, marked.marks.drains, marked.marks.lotus_by) = (MARKED * free.petals, DRAINS_MOST * power, Some(by));
+            } else {
+                marked.marks.seed = Some(Stuck { by, left: STUCK, power });
+            }
+            None
+        }
+        Seed::Gale => Some(free.flight(Flies::Dive, ALOFT, at)),
+    }
+}
+
+/// The free spell of a seed with sword and shield.
+fn sword(commands: &mut Commands, seed: Seed, free: &Free, everyone: &mut Everyone, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) -> Option<Flight> {
+    let Aimed { by, from, forward, ahead, power, .. } = free.aimed;
+    let (wide, (older, grows)) = (free.wide, free.brambles);
+    match seed {
+        Seed::Frost => {
+            for (foe, there) in within(&foes(everyone, gaits), from, FAN * wide) {
+                if (there - from).xz().angle_to(ahead).abs() < FAN_HALF {
+                    Harm::new(by, Seed::Frost, PRISON_HURTS * power).land(foe, everyone, news);
+                    freeze(foe, by, FROZEN, true, everyone);
+                }
+            }
+            commands.spawn(Field { way: ahead, half: FAN * wide, ..Field::new(Kind::Fan, by, from, SHOWS * 2.0, power) });
+            let middle = from + Vec3::new(ahead.x, 0.0, ahead.y) * FAN * wide * 0.55;
+            frostthorn::chilled(commands, by, (middle, FAN * wide * 0.5), everyone);
+        }
+        Seed::Thorn => {
+            let post = |i: usize| {
+                let turn = Vec2::from_angle(i as f32 / LINKS as f32 * std::f32::consts::TAU) * RING * grows;
+                from + Vec3::new(turn.x, 0.0, turn.y)
             };
+            for i in 0..LINKS {
+                commands.spawn(frostthorn::aged(Field::brambles(by, post(i), post(i + 1), power), older));
+            }
+        }
+        Seed::Bloom => {
             if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
-                fighter.flight = leaves;
+                fighter.shield.ward = WARD * free.petals;
             }
-            continue;
         }
-
-        let flight = |kind, left, to| Flight { kind, age: 0.0, left, from, to, target: target.map(|(target, _)| target), power };
-        let windy = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.wide_wind());
-        let mut leaves = None;
-        match (weapon, seed) {
-            (Weapon::Daggers, Seed::Frost) => {
-                prison(&mut commands, by, from, power, wide, &mut everyone, &gaits, &mut news);
-                leaves = Some(flight(Flies::Back, BACK.1, from));
-            }
-            (Weapon::Daggers, Seed::Thorn) => leaves = Some(flight(Flies::Forth, FORTH.1, from)),
-            (Weapon::Daggers, Seed::Bloom | Seed::Ember) => {
-                let Some(Ok((_, _, _, mut marked, _))) = target.map(|(target, _)| everyone.get_mut(target)) else { continue };
-                if seed == Seed::Bloom {
-                    (marked.marks.lotus, marked.marks.drains, marked.marks.lotus_by) = (MARKED * petals, DRAINS_MOST * power, Some(by));
-                } else {
-                    marked.marks.seed = Some(Stuck { by, left: STUCK, power });
+        Seed::Ember => return Some(free.flight(Flies::Charge, CHARGE.1, from)),
+        Seed::Gale => {
+            let windy = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.wide_wind());
+            let mut swept = Vec::new();
+            for (foe, there) in within(&foes(everyone, gaits), from, SWEEP * windy) {
+                swept.push(foe);
+                let towards = (there - from).xz().normalize_or(forward);
+                Harm { towards, shove: SWEEP_BLOWN, ..Harm::new(by, Seed::Gale, SWEEP_HURTS * power) }.land(foe, everyone, news);
+                if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
+                    && !fighter.tough
+                {
+                    fighter.marks.throw(by);
                 }
             }
-            (Weapon::Daggers, Seed::Gale) => leaves = Some(flight(Flies::Dive, ALOFT, at)),
-            (Weapon::Sword, Seed::Frost) => {
-                for (foe, there) in within(&foes(&everyone, &gaits), from, FAN * wide) {
-                    if (there - from).xz().angle_to(ahead).abs() < FAN_HALF {
-                        Harm::new(by, Seed::Frost, PRISON_HURTS * power).land(foe, &mut everyone, &mut news);
-                        freeze(foe, by, FROZEN, true, &mut everyone);
-                    }
-                }
-                commands.spawn(Field { way: ahead, half: FAN * wide, ..Field::new(Kind::Fan, by, from, SHOWS * 2.0, power) });
-                let middle = from + Vec3::new(ahead.x, 0.0, ahead.y) * FAN * wide * 0.55;
-                frostthorn::chilled(&mut commands, by, (middle, FAN * wide * 0.5), &mut everyone);
-            }
-            (Weapon::Sword, Seed::Thorn) => {
-                let post = |i: usize| {
-                    let turn = Vec2::from_angle(i as f32 / LINKS as f32 * std::f32::consts::TAU) * RING * grows;
-                    from + Vec3::new(turn.x, 0.0, turn.y)
-                };
-                for i in 0..LINKS {
-                    commands.spawn(frostthorn::aged(Field::brambles(by, post(i), post(i + 1), power), older));
-                }
-            }
-            (Weapon::Sword, Seed::Bloom) => {
-                if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
-                    fighter.shield.ward = WARD * petals;
-                }
-            }
-            (Weapon::Sword, Seed::Ember) => leaves = Some(flight(Flies::Charge, CHARGE.1, from)),
-            (Weapon::Sword, Seed::Gale) => {
-                let mut swept = Vec::new();
-                for (foe, there) in within(&foes(&everyone, &gaits), from, SWEEP * windy) {
-                    swept.push(foe);
-                    let towards = (there - from).xz().normalize_or(forward);
-                    Harm { towards, shove: SWEEP_BLOWN, ..Harm::new(by, Seed::Gale, SWEEP_HURTS * power) }.land(foe, &mut everyone, &mut news);
-                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
-                        && !fighter.tough
-                    {
-                        fighter.marks.throw(by);
-                    }
-                }
-                gale::carry(by, &swept, &mut everyone);
-                commands.spawn(Field { half: SWEEP * windy, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
-            }
-            (_, Seed::Frost) => prison(&mut commands, by, at, power, wide, &mut everyone, &gaits, &mut news),
-            (_, Seed::Thorn) => {
-                let across = Vec2::new(gap.x, gap.y).normalize_or(forward).perp() * WALL * grows;
-                let across = Vec3::new(across.x, 0.0, across.y);
-                commands.spawn(frostthorn::aged(Field::brambles(by, at - across, at + across, power), older));
-            }
-            (_, Seed::Bloom) => drop(commands.spawn(Field { left: LOTUS_HOLDS * power, half: LOTUS * petals, ..Field::new(Kind::Lotus, by, at, LOTUS_LASTS * petals, power) })),
-            (_, Seed::Ember) => drop(commands.spawn(Field::new(Kind::FireSeed, by, at, FALLS, power))),
-            (_, Seed::Gale) => drop(commands.spawn(Field { half: WHIRL * windy, ..Field::new(Kind::Whirlwind, by, at, WHIRL_LASTS, power) })),
-        }
-        if let Some(leaves) = leaves
-            && let Ok((_, mut body, _, mut fighter, _)) = everyone.get_mut(by)
-        {
-            if leaves.kind == Flies::Dive {
-                (body.velocity.y, body.grounded, body.borne) = (UP, false, false);
-            }
-            fighter.flight = Some(leaves);
+            gale::carry(by, &swept, everyone);
+            commands.spawn(Field { half: SWEEP * windy, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
         }
     }
+    None
+}
 
-    // The moves themselves.
+/// The free spell of a seed with a staff.
+fn staff(commands: &mut Commands, seed: Seed, free: &Free, everyone: &mut Everyone, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) {
+    let Aimed { by, forward, at, power, .. } = free.aimed;
+    let (older, grows) = free.brambles;
+    match seed {
+        Seed::Frost => prison(commands, by, at, power, free.wide, everyone, gaits, news),
+        Seed::Thorn => {
+            let across = Vec2::new(free.gap.x, free.gap.y).normalize_or(forward).perp() * WALL * grows;
+            let across = Vec3::new(across.x, 0.0, across.y);
+            commands.spawn(frostthorn::aged(Field::brambles(by, at - across, at + across, power), older));
+        }
+        Seed::Bloom => drop(commands.spawn(Field { left: LOTUS_HOLDS * power, half: LOTUS * free.petals, ..Field::new(Kind::Lotus, by, at, LOTUS_LASTS * free.petals, power) })),
+        Seed::Ember => drop(commands.spawn(Field::new(Kind::FireSeed, by, at, FALLS, power))),
+        Seed::Gale => {
+            let windy = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.wide_wind());
+            drop(commands.spawn(Field { half: WHIRL * windy, ..Field::new(Kind::Whirlwind, by, at, WHIRL_LASTS, power) }));
+        }
+    }
+}
+
+/// Leads the moves that spells make, and gives back those that end.
+fn fly(everyone: &mut Everyone, dt: f32) -> Vec<(Entity, Flight, Vec3, Vec2)> {
     let mut lands = Vec::new();
-    for (by, mut body, mut intent, mut fighter, _) in &mut everyone {
+    for (by, mut body, mut intent, mut fighter, _) in everyone {
         let Some(mut flight) = fighter.flight else { continue };
         if body.freeze > 0.0 {
             continue;
@@ -904,73 +998,82 @@ pub fn cast(
             Flies::Charge => body.forward() * CHARGE.0 / CHARGE.1,
             Flies::Dive => ((flight.to - body.at).xz() / flight.left.max(dt)).clamp_length_max(DIVES),
             Flies::Leap | Flies::Drawn => ((flight.to - body.at).xz() / flight.left.max(dt)).clamp_length_max(DIVES),
-            Flies::Step => ((flight.to - body.at).xz() / (flight.left + dt).max(dt)).clamp_length_max(gale::STEP / gale::STEP_TIME),
+            Flies::Step => ((flight.to - body.at).xz() / (flight.left + dt).max(dt)).clamp_length_max(step::STEP / step::STEP_TIME),
         });
-        if flight.kind == Flies::Leap && flight.age < METEOR_FALLS * 0.9 {
-            // An arc that comes down as the rock does.
-            body.velocity.y = 4.0 * LEAP_HIGH / METEOR_FALLS * (1.0 - 2.0 * flight.age / METEOR_FALLS);
-            (body.grounded, body.borne) = (false, false);
+        if flight.kind == Flies::Leap {
+            meteor::arc(&mut body, flight.age);
         }
         fighter.flight = (!over).then_some(flight);
         if over {
             lands.push((by, flight, body.at, body.forward()));
         }
     }
-    for (by, flight, at, forward) in lands {
-        match flight.kind {
-            Flies::Back | Flies::Leap | Flies::Drawn => {}
-            Flies::Step => {
-                let standing = foes(&everyone, &gaits);
-                let weapon = arms.get(by).map_or(Weapon::Staff, Arms::weapon);
-                gale::stepped(by, &flight, weapon, &mut everyone, &standing, &mut news);
-            }
-            Flies::Charge => {
-                // All who stood in the way, then the fire where it ends.
-                let line = (at - flight.from).xz();
-                let (way, length) = (line.normalize_or(forward), line.length());
-                for (foe, there) in within(&foes(&everyone, &gaits), (at + flight.from) / 2.0, length / 2.0 + RUNS_OVER) {
-                    let gap = (there - flight.from).xz();
-                    if (gap - way * gap.dot(way).clamp(0.0, length)).length() < RUNS_OVER {
-                        Harm { towards: way, shove: 8.0, ..Harm::new(by, Seed::Ember, CHARGE_HURTS * flight.power) }.land(foe, &mut everyone, &mut news);
-                    }
-                }
-                for share in [0.3, 0.65] {
-                    commands.spawn(Field::new(Kind::Embers, by, flight.from.lerp(at, share), HOT, 1.0));
-                }
-                let end = at + Vec3::new(way.x, 0.0, way.y) * 1.2;
-                commands.spawn(Field::new(Kind::FireSeed, by, end, 0.0, flight.power * CHARGE_BURSTS));
-            }
-            Flies::Forth => {
-                let (older, grows) = everyone.get(by).map_or((0.0, 1.0), |(.., fighter, _)| fighter.brambles());
-                let more = (at - flight.from) * (grows - 1.0) / 2.0;
-                commands.spawn(frostthorn::aged(Field::brambles(by, flight.from - more, at + more, flight.power), older));
-            }
-            Flies::Dive => {
-                let (mut windy, mut more) = (1.0, 1.0);
-                if let Ok((.., mut fighter, _)) = everyone.get_mut(by) {
-                    windy = fighter.wide_wind();
-                    if std::mem::take(&mut fighter.boons.dive) > 0.0 {
-                        more = 1.0 + gale::DIVE_MORE;
-                    }
-                }
-                let mut hit = Vec::new();
-                for (foe, there) in within(&foes(&everyone, &gaits), at, GUST * windy) {
-                    hit.push(foe);
-                    let target = flight.target == Some(foe);
-                    let damage = if target { DIVE_HURTS * more } else { GUST_HURTS * more };
-                    let towards = (there - at).xz().normalize_or(forward);
-                    Harm { towards, shove: BLOWN, ..Harm::new(by, Seed::Gale, damage * flight.power) }.land(foe, &mut everyone, &mut news);
-                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
-                        && !fighter.tough
-                    {
-                        fighter.marks.throw(by);
-                    }
-                }
-                gale::carry(by, &hit, &mut everyone);
-                commands.spawn(Field { half: GUST * windy, ..Field::new(Kind::Gust, by, at, SHOWS, flight.power) });
-            }
+    lands
+}
+
+/// What the end of a move does.
+#[allow(clippy::too_many_arguments)]
+fn arrive(commands: &mut Commands, by: Entity, flight: Flight, at: Vec3, forward: Vec2, everyone: &mut Everyone, arms: &Query<&Arms>, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) {
+    match flight.kind {
+        Flies::Back | Flies::Leap | Flies::Drawn => {}
+        Flies::Step => {
+            let standing = foes(everyone, gaits);
+            let weapon = arms.get(by).map_or(Weapon::Staff, Arms::weapon);
+            step::stepped(by, &flight, weapon, everyone, &standing, news);
+        }
+        Flies::Charge => charged(commands, by, &flight, at, forward, everyone, gaits, news),
+        Flies::Forth => {
+            let (older, grows) = everyone.get(by).map_or((0.0, 1.0), |(.., fighter, _)| fighter.brambles());
+            let more = (at - flight.from) * (grows - 1.0) / 2.0;
+            commands.spawn(frostthorn::aged(Field::brambles(by, flight.from - more, at + more, flight.power), older));
+        }
+        Flies::Dive => dived(commands, by, &flight, at, forward, everyone, gaits, news),
+    }
+}
+
+/// The end of a charge behind the shield: all who stood in the way, then the fire where it ends.
+#[allow(clippy::too_many_arguments)]
+fn charged(commands: &mut Commands, by: Entity, flight: &Flight, at: Vec3, forward: Vec2, everyone: &mut Everyone, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) {
+    let line = (at - flight.from).xz();
+    let (way, length) = (line.normalize_or(forward), line.length());
+    for (foe, there) in within(&foes(everyone, gaits), (at + flight.from) / 2.0, length / 2.0 + RUNS_OVER) {
+        let gap = (there - flight.from).xz();
+        if (gap - way * gap.dot(way).clamp(0.0, length)).length() < RUNS_OVER {
+            Harm { towards: way, shove: 8.0, ..Harm::new(by, Seed::Ember, CHARGE_HURTS * flight.power) }.land(foe, everyone, news);
         }
     }
+    for share in [0.3, 0.65] {
+        commands.spawn(Field::new(Kind::Embers, by, flight.from.lerp(at, share), HOT, 1.0));
+    }
+    let end = at + Vec3::new(way.x, 0.0, way.y) * 1.2;
+    commands.spawn(Field::new(Kind::FireSeed, by, end, 0.0, flight.power * CHARGE_BURSTS));
+}
+
+/// The end of a dive: the target and those around are hurt and thrown back.
+#[allow(clippy::too_many_arguments)]
+fn dived(commands: &mut Commands, by: Entity, flight: &Flight, at: Vec3, forward: Vec2, everyone: &mut Everyone, gaits: &Query<&Gait>, news: &mut MessageWriter<Struck>) {
+    let (mut windy, mut more) = (1.0, 1.0);
+    if let Ok((.., mut fighter, _)) = everyone.get_mut(by) {
+        windy = fighter.wide_wind();
+        if std::mem::take(&mut fighter.boons.dive) > 0.0 {
+            more = 1.0 + updraft::DIVE_MORE;
+        }
+    }
+    let mut hit = Vec::new();
+    for (foe, there) in within(&foes(everyone, gaits), at, GUST * windy) {
+        hit.push(foe);
+        let target = flight.target == Some(foe);
+        let damage = if target { DIVE_HURTS * more } else { GUST_HURTS * more };
+        let towards = (there - at).xz().normalize_or(forward);
+        Harm { towards, shove: BLOWN, ..Harm::new(by, Seed::Gale, damage * flight.power) }.land(foe, everyone, news);
+        if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
+            && !fighter.tough
+        {
+            fighter.marks.throw(by);
+        }
+    }
+    gale::carry(by, &hit, everyone);
+    commands.spawn(Field { half: GUST * windy, ..Field::new(Kind::Gust, by, at, SHOWS, flight.power) });
 }
 
 /// The push of the staff sends shots back to whoever let them go.
@@ -1046,6 +1149,22 @@ enum Blasts {
     Meteor { spares: bool },
 }
 
+/// What a tick has found to be done, gathered first and then done in order.
+#[derive(Default)]
+struct Due {
+    drinks: Vec<(Entity, Entity, f32)>,
+    lost: Vec<(Entity, Vec3, f32)>,
+    bleeds: Vec<(Entity, Entity, f32)>,
+    burns: Vec<(Entity, Entity, f32)>,
+    slams: Vec<(Entity, Entity, Vec3)>,
+    heals: Vec<(Entity, Entity, f32)>,
+    /// Burning ground: whose, where, how wide, and what it takes each second.
+    burning: Vec<(Entity, Vec3, f32, f32)>,
+    fires: Vec<Fire>,
+    shatters: Vec<(Entity, Entity, Vec3)>,
+    ignites: Vec<(Entity, Entity, Vec3)>,
+}
+
 /// Moves what the spells left in the world and on people, then lets the reactions happen.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve(
@@ -1064,43 +1183,135 @@ pub fn resolve(
     let dt = time.delta_secs();
     // Those whose wind throws harder, and whose walls hurt more.
     let knowing = |skill| everyone.iter().filter(|(.., fighter, _)| fighter.knows(skill)).map(|(who, ..)| who).collect::<Vec<Entity>>();
-    let (strong, hard) = (knowing(Skill::StrongWind), knowing(Skill::HardWalls));
+    let walls = Walls { strong: knowing(Skill::StrongWind), hard: knowing(Skill::HardWalls) };
     let might = |who: Entity| arms.get(who).map_or(1.0, Arms::might);
     let standing = foes(&everyone, &gaits);
-    let (mut heals, mut lost, mut burning) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut fires, mut shatters, mut ignites) = (Vec::new(), Vec::new(), Vec::new());
+    let mut due = Due::default();
 
     // What is on people.
-    let (mut bleeds, mut slams, mut drinks, mut burns) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for (who, mut body, _, mut fighter, vitals) in &mut everyone {
+    on_people(&mut commands, &mut everyone, &arms, &gaits, &place, &standing, &walls, &mut deeds, &mut due, dt);
+    for &(owner, by, drunk) in &due.drinks {
+        newspells::mend(&mut everyone, owner, by, drunk);
+    }
+    for &(by, at, amount) in &due.lost {
+        let near = within(&standing, at, BLOOD_REACH).min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
+        if let Some((foe, _)) = near {
+            wear_down(foe, by, Seed::Bloom, amount, &mut everyone, &mut news);
+        }
+    }
+    for &(who, by, damage) in &due.bleeds {
+        bleed_out(who, by, damage, &mut everyone, &mut news);
+    }
+    for &(who, by, damage) in &due.burns {
+        wear_down(who, by, Seed::Ember, damage, &mut everyone, &mut news);
+    }
+    for &(who, by, at) in &due.slams {
+        let harder = if walls.hard.contains(&by) { gale::HARD_WALLS.0 } else { 1.0 };
+        Harm::new(by, Seed::Gale, SLAMS * might(by) * harder).land(who, &mut everyone, &mut news);
+        jolt(who, &mut everyone);
+        reacted.write(Reacted { kind: Reaction::Slam, at: at + Vec3::Y, by, victim: Some(who) });
+        reward(by, &mut everyone);
+    }
+
+    // What is in the world.
+    let embers: Vec<Vec3> = fields.iter().filter(|(_, field)| matches!(field.kind, Kind::Embers | Kind::Cinders)).map(|(_, field)| field.at).collect();
+    for (entity, mut field) in &mut fields {
+        field.age += dt;
+        let (by, at, power) = (field.by, field.at, field.power);
+        match field.kind {
+            Kind::Brambles => catch(&field, &standing, &mut everyone),
+            Kind::Lotus => bloom(&mut field, &standing, &mut everyone, &mut due.heals, dt),
+            Kind::FireSeed if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: FIRE, damage: FIRE_HURTS * power, blast: Blasts::Plain }),
+            Kind::Embers if field.half > 0.0 => due.burning.push((by, at, HOT_REACH, field.half)),
+            Kind::Cinders => due.burning.push((by, at, CINDER, CINDERS_HURT * power)),
+            Kind::Spark if field.age >= field.lasts => due.fires.push(Fire { by, at, reach: SPARKS.1, damage: field.power, blast: Blasts::Spark }),
+            Kind::Meteor => {
+                if let Some((at, reach, damage)) = meteor::fall(&mut field, &everyone) {
+                    due.fires.push(Fire { by, at, reach, damage, blast: Blasts::Meteor { spares: field.burning } });
+                }
+            }
+            Kind::Bud if field.age >= field.lasts => sleeping::open(by, at, field.half, &standing, &mut everyone),
+            Kind::Whirlwind => whirl(&mut field, &standing, &embers, &mut everyone, &mut due.ignites, &mut news, &mut reacted, &mut deeds, dt),
+            _ => {}
+        }
+        if field.age >= field.lasts {
+            commands.entity(entity).despawn();
+        }
+    }
+
+    for &(by, hero, amount) in &due.heals {
+        newspells::mend(&mut everyone, by, hero, amount);
+    }
+    scorch(&mut due, &standing, &mut everyone, &mut news, dt);
+    for fire in std::mem::take(&mut due.fires) {
+        explode(&mut commands, fire, &place, &standing, &mut everyone, &mut fields, &mut due, &mut news, &mut reacted, &mut bursts, &mut deeds);
+    }
+
+    // A dive whose wind crosses hot ground raises a short storm of its own.
+    let gusts: Vec<(Entity, Vec3, f32)> = fields
+        .iter()
+        .filter(|(_, field)| field.kind == Kind::Gust && field.age == 0.0 && embers.iter().any(|ember| ember.distance(field.at) < WHIRL))
+        .map(|(_, field)| (field.by, field.at, field.power))
+        .collect();
+    for (by, at, power) in gusts {
+        commands.spawn(Field { burning: true, ..Field::new(Kind::Whirlwind, by, at, BURNS_ON, power) });
+        reacted.write(Reacted { kind: Reaction::Firestorm, at, by, victim: None });
+        reward(by, &mut everyone);
+    }
+
+    for &(who, by, at) in &due.shatters {
+        shatter(who, by, at, might(by), &standing, &mut everyone, &mut news, &mut reacted, &mut deeds);
+    }
+    for &(who, by, at) in &due.ignites {
+        ignite(who, by, at, &mut everyone, &mut news, &mut reacted);
+    }
+}
+
+/// Those whose wind throws harder, and whose walls hurt more.
+struct Walls {
+    strong: Vec<Entity>,
+    hard: Vec<Entity>,
+}
+
+/// Lets the marks on people run, and gathers what they set off. Whoever is thrown into something is
+/// stunned here.
+#[allow(clippy::too_many_arguments)]
+fn on_people(
+    commands: &mut Commands,
+    everyone: &mut Everyone,
+    arms: &Query<&Arms>,
+    gaits: &Query<&Gait>,
+    place: &Place,
+    standing: &[(Entity, Vec3, f32)],
+    walls: &Walls,
+    deeds: &mut MessageWriter<Deed>,
+    due: &mut Due,
+    dt: f32,
+) {
+    let (strong, hard) = (&walls.strong, &walls.hard);
+    for (who, mut body, _, mut fighter, vitals) in everyone {
         let fighter = &mut *fighter;
         let marks = &mut fighter.marks;
         // A killing blow may still set things off.
         if let Some((by, drunk)) = marks.drunk.take() {
-            drinks.push((marks.lotus_by.unwrap_or(by), by, drunk));
+            due.drinks.push((marks.lotus_by.unwrap_or(by), by, drunk));
         }
         if let Some(by) = marks.chain.take() {
-            fires.push(Fire { by, at: body.at, reach: CHAIN.1, damage: CHAIN.0, blast: Blasts::Chain });
+            due.fires.push(Fire { by, at: body.at, reach: CHAIN.1, damage: CHAIN.0, blast: Blasts::Chain });
         }
         if std::mem::take(&mut marks.woke) {
             fighter.held = 0.0;
         }
         if let Some(by) = marks.blood_by.take() {
-            lost.push((by, body.at, std::mem::take(&mut marks.blood)));
+            due.lost.push((by, body.at, std::mem::take(&mut marks.blood)));
         }
-        if fighter.boons.trail > 0.0 {
-            fighter.boons.trail -= dt;
-            if body.at.distance(fighter.boons.trail_at) > CINDER_TRAIL.1 {
-                fighter.boons.trail_at = body.at;
-                let power = arms.get(who).map_or(1.0, |arms| arms.might() * arms.seeds.depth(Seed::Ember));
-                commands.spawn(Field::new(Kind::Cinders, who, body.at, CINDERS_LAST, power));
-            }
-        }
+        cinders::trail(commands, who, body.at, fighter, arms, dt);
+        let marks = &mut fighter.marks;
         if let Some(by) = marks.shattered.take() {
-            shatters.push((who, by, body.at));
+            due.shatters.push((who, by, body.at));
         }
         if let Some(by) = marks.lit.take() {
-            ignites.push((who, by, body.at));
+            due.ignites.push((who, by, body.at));
         }
         let set_off = marks.set_off.take();
         if let Some(stuck) = &mut marks.seed {
@@ -1110,7 +1321,7 @@ pub fn resolve(
                 None => (stuck.by, BY_ITSELF),
             };
             if set_off.is_some() || stuck.left <= 0.0 || vitals.is_down() {
-                fires.push(Fire { by, at: body.at, reach: FIRE, damage: damage * stuck.power, blast: Blasts::Plain });
+                due.fires.push(Fire { by, at: body.at, reach: FIRE, damage: damage * stuck.power, blast: Blasts::Plain });
                 marks.seed = None;
             }
         }
@@ -1125,7 +1336,7 @@ pub fn resolve(
         marks.meteored = marks.meteored.and_then(|(by, left)| (left > dt).then_some((by, left - dt)));
         if marks.blaze > 0.0 {
             marks.blaze = (marks.blaze - dt).max(0.0);
-            burns.push((who, marks.blaze_by.unwrap_or(who), gale::blaze_hurts() * dt));
+            due.burns.push((who, marks.blaze_by.unwrap_or(who), gale::blaze_hurts() * dt));
         }
         if marks.frozen == 0.0 {
             (marks.rolled, marks.unspread, marks.slide) = (false, false, None);
@@ -1136,7 +1347,7 @@ pub fn resolve(
         if marks.bleeding > 0.0 {
             let lasted = dt.min(marks.bleeding);
             marks.bleeding -= lasted;
-            bleeds.push((who, marks.cut_by.unwrap_or(who), marks.gash * lasted));
+            due.bleeds.push((who, marks.cut_by.unwrap_or(who), marks.gash * lasted));
         }
         if let Some((by, left)) = marks.thrown {
             // Thrown this tick: a strong wind carries further.
@@ -1160,196 +1371,151 @@ pub fn resolve(
                     }
                     fighter.swing = None;
                     body.shove = Vec2::ZERO;
-                    slams.push((who, by, body.at));
+                    due.slams.push((who, by, body.at));
                 }
             }
         }
     }
-    for (owner, by, drunk) in drinks {
-        newspells::mend(&mut everyone, owner, by, drunk);
-    }
-    for (by, at, amount) in lost {
-        let near = within(&standing, at, BLOOD_REACH).min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)));
-        if let Some((foe, _)) = near {
-            wear_down(foe, by, Seed::Bloom, amount, &mut everyone, &mut news);
+}
+
+/// Brambles catch whoever touches them: slowed and bleeding.
+fn catch(field: &Field, standing: &[(Entity, Vec3, f32)], everyone: &mut Everyone) {
+    let (by, at, power) = (field.by, field.at, field.power);
+    for (foe, there, girth) in standing {
+        let gap = (*there - at).xz();
+        let off = gap - field.way * gap.dot(field.way).clamp(-field.half, field.half);
+        if off.length() > THICK + girth || (there.y - at.y).abs() > 2.0 {
+            continue;
+        }
+        let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(*foe) else { continue };
+        if fighter.answers == Answer::Briar {
+            fighter.answered += 1;
+            continue;
+        }
+        fighter.marks.mired = 0.2;
+        let long = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.gashes());
+        if let Ok((.., mut fighter, _)) = everyone.get_mut(*foe) {
+            fighter.marks.gashed(by, GASH * power * long);
         }
     }
-    for (who, by, damage) in bleeds {
-        let before = everyone.get(who).map_or(0.0, |(.., vitals)| vitals.health);
-        wear_down(who, by, Seed::Thorn, damage, &mut everyone, &mut news);
-        let lost = before - everyone.get(who).map_or(before, |(.., vitals)| vitals.health);
-        if everyone.get(by).is_ok_and(|(.., fighter, vitals)| fighter.knows(Skill::HungryBrambles) && !vitals.is_down())
-            && let Ok((.., mut fighter, mut vitals)) = everyone.get_mut(by)
+}
+
+/// A lotus heals the heroes on it as long as it has something left.
+fn bloom(field: &mut Field, standing: &[(Entity, Vec3, f32)], everyone: &mut Everyone, heals: &mut Vec<(Entity, Entity, f32)>, dt: f32) {
+    let (by, at, power) = (field.by, field.at, field.power);
+    let (overflows, drowses) = everyone.get(by).map_or((false, false), |(_, _, _, fighter, _)| (fighter.knows(Skill::Overflow), fighter.knows(Skill::DrowsyPollen)));
+    for (hero, body, _, fighter, vitals) in &*everyone {
+        let gap = body.at - at;
+        let room = vitals.health < vitals.health_most || overflows && fighter.boons.skin < SKIN;
+        let hurt = fighter.side == Side::Heroes && !vitals.is_down() && room;
+        if hurt && field.left > 0.0 && gap.xz().length() < field.half && gap.y.abs() < 1.5 {
+            let gives = (LOTUS_GIVES * power * dt).min(field.left);
+            heals.push((by, hero, gives));
+            field.left -= gives;
+        }
+    }
+    if drowses {
+        for (foe, _) in within(standing, at, field.half) {
+            if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe) {
+                fighter.marks.drowsy = DROWSY;
+            }
+        }
+    }
+}
+
+/// A whirlwind pulls, hurts and catches fire.
+#[allow(clippy::too_many_arguments)]
+fn whirl(
+    field: &mut Field,
+    standing: &[(Entity, Vec3, f32)],
+    embers: &[Vec3],
+    everyone: &mut Everyone,
+    ignites: &mut Vec<(Entity, Entity, Vec3)>,
+    news: &mut MessageWriter<Struck>,
+    reacted: &mut MessageWriter<Reacted>,
+    deeds: &mut MessageWriter<Deed>,
+    dt: f32,
+) {
+    let (by, at, power) = (field.by, field.at, field.power);
+    let width = if field.half > 0.0 { field.half } else { WHIRL };
+    let windy = width / WHIRL;
+    if !field.burning && embers.iter().any(|ember| ember.distance(at) < WHIRL) {
+        field.burning = true;
+        field.lasts = field.lasts.max(field.age + BURNS_ON);
+        reacted.write(Reacted { kind: Reaction::Firestorm, at, by, victim: None });
+        reward(by, everyone);
+    }
+    // A bell close by rings the wind apart.
+    for (foe, _) in within(standing, at, width + RINGS_AWAY) {
+        if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
+            && fighter.answers == Answer::Bell
+            && fighter.marks.frozen == 0.0
         {
-            fighter.boons.drinks(vitals.heal_counted(lost * HUNGRY), by);
+            fighter.answered += 1;
+            field.lasts = field.age;
         }
     }
-    for (who, by, damage) in burns {
-        wear_down(who, by, Seed::Ember, damage, &mut everyone, &mut news);
-    }
-    for (who, by, at) in slams {
-        let harder = if hard.contains(&by) { gale::HARD_WALLS.0 } else { 1.0 };
-        Harm::new(by, Seed::Gale, SLAMS * might(by) * harder).land(who, &mut everyone, &mut news);
-        jolt(who, &mut everyone);
-        reacted.write(Reacted { kind: Reaction::Slam, at: at + Vec3::Y, by, victim: Some(who) });
-        reward(by, &mut everyone);
-    }
-
-    // What is in the world.
-    let embers: Vec<Vec3> = fields.iter().filter(|(_, field)| matches!(field.kind, Kind::Embers | Kind::Cinders)).map(|(_, field)| field.at).collect();
-    for (entity, mut field) in &mut fields {
-        field.age += dt;
-        let (by, at, power) = (field.by, field.at, field.power);
-        match field.kind {
-            Kind::Brambles => {
-                for (foe, there, girth) in &standing {
-                    let gap = (*there - at).xz();
-                    let off = gap - field.way * gap.dot(field.way).clamp(-field.half, field.half);
-                    if off.length() > THICK + girth || (there.y - at.y).abs() > 2.0 {
-                        continue;
-                    }
-                    let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(*foe) else { continue };
-                    if fighter.answers == Answer::Briar {
-                        fighter.answered += 1;
-                        continue;
-                    }
-                    fighter.marks.mired = 0.2;
-                    let long = everyone.get(by).map_or(1.0, |(.., fighter, _)| fighter.gashes());
-                    if let Ok((.., mut fighter, _)) = everyone.get_mut(*foe) {
-                        fighter.marks.gashed(by, GASH * power * long);
-                    }
-                }
-            }
-            Kind::Lotus => {
-                let (overflows, drowses) = everyone.get(by).map_or((false, false), |(_, _, _, fighter, _)| (fighter.knows(Skill::Overflow), fighter.knows(Skill::DrowsyPollen)));
-                for (hero, body, _, fighter, vitals) in &everyone {
-                    let gap = body.at - at;
-                    let room = vitals.health < vitals.health_most || overflows && fighter.boons.skin < SKIN;
-                    let hurt = fighter.side == Side::Heroes && !vitals.is_down() && room;
-                    if hurt && field.left > 0.0 && gap.xz().length() < field.half && gap.y.abs() < 1.5 {
-                        let gives = (LOTUS_GIVES * power * dt).min(field.left);
-                        heals.push((by, hero, gives));
-                        field.left -= gives;
-                    }
-                }
-                if drowses {
-                    for (foe, _) in within(&standing, at, field.half) {
-                        if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe) {
-                            fighter.marks.drowsy = DROWSY;
-                        }
-                    }
-                }
-            }
-            Kind::FireSeed if field.age >= field.lasts => fires.push(Fire { by, at, reach: FIRE, damage: FIRE_HURTS * power, blast: Blasts::Plain }),
-            Kind::Embers if field.half > 0.0 => burning.push((by, at, HOT_REACH, field.half)),
-            Kind::Cinders => burning.push((by, at, CINDER, CINDERS_HURT * power)),
-            Kind::Spark if field.age >= field.lasts => fires.push(Fire { by, at, reach: SPARKS.1, damage: field.power, blast: Blasts::Spark }),
-            Kind::Meteor => {
-                if let Some(there) = field.on.and_then(|on| everyone.get(on).ok()).filter(|(.., vitals)| !vitals.is_down()).map(|(_, body, ..)| body.at) {
-                    field.at = there;
-                }
-                if field.age >= field.lasts {
-                    fires.push(Fire { by, at: field.at, reach: METEOR, damage: METEOR_HURTS * power, blast: Blasts::Meteor { spares: field.burning } });
-                }
-            }
-            Kind::Bud if field.age >= field.lasts => {
-                let Ok((_, _, _, caster, _)) = everyone.get(by) else { continue };
-                let (long, drowses) = (SLEEPS * caster.petals(), caster.knows(Skill::DrowsyPollen));
-                for (foe, _) in within(&standing, at, field.half) {
-                    let Ok((_, mut body, _, mut fighter, _)) = everyone.get_mut(foe) else { continue };
-                    if fighter.waking() {
-                        continue;
-                    }
-                    if drowses {
-                        fighter.marks.drowsy = DROWSY;
-                    }
-                    // A bell keeps itself awake, and the tough only grow heavy.
-                    if fighter.tough || fighter.answers == Answer::Bell {
-                        fighter.answered += (!fighter.tough) as u32;
-                        fighter.marks.dozy = long;
-                    } else {
-                        (fighter.marks.asleep, fighter.held) = (long, long);
-                        fighter.swing = None;
-                        body.shove = Vec2::ZERO;
-                    }
-                }
-            }
-            Kind::Whirlwind => {
-                let width = if field.half > 0.0 { field.half } else { WHIRL };
-                let windy = width / WHIRL;
-                if !field.burning && embers.iter().any(|ember| ember.distance(at) < WHIRL) {
-                    field.burning = true;
-                    field.lasts = field.lasts.max(field.age + BURNS_ON);
-                    reacted.write(Reacted { kind: Reaction::Firestorm, at, by, victim: None });
-                    reward(by, &mut everyone);
-                }
-                // A bell close by rings the wind apart.
-                for (foe, _) in within(&standing, at, width + RINGS_AWAY) {
-                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
-                        && fighter.answers == Answer::Bell
-                        && fighter.marks.frozen == 0.0
-                    {
-                        fighter.answered += 1;
-                        field.lasts = field.age;
-                    }
-                }
-                for (foe, there) in within(&standing, at, PULLS * windy) {
-                    if field.age >= field.lasts {
-                        break;
-                    }
-                    if let Ok((_, mut body, _, mut fighter, vitals)) = everyone.get_mut(foe)
-                        && fighter.answers == Answer::Heavy
-                        && !vitals.is_down()
-                    {
-                        fighter.answered += 1;
-                        body.shove = Vec2::ZERO;
-                    } else if let Ok((_, mut body, _, fighter, vitals)) = everyone.get_mut(foe)
-                        && !fighter.tough
-                        && !vitals.is_down()
-                    {
-                        let gap = (at - there).xz();
-                        body.shove = gap.normalize_or_zero() * ((gap.length() - 0.5).max(0.0) * 4.0).min(PULL_SPEED);
-                        if let Ok((.., mut fighter, _)) = everyone.get_mut(foe) {
-                            fighter.marks.pulled = Some((by, PULLED));
-                        }
-                    }
-                }
-                let hurts = (WHIRL_HURTS + if field.burning { WHIRL_BURNS } else { 0.0 }) * power * dt;
-                let mut held = Vec::new();
-                // Those bleeding from another hero's brambles.
-                let mut thorned: (usize, Option<Entity>) = (0, None);
-                for (foe, _) in within(&standing, at, width) {
-                    held.push(foe);
-                    if let Some((cut_by, _)) = everyone.get(foe).ok().and_then(|(.., fighter, _)| fighter.marks.wound())
-                        && cut_by != by
-                    {
-                        thorned = (thorned.0 + 1, Some(cut_by));
-                    }
-                    wear_down(foe, by, if field.burning { Seed::Ember } else { Seed::Gale }, hurts, &mut everyone, &mut news);
-                    // On fire, it also reaches the bleeding.
-                    if field.burning && everyone.get(foe).is_ok_and(|(_, _, _, fighter, _)| fighter.marks.bleeding > 0.0) {
-                        ignites.push((foe, by, at));
-                    }
-                }
-                if let (3.., Some(other)) = thorned {
-                    deeds.write(Deed::new(Combo::Thornstorm, [by, other], at));
-                }
-                gale::carry(by, &held, &mut everyone);
-            }
-            _ => {}
-        }
+    for (foe, there) in within(standing, at, PULLS * windy) {
         if field.age >= field.lasts {
-            commands.entity(entity).despawn();
+            break;
+        }
+        if let Ok((_, mut body, _, mut fighter, vitals)) = everyone.get_mut(foe)
+            && fighter.answers == Answer::Heavy
+            && !vitals.is_down()
+        {
+            fighter.answered += 1;
+            body.shove = Vec2::ZERO;
+        } else if let Ok((_, mut body, _, fighter, vitals)) = everyone.get_mut(foe)
+            && !fighter.tough
+            && !vitals.is_down()
+        {
+            let gap = (at - there).xz();
+            body.shove = gap.normalize_or_zero() * ((gap.length() - 0.5).max(0.0) * 4.0).min(PULL_SPEED);
+            if let Ok((.., mut fighter, _)) = everyone.get_mut(foe) {
+                fighter.marks.pulled = Some((by, PULLED));
+            }
         }
     }
-
-    for (by, hero, amount) in heals {
-        newspells::mend(&mut everyone, by, hero, amount);
+    let hurts = (WHIRL_HURTS + if field.burning { WHIRL_BURNS } else { 0.0 }) * power * dt;
+    let mut held = Vec::new();
+    // Those bleeding from another hero's brambles.
+    let mut thorned: (usize, Option<Entity>) = (0, None);
+    for (foe, _) in within(standing, at, width) {
+        held.push(foe);
+        if let Some((cut_by, _)) = everyone.get(foe).ok().and_then(|(.., fighter, _)| fighter.marks.wound())
+            && cut_by != by
+        {
+            thorned = (thorned.0 + 1, Some(cut_by));
+        }
+        wear_down(foe, by, if field.burning { Seed::Ember } else { Seed::Gale }, hurts, everyone, news);
+        // On fire, it also reaches the bleeding.
+        if field.burning && everyone.get(foe).is_ok_and(|(_, _, _, fighter, _)| fighter.marks.bleeding > 0.0) {
+            ignites.push((foe, by, at));
+        }
     }
-    // Burning ground hurts once, however many patches lie there.
-    for (foe, at, girth) in &standing {
+    if let (3.., Some(other)) = thorned {
+        deeds.write(Deed::new(Combo::Thornstorm, [by, other], at));
+    }
+    gale::carry(by, &held, everyone);
+}
+
+/// Bleeding from brambles, which feeds whoever grew them if they are hungry.
+fn bleed_out(who: Entity, by: Entity, damage: f32, everyone: &mut Everyone, news: &mut MessageWriter<Struck>) {
+    let before = everyone.get(who).map_or(0.0, |(.., vitals)| vitals.health);
+    wear_down(who, by, Seed::Thorn, damage, everyone, news);
+    let lost = before - everyone.get(who).map_or(before, |(.., vitals)| vitals.health);
+    if everyone.get(by).is_ok_and(|(.., fighter, vitals)| fighter.knows(Skill::HungryBrambles) && !vitals.is_down())
+        && let Ok((.., mut fighter, mut vitals)) = everyone.get_mut(by)
+    {
+        fighter.boons.drinks(vitals.heal_counted(lost * HUNGRY), by);
+    }
+}
+
+/// Burning ground hurts once, however many patches lie there.
+fn scorch(due: &mut Due, standing: &[(Entity, Vec3, f32)], everyone: &mut Everyone, news: &mut MessageWriter<Struck>, dt: f32) {
+    for (foe, at, girth) in standing {
         let mut hottest: Vec<(Entity, f32)> = Vec::new();
-        for (by, patch, reach, rate) in &burning {
+        for (by, patch, reach, rate) in &due.burning {
             if at.xz().distance(patch.xz()) < reach + girth && (at.y - patch.y).abs() < 2.0 {
                 match hottest.iter_mut().find(|(other, _)| other == by) {
                     Some(found) => found.1 = found.1.max(*rate),
@@ -1358,160 +1524,160 @@ pub fn resolve(
             }
         }
         for (by, rate) in hottest {
-            wear_down(*foe, by, Seed::Ember, rate * dt, &mut everyone, &mut news);
+            wear_down(*foe, by, Seed::Ember, rate * dt, everyone, news);
             if let Ok((.., mut fighter, _)) = everyone.get_mut(*foe) {
                 fighter.marks.alight = 0.5;
             }
             let Ok((_, _, _, fighter, _)) = everyone.get(*foe) else { continue };
             if fighter.marks.bleeding > 0.0 {
-                ignites.push((*foe, by, *at));
+                due.ignites.push((*foe, by, *at));
             }
             if fighter.marks.frozen > 0.0 {
-                shatters.push((*foe, by, *at));
+                due.shatters.push((*foe, by, *at));
             }
         }
     }
+}
 
-    for fire in fires {
-        let Ok((_, body, _, caster, vitals)) = everyone.get(fire.by) else { continue };
-        let (wide, hot, sparks, fuse) = (caster.fires(), caster.knows(Skill::HotGround), caster.knows(Skill::Sparks), caster.knows(Skill::EndlessFuse));
-        let (caster_at, up, own) = (body.at, !vitals.is_down(), caster.heft(Seed::Ember, vitals));
-        let reach = fire.reach * wide;
-        let (mut caught, mut twice) = (0, false);
-        let (mut gathered, mut puller, mut shared) = (0, None, None);
-        for (foe, at) in within(&standing, fire.at, reach) {
-            let Ok((_, _, _, mut fighter, vitals)) = everyone.get_mut(foe) else { continue };
-            if vitals.is_down() {
-                continue;
-            }
-            caught += 1;
-            if let Some((by, _)) = fighter.marks.pulled {
-                (gathered, puller) = (gathered + 1, Some(by));
-            }
-            if matches!(fire.blast, Blasts::Meteor { .. }) {
-                if let Some((other, _)) = fighter.marks.meteored.filter(|(other, _)| *other != fire.by) {
-                    shared = Some(other);
-                }
-                fighter.marks.meteored = Some((fire.by, SHOWER));
-            }
-            if fighter.tough {
-                twice |= fighter.marks.blasted.is_some_and(|(by, _)| by == fire.by);
-                fighter.marks.blasted = Some((fire.by, FUSE_AGAIN));
-            }
-            if fighter.marks.frozen > 0.0 {
-                shatters.push((foe, fire.by, at));
-            }
-            if fighter.marks.bleeding > 0.0 {
-                ignites.push((foe, fire.by, at));
-            }
-            let towards = (at - fire.at).xz().normalize_or_zero();
-            let damage = match fire.blast {
-                Blasts::Meteor { .. } => fire.damage * (1.0 - METEOR_EDGE * (at.xz().distance(fire.at.xz()) / reach).min(1.0)),
-                _ => fire.damage,
-            };
-            Harm { towards, shove: 6.0, ..Harm::new(fire.by, Seed::Ember, damage) }.land(foe, &mut everyone, &mut news);
-        }
-        if let (4.., Some(puller)) = (gathered, puller) {
-            deeds.write(Deed::new(Combo::Bomb, [fire.by, puller], fire.at));
-        }
-        if let Some(other) = shared {
-            deeds.write(Deed::new(Combo::MeteorShower, [fire.by, other], fire.at));
-        }
-        if fuse
-            && (caught >= FUSE_FOES || twice)
-            && let Ok((.., mut vitals)) = everyone.get_mut(fire.by)
-        {
-            vitals.sap = (vitals.sap + FUSE_SAP).min(SAP_MOST);
-        }
-        // The rock also falls on whoever called it.
-        if fire.blast == (Blasts::Meteor { spares: false })
-            && up
-            && caster_at.distance(fire.at) < reach
-            && let Ok((_, body, _, _, mut vitals)) = everyone.get_mut(fire.by)
-        {
-            vitals.health = (vitals.health - METEOR_OWN * own).max(vitals.floor);
-            vitals.calm = 0.0;
-            news.write(Struck { by: fire.by, victim: fire.by, at: body.at + Vec3::Y, towards: (body.at - fire.at).xz().normalize_or_zero(), attack: Attack::Spell, seeds: only(Seed::Ember), deadly: vitals.is_down(), behind: false });
-        }
-        let mut storms = false;
-        for (_, mut field) in &mut fields {
-            if field.kind == Kind::Whirlwind && !field.burning && field.age < field.lasts && field.at.distance(fire.at) < WHIRL {
-                field.burning = true;
-                field.lasts = field.lasts.max(field.age + BURNS_ON);
-                storms = true;
-                reacted.write(Reacted { kind: Reaction::Firestorm, at: field.at, by: fire.by, victim: None });
-            }
-        }
-        if storms {
-            reward(fire.by, &mut everyone);
-        }
-        if fire.blast == Blasts::Spark {
-            bursts.write(Burst { at: fire.at, strong: false });
+/// One burst of fire, with all it sets off.
+#[allow(clippy::too_many_arguments)]
+fn explode(
+    commands: &mut Commands,
+    fire: Fire,
+    place: &Place,
+    standing: &[(Entity, Vec3, f32)],
+    everyone: &mut Everyone,
+    fields: &mut Query<(Entity, &mut Field)>,
+    due: &mut Due,
+    news: &mut MessageWriter<Struck>,
+    reacted: &mut MessageWriter<Reacted>,
+    bursts: &mut MessageWriter<Burst>,
+    deeds: &mut MessageWriter<Deed>,
+) {
+    let Ok((_, body, _, caster, vitals)) = everyone.get(fire.by) else { return };
+    let (wide, hot, sparks, fuse) = (caster.fires(), caster.knows(Skill::HotGround), caster.knows(Skill::Sparks), caster.knows(Skill::EndlessFuse));
+    let (caster_at, up, own) = (body.at, !vitals.is_down(), caster.heft(Seed::Ember, vitals));
+    let reach = fire.reach * wide;
+    let (mut caught, mut twice) = (0, false);
+    let (mut gathered, mut puller, mut shared) = (0, None, None);
+    for (foe, at) in within(standing, fire.at, reach) {
+        let Ok((_, _, _, mut fighter, vitals)) = everyone.get_mut(foe) else { continue };
+        if vitals.is_down() {
             continue;
         }
-        if sparks {
-            let turn = fire.at.x * 3.1 + fire.at.z * 1.7;
-            for i in 0..3 {
-                let way = Vec2::from_angle(turn + i as f32 * std::f32::consts::TAU / 3.0) * SPARKS.2;
-                let there = fire.at + Vec3::new(way.x, 0.0, way.y);
-                let there = there.with_y(place.0.floor(there.x, there.z, fire.at.y + 0.5));
-                commands.spawn(Field::new(Kind::Spark, fire.by, there, SPARK_FLIES, fire.damage * SPARKS.0));
+        caught += 1;
+        if let Some((by, _)) = fighter.marks.pulled {
+            (gathered, puller) = (gathered + 1, Some(by));
+        }
+        if matches!(fire.blast, Blasts::Meteor { .. }) {
+            if let Some((other, _)) = fighter.marks.meteored.filter(|(other, _)| *other != fire.by) {
+                shared = Some(other);
             }
+            fighter.marks.meteored = Some((fire.by, SHOWER));
         }
-        commands.spawn(Field { half: if hot { HOT_GROUND } else { 0.0 }, ..Field::new(Kind::Embers, fire.by, fire.at, HOT, 1.0) });
-        bursts.write(Burst { at: fire.at, strong: true });
+        if fighter.tough {
+            twice |= fighter.marks.blasted.is_some_and(|(by, _)| by == fire.by);
+            fighter.marks.blasted = Some((fire.by, FUSE_AGAIN));
+        }
+        if fighter.marks.frozen > 0.0 {
+            due.shatters.push((foe, fire.by, at));
+        }
+        if fighter.marks.bleeding > 0.0 {
+            due.ignites.push((foe, fire.by, at));
+        }
+        let towards = (at - fire.at).xz().normalize_or_zero();
+        let damage = match fire.blast {
+            Blasts::Meteor { .. } => meteor::weakened(fire.damage, at, fire.at, reach),
+            _ => fire.damage,
+        };
+        Harm { towards, shove: 6.0, ..Harm::new(fire.by, Seed::Ember, damage) }.land(foe, everyone, news);
     }
+    if let (4.., Some(puller)) = (gathered, puller) {
+        deeds.write(Deed::new(Combo::Bomb, [fire.by, puller], fire.at));
+    }
+    if let Some(other) = shared {
+        deeds.write(Deed::new(Combo::MeteorShower, [fire.by, other], fire.at));
+    }
+    if fuse
+        && (caught >= FUSE_FOES || twice)
+        && let Ok((.., mut vitals)) = everyone.get_mut(fire.by)
+    {
+        vitals.sap = (vitals.sap + FUSE_SAP).min(SAP_MOST);
+    }
+    // The rock also falls on whoever called it.
+    if fire.blast == (Blasts::Meteor { spares: false }) && up && caster_at.distance(fire.at) < reach {
+        meteor::falls_on_caller(fire.by, fire.at, own, everyone, news);
+    }
+    let mut storms = false;
+    for (_, mut field) in fields {
+        if field.kind == Kind::Whirlwind && !field.burning && field.age < field.lasts && field.at.distance(fire.at) < WHIRL {
+            field.burning = true;
+            field.lasts = field.lasts.max(field.age + BURNS_ON);
+            storms = true;
+            reacted.write(Reacted { kind: Reaction::Firestorm, at: field.at, by: fire.by, victim: None });
+        }
+    }
+    if storms {
+        reward(fire.by, everyone);
+    }
+    if fire.blast == Blasts::Spark {
+        bursts.write(Burst { at: fire.at, strong: false });
+        return;
+    }
+    if sparks {
+        let turn = fire.at.x * 3.1 + fire.at.z * 1.7;
+        for i in 0..3 {
+            let way = Vec2::from_angle(turn + i as f32 * std::f32::consts::TAU / 3.0) * SPARKS.2;
+            let there = fire.at + Vec3::new(way.x, 0.0, way.y);
+            let there = there.with_y(place.0.floor(there.x, there.z, fire.at.y + 0.5));
+            commands.spawn(Field::new(Kind::Spark, fire.by, there, SPARK_FLIES, fire.damage * SPARKS.0));
+        }
+    }
+    commands.spawn(Field { half: if hot { HOT_GROUND } else { 0.0 }, ..Field::new(Kind::Embers, fire.by, fire.at, HOT, 1.0) });
+    bursts.write(Burst { at: fire.at, strong: true });
+}
 
-    // A dive whose wind crosses hot ground raises a short storm of its own.
-    let gusts: Vec<(Entity, Vec3, f32)> = fields
-        .iter()
-        .filter(|(_, field)| field.kind == Kind::Gust && field.age == 0.0 && embers.iter().any(|ember| ember.distance(field.at) < WHIRL))
-        .map(|(_, field)| (field.by, field.at, field.power))
-        .collect();
-    for (by, at, power) in gusts {
-        commands.spawn(Field { burning: true, ..Field::new(Kind::Whirlwind, by, at, BURNS_ON, power) });
-        reacted.write(Reacted { kind: Reaction::Firestorm, at, by, victim: None });
-        reward(by, &mut everyone);
+/// Ice breaks: it hurts the frozen one and those around.
+#[allow(clippy::too_many_arguments)]
+fn shatter(who: Entity, by: Entity, at: Vec3, might: f32, standing: &[(Entity, Vec3, f32)], everyone: &mut Everyone, news: &mut MessageWriter<Struck>, reacted: &mut MessageWriter<Reacted>, deeds: &mut MessageWriter<Deed>) {
+    // Once, even if two set it off at the same time.
+    let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(who) else { return };
+    if fighter.marks.frozen == 0.0 {
+        return;
     }
+    let spreads = !fighter.marks.unspread;
+    if let Some((cut_by, _)) = fighter.marks.wound().filter(|(cut_by, _)| *cut_by != by) {
+        deeds.write(Deed::new(Combo::WinterGarden, [by, cut_by], at));
+    }
+    (fighter.marks.frozen, fighter.held, fighter.chill) = (0.0, 0.0, 0.0);
+    Harm::new(by, Seed::Frost, SHATTERS * might).land(who, everyone, news);
+    jolt(who, everyone);
+    if spreads && everyone.get(by).is_ok_and(|(.., fighter, _)| fighter.knows(Skill::SpreadingCold))
+        && let Ok((.., mut fighter, _)) = everyone.get_mut(who)
+    {
+        fighter.marks.spreads = Some(by);
+    }
+    for (other, there) in within(standing, at, SPLINTERED).filter(|(other, _)| *other != who) {
+        let towards = (there - at).xz().normalize_or_zero();
+        Harm { towards, shove: 4.0, ..Harm::new(by, Seed::Frost, SPLINTERS * might) }.land(other, everyone, news);
+    }
+    reacted.write(Reacted { kind: Reaction::Shatter, at: at + Vec3::Y, by, victim: Some(who) });
+    reward(by, everyone);
+}
 
-    for (who, by, at) in shatters {
-        // Once, even if two set it off at the same time.
-        let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(who) else { continue };
-        if fighter.marks.frozen == 0.0 {
-            continue;
-        }
-        let spreads = !fighter.marks.unspread;
-        if let Some((cut_by, _)) = fighter.marks.wound().filter(|(cut_by, _)| *cut_by != by) {
-            deeds.write(Deed::new(Combo::WinterGarden, [by, cut_by], at));
-        }
-        (fighter.marks.frozen, fighter.held, fighter.chill) = (0.0, 0.0, 0.0);
-        Harm::new(by, Seed::Frost, SHATTERS * might(by)).land(who, &mut everyone, &mut news);
-        jolt(who, &mut everyone);
-        if spreads && everyone.get(by).is_ok_and(|(.., fighter, _)| fighter.knows(Skill::SpreadingCold))
-            && let Ok((.., mut fighter, _)) = everyone.get_mut(who)
-        {
-            fighter.marks.spreads = Some(by);
-        }
-        for (other, there) in within(&standing, at, SPLINTERED).filter(|(other, _)| *other != who) {
-            let towards = (there - at).xz().normalize_or_zero();
-            Harm { towards, shove: 4.0, ..Harm::new(by, Seed::Frost, SPLINTERS * might(by)) }.land(other, &mut everyone, &mut news);
-        }
-        reacted.write(Reacted { kind: Reaction::Shatter, at: at + Vec3::Y, by, victim: Some(who) });
-        reward(by, &mut everyone);
+/// The rest of the bleeding burns at once.
+fn ignite(who: Entity, by: Entity, at: Vec3, everyone: &mut Everyone, news: &mut MessageWriter<Struck>, reacted: &mut MessageWriter<Reacted>) {
+    let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(who) else { return };
+    let rest = fighter.marks.bleeding * fighter.marks.gash;
+    if rest <= 0.0 {
+        return;
     }
-    for (who, by, at) in ignites {
-        let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(who) else { continue };
-        let rest = fighter.marks.bleeding * fighter.marks.gash;
-        if rest <= 0.0 {
-            continue;
-        }
-        fighter.marks.bleeding = 0.0;
-        let tinder = everyone.get(by).is_ok_and(|(_, _, _, fighter, _)| fighter.knows(Skill::Tinder));
-        Harm::new(by, Seed::Ember, rest * if tinder { TINDER } else { IGNITES }).land(who, &mut everyone, &mut news);
-        jolt(who, &mut everyone);
-        reacted.write(Reacted { kind: Reaction::Ignite, at: at + Vec3::Y, by, victim: Some(who) });
-        reward(by, &mut everyone);
-    }
+    fighter.marks.bleeding = 0.0;
+    let tinder = everyone.get(by).is_ok_and(|(_, _, _, fighter, _)| fighter.knows(Skill::Tinder));
+    Harm::new(by, Seed::Ember, rest * if tinder { TINDER } else { IGNITES }).land(who, everyone, news);
+    jolt(who, everyone);
+    reacted.write(Reacted { kind: Reaction::Ignite, at: at + Vec3::Y, by, victim: Some(who) });
+    reward(by, everyone);
 }
 
 impl Fighter {

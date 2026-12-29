@@ -289,7 +289,7 @@ pub fn think(
         // A statue of ice draws whoever is near, then whoever grew the brambles they touched.
         let statue = heroes
             .iter()
-            .filter(|hero| hero.3.decoy && hunts(hero) && hero.1.at.distance(here) < crate::frostthorn::DRAWS)
+            .filter(|hero| hero.3.decoy && hunts(hero) && hero.1.at.distance(here) < crate::spells::double::DRAWS)
             .min_by(near);
         let grower = provoked.iter().find(|(foe, _)| *foe == me).and_then(|(_, by)| heroes.get(*by).ok()).filter(&hunts);
         let target = fights.get(me).ok().and_then(|fight| fight.target).and_then(|target| heroes.get(target).ok()).filter(|hero| !crate::frostthorn::unseen(hero.3));

@@ -1,8 +1,9 @@
-//! What the skills of a branch add to spells: the spells that are learnt, what they leave on heroes
-//! for a while, and how a heal or a blow of a spell grows. `spell.rs` calls in here.
+//! What the skills of a branch add to spells: what they leave on heroes for a while, and how a heal
+//! or a blow of a spell grows, with the boosts and changes of Bloom and Ember. The spells that are
+//! learnt are in `spells/`. `spell.rs` calls in here.
 
 use bevy_ecs::prelude::*;
-use bevy_math::{Vec2, Vec3, Vec3Swizzles};
+use bevy_math::Vec3;
 use bevy_time::Time;
 
 use crate::{
@@ -15,7 +16,8 @@ use crate::{
     risk::Flasks,
     frostthorn::ICE_SPEEDS,
     skills::{GLASS_GIVES, Skill, Skills, Spell},
-    spell::{self, Field, Flies, Flight, Kind},
+    spell,
+    spells::swarm::SWIFT_PACE,
 };
 
 /// Deep roots, Wide petals, White heat, Wide fire.
@@ -47,35 +49,6 @@ const FEVER: f32 = 0.5;
 pub(crate) const FUSE_SAP: f32 = 30.0;
 pub(crate) const FUSE_FOES: usize = 3;
 pub(crate) const FUSE_AGAIN: f32 = 4.0;
-/// Swarm of petals: how many heroes, how far, what each gets, and what the weapons add.
-const SWARM: (usize, f32, f32) = (3, 14.0, 30.0);
-const SWIFT: f32 = 3.0;
-const SWIFT_PACE: f32 = 1.2;
-const STOPS: f32 = 8.0;
-const PETALS_FLY: f32 = 0.5;
-/// Sleeping flower: how long the bud takes to open, how far it reaches, and for how long they sleep.
-pub const BUD_OPENS: f32 = 1.2;
-pub const BUD: f32 = 3.0;
-const BUD_AT_HAND: f32 = 2.0;
-pub const SLEEPS: f32 = 3.0;
-pub(crate) const WAKES_HURT: f32 = 1.5;
-pub(crate) const DOZY_PACE: f32 = 0.5;
-/// Trail of cinders: the width of one patch, how long it burns, each second, and its shapes.
-pub const CINDER: f32 = 0.9;
-pub const CINDERS_LAST: f32 = 5.0;
-pub(crate) const CINDERS_HURT: f32 = 14.0;
-const CINDER_LINE: f32 = 9.0;
-const CINDER_RING: (f32, usize) = (3.0, 12);
-pub(crate) const CINDER_TRAIL: (f32, f32) = (4.0, 0.8);
-/// Meteor: how long it falls, how far it reaches, what it does, what is left of it at the edge,
-/// what it does to its caster, and how high the sword leaps with it.
-pub const METEOR_FALLS: f32 = 2.0;
-pub const METEOR: f32 = 5.0;
-pub(crate) const METEOR_HURTS: f32 = 170.0;
-pub(crate) const METEOR_EDGE: f32 = 0.5;
-pub(crate) const METEOR_OWN: f32 = 40.0;
-pub const LEAP_HIGH: f32 = 6.0;
-
 /// What spells left for a while on a hero.
 #[derive(Clone, Copy, Debug, Default)]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -222,7 +195,7 @@ impl Spell {
 pub(crate) type Everyone<'w, 's> = crate::fight::Everyone<'w, 's>;
 
 /// Living heroes within `reach` of `at`, the most wounded first.
-fn wounded(everyone: &Everyone, at: Vec3, reach: f32) -> Vec<(Entity, Vec3)> {
+pub(crate) fn wounded(everyone: &Everyone, at: Vec3, reach: f32) -> Vec<(Entity, Vec3)> {
     let mut near: Vec<(Entity, Vec3, f32)> = everyone
         .iter()
         .filter(|(_, body, _, fighter, vitals)| fighter.side == Side::Heroes && !fighter.decoy && !vitals.is_down() && body.at.distance(at) < reach)
@@ -278,96 +251,6 @@ pub(crate) fn begin(everyone: &mut Everyone, by: Entity) {
     let (at, blooms) = (body.at, fighter.knows(Skill::SecondBloom));
     if blooms && let Some((hero, _)) = wounded(everyone, at, SECOND_BLOOM.0).first().copied() {
         mend(everyone, by, hero, SECOND_BLOOM.1);
-    }
-}
-
-/// Where a spell is cast from, and to.
-pub(crate) struct Aimed {
-    pub by: Entity,
-    pub weapon: Weapon,
-    pub from: Vec3,
-    pub forward: Vec2,
-    pub ahead: Vec2,
-    pub at: Vec3,
-    pub target: Option<Entity>,
-    pub power: f32,
-}
-
-/// Lets go of a learnt spell. What it returns is a move of the hero that comes with it.
-pub(crate) fn cast(commands: &mut Commands, spell: Spell, aim: &Aimed, everyone: &mut Everyone) -> Option<Flight> {
-    let Aimed { by, weapon, from, forward, ahead, at, target, power } = *aim;
-    let flight = |kind, left, to| Flight { kind, age: 0.0, left, from, to, target, power };
-    match spell {
-        Spell::Swarm => {
-            let Ok((_, _, _, caster, _)) = everyone.get(by) else { return None };
-            let reach = SWARM.1 * caster.petals();
-            let near = wounded(everyone, from, reach);
-            let mut reached: Vec<(Entity, Vec3, Vec3)> = near.iter().take(SWARM.0).map(|(hero, at)| (*hero, from, *at)).collect();
-            // From the staff each swarm jumps once more. Alone, it comes back to the caster.
-            if weapon == Weapon::Staff {
-                let mut others: Vec<(Entity, Vec3)> = near.iter().skip(SWARM.0).copied().collect();
-                if near.len() == 1 {
-                    others = near.clone();
-                }
-                let jumps: Vec<(Entity, Vec3, Vec3)> = reached.iter().zip(others).map(|((_, _, start), (hero, at))| (hero, *start, at)).collect();
-                reached.extend(jumps);
-            }
-            for (hero, start, end) in reached {
-                mend(everyone, by, hero, SWARM.2 * power);
-                if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(hero) {
-                    match weapon {
-                        Weapon::Daggers => fighter.boons.swift = SWIFT,
-                        Weapon::Sword => fighter.boons.stops = STOPS,
-                        _ => {}
-                    }
-                }
-                let line = end - start;
-                commands.spawn(Field { way: line.xz(), half: line.y, ..Field::new(Kind::Petals, by, start, PETALS_FLY, power) });
-            }
-            None
-        }
-        Spell::Sleeping => {
-            let Ok((_, _, _, caster, _)) = everyone.get(by) else { return None };
-            let (at, reach, opens) = match weapon {
-                Weapon::Daggers => (from, BUD, BUD_OPENS),
-                // A moment all the same, so that it is seen.
-                Weapon::Sword => (from, BUD_AT_HAND, 0.1),
-                _ => (at, BUD, BUD_OPENS),
-            };
-            commands.spawn(Field { half: reach * caster.petals(), ..Field::new(Kind::Bud, by, at, opens, power) });
-            (weapon == Weapon::Daggers).then(|| flight(Flies::Back, spell::BACK.1, from))
-        }
-        Spell::Cinders => {
-            let mut patch = |at: Vec3| drop(commands.spawn(Field::new(Kind::Cinders, by, at, CINDERS_LAST, power)));
-            let flat = |way: Vec2| Vec3::new(way.x, 0.0, way.y);
-            match weapon {
-                Weapon::Daggers => {
-                    patch(from);
-                    if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(by) {
-                        (fighter.boons.trail, fighter.boons.trail_at) = (CINDER_TRAIL.0, from);
-                    }
-                }
-                Weapon::Sword => (0..CINDER_RING.1).for_each(|i| patch(from + flat(Vec2::from_angle(i as f32 / CINDER_RING.1 as f32 * std::f32::consts::TAU) * CINDER_RING.0))),
-                _ => {
-                    let patches = (CINDER_LINE / (CINDER * 1.5)).ceil() as usize;
-                    (0..patches).for_each(|i| patch(from + flat(ahead) * (1.0 + i as f32 / (patches - 1) as f32 * (CINDER_LINE - 1.0))));
-                }
-            }
-            None
-        }
-        Spell::Meteor => {
-            let at = match (weapon, target) {
-                (Weapon::Daggers, Some(foe)) => everyone.get(foe).map_or(at, |(_, body, ..)| body.at),
-                (Weapon::Sword, _) if target.is_none() => from + Vec3::new(forward.x, 0.0, forward.y) * METEOR,
-                _ => at,
-            };
-            let follows = target.filter(|_| weapon == Weapon::Daggers);
-            // Whoever falls with it is not hurt by it.
-            let spares = weapon == Weapon::Sword;
-            commands.spawn(Field { on: follows, burning: spares, ..Field::new(Kind::Meteor, by, at, METEOR_FALLS, power) });
-            spares.then(|| flight(Flies::Leap, METEOR_FALLS, at))
-        }
-        _ => None,
     }
 }
 

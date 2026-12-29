@@ -6,7 +6,7 @@ use bevy::{math::Affine3A, prelude::*};
 use sylva_worldgen::Assembly;
 use std::f32::consts::{PI, TAU};
 use sylva_sim::{
-    newspells::METEOR_FALLS,
+    spells::meteor::METEOR_FALLS,
     Body, Player, SimSystems,
     arms::{Arms, Attack, Gear, Seed, Weapon},
     fight::{FLINCH, Fighter, Side, Vitals},

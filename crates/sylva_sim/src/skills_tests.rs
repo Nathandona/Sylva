@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     foe::{Brain, foe},
-    newspells::{METEOR_OWN, SKIN},
     spell::SAP_MOST,
     testing::{arena, run, vitals, wish},
 };
@@ -142,42 +141,6 @@ fn a_found_seed_takes_the_key_it_has_in_the_weapon() {
 }
 
 #[test]
-fn a_meteor_falls_on_its_caller_too() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::Meteor], [Some(Spell::Meteor), None, None]);
-    let foe = still(&mut app, spawn, 2.0);
-    // Aimed at an enemy so close that one stands under it.
-    cast(&mut app, hero, 200);
-    assert!(hurt(&app, foe) > 90.0, "{}", hurt(&app, foe));
-    assert!(hurt(&app, hero) >= METEOR_OWN - 1.0, "{}", hurt(&app, hero));
-}
-
-#[test]
-fn a_sleeping_flower_holds_until_a_blow_which_hurts_more() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::SleepingFlower], [Some(Spell::Sleeping), None, None]);
-    let foe = still(&mut app, spawn, 2.0);
-    cast(&mut app, hero, 110);
-    let marks = app.world().get::<Fighter>(foe).unwrap().marks;
-    assert!(marks.asleep > 0.0 && app.world().get::<Fighter>(foe).unwrap().held > 0.0);
-    assert_eq!(app.world_mut().get_mut::<Fighter>(foe).unwrap().marks.suffer(hero, 10.0), 15.0);
-    app.update();
-    assert_eq!(app.world().get::<Fighter>(foe).unwrap().held, 0.0, "awake");
-}
-
-#[test]
-fn a_swarm_alone_comes_back_to_the_caster_and_leaves_petals() {
-    let (mut app, hero, _) = arena();
-    learnt(&mut app, hero, &[Skill::Overflow, Skill::SwarmOfPetals], [Some(Spell::Swarm), None, None]);
-    app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 50.0;
-    cast(&mut app, hero, 60);
-    let vitals = vitals(&app, hero);
-    assert_eq!(vitals.health, vitals.health_most, "30, then 30 again from the staff");
-    let skin = app.world().get::<Fighter>(hero).unwrap().boons.skin;
-    assert!(skin > 0.0 && skin <= SKIN, "{skin}");
-}
-
-#[test]
 fn a_second_spring_raises_at_once_and_waits() {
     let (mut app, hero, _) = arena();
     learnt(&mut app, hero, &[Skill::SecondSpring], [None; 3]);
@@ -198,15 +161,6 @@ fn a_glass_heart_takes_a_third_of_the_health_and_gives_it_back() {
     app.world_mut().get_mut::<Skills>(hero).unwrap().taken = 0;
     app.update();
     assert_eq!((vitals(&app, hero).health_most, vitals(&app, hero).cut), (100.0, 0.0));
-}
-
-#[test]
-fn cinders_burn_a_line_once_however_many_patches() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::TrailOfCinders], [Some(Spell::Cinders), None, None]);
-    let foe = still(&mut app, spawn, 4.0);
-    cast(&mut app, hero, 60 * 7);
-    assert!((40.0..90.0).contains(&hurt(&app, foe)), "{}", hurt(&app, foe));
 }
 
 #[test]

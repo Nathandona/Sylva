@@ -34,7 +34,7 @@ pub(super) fn install(app: &mut App) {
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
         .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
-        .replicate::<sylva_sim::frostthorn::Double>()
+        .replicate::<sylva_sim::spells::double::Double>()
         .replicate::<sylva_sim::book::Book>();
     app.register_required_components::<roots::Knot, Replicated>();
     app.replicate::<roots::Knot>();

@@ -6,7 +6,8 @@ use crate::{
     Intent,
     arms::{Attack, Seed, Shape, Weapon},
     forest::{self, Tell},
-    frostthorn, newspells, shield, skills::Spell, spell,
+    shield, skills::Spell, spell,
+    spells::{hail, meteor},
 };
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
@@ -602,8 +603,8 @@ impl Player {
                 Spell::Sleeping => return (crowd > 1 && (!knight || gap < spell::RING)).then_some(1.5 + crowd as f32),
                 Spell::Cinders => return (gap < if knight { 3.5 } else if daggers { 6.0 } else { 8.5 }).then_some(2.8),
                 // Not on one that is almost done, nor where it would fall on the caster.
-                Spell::Meteor => return (foe.health > 60.0 && (knight || gap > newspells::METEOR + 0.5)).then_some(4.0),
-                Spell::Hail => return (!foe.frozen && (!daggers || gap < frostthorn::HAIL) && (!knight || gap < spell::FAN - 1.0)).then_some(3.0),
+                Spell::Meteor => return (foe.health > 60.0 && (knight || gap > meteor::METEOR + 0.5)).then_some(4.0),
+                Spell::Hail => return (!foe.frozen && (!daggers || gap < hail::HAIL) && (!knight || gap < spell::FAN - 1.0)).then_some(3.0),
                 Spell::Double => return (gap < 9.0).then_some(2.0 + crowd as f32 * 0.5),
                 Spell::Bark => return (hurt || gap < 4.0).then_some(2.6),
                 Spell::Roots => return (crowd > 1).then_some(1.5 + crowd as f32),

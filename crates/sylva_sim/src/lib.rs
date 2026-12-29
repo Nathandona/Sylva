@@ -45,6 +45,7 @@ pub mod mastery;
 pub mod shield;
 pub mod skills;
 pub mod spell;
+pub mod spells;
 pub mod trials;
 #[cfg(test)]
 mod testing;

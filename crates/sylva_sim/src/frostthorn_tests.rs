@@ -1,9 +1,11 @@
 use super::*;
 use crate::{
-    answers::Answer,
     magic::Blast,
+    Body,
+    arms::Weapon,
+    fight::Vitals,
     newspells::Boons,
-    skills::{Skills, tests::{cast, hurt, learnt, still}},
+    skills::{Skills, Spell, tests::{cast, hurt, learnt, still}},
     spell::{FROZEN, WALL, WALL_LASTS},
     testing::{arena, run, vitals},
 };
@@ -16,33 +18,33 @@ fn frozen(app: &mut App, hero: Entity, foe: Entity) {
     spell::freeze(foe, hero, FROZEN, true, &mut everyone);
 }
 
-fn of(app: &App, who: Entity) -> &Fighter {
+pub(crate) fn of(app: &App, who: Entity) -> &Fighter {
     app.world().get::<Fighter>(who).unwrap()
 }
 
-fn boons(app: &App, who: Entity) -> Boons {
+pub(crate) fn boons(app: &App, who: Entity) -> Boons {
     of(app, who).boons
 }
 
-fn fields(app: &mut App, kind: Kind) -> Vec<Field> {
+pub(crate) fn fields(app: &mut App, kind: Kind) -> Vec<Field> {
     app.world_mut().query::<&Field>().iter(app.world()).filter(|field| field.kind == kind).copied().collect()
 }
 
 /// A blow of an enemy of 40, on whoever stands at `at`.
-fn blow(app: &mut App, by: Entity, at: Vec3) {
+pub(crate) fn blow(app: &mut App, by: Entity, at: Vec3) {
     app.world_mut().spawn(Blast::new(by, Side::Foes, Default::default(), at, 40.0));
     run(app, 30);
 }
 
-fn tough(app: &mut App, foe: Entity) {
+pub(crate) fn tough(app: &mut App, foe: Entity) {
     app.world_mut().get_mut::<Fighter>(foe).unwrap().tough = true;
 }
 
-fn flat(a: Vec3, b: Vec3) -> f32 {
+pub(crate) fn flat(a: Vec3, b: Vec3) -> f32 {
     Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
-fn place_of(app: &App, who: Entity) -> Vec3 {
+pub(crate) fn place_of(app: &App, who: Entity) -> Vec3 {
     app.world().get::<Body>(who).unwrap().at
 }
 
@@ -132,50 +134,6 @@ fn patience_holds_the_tough_longer_and_wears_their_balance() {
 }
 
 #[test]
-fn hail_falls_eight_times_and_every_third_stone_freezes() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::Hail], [Some(Spell::Hail), None, None]);
-    let foe = still(&mut app, spawn, 4.0);
-    let mut froze = false;
-    cast(&mut app, hero, 1);
-    for _ in 0..60 * 5 {
-        app.update();
-        froze |= of(&app, foe).marks.frozen > 0.0;
-    }
-    assert_eq!(of(&app, foe).marks.hailed, 8);
-    assert!(froze && (60.0..100.0).contains(&hurt(&app, foe)), "{}", hurt(&app, foe));
-    assert!(fields(&mut app, Kind::Hail).is_empty());
-}
-
-#[test]
-fn an_ice_double_draws_enemies_and_bursts() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::IceDouble], [Some(Spell::Double), None, None]);
-    app.world_mut().get_mut::<Arms>(hero).unwrap().gear = crate::arms::Gear::worn(Weapon::Daggers);
-    let hunter = app.world_mut().spawn(crate::foe::foe(sylva_worldgen::Dweller::Hollow, spawn - Vec3::Z * 4.0, 3)).id();
-    cast(&mut app, hero, 40);
-    assert!(boons(&app, hero).unseen > 0.0);
-    assert_eq!(app.world_mut().query::<&Double>().iter(app.world()).count(), 1);
-    run(&mut app, 60 * 6);
-    assert_eq!(app.world_mut().query::<&Double>().iter(app.world()).count(), 0);
-    assert!(app.world().get_entity(hunter).is_ok());
-}
-
-#[test]
-fn a_double_that_ends_freezes_those_near() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::IceDouble], [Some(Spell::Double), None, None]);
-    let foe = still(&mut app, spawn, 7.0);
-    cast(&mut app, hero, 40);
-    let mut held = 0.0f32;
-    for _ in 0..60 * 6 {
-        app.update();
-        held = held.max(of(&app, foe).held);
-    }
-    assert!((1.0..=1.3).contains(&held), "{held}");
-}
-
-#[test]
 fn absolute_zero_freezes_all_around_and_then_waits() {
     let (mut app, hero, spawn) = arena();
     learnt(&mut app, hero, &[Skill::AbsoluteZero], [None; 3]);
@@ -251,34 +209,6 @@ fn brambles_provoke_and_hook() {
 }
 
 #[test]
-fn a_skin_of_bark_eases_blows_and_cuts_who_gives_them() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::SkinOfBark], [Some(Spell::Bark), None, None]);
-    let foe = still(&mut app, spawn, 8.0);
-    cast(&mut app, hero, 40);
-    blow(&mut app, foe, spawn);
-    let lost = hurt(&app, hero);
-    assert!((lost - 40.0 * (1.0 - SKIN_EASES)).abs() < 1.0, "{lost}");
-    assert!(of(&app, foe).marks.bleeding > 0.0);
-}
-
-#[test]
-fn roots_pull_the_small_together_and_only_hold_the_tough() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::GraspingRoots], [Some(Spell::Roots), None, None]);
-    let (one, two) = (still(&mut app, spawn, 6.0), still(&mut app, spawn, 9.5));
-    let great = still(&mut app, spawn, 10.5);
-    tough(&mut app, great);
-    let stood = place_of(&app, great);
-    cast(&mut app, hero, 25);
-    assert!(of(&app, great).held <= TOUGH_MOST && of(&app, great).held > 0.0);
-    run(&mut app, 20);
-    assert!(place_of(&app, one).distance(place_of(&app, two)) < 2.0, "{}", place_of(&app, one).distance(place_of(&app, two)));
-    assert!(flat(place_of(&app, great), stood) < 1.0, "{}", flat(place_of(&app, great), stood));
-    assert!(of(&app, one).held > 0.0);
-}
-
-#[test]
 fn a_punching_bag_gives_back_three_times() {
     let (mut app, hero, spawn) = arena();
     learnt(&mut app, hero, &[Skill::PunchingBag], [None; 3]);
@@ -308,16 +238,4 @@ fn an_old_oak_takes_a_share_of_what_friends_suffer() {
     app.world_mut().get_mut::<Skills>(hero).unwrap().taken = 0;
     app.update();
     assert_eq!(vitals(&app, hero).health_most, 100.0);
-}
-
-#[test]
-fn those_too_heavy_to_move_are_only_held() {
-    let (mut app, hero, spawn) = arena();
-    learnt(&mut app, hero, &[Skill::GraspingRoots], [Some(Spell::Roots), None, None]);
-    let foe = still(&mut app, spawn, 6.0);
-    app.world_mut().get_mut::<Fighter>(foe).unwrap().answers = Answer::Heavy;
-    let stood = place_of(&app, foe);
-    cast(&mut app, hero, 45);
-    assert!(of(&app, foe).answered > 0);
-    assert!(flat(place_of(&app, foe), stood) < 0.5, "{}", flat(place_of(&app, foe), stood));
 }

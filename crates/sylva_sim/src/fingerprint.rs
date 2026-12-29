@@ -123,7 +123,7 @@ pub(crate) fn take(world: &mut World) {
             one::<crate::magic::Roots>(entity, hash);
             one::<crate::magic::Blast>(entity, hash);
             one::<crate::spell::Field>(entity, hash);
-            one::<crate::frostthorn::Double>(entity, hash);
+            one::<crate::spells::double::Double>(entity, hash);
             one::<crate::gardener::Stroke>(entity, hash);
             one::<crate::gardener::Hex>(entity, hash);
             one::<crate::gardener::Weak>(entity, hash);
