@@ -325,6 +325,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 | The cleanup before the places | Sonnet 5.6 | `schedule.rs`, `fingerprint.rs`, `spells/`, `menu/` | [x] the rules, their order and the menus by pictures, not every moved line |
 | The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
+| The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [ ] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.
