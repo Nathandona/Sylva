@@ -997,4 +997,18 @@ mod tests {
             assert!(tally.blows.values().all(|blows| blows.hardest <= 0.41), "one blow takes too much: {:?}", tally.blows);
         }
     }
+
+    /// The bench lets a fallen hero rise: what rises them is measured with the rest.
+    #[test]
+    fn a_hero_who_rises_fights_on() {
+        let falls = |last| {
+            let mut kit = Kit { seeds: Vec::new(), ..Kit::at(1, Weapon::Staff, false) }.grown(&[(Seed::Bloom, 23)], last);
+            kit.health = 45.0;
+            let tally = Bench::default().fight(&Setup { scene: &alone(Dweller::Mantis), far: 1, kit: &kit, skill: Skill::New, seed: 11, carry: None });
+            tally.blows.values().map(|blows| blows.killed).sum::<u32>()
+        };
+        // Second spring is the first of the last powers.
+        let (without, with) = (falls(1), falls(0));
+        assert!(without == 1 && with > 1, "{without} then {with}");
+    }
 }
