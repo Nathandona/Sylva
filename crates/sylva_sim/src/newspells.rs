@@ -36,7 +36,7 @@ const SECOND_BLOOM: (f32, f32) = (12.0, 12.0);
 /// Second spring: how near, the share of health they rise with, and the wait.
 const SPRING_REACH: f32 = 15.0;
 const SPRING_SHARE: f32 = 0.5;
-const SPRING_AGAIN: f32 = 120.0;
+pub const SPRING_AGAIN: f32 = 120.0;
 pub(crate) const BLOOD_REACH: f32 = 6.0;
 /// Ember: hot ground each second, the explosion of one killed, the sparks of an explosion.
 pub(crate) const HOT_GROUND: f32 = 6.0;

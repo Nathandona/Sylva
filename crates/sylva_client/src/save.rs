@@ -12,6 +12,7 @@ use sylva_sim::{
     roots::{Deepest, Delver},
     book::{Book, Combo},
     skills::{Skill, Skills, Spell, TABLE},
+    newspells::SPRING_AGAIN,
     loot::Gift,
     mastery::Mastery,
     ending::Tally,
@@ -348,6 +349,9 @@ struct Save {
     keys: Vec<Option<Spell>>,
     #[serde(skip_serializing_if = "is_zero")]
     offered: u8,
+    /// Seconds before the Second spring can raise someone again.
+    #[serde(skip_serializing_if = "is_none_left")]
+    spring: f32,
     /// The deepest the hero has been in the Roots, and in `depths` anyone in this world.
     #[serde(skip_serializing_if = "is_nought")]
     deepest: u32,
@@ -363,6 +367,10 @@ struct Save {
     lights: Vec<(u8, (f32, f32, f32), f32, u32)>,
 }
 
+fn is_none_left(seconds: &f32) -> bool {
+    *seconds <= 0.0
+}
+
 fn is_zero_id(id: &u64) -> bool {
     *id == 0
 }
@@ -373,7 +381,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), spring: 0.0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -402,7 +410,7 @@ impl Save {
     fn skilled(mut self, skills: Option<&Skills>) -> Self {
         if let Some(skills) = skills {
             self.skills = TABLE.iter().map(|(skill, ..)| *skill).filter(|skill| skills.has(*skill)).collect();
-            (self.keys, self.offered) = (skills.keys.to_vec(), skills.offered);
+            (self.keys, self.offered, self.spring) = (skills.keys.to_vec(), skills.offered, skills.spring);
         }
         self
     }
@@ -419,7 +427,8 @@ impl Save {
 
     /// The tree and the keys of this hero, as they are in the world of this id.
     fn tree(&self, world: u64) -> Skills {
-        let mut skills = Skills { offered: self.offered, away: sylva_net::earned(&self.grown, &self.bounties, world), ..default() };
+        let spring = if self.spring.is_finite() { self.spring.clamp(0.0, SPRING_AGAIN) } else { 0.0 };
+        let mut skills = Skills { offered: self.offered, away: sylva_net::earned(&self.grown, &self.bounties, world), spring, ..default() };
         skills.taken = self.skills.iter().fold(0, |bits, skill| bits | skill.bit());
         for (key, spell) in skills.keys.iter_mut().zip(&self.keys) {
             *key = *spell;
@@ -464,7 +473,7 @@ impl Save {
         (self.wardrobe, self.clothes, self.feats) = (from.wardrobe.clone(), from.clothes.clone(), from.feats.clone());
         (self.awaited, self.flasks, self.grown, self.bags) = (from.awaited, from.flasks, from.grown.clone(), from.bags);
         (self.bounties, self.skills, self.keys, self.offered) = (from.bounties.clone(), from.skills.clone(), from.keys.clone(), from.offered);
-        self.deepest = from.deepest;
+        (self.deepest, self.spring) = (from.deepest, from.spring);
         self.book = from.book.clone();
     }
 
@@ -939,13 +948,17 @@ fn keep(
         hero.bounties.push((world, hunted));
     }
     hero.bags = was.bags.max(arms.bags as u8);
-    // Health waits for something gained, or for the end.
-    let health = hero.health;
+    // Health waits for something gained, or for the end. So does a wait that only counts down:
+    // its start and its end are written.
+    let (health, spring) = (hero.health, hero.spring);
     if !force {
         hero.health = was.health;
+        if (spring > 0.0) == (was.spring > 0.0) {
+            hero.spring = was.spring;
+        }
     }
     if force || hero != slot.last.0 {
-        hero.health = health;
+        (hero.health, hero.spring) = (health, spring);
         if let Err(error) = write(&slot.hero, &hero) {
             warn!("could not save to {}: {error}", slot.hero.display());
         }
@@ -1232,6 +1245,26 @@ mod tests {
             app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 120.0;
             keep_now(app.world_mut());
         }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_wait_of_second_spring_is_kept() {
+        let folder = folder("spring");
+        let file = folder.join("hero.ron");
+        let mut first = game(&folder);
+        let hero = first.world_mut().query_filtered::<Entity, With<Player>>().single(first.world()).unwrap();
+        first.world_mut().entity_mut(hero).insert(Skills { spring: 77.0, ..default() });
+        first.update();
+        assert!(fs::read_to_string(&file).unwrap().contains("spring"), "written as it starts");
+        first.world_mut().get_mut::<Skills>(hero).unwrap().spring = 70.0;
+        let written = fs::read_to_string(&file).unwrap();
+        first.update();
+        assert_eq!(fs::read_to_string(&file).unwrap(), written, "counting down writes nothing");
+        keep_now(first.world_mut());
+        let mut second = game(&folder);
+        assert_eq!(second.world_mut().query::<&Skills>().single(second.world()).unwrap().spring, 70.0);
+        assert_eq!(visitor(&file).skills.spring, 70.0, "and it travels");
         fs::remove_dir_all(&folder).unwrap();
     }
 

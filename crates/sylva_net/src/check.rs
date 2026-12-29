@@ -491,6 +491,19 @@ mod tests {
     }
 
     #[test]
+    fn a_guest_brings_the_wait_of_their_second_spring() {
+        use sylva_sim::skills::Skills;
+        let _turn = crate::turn();
+        let (mut server, port) = server();
+        server.insert_resource(wild::Quiet);
+        let brings = Visitor { skills: Skills { spring: 90.0, ..default() }, ..default() };
+        let mut client = visitor(port, brings);
+        run(&mut server, &mut client, 60);
+        let spring = server.world_mut().query::<(&Player, &Skills)>().iter(server.world()).find(|(p, _)| p.0 == 1).unwrap().1.spring;
+        assert!(spring > 80.0 && spring <= 90.0, "{spring}");
+    }
+
+    #[test]
     fn a_guest_who_has_forgotten_their_own_run_is_told_the_hosts() {
         use sylva_sim::roots::{Delve, Run};
         let _turn = crate::turn();

@@ -31,7 +31,7 @@ use sylva_sim::{
     risk::Flasks,
     roster::{Carried, Roster, Seated},
 };
-use sylva_sim::skills::{PER_TREE, PER_WANTED, Skills};
+use sylva_sim::{newspells::SPRING_AGAIN, skills::{PER_TREE, PER_WANTED, Skills}};
 use sylva_sim::book::{Book, Combo, NAMES_MOST};
 use sylva_worldgen::{HOME, RegionId, Site};
 pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
@@ -280,7 +280,9 @@ fn admit(
         inside.push(visitor.id);
         let carried = carried(&visitor.grown, visitor.arms.bags, world);
         // What they claim to have taken is checked by the rules, as anyone's is.
-        let skills = Skills { away: earned(&visitor.grown, &visitor.bounties, world), spring: 0.0, ..visitor.skills };
+        // The wait of a Second spring comes with them, within what it can be.
+        let spring = if visitor.skills.spring.is_finite() { visitor.skills.spring.clamp(0.0, SPRING_AGAIN) } else { 0.0 };
+        let skills = Skills { away: earned(&visitor.grown, &visitor.bounties, world), spring, ..visitor.skills };
         // Their book, under the name they are known by here.
         let mut book = visitor.book.clone();
         book.name = name.clone();
