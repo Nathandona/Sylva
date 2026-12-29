@@ -291,3 +291,25 @@ fn a_seat_far_up_comes_home_beside_the_mouth() {
     let at = app.world().get::<Body>(party[1]).unwrap().at;
     assert!(at.distance(mouth) < 12.0, "{at} from {mouth}");
 }
+
+#[test]
+fn friends_who_left_take_no_row_on_the_end_board() {
+    let (mut app, party) = game(6);
+    ask(&mut app, party[0], Ask::Enter(5));
+    // Four of them leave the line, and the last is still there with the first.
+    for who in &party[1..5] {
+        app.world_mut().despawn(*who);
+    }
+    ticks(&mut app, 2);
+    for who in [party[0], party[5]] {
+        app.world_mut().get_mut::<Vitals>(who).unwrap().health = 0.0;
+    }
+    let mut rows = None;
+    for _ in 0..(LOST_AFTER * 60.0) as u32 + 30 {
+        ticks(&mut app, 1);
+        let mut ended = app.world_mut().resource_mut::<bevy_ecs::message::Messages<Ended>>();
+        rows = ended.drain().map(|told| told.rows).next().or(rows);
+    }
+    let seats: Vec<u8> = rows.expect("the run is over").iter().flatten().map(|row| row.seat).collect();
+    assert_eq!(seats, [0, 5]);
+}

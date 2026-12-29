@@ -413,11 +413,12 @@ pub(crate) fn command(
 }
 
 fn rows(run: &Run, heroes: &Heroes) -> [Option<Row>; 4] {
+    // Only those who are here take a row, so that friends who left push nobody off.
+    let mut here: Vec<Row> = heroes.iter().filter(|(_, player, ..)| run.heroes.contains(&player.0)).filter_map(|(_, player, .., delver, _)| delver.map(|delver| Row { seat: player.0, ..delver.row })).collect();
+    here.sort_unstable_by_key(|row| row.seat);
     let mut rows = [None; 4];
-    let mut seats = run.heroes.clone();
-    seats.sort_unstable();
-    for (slot, seat) in rows.iter_mut().zip(seats) {
-        *slot = heroes.iter().find(|(_, player, ..)| player.0 == seat).and_then(|(.., delver, _)| delver.map(|delver| Row { seat, ..delver.row }));
+    for (slot, row) in rows.iter_mut().zip(here) {
+        *slot = Some(row);
     }
     rows
 }
