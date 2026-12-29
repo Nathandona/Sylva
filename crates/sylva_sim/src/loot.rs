@@ -613,8 +613,10 @@ pub fn pick(
                     true
                 }
                 Gift::HeartFruit => {
-                    let new = vitals.health_most < HEALTH_LIMIT;
-                    vitals.health_most = (vitals.health_most + FRUIT).min(HEALTH_LIMIT);
+                    // The limit is on one's own health: what the skills add or take stays.
+                    let whole = vitals.whole();
+                    let new = whole < HEALTH_LIMIT;
+                    vitals.health_most += (whole + FRUIT).min(HEALTH_LIMIT).max(whole) - whole;
                     vitals.health = vitals.health_most;
                     new
                 }
@@ -682,5 +684,39 @@ mod tests {
         arms.found.toggle(Seed::Ember);
         chest.was_opened([&arms]);
         assert!(chest.open && chest.holds.is_empty());
+    }
+
+    #[test]
+    fn a_heart_fruit_adds_to_ones_own_health_under_an_oak_or_a_glass_heart() {
+        use crate::{skills::{Skill, tests::learnt}, testing::*};
+        // The most health with one's own at 100, 120 and 240.
+        for (skill, most) in [(Skill::OldOak, [140.0, 160.0, 280.0]), (Skill::GlassHeart, [67.0, 80.0, 160.0])] {
+            let (mut app, hero, _) = arena();
+            learnt(&mut app, hero, &[skill], [None; 3]);
+            let at = app.world().get::<Body>(hero).unwrap().at;
+            let eat = |app: &mut bevy_app::App| {
+                app.world_mut().spawn(Fallen::new(Gift::HeartFruit, at));
+                run(app, 60);
+                wish(app, hero, |i| i.reach_out = true);
+                // News does not last: it is read as it comes.
+                let mut new = None;
+                for _ in 0..30 {
+                    app.update();
+                    let told = app.world().resource::<Messages<Picked>>();
+                    new = told.iter_current_update_messages().find(|picked| picked.gift == Gift::HeartFruit).map(|picked| picked.new).or(new);
+                }
+                new.expect("eaten")
+            };
+            assert_eq!(vitals(&app, hero).health_most, most[0]);
+            assert!(eat(&mut app));
+            assert_eq!((vitals(&app, hero).health_most, vitals(&app, hero).health), (most[1], most[1]), "{skill:?}");
+            // Ten short of the limit.
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health_most += 110.0;
+            app.update();
+            assert!(eat(&mut app));
+            assert_eq!((vitals(&app, hero).health_most, vitals(&app, hero).health), (most[2], most[2]), "{skill:?}");
+            assert!(!eat(&mut app), "nothing more to gain");
+            assert_eq!(vitals(&app, hero).health_most, most[2], "{skill:?}");
+        }
     }
 }
