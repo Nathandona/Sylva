@@ -26,6 +26,8 @@ const FLIES: usize = 14;
 pub(super) enum Shown {
     Water(Entity, usize),
     Pad(Entity, usize),
+    /// The rime on a pad that frost holds.
+    Rime(Entity, usize),
     Wheel(Entity, usize),
     Fly(Entity, usize),
     Prize(Entity),
@@ -34,7 +36,7 @@ pub(super) enum Shown {
 impl Shown {
     fn of(self) -> Entity {
         match self {
-            Shown::Water(of, _) | Shown::Pad(of, _) | Shown::Wheel(of, _) | Shown::Fly(of, _) | Shown::Prize(of) => of,
+            Shown::Water(of, _) | Shown::Pad(of, _) | Shown::Rime(of, _) | Shown::Wheel(of, _) | Shown::Fly(of, _) | Shown::Prize(of) => of,
         }
     }
 }
@@ -69,6 +71,19 @@ fn pad() -> Mesh {
             _ if vein => Mat::LeafLight,
             _ => Mat::LeafMid,
         })
+    })
+}
+
+/// Frost round the rim of a pad.
+fn rime() -> Mesh {
+    let side = 30;
+    let voxel = 3.75 / side as f32;
+    shape(IVec3::new(side, 1, side), voxel, Vec3::new(side as f32 / 2.0, -1.5, side as f32 / 2.0), move |p| {
+        let at = (Vec2::new(p.x as f32, p.z as f32) + 0.5) / side as f32 * 2.0 - 1.0;
+        let round = at.x.abs().powf(3.2) + at.y.abs().powf(3.2);
+        let split = at.y > 0.45 && at.x.abs() < (at.y - 0.45) * 0.22;
+        let spoke = (at.to_angle() / TAU * 8.0).rem_euclid(1.0) < 0.12 && round > 0.2;
+        (round < 1.0 && !split && (round > 0.6 || spoke)).then_some(Mat::Ice)
     })
 }
 
@@ -130,6 +145,7 @@ pub(super) fn show(mut commands: Commands, place: Res<Place>, ink: Res<Ink>, mut
             let middle = (a + b) / 2.0;
             put(Shown::Water(entity, i), water((a - b).abs()), Transform::from_xyz(middle.x, great.at.y + LOW, middle.y));
             put(Shown::Pad(entity, i), pad(), Transform::from_xyz(middle.x, great.at.y + LOW, middle.y));
+            put(Shown::Rime(entity, i), rime(), Transform::from_scale(Vec3::ZERO));
             for post in &hall.wheels {
                 let at = great.world(*post);
                 put(Shown::Wheel(entity, i), wheel(), Transform::from_xyz(at.x, great.at.y + UPPER + 0.75, at.y));
@@ -155,6 +171,10 @@ pub(super) fn follow(time: Res<Time>, place: Res<Place>, regions: Res<Regions>, 
                 // It rocks a little, never enough to be seen under the feet.
                 let bob = (t * 1.7 + i as f32 * 2.0).sin() * 0.015;
                 at.translation = Vec3::new(flow.pads[i].x, great.at.y + flow.level[i] + bob, flow.pads[i].y);
+            }
+            Shown::Rime(_, i) => {
+                at.translation = Vec3::new(flow.pads[i].x, great.at.y + flow.level[i], flow.pads[i].y);
+                at.scale = if sluice.held[i] { Vec3::ONE } else { Vec3::ZERO };
             }
             Shown::Wheel(_, i) => {
                 let rise = if sluice.high[i] { HIGH } else { LOW } - flow.level[i];

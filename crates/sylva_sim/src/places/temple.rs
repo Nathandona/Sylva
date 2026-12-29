@@ -7,6 +7,7 @@
 //! Every machine moves its own water and pads towards it (`flow`), and stands on what it moved.
 
 use crate::{
+    arms::{Attack, Seed},
     Body, Gait, movement, Intent, Place, Player,
     fight::{Fighter, Vitals},
     loot::Luck,
@@ -27,6 +28,8 @@ pub const GLIDE: f32 = 3.0;
 /// From how far a wheel is turned, and from how far off its edge a blow reaches a pad.
 pub const WHEEL_REACH: f32 = 4.2;
 const BLOW_REACH: f32 = 2.5;
+/// Seconds a pad that frost has taken stays where it is.
+const HOLDS: f32 = 8.0;
 /// When in an attack the blow is struck.
 const STRUCK: f32 = 0.15;
 /// How deep feet may be before the water takes someone.
@@ -45,6 +48,8 @@ pub struct Sluice {
     pub high: [bool; 2],
     /// The square the pad of each hall lies on, or glides to.
     pub pads: [u8; 2],
+    /// Whether frost holds the pad of each hall, so that no blow moves it. It lets go by itself.
+    pub held: [bool; 2],
     /// Where the fireflies gather: the hall, and whether it is a wheel rather than the pad.
     pub hint: Option<(u8, bool)>,
 }
@@ -153,7 +158,7 @@ pub(crate) fn wake(mut commands: Commands, place: Res<Place>, heroes: Query<&Bod
             for (pad, hall) in pads.iter_mut().zip(&great.halls) {
                 *pad = hall.start;
             }
-            commands.spawn(Sluice { region: site.id, high: [false; 2], pads, hint: None });
+            commands.spawn(Sluice { region: site.id, high: [false; 2], pads, held: [false; 2], hint: None });
         }
     }
 }
@@ -245,12 +250,30 @@ pub fn wheel_in_reach(great: &Great, at: Vec3) -> Option<usize> {
     great.halls.iter().position(|hall| inside && hall.wheels.iter().any(|wheel| wheel.distance(q) < WHEEL_REACH))
 }
 
-/// A blow that reaches a pad sends it on, the way the blow goes.
-pub(crate) fn blows(mut commands: Commands, place: Res<Place>, mut temples: Query<(&mut Sluice, &Flow)>, mut heroes: Query<(Entity, &Body, &Fighter, Option<&mut Ashore>), With<Player>>) {
+/// A blow that reaches a pad sends it on, the way the blow goes. A spell of wind is such a blow,
+/// and a spell of frost holds the pad instead, for a few seconds.
+pub(crate) fn blows(
+    mut commands: Commands,
+    time: Res<Time>,
+    place: Res<Place>,
+    mut temples: Query<(Entity, &mut Sluice, &Flow)>,
+    mut heroes: Query<(Entity, &Body, &Fighter, Option<&mut Ashore>), With<Player>>,
+    mut frozen: Local<HashMap<(Entity, usize), f32>>,
+) {
     // Nothing is kept of anyone until there is a temple about.
     if temples.is_empty() {
         return;
     }
+    frozen.retain(|&(temple, hall), left| {
+        *left -= time.delta_secs();
+        let holds = *left > 0.0;
+        if let Ok((_, mut sluice, _)) = temples.get_mut(temple)
+            && !holds
+        {
+            sluice.held[hall] = false;
+        }
+        holds
+    });
     for (entity, body, fighter, ashore) in &mut heroes {
         let since = if fighter.swing.is_some() { fighter.since } else { 0.0 };
         let Some(mut ashore) = ashore else {
@@ -263,7 +286,7 @@ pub(crate) fn blows(mut commands: Commands, place: Res<Place>, mut temples: Quer
             continue;
         }
         let facing = Vec2::new(-body.yaw.sin(), -body.yaw.cos());
-        for (mut sluice, flow) in &mut temples {
+        for (temple, mut sluice, flow) in &mut temples {
             let Some(great) = great_of(&place, sluice.region) else { continue };
             for (i, hall) in great.halls.iter().enumerate() {
                 let top = flow.top(&great, i);
@@ -274,6 +297,13 @@ pub(crate) fn blows(mut commands: Commands, place: Res<Place>, mut temples: Quer
                 let off = (gap.abs() - Vec2::splat(CELL / 2.0)).max(Vec2::ZERO).length();
                 let on = off == 0.0;
                 if !(on || off < BLOW_REACH && gap.normalize_or_zero().dot(facing) > 0.5) || flow.drift[i] != Vec2::ZERO {
+                    continue;
+                }
+                if fighter.swing == Some(Attack::Spell) && fighter.casting.is_some_and(|spell| spell.seed() == Seed::Frost) {
+                    sluice.held[i] = true;
+                    frozen.insert((temple, i), HOLDS);
+                }
+                if sluice.held[i] {
                     continue;
                 }
                 // The frame of the hall is the world turned by quarters.

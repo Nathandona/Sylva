@@ -598,7 +598,7 @@ mod tests {
         world.init_resource::<Messages<Over>>();
         world.init_resource::<Messages<Ended>>();
         world.insert_resource(Finale(3.0));
-        let temple = world.spawn(Sluice { region: sylva_worldgen::HOME, high: [true; 2], pads: [1, 3], hint: None }).id();
+        let temple = world.spawn(Sluice { region: sylva_worldgen::HOME, high: [true; 2], pads: [1, 3], held: [false; 2], hint: None }).id();
         world.write_message(Over { region: sylva_worldgen::HOME, won: true, score: 3, better: true });
         world.write_message(Called { by: Entity::PLACEHOLDER, region: sylva_worldgen::HOME, score: 3 });
         world.insert_resource(Delve { run: Some(Run::before(5, 1, vec![0])) });

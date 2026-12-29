@@ -1,4 +1,5 @@
 use super::*;
+use crate::skills::Spell;
 use crate::{
     SimPlugin,
     arms::{Arms, Weapon},
@@ -553,6 +554,27 @@ fn nobody_is_thrown_over_the_wall_by_riding_through_the_gate() {
         assert!(highest < UPPER + 0.2, "seed {seed}: thrown up to {highest}");
         assert!(play.height() > LOW, "seed {seed}: in the water at {}", play.height());
     }
+}
+
+#[test]
+fn frost_holds_a_pad_and_lets_it_go_by_itself() {
+    let (seed, region, great) = plans().remove(0);
+    let mut play = Play::new(seed, region, great);
+    play.walk(&[(0.0, -10.2)]);
+    let start = play.sluice().pads[0];
+    let temple = play.app.world_mut().query_filtered::<Entity, With<Sluice>>().single(play.app.world()).unwrap();
+    // As a spell of frost leaves it.
+    let mut fighter = play.app.world_mut().get_mut::<Fighter>(play.hero).unwrap();
+    (fighter.casting, fighter.swing, fighter.since) = (Some(Spell::Frost), Some(Attack::Spell), 0.14);
+    let way = play.great.world(Vec2::Y) - play.great.world(Vec2::ZERO);
+    play.app.world_mut().get_mut::<Body>(play.hero).unwrap().yaw = f32::atan2(-way.x, -way.y);
+    run(&mut play.app, 3);
+    assert!(play.app.world().get::<Sluice>(temple).unwrap().held[0], "held");
+    run(&mut play.app, 60);
+    play.strike(0.0, 1.0);
+    assert_eq!(play.sluice().pads[0], start, "a blow does not move what frost holds");
+    run(&mut play.app, 9 * 60);
+    assert!(!play.sluice().held[0], "it lets go by itself");
 }
 
 #[test]
