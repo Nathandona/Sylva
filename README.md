@@ -1,22 +1,28 @@
 ![Sylva](docs/banner.jpg)
 
-Sylva is a third-person voxel action RPG in the making, in the spirit of Cube World and Veloren. Its procedural world is painted like an old Chinese blue-green landscape.
-
-The world has no end, and each journey begins somewhere else in it. The old forest, the sea of clouds, the red canyon and the dark mushroom hollow hold eighteen kinds of region between them, from bamboo valleys and drowned temples to salt flats, and one land fades into the next. You can climb the cliffs, open a leaf to glide off them, and ride the rising air up to islands in the sky.
+**Sylva is a voxel action RPG in an endless world, for one to four players.** Explore, fight, find better gear, and go further, in lands painted like an old Chinese blue-green landscape.
 
 ![Six of the eighteen kinds of region](docs/regions.jpg)
 
-- **Your weapon is your class.** A mage's staff, an assassin's daggers or a knight's sword and shield, each with feats that change how it plays, and you can change at any great tree.
-- **Seeds of magic change how a weapon behaves.** Each of the five also brings a spell, and some react with each other.
-- **Planting changes the land.** Beat the guardian of a region, plant a seed in its great tree, and the whole region changes with it.
-- **Every direction has its reason.** The map tells what the regions around you hold: the seed their guardian keeps, a named enemy that is wanted and what it leaves, and what to beware of.
-- **There is an end.** Plant five regions, with at least three different seeds, to open the First Tree, where the Gardener fights back with the seeds you planted.
+## Plant a seed, change the land
 
-Fights are meant to be hard but fair: every blow is announced, and health does not come back by itself. It is played alone for now, and co-op is planned. The game is still in development, and [NOTES.md](NOTES.md) says what comes next.
+Beat the guardian of a region, plant a seed of magic in its great tree, and the whole region changes with it. Below is the same place left wild, planted with Frost, then with Bloom.
+
+![The same place wild, planted with Frost and planted with Bloom](docs/planting.jpg)
+
+## What you do
+
+- **Explore** eighteen kinds of region, from bamboo valleys to glowing mushroom hollows. Climb the cliffs, glide off them, and ride the rising air to islands in the sky.
+- **Fight** with a staff, daggers, or a sword and shield. Your weapon is your class, and every blow of an enemy can be read and answered.
+- **Build your hero** with five seeds. Each one changes your weapon and has its own spells and its own branch in the skill tree.
+- **Play together**, up to four. Invite friends with a short code, and bring your own hero into their world.
+- **Reach the First Tree**, where the Gardener fights back with the seeds you planted. Then go down into the Roots, a run that gets harder the deeper you go.
+
+![The Gardener, a fire seed about to fall, two friends in a bamboo valley, and the skill tree](docs/play.jpg)
 
 ## Play
 
-You need [Rust](https://www.rust-lang.org/tools/install) 1.97.1 or newer. The first build takes several minutes.
+Sylva is in development, and there is nothing to download yet: you build it yourself. You need [Rust](https://www.rust-lang.org/tools/install) 1.97.1 or newer and a graphics card with Vulkan. The first build takes several minutes.
 
 ```sh
 git clone https://github.com/Nathandona/Sylva.git
@@ -29,39 +35,27 @@ On Linux, install these first:
 - Fedora: `sudo dnf install gcc pkgconf wayland-devel libxkbcommon-devel alsa-lib-devel`
 - Debian and Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libasound2-dev`
 
-Click in the window to look around with the mouse, and press Esc to pause. The arrow keys turn the camera too, which helps on laptops that switch the touchpad off while a key is held.
+**To play with friends**, everyone needs the same version. The host presses Esc and chooses "Invite friends", and the others choose "Join a friend" on the title screen and type the code.
 
-| Action | Key |
+## Controls
+
+| | |
 |---|---|
-| Move | WASD (ZQSD on a French keyboard) |
-| Run | Left Shift |
-| Jump | Space (hold it to jump higher) |
-| Glide | Space again in the air |
-| Climb | Walk into a cliff, and Space to leap off |
-| Staff: throw seeds of light (up to three in a row), or push back an enemy that is too close | Left click or J |
-| Staff: send roots through the ground (hold to charge) | Right click or K |
-| Daggers: three quick cuts, twice as strong from behind | Left click or J |
-| Daggers: dash through an enemy without being touched, to end up behind it (hold to charge) | Right click or K |
-| Sword and shield: three weighty cuts that reach wide | Left click or J |
-| Sword and shield: hold the shield up, raise it at the last moment to parry, let go to strike back | Right click or K |
-| Cast the spells of the seeds in your weapon | Q, E, R |
-| Drink from a flask | X |
-| Open a chest, light a gourd, pick up what lies on the ground, or rest at a great tree | F |
-| Bag: your weapons, clothes and seeds, and how they compare | I |
-| Map, from which you can travel between great trees when you stand at one | M |
-| Pause and settings | Esc |
-| Roll, which avoids blows | Left Ctrl or C |
-| Lock onto an enemy | Tab, L or middle click |
-| Move the camera closer or further (it is remembered) | Mouse wheel |
+| Move, run | WASD, Left Shift |
+| Jump, then glide | Space, then Space again in the air |
+| Climb | Walk into a cliff |
+| Light and heavy attack | Left and right click |
+| Roll | Left Ctrl or C |
+| Spells | Q, E, R |
+| Lock onto an enemy | Tab or middle click |
+| Drink | X |
+| Open, take, rest at a great tree | F |
+| Bag, map, pause | I, M, Esc |
 
 Every key can be changed in the settings.
 
-You can keep three journeys, and begin or erase them from the title screen. They are saved in `~/.local/share/sylva` (`%APPDATA%\sylva` on Windows), with your settings beside them.
-
-On a Linux desktop, `sh assets/icon/install.sh` puts the game among your applications once it is built.
-
 ## Contribute
 
-Ideas, bug reports and code are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). The art direction is in [ART.md](ART.md).
+Ideas, bug reports and code are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). [NOTES.md](NOTES.md) says what comes next, and [ART.md](ART.md) how the game should look.
 
-Sylva is free software under the [GPL, version 3 or later](LICENSE). It began as a [C++ engine](https://github.com/Nathandona/Sylva/tree/ef22996), kept in the history.
+Sylva is free software under the [GPL, version 3 or later](LICENSE).
