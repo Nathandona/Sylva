@@ -164,6 +164,12 @@ impl Great {
         self.blocks.iter().filter(move |block| near && block.solid() && block.holds(q)).map(|block| (block.bottom, block.top))
     }
 
+    /// What of a temple offers no hold at a point (`World::sheer`).
+    pub(crate) fn sheer(&self, p: Vec2) -> bool {
+        let q = self.local(p);
+        self.blocks.iter().any(|block| block.solid() && block.holds(q) && (block.stuff == Stuff::Balcony || block.top > self.at.y + crate::temple::UPPER + 0.1))
+    }
+
     /// The highest solid top over a point of its frame.
     pub fn top_at(&self, q: Vec2) -> Option<f32> {
         self.blocks.iter().filter(|block| block.solid() && block.holds(q)).map(|block| block.top).max_by(f32::total_cmp)

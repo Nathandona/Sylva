@@ -228,6 +228,23 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
 }
 
+/// A guest is told where their hero stands in whole steps of a few millimetres. One who rests
+/// against a wall can be rounded into it, and would be predicted standing on top: they are put back
+/// out. The host's hero never is inside.
+pub fn unbury(world: &World, body: &mut Body, radius: f32) {
+    let out = |p: Vec2| floor(world, p, body.at.y, radius) - body.at.y <= STEP_UP;
+    if !body.grounded || body.climbing.is_some() || out(body.at.xz()) {
+        return;
+    }
+    let ways = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y, Vec2::ONE, Vec2::NEG_ONE, Vec2::new(1.0, -1.0), Vec2::new(-1.0, 1.0)];
+    for far in [0.004, 0.008] {
+        if let Some(p) = ways.map(|way| body.at.xz() + way * far).into_iter().find(|p| out(*p)) {
+            (body.at.x, body.at.z) = (p.x, p.y);
+            return;
+        }
+    }
+}
+
 pub(crate) fn floor(world: &World, p: Vec2, feet: f32, radius: f32) -> f32 {
     around(p, radius).map(|p| world.floor(p.x, p.y, feet)).fold(f32::MIN, f32::max)
 }
@@ -241,6 +258,11 @@ pub(crate) fn raised(world: &World, at: Vec3, radius: f32, by: f32) -> f32 {
     }
     let over = around(at.xz(), radius).filter_map(|p| world.ceiling(p.x, p.y, at.y)).fold(f32::MAX, f32::min);
     wanted.min((over - HEADROOM - 0.01).max(at.y))
+}
+
+/// Whether some of what one would take hold of there offers no hold.
+pub(crate) fn sheer(world: &World, p: Vec2, radius: f32) -> bool {
+    around(p, radius).any(|p| world.sheer(p))
 }
 
 fn around(p: Vec2, radius: f32) -> impl Iterator<Item = Vec2> {

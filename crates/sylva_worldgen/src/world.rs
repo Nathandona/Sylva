@@ -231,6 +231,14 @@ impl World {
         ground.max(deck) + 0.3 > p.y || self.isle_columns(p.x, p.z).any(|(bottom, top)| p.y > bottom - 0.1 && p.y < top + 0.15)
     }
 
+    /// Whether no hand finds a hold on what stands here: in a temple, on anything higher than the
+    /// floor one comes in on, or on its balcony, so that its water is not gone round by climbing.
+    /// It comes from the seed alone: a guest says the same as the host.
+    pub fn sheer(&self, p: Vec2) -> bool {
+        let places = self.sites.values().filter_map(|site| site.great.as_deref());
+        places.filter(|great| great.kind == crate::GreatKind::Temple && great.covers(p, 0.0)).any(|great| great.sheer(p))
+    }
+
     /// The top of the highest island or great cap over a point, if one is there.
     pub fn roof(&self, x: f32, z: f32) -> Option<f32> {
         self.isle_columns(x, z).map(|(_, top)| top).max_by(f32::total_cmp)

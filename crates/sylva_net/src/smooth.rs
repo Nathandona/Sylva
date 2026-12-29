@@ -103,6 +103,7 @@ pub(super) fn predict(world: &mut World, mut preview: Local<Preview>) {
         .query::<(Entity, &Player, Ref<Ack>, &Told<Body>, &Told<Fighter>, &Gait, &Vitals, &Arms)>()
         .iter(world).find(|(_, player, ..)| **player == me) else { preview.shown = None; return };
     let (reset, used) = (ack.is_changed() || preview.shown.is_none(), ack.0);
+    let radius = gait.radius;
     let hero = preview.hero;
     // Start again from the host, or go on from the tick before.
     if reset {
@@ -121,6 +122,10 @@ pub(super) fn predict(world: &mut World, mut preview: Local<Preview>) {
     for id in frozen { place.0.freeze(id); }
     let first = place.0.terrain.first_tree();
     if ending::progress(regions, first).open() { place.0.open_gate(first); }
+    if reset {
+        let mut body = preview.world.get_mut::<Body>(hero).unwrap();
+        movement::unbury(&place.0, &mut body, radius);
+    }
     preview.world.insert_resource(place);
     // The columns of air that spells raised, which carry the guest's own hero as they do on the host.
     let columns: Vec<spell::Field> = world.query::<&spell::Field>().iter(world).filter(|field| field.kind == spell::Kind::Updraft).copied().collect();

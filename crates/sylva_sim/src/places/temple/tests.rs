@@ -380,10 +380,10 @@ fn a_hero_alone_solves_it_in_every_plan() {
         play.walk(&[(-3.0, -2.0), (-3.0, -0.25), (-5.0, -0.25), (-5.0, 2.5)]);
         play.strike(1.0, 0.0);
         assert_eq!(play.sluice().pads[1], 1, "seed {seed}");
-        play.walk(&[(-5.0, -0.25), (2.0, -0.25)]);
+        play.walk(&[(-5.0, -0.25), (-1.0, -0.75), (2.0, -0.6)]);
         play.strike(0.0, 1.0);
         assert_eq!(play.sluice().pads[1], 3, "seed {seed}: through the gate");
-        play.walk(&[(5.0, -0.25), (5.0, 7.5), (2.0, 8.5)]);
+        play.walk(&[(5.0, -0.5), (5.0, 7.5), (2.0, 8.5)]);
         assert!(!play.done());
         play.turn();
         assert!((play.height() - UPPER).abs() < 0.1, "seed {seed}: carried up, not at {}", play.height());
@@ -424,6 +424,111 @@ fn nothing_of_a_temple_that_is_gone_is_stood_on() {
     play.app.world_mut().despawn(temple);
     run(&mut play.app, 3);
     assert!(play.app.world().resource::<Place>().0.floats().is_empty());
+}
+
+/// Pushing at a wall and jumping at it for a while: where one ends up.
+fn assault(play: &mut Play, from: Vec3, towards: Vec2) -> (f32, bool) {
+    *play.app.world_mut().get_mut::<Body>(play.hero).unwrap() = Body::new(from);
+    let way = play.great.world(towards) - play.great.world(Vec2::ZERO);
+    let (mut highest, mut inside) = (f32::MIN, false);
+    for tick in 0..300 {
+        play.app.world_mut().get_mut::<Vitals>(play.hero).unwrap().stamina = 100.0;
+        wish(&mut play.app, play.hero, |intent| (intent.walk, intent.jump, intent.jump_held) = (way.normalize(), tick % 50 == 20, tick % 50 >= 20));
+        play.app.update();
+        let body = play.app.world().get::<Body>(play.hero).unwrap();
+        let q = play.great.local(body.at.xz());
+        if body.grounded {
+            highest = highest.max(body.at.y - play.great.at.y);
+        }
+        inside |= q.x.abs() < 5.9 && q.y > -3.9 && q.y < 12.4;
+    }
+    wish(&mut play.app, play.hero, |intent| (intent.walk, intent.jump, intent.jump_held) = (Vec2::ZERO, false, false));
+    (highest, inside)
+}
+
+/// The walls give no hold: from the terraces, from behind and from the walks, nobody climbs over
+/// into the second hall or onto the balcony. The outside of a terrace is climbed as any rock is.
+#[test]
+fn nobody_climbs_round_the_puzzle() {
+    for (seed, region, great) in plans() {
+        let mut play = Play::new(seed, region, great.clone());
+        let at = |u: f32, v: f32, y: f32| {
+            let p = great.world(Vec2::new(u, v));
+            Vec3::new(p.x, great.at.y + y, p.y)
+        };
+        let ground = |u: f32, v: f32| {
+            let p = great.world(Vec2::new(u, v));
+            Terrain { seed }.surface(p.x, p.y) - great.at.y
+        };
+        for side in [-1.0, 1.0] {
+            for v in [-2.25, 2.5, 7.5, 11.0] {
+                let (highest, inside) = assault(&mut play, at(side * 9.0, v, UPPER), Vec2::new(-side, 0.0));
+                // The crack of the hidden way leads in on one side, at the floor one comes in on.
+                let crack = v < 0.0 && side * great.local(great.hidden[1].xz()).x > 0.0;
+                assert!(highest < UPPER + 1.4 && (crack || !inside), "seed {seed}: from the terrace {side} {v}: up to {highest}");
+            }
+        }
+        for u in [-4.0, 0.0, 4.0] {
+            let (highest, inside) = assault(&mut play, at(u, 15.5, ground(u, 15.5)), Vec2::NEG_Y);
+            assert!(highest < UPPER + 1.4 && !inside, "seed {seed}: from behind at {u}: up to {highest}");
+        }
+        for u in [-5.0, 5.0] {
+            for way in [Vec2::X * f32::signum(u), Vec2::Y] {
+                let (highest, _) = assault(&mut play, at(u, 8.0, 1.25), way);
+                assert!(highest < UPPER - 0.1, "seed {seed}: from the walk {u} towards {way}: up to {highest}");
+            }
+        }
+    }
+}
+
+/// Without a hold on any wall, there is still a way out on foot and by jumping from everywhere one
+/// can come down in a temple. Deep water gives back to dry stone by itself.
+#[test]
+fn nobody_is_stuck_for_lack_of_climbing() {
+    for (seed, _, great) in plans() {
+        let terrain = Terrain { seed };
+        let reach = (great.half.max_element() / FINE) as i32 + 6;
+        let mut nodes: HashMap<(i32, i32), Vec<f32>> = HashMap::new();
+        for x in -reach..reach {
+            for z in -reach..reach {
+                let q = point((x, z));
+                let p = great.world(q);
+                let ground = terrain.surface(p.x, p.y) - great.at.y;
+                let wet = great.halls.iter().any(|hall| q.cmpgt(hall.min).all() && q.cmplt(hall.max).all());
+                let heights = great.columns(p.x, p.y).map(|(_, top)| top - great.at.y).chain([ground]);
+                // Under the low water, one is given back.
+                let free = heights.filter(|y| !(wet && *y < LOW - DEEP) && !solid(&great, q, y + 0.05, y + HEADROOM - 0.2)).collect();
+                nodes.insert((x, z), free);
+            }
+        }
+        // Back from outside: who can leave is whoever a walk backwards from there finds.
+        let mut out: HashSet<(i32, i32, usize)> = HashSet::new();
+        let mut queue = Vec::new();
+        for (&(x, z), heights) in &nodes {
+            if !great.covers(great.world(point((x, z))), 1.0) {
+                for k in 0..heights.len() {
+                    out.insert((x, z, k));
+                    queue.push((x, z, k));
+                }
+            }
+        }
+        while let Some((x, z, k)) = queue.pop() {
+            let y = nodes[&(x, z)][k];
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                for (j, &from) in nodes.get(&(x + dx, z + dz)).into_iter().flatten().enumerate() {
+                    // Up by a jump at most, down from anywhere.
+                    if y - from <= LEAP.0 && out.insert((x + dx, z + dz, j)) {
+                        queue.push((x + dx, z + dz, j));
+                    }
+                }
+            }
+        }
+        for (&(x, z), heights) in &nodes {
+            for (k, y) in heights.iter().enumerate() {
+                assert!(out.contains(&(x, z, k)), "seed {seed}: no way out from {} at {y}", point((x, z)));
+            }
+        }
+    }
 }
 
 #[test]

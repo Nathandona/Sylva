@@ -503,6 +503,22 @@ fn a_guest_turns_the_wheel_of_a_temple_pushes_its_pad_and_rides_it() {
     }), "the guest was not carried down");
     assert!(apart < 0.4, "the ride jumps by {apart}");
 
+    // The guest pushes at a wall of the second hall from its terrace: neither side lets them up,
+    // though the guest moves their own hero before the host has said anything.
+    put(&mut server, guest, at(-9.0, 2.5, UPPER));
+    until(&mut server, &mut [&mut client], 1.0, |_, _| false);
+    let at_wall = great.world(Vec2::new(s, 0.0)) - great.at.xz();
+    key(&mut client, &|intent| intent.walk = at_wall);
+    let mut highest: f32 = 0.0;
+    until(&mut server, &mut [&mut client], 3.0, |server, guests| {
+        let (here, there) = (mine(guests[0]), server.world().get::<Body>(guest).unwrap().at);
+        if here.y.max(there.y) > great.at.y + UPPER + 0.3 && highest <= great.at.y + UPPER + 0.3 { println!("guest {:?} {} host {:?} {}", great.local(here.xz()) * Vec2::new(s, 1.0), here.y - great.at.y, great.local(there.xz()) * Vec2::new(s, 1.0), there.y - great.at.y); }
+        highest = highest.max(here.y).max(there.y);
+        false
+    });
+    key(&mut client, &|intent| intent.walk = Vec2::ZERO);
+    assert!(highest < great.at.y + UPPER + 0.3, "climbed to {}", highest - great.at.y);
+
     // Ridden sideways too: the guest on the pad of the second hall, which the host sends on.
     put(&mut server, guest, at(-2.0, 2.5, LOW + PAD));
     put(&mut server, host, at(-5.0, 2.5, 1.25));

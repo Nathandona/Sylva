@@ -4,7 +4,7 @@
 use crate::{
     Body, Gait, Intent,
     fight::{Fighter, Vitals},
-    movement::{floor, heading, raised},
+    movement::{floor, heading, raised, sheer},
 };
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use std::f32::consts::{PI, TAU};
@@ -193,7 +193,7 @@ pub fn lead(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, fighte
 /// Whether walking this way is stopped by a wall that hands can take.
 fn walled(world: &World, body: &Body, radius: f32, way: Vec2) -> bool {
     let rise = |far: f32| floor(world, body.at.xz() + way * far, body.at.y, radius) - body.at.y;
-    rise(0.15) > 0.55 && rise(radius + 0.3) > WALL && way.dot(body.forward()) > 0.3
+    rise(0.15) > 0.55 && rise(radius + 0.3) > WALL && way.dot(body.forward()) > 0.3 && !sheer(world, body.at.xz() + way * (radius + 0.3), radius)
 }
 
 fn let_go(body: &mut Body) {
@@ -231,6 +231,12 @@ fn climb(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, vitals: O
     let closer = body.at.xz() + into * dt;
     if free(closer, body.at.y) {
         (body.at.x, body.at.z) = (closer.x, closer.y);
+    }
+    // Along the face onto one that offers no hold.
+    if sheer(world, body.at.xz() + into * (gait.radius + 0.15), gait.radius) {
+        let_go(body);
+        body.velocity = Vec3::ZERO;
+        return;
     }
     let edge = [0.15, 0.6].map(|far| floor(world, body.at.xz() + into * (gait.radius + far), body.at.y, gait.radius)).into_iter().fold(f32::MIN, f32::max);
     if edge - body.at.y <= LIP {
