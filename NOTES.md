@@ -323,7 +323,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The combinations and their book | Sonnet 5.6 | `book.rs`, `menu/book.rs` | [x] |
 
 ### Found by the review of 2026-12-29
-Opus 5.6 read the five features above at `bfd9f3a`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others wait for the cleanup (step 10e), which moves the same code.
+Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others wait for the cleanup (step 10e), which moves the same code.
 - [x] 1. Old oak's 40 health is written into the save (`Save::of`), and added again at each load
 - [x] 2. A trial or a run of the Roots follows into another world: `journey::clear` forgets `Delve`, `Stash`, `Trials` and `Kept`
 - [x] 3. Falling in a trial that is lost still leaves the sap and heart-seeds under a light (`trials::watch`)
