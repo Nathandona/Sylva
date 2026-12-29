@@ -100,6 +100,23 @@ fn carried_fire_passes_the_bleeding_on() {
 }
 
 #[test]
+fn a_burning_whirlwind_carries_a_wound_to_each_only_once() {
+    let (mut app, hero, spawn) = arena();
+    learnt(&mut app, hero, &[Skill::CarriedFire], [None; 3]);
+    let (one, two) = (still(&mut app, spawn, 3.0), still(&mut app, spawn + Vec3::X * 0.8, 3.0));
+    app.world_mut().get_mut::<Fighter>(one).unwrap().marks.gashed(hero, 10.0);
+    let at = body(&app, one).at.midpoint(body(&app, two).at);
+    app.world_mut().spawn(Field { burning: true, ..Field::new(Kind::Whirlwind, hero, at, 4.0, 1.0) });
+    let mut lit = Vec::new();
+    for _ in 0..60 * 4 {
+        app.update();
+        let mut messages = app.world_mut().resource_mut::<bevy_ecs::message::Messages<crate::spell::Reacted>>();
+        lit.extend(messages.drain().filter(|told| told.kind == crate::spell::Reaction::Ignite).map(|told| told.victim));
+    }
+    assert!(lit.iter().filter(|who| **who == Some(one)).count() == 1 && lit.iter().filter(|who| **who == Some(two)).count() == 1, "{lit:?}");
+}
+
+#[test]
 fn the_fifth_hit_in_a_row_sends_a_blade_far_ahead() {
     let (mut app, hero, spawn) = arena();
     learnt(&mut app, hero, &[Skill::Storm], [None; 3]);

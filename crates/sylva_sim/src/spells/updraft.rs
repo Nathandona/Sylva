@@ -89,7 +89,7 @@ pub(crate) fn lift(id: Entity, spout: Spout, standing: &[(Entity, Vec3, f32)], e
             body.shove = Vec2::ZERO;
         }
     }
-    carry(spout.by, &caught, everyone);
+    carry(spout.by, Some(id), &caught, everyone);
     for (who, body, _, fighter, vitals) in &*everyone {
         if who != spout.by && fighter.side == Side::Heroes && !fighter.decoy && !vitals.is_down() && body.gliding && spout.holds(body.at) {
             deeds.write(Deed::new(Combo::BorrowedWings, [who, spout.by], body.at));

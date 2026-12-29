@@ -100,8 +100,8 @@ pub(crate) fn blown(by: Entity, everyone: &mut Everyone) {
 }
 
 /// Carried fire: the cold, the fire and the bleeding of those a Gale spell touches pass on to the
-/// others it touches. Nobody is held by it.
-pub(crate) fn carry(by: Entity, touched: &[Entity], everyone: &mut Everyone) {
+/// others it touches. Nobody is held by it. A `wind` that stays gives each of these once to each.
+pub(crate) fn carry(by: Entity, wind: Option<Entity>, touched: &[Entity], everyone: &mut Everyone) {
     if touched.len() < 2 || !everyone.get(by).is_ok_and(|(.., fighter, _)| fighter.knows(Skill::CarriedFire)) {
         return;
     }
@@ -120,11 +120,16 @@ pub(crate) fn carry(by: Entity, touched: &[Entity], everyone: &mut Everyone) {
     }
     for foe in touched {
         let Ok((.., mut fighter, _)) = everyone.get_mut(*foe) else { continue };
-        fighter.chill = fighter.chill.max(cold);
-        if fire {
+        let marks = &mut fighter.marks;
+        let mut first = |what| wind.is_none_or(|wind| marks.takes(wind, what));
+        let (chills, burns, bleeds) = (cold > 0.0 && first(1), fire && first(2), bleeding.filter(|_| first(4)));
+        if chills {
+            fighter.chill = fighter.chill.max(cold);
+        }
+        if burns {
             (fighter.marks.blaze, fighter.marks.blaze_by) = (BLAZE.0, Some(by));
         }
-        if let Some((cut_by, rate)) = bleeding {
+        if let Some((cut_by, rate)) = bleeds {
             fighter.marks.gashed(cut_by, rate);
         }
     }

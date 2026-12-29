@@ -274,6 +274,9 @@ pub struct Marks {
     /// Seconds left in which they cannot be set alight again.
     #[serde(skip)]
     pub(crate) kindled: f32,
+    /// What each of the last winds that carried something to them has given them already.
+    #[serde(skip)]
+    winds: [(Option<Entity>, u8); 4],
     /// For the book: who pulled them a moment ago, whose meteor struck them, who froze them, and
     /// how far down a chain of sliding ones they are.
     #[serde(skip)]
@@ -313,6 +316,18 @@ impl Marks {
         let brambles = if self.mired > 0.0 { 1.0 - MIRED } else { 0.0 };
         let ice = if self.iced > 0.0 { ICE_SLOWS } else { 0.0 };
         (1.0 - brambles - ice).max(SLOWEST)
+    }
+
+    /// Whether this wind has yet to give them `what` (one bit), which it then has.
+    pub(crate) fn takes(&mut self, wind: Entity, what: u8) -> bool {
+        let at = self.winds.iter().position(|(other, _)| *other == Some(wind)).unwrap_or_else(|| {
+            self.winds.rotate_right(1);
+            self.winds[0] = (Some(wind), 0);
+            0
+        });
+        let had = self.winds[at].1 & what != 0;
+        self.winds[at].1 |= what;
+        !had
     }
 
     /// A gash that goes on bleeding, as brambles leave it.
@@ -953,7 +968,7 @@ fn sword(commands: &mut Commands, seed: Seed, free: &Free, everyone: &mut Everyo
                     fighter.marks.throw(by);
                 }
             }
-            gale::carry(by, &swept, everyone);
+            gale::carry(by, None, &swept, everyone);
             commands.spawn(Field { half: SWEEP * windy, ..Field::new(Kind::Gust, by, from, SHOWS, power) });
         }
     }
@@ -1077,7 +1092,7 @@ fn dived(commands: &mut Commands, by: Entity, flight: &Flight, at: Vec3, forward
             fighter.marks.throw(by);
         }
     }
-    gale::carry(by, &hit, everyone);
+    gale::carry(by, None, &hit, everyone);
     commands.spawn(Field { half: GUST * windy, ..Field::new(Kind::Gust, by, at, SHOWS, flight.power) });
 }
 
@@ -1236,7 +1251,7 @@ pub fn resolve(
                 }
             }
             Kind::Bud if field.age >= field.lasts => sleeping::open(by, at, field.half, &standing, &mut everyone),
-            Kind::Whirlwind => whirl(&mut field, &standing, &embers, &mut everyone, &mut due.ignites, &mut news, &mut reacted, &mut deeds, dt),
+            Kind::Whirlwind => whirl(entity, &mut field, &standing, &embers, &mut everyone, &mut due.ignites, &mut news, &mut reacted, &mut deeds, dt),
             _ => {}
         }
         if field.age >= field.lasts {
@@ -1431,6 +1446,7 @@ fn bloom(field: &mut Field, standing: &[(Entity, Vec3, f32)], everyone: &mut Eve
 /// A whirlwind pulls, hurts and catches fire.
 #[allow(clippy::too_many_arguments)]
 fn whirl(
+    wind: Entity,
     field: &mut Field,
     standing: &[(Entity, Vec3, f32)],
     embers: &[Vec3],
@@ -1501,7 +1517,7 @@ fn whirl(
     if let (3.., Some(other)) = thorned {
         deeds.write(Deed::new(Combo::Thornstorm, [by, other], at));
     }
-    gale::carry(by, &held, everyone);
+    gale::carry(by, Some(wind), &held, everyone);
 }
 
 /// Bleeding from brambles, which feeds whoever grew them if they are hungry.

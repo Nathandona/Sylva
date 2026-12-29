@@ -101,7 +101,7 @@ pub(crate) fn stepped(by: Entity, flight: &Flight, weapon: Weapon, everyone: &mu
         }
         crossed.push(foe);
     }
-    carry(by, &crossed, everyone);
+    carry(by, None, &crossed, everyone);
 }
 
 #[cfg(test)]
