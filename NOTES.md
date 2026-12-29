@@ -251,7 +251,7 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] First few minutes that teach the game, and hero customisation
 - [ ] Gamepad
 - [ ] Builds for Windows and Linux
-  - [ ] First release on GitHub, agreed with Nathan on 2026-12-29: the Linux folder of `package.sh`, once the bugs left by the review are fixed and the cleanup is in. Then say so in the README ("nothing to download yet")
+  - [x] First release on GitHub: 0.1.0, early version, Linux only, published on 2026-12-29 from `10b48bd`. The next one: `package.sh`, then the archive packed again with `--owner=0 --group=0 --numeric-owner`, and the version in `Cargo.toml` and the README
 - [ ] **Testers other than Nathan: the first two or three already after step 9**, more after the ending
 - [ ] Co-op, with the healer. Before step 14 if friends are to play the endgame together. From the menus ("Invite friends", "Join a friend") with a code, on one network or over the internet, with rules for groups of up to 4. What is left is listed in `docs/coop.md`
 - [ ] Playtest co-op with two real windows, then two computers: only the automatic check has played it. A guest now receives about 38 kB/s in a fight (`docs/coop.md`). Joining by code was tried only between two processes of one computer, behind a VPN: not yet between two computers, on a campus network, on a phone hotspot or from China. Not seen yet: a guest while the host plants, the ending. The bot beats the Gardener every time with one hero as with four (`docs/balance.md`): how hard it is for a group of people is not known. A far land and a trial were never played by a person, alone or together

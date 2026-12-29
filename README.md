@@ -22,7 +22,11 @@ Beat the guardian of a region, plant a seed of magic in its great tree, and the 
 
 ## Play
 
-Sylva is in development, and there is nothing to download yet: you build it yourself. You need [Rust](https://www.rust-lang.org/tools/install) 1.97.1 or newer and a graphics card with Vulkan. The first build takes several minutes.
+Sylva is in development. An early version for Linux is ready to play: **[download Sylva 0.1.0](https://github.com/Nathandona/Sylva/releases/tag/v0.1.0)**, unpack it and run `./sylva` in its folder. You need a graphics card with Vulkan.
+
+### Build it yourself
+
+You need [Rust](https://www.rust-lang.org/tools/install) 1.97.1 or newer. The first build takes several minutes.
 
 ```sh
 git clone https://github.com/Nathandona/Sylva.git
