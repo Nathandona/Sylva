@@ -319,7 +319,7 @@ pub const VIEWS: &[View] = &[
     View { name: "named-boots", at: Vec2::ZERO, yaw: 0.0, pitch: -0.62, distance: 6.0, walk: Vec2::ZERO },
     View { name: "named-shell", at: Vec2::new(0.0, 1.0), yaw: 0.35, pitch: -0.14, distance: 4.4, walk: Vec2::ZERO },
     View { name: "named-lamp-night", at: Vec2::ZERO, yaw: 0.0, pitch: -0.16, distance: 4.4, walk: Vec2::ZERO },
-    View { name: "named-fall", at: Vec2::new(0.0, 1.0), yaw: 0.45, pitch: -0.4, distance: 6.5, walk: Vec2::ZERO },
+    View { name: "named-fall", at: Vec2::new(0.0, 1.0), yaw: PI - 0.7, pitch: -0.38, distance: 5.5, walk: Vec2::ZERO },
     View { name: "named-light", at: Vec2::new(0.0, 1.0), yaw: 0.45, pitch: -0.2, distance: 4.4, walk: Vec2::ZERO },
 ];
 
@@ -413,6 +413,10 @@ pub fn stage(place: Res<Place>, mut commands: Commands, capture: Res<Capture>, m
             **body = Body { yaw: (-along.x).atan2(-along.y), ..Body::new(Vec3::new(from.x, WATER_LEVEL, from.y)) };
         }
         (intent.walk, intent.run) = (along, true);
+    }
+    // A sword rests on the back: a cut brings it out to be seen.
+    if view.name == "named-fall" && frame + 16 == settle {
+        intent.attack = true;
     }
     let mut chime = |before: u32, at: Vec3, to: Vec3, chime: Chime| {
         if frame + before == settle {
