@@ -187,7 +187,8 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] Questions for Nathan on the items: does the second strike of Late Sting take the bonus of a dash from behind (not today), should a sweep all round also reach a foe exactly behind (an old rule of the game). The lamp hat costs 1.1 to 2.5 ms a frame at night, measured on a busy machine: to time again when it rests
 - [x] The giant nest and the abandoned mine (`--try nest`, `--try mine`)
 - [ ] Playtest both: are the eggs that sleep told from the others, is the way up the mine clear, do the lamps make sense without a word, is the camera good in its halls
-- [ ] In work: a second pass on the mine, then the bridge and the mushroom, which bring new ways to move
+- [x] A second pass on the mine: the ground a lamp holds is a lit circle, the floor is calm, the mouth has a gantry and a trestle, a buried lizard cannot be struck, a keeper nobody lets near mends (the nest could be shot from its rim), guests are told of the lamps
+- [ ] In work: the bridge and the mushroom, which bring new ways to move
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
 - Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
