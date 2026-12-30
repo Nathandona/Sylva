@@ -87,9 +87,9 @@ struct Print {
 
 fn one<T: Component + Debug>(entity: &EntityRef, hash: &mut Hash) {
     if let Some(part) = entity.get::<T>() {
-        // What the named items added, as it rests: no bot wears them, and the numbers below hold.
+        // What the named items and the soft caps added, as it rests: the numbers below hold.
         let mut told = format!("{part:?}");
-        for rest in ["lily: false, ", "egg: false, ", "cracked: false, ", "shelled: 0.0, shell_floor: 0.0, "] {
+        for rest in ["lily: false, ", "sprung: false, ", ", sprung: false", "egg: false, ", "cracked: false, ", "shelled: 0.0, shell_floor: 0.0, "] {
             told = told.replace(rest, "");
         }
         hash.write_str(&told).unwrap();
@@ -252,7 +252,7 @@ const WRITTEN: &[(&str, u64)] = &[
     ("gale sword", 0x95a8f75bb80af87c),
     ("three at the elder", 0x1abf79bb0ad7bdb4),
     ("three at the lion", 0xfd8726cdd8a04405),
-    ("three at the mantis", 0x442f57e8af62fbcf),
+    ("three at the mantis", 0x9b82ca0c97c1599d),
     ("moth", 0xae2b324d8b43ec88),
     ("three at the gardener", 0x7b9af0ec4fb58d7d),
     ("plain staff", 0xa8ff7c02688edac5),
@@ -265,7 +265,7 @@ const WRITTEN: &[(&str, u64)] = &[
     ("strider", 0xb6d1a80cfcc41fe8),
     ("laws", 0x375463a672c89dc3),
     ("elites and roles", 0x60307a0535e87f11),
-    ("roots", 0x7c94c51513c3b3cb),
+    ("roots", 0xae884b059d2589a4),
 ];
 
 #[test]

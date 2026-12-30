@@ -1059,8 +1059,12 @@ fn run(
             regions.reached.insert(RegionId::new(0, -1));
         }
     }
+    // What one view asked of a place is not asked of the next.
+    if frame == 0 {
+        commands.remove_resource::<crate::places::Posed>();
+    }
     // Once the temple is there to be asked.
-    if frame == 2 && (view.name.starts_with("temple-") || view.name.starts_with("mine-") || view.name == "bridge-rope") {
+    if frame == 2 && (view.name.starts_with("temple-") || view.name.starts_with("mine-") || view.name.starts_with("mushroom-") || view.name == "bridge-rope") {
         commands.insert_resource(crate::places::Posed(view.name));
     }
     tame.0 = view.name.starts_with('5');

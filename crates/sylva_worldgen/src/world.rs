@@ -250,6 +250,12 @@ impl World {
         places.filter(|great| great.covers(p, 0.0)).any(|great| great.sheer(p))
     }
 
+    /// The soft cap whose top these feet are on, if any (`mushroom.rs`).
+    pub fn soft(&self, at: Vec3) -> Option<crate::places::Soft> {
+        let places = self.sites.values().filter_map(|site| site.great.as_deref());
+        places.flat_map(|great| &great.softs).copied().find(|soft| (at.y - soft.at.y).abs() < 0.15 && Vec2::new(at.x - soft.at.x, at.z - soft.at.z).length() < soft.radius)
+    }
+
     /// The top of the highest island or great cap over a point, if one is there.
     pub fn roof(&self, x: f32, z: f32) -> Option<f32> {
         self.isle_columns(x, z).map(|(_, top)| top).max_by(f32::total_cmp)

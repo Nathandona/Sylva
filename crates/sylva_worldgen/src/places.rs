@@ -42,7 +42,7 @@ macro_rules! great_places {
 }
 
 // Every great place there is, and the file that says its plan.
-great_places!(Fort => fort, Temple => temple, Nest => nest, Mine => mine, Bridge => bridge);
+great_places!(Fort => fort, Temple => temple, Nest => nest, Mine => mine, Bridge => bridge, Mushroom => mushroom);
 
 /// Where an enemy of a place stands, in its frame, and who it is if not any of the region.
 pub(crate) type Post = (Vec2, Option<Dweller>);
@@ -185,6 +185,30 @@ pub enum Stuff {
     Iron,
     Ore,
     Glint,
+    /// The giant mushroom: its stem, its cap, the floor inside it, the shelves of fungus, the soft
+    /// caps (drawn by the client, which squashes them), the small caps of the hidden way and their
+    /// stalks, and the drops of light that hang from its rim.
+    Stipe,
+    Crown,
+    Mould,
+    Shelving,
+    Soft,
+    Bonnet,
+    Stalk,
+    Drip,
+    Drop,
+    /// Little brackets and small glowing caps on the inside of the stem, drawn only.
+    Bracket,
+    Glowcap,
+}
+
+/// A cap that throws up whoever lands on it: the top of its middle, its radius, and the spot on the
+/// next floor that a push of the stick comes down on.
+#[derive(Clone, Copy, Debug)]
+pub struct Soft {
+    pub at: Vec3,
+    pub radius: f32,
+    pub to: Vec3,
 }
 
 /// A box, or an upright round, from `bottom` to `top`, in the frame of its place.
@@ -210,7 +234,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Gilt | Stuff::Baluster | Stuff::Chip | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff | Stuff::Beam | Stuff::Track | Stuff::Rail | Stuff::Glint)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Gilt | Stuff::Baluster | Stuff::Chip | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff | Stuff::Beam | Stuff::Track | Stuff::Rail | Stuff::Glint | Stuff::Drip | Stuff::Drop | Stuff::Bracket | Stuff::Glowcap)
     }
 }
 
@@ -247,6 +271,8 @@ pub struct Great {
     pub lamps: Vec<Vec3>,
     /// Columns of rising air of its own, which come after those of the region.
     pub drafts: Vec<Draft>,
+    /// The soft caps of the giant mushroom.
+    pub softs: Vec<Soft>,
 }
 
 impl Great {
@@ -279,6 +305,7 @@ impl Great {
             hollow: Vec::new(),
             lamps: Vec::new(),
             drafts: Vec::new(),
+            softs: Vec::new(),
         }
     }
 
@@ -354,7 +381,9 @@ impl Great {
     /// Whether anything solid is within this of a point of the world.
     pub fn crowds(&self, p: Vec2, room: f32) -> bool {
         let q = self.local(p);
-        [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|way| self.top_at(q + way * room).is_some())
+        // The head of a great mushroom is far over whatever stands on the ground.
+        let stands = |q: Vec2| self.blocks.iter().any(|block| block.solid() && block.stuff != Stuff::Crown && block.holds(q));
+        [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|way| stands(q + way * room))
     }
 
     /// Whether a body gets from point to point in straight lines: no step too high, nothing low
@@ -393,7 +422,7 @@ impl Great {
         let columns: Vec<Vec<usize>> = (0..side.x * side.y)
             .map(|i| {
                 let q = -half + (vec2((i % side.x) as f32, (i / side.x) as f32) + 0.5) * voxel;
-                (0..self.blocks.len()).filter(|&b| self.blocks[b].holds(q)).collect()
+                (0..self.blocks.len()).filter(|&b| self.blocks[b].stuff != Stuff::Soft && self.blocks[b].holds(q)).collect()
             })
             .collect();
         let salt = self.seed as i32;
@@ -641,6 +670,100 @@ impl Great {
                 _ => Mat::RockDark,
             },
             Stuff::Glint => if speck(2.0, salt + 85) > 0.5 { Mat::Ochre } else { Mat::Path },
+            // Pale and fluted outside, mossed at the foot; dusk within, with seams of light.
+            Stuff::Stipe => {
+                let angle = q.y.atan2(q.x);
+                let flute = (angle * 24.0 + (y * 0.45).sin() * 1.3).sin();
+                let over = y - self.at.y;
+                let within = q.length() < crate::mushroom::INNER + 0.3;
+                let seam = (angle * 2.5 + (y * 0.35).sin() * 0.22).rem_euclid(1.0) < 0.016 && (y * 1.6).rem_euclid(1.0) < 0.55;
+                match () {
+                    _ if within && seam => Mat::Ice,
+                    _ if within && flute < -0.7 => Mat::Ink,
+                    _ if within && (over / 2.5).rem_euclid(1.0) < 0.1 => Mat::Rock,
+                    _ if within && flute > 0.82 => Mat::BarkDark,
+                    _ if within => if speck(0.45, salt + 113) > 0.8 { Mat::BarkDark } else { Mat::Earth },
+                    _ if over < 2.5 && speck(0.9, salt + 115) > over * 0.35 => Mat::Moss,
+                    _ if flute < -0.75 => Mat::Rock,
+                    _ if flute < -0.45 => Mat::BarkDark,
+                    _ if speck(0.45, salt + 117) > 0.95 => Mat::Flower,
+                    _ => Mat::Bark,
+                }
+            }
+            Stuff::Crown => {
+                use crate::mushroom::{CAP, HOLE, TOP};
+                let far = q.length();
+                let angle = q.y.atan2(q.x);
+                let under = y - voxel < block.bottom;
+                let lip = q.distance(vec2(HOLE.0, HOLE.1)) - HOLE.2;
+                // Pale patches strewn over the top, as on any cap, each with a ragged edge.
+                let patch = (0..17).any(|i| {
+                    let dice = |k: i32| hash(i, salt + k, 121);
+                    let out = if i < 5 { 3.0 + dice(1) * 4.0 } else { 7.5 + dice(1) * 6.0 };
+                    let at = Vec2::from_angle(i as f32 * 2.4 + dice(2)) * out;
+                    let wide = 0.7 + dice(3) * 1.0;
+                    let gap = q - at;
+                    gap.length() < wide * (1.0 + 0.18 * (gap.y.atan2(gap.x) * 5.0 + i as f32).sin())
+                });
+                match () {
+                    _ if under => {
+                        let ray = (angle * 72.0 / std::f32::consts::TAU).rem_euclid(1.0);
+                        match () {
+                            _ if far > CAP - 0.5 => Mat::LeafLight,
+                            _ if ray < 0.2 => Mat::Ice,
+                            _ if ray < 0.55 => Mat::LeafDark,
+                            _ => Mat::Flower,
+                        }
+                    }
+                    _ if lip < 0.45 => if y + 0.5 > self.at.y + TOP { Mat::Sprout } else { Mat::LeafLight },
+                    _ if far > CAP - 0.6 => Mat::LeafLight,
+                    _ if top && patch => if speck(1.5, salt + 123) > 0.85 { Mat::Path } else { Mat::Flower },
+                    _ if top && speck(1.4, salt + 125) > 0.965 => Mat::Sprout,
+                    _ if speck(0.55, salt + 127) > 0.68 => Mat::LeafDark,
+                    _ if speck(1.1, salt + 129) > 0.9 => Mat::LeafLight,
+                    _ => Mat::LeafMid,
+                }
+            }
+            Stuff::Mould => match () {
+                _ if top && q.length() < crate::mushroom::INNER && speck(1.6, salt + 131) > 0.97 => Mat::Ice,
+                _ if top && speck(0.45, salt + 133) > 0.6 => Mat::Path,
+                _ if top && speck(0.8, salt + 135) > 0.7 => Mat::MossDark,
+                _ if top => Mat::Moss,
+                _ => Mat::Earth,
+            },
+            // Pale underfoot, in rings from the wall, with a thin lip that shines.
+            Stuff::Shelving => {
+                let far = q.length();
+                // Its front is whichever side of the row is nearest the middle of the stem.
+                let front = block.min.x.abs().min(block.max.x.abs());
+                let edge = front < 4.0 && q.x.abs() - front < 0.25 && far < crate::mushroom::INNER;
+                let under = y - voxel < block.bottom;
+                match () {
+                    _ if edge && top => Mat::Ice,
+                    _ if under => if (q.y.atan2(q.x) * 9.0).rem_euclid(1.0) < 0.12 && far > 1.5 { Mat::Ice } else if (far / 0.8).rem_euclid(1.0) < 0.4 { Mat::Bark } else { Mat::BarkDark },
+                    _ if top && (far / 1.1).rem_euclid(1.0) < 0.18 => Mat::Rock,
+                    _ if top => if speck(0.9, salt + 137) > 0.85 { Mat::Flower } else { Mat::Path },
+                    _ => if (y / 0.25).rem_euclid(2.0) < 1.0 { Mat::Ochre } else { Mat::Bark },
+                }
+            }
+            Stuff::Bracket => match () {
+                _ if y + voxel > block.top => if q.length() < crate::mushroom::INNER - 0.55 { Mat::Flower } else { Mat::Path },
+                _ => Mat::LeafMid,
+            },
+            Stuff::Glowcap => if speck(3.0, salt + 145) > 0.7 { Mat::Flower } else if (self.seed + (q.x * 0.6).floor() as u32) % 2 == 0 { Mat::Sprout } else { Mat::Ice },
+            Stuff::Bonnet => {
+                let under = y - voxel < block.bottom;
+                match () {
+                    _ if under => Mat::Ice,
+                    _ if top && speck(1.3, salt + 139) > 0.8 => Mat::Flower,
+                    _ if top => if speck(0.8, salt + 141) > 0.6 { Mat::LeafMid } else { Mat::LeafDark },
+                    _ => Mat::LeafLight,
+                }
+            }
+            Stuff::Stalk => if speck(1.2, salt + 143) > 0.7 { Mat::Rock } else { Mat::Bark },
+            Stuff::Drip => Mat::LeafLight,
+            Stuff::Drop => Mat::Ice,
+            Stuff::Soft => Mat::Petal,
             Stuff::Leaf => match speck(1.4, salt + 33) {
                 n if n > 0.66 => Mat::LeafLight,
                 n if n > 0.25 => Mat::LeafMid,
@@ -1010,6 +1133,32 @@ mod tests {
         }
         println!("{placed} of {all} deep gorge regions have a mine");
         assert!(placed * 100 >= all * 60, "only {placed} of {all}");
+    }
+
+    #[test]
+    fn the_mushrooms_are_found_and_nothing_of_what_was_there_moves() {
+        let (mut all, mut placed) = (0, 0);
+        for (terrain, id) in places(GreatKind::Mushroom, 100, 1) {
+            all += 1;
+            let Some(great) = terrain.great(id) else { continue };
+            placed += 1;
+            let site = Site::new(terrain, id);
+            assert_eq!(terrain.region(great.at.xz()), id, "seed {}", terrain.seed);
+            let old = &site.lairs[..great.garrison.start];
+            let others = site.chests.iter().map(|(at, _)| *at).chain(old.iter().map(|(_, at)| *at)).chain(site.finds.iter().map(|find| find.at)).chain([site.spawn, site.rest]);
+            for at in others {
+                assert!(!great.crowds(at.xz(), 1.0), "seed {}, {id}: the mushroom stands on what was there at {at}", terrain.seed);
+            }
+            assert!(great.garrison.len() == 7 && great.softs.len() == 5, "seed {}, {id}", terrain.seed);
+            // Nothing is over a soft cap before the throw from it has risen past the next floor.
+            for soft in &great.softs {
+                let clear = great.columns(soft.at.x, soft.at.z).filter(|(bottom, _)| *bottom > soft.at.y).all(|(bottom, _)| bottom - soft.at.y > 5.8);
+                assert!(clear, "seed {}, {id}: a soft cap under something low at {}", terrain.seed, soft.at);
+            }
+            assert!(great.top_at(great.local(great.keep.xz())).is_some_and(|top| (top - great.keep.y).abs() < 0.1), "seed {}", terrain.seed);
+        }
+        println!("{placed} of {all} great caps regions have a giant mushroom");
+        assert!(placed * 100 >= all * 70, "only {placed} of {all}");
     }
 
     #[test]

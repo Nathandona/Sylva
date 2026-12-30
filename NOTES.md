@@ -189,7 +189,8 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] Playtest both: are the eggs that sleep told from the others, is the way up the mine clear, do the lamps make sense without a word, is the camera good in its halls
 - [x] A second pass on the mine: the ground a lamp holds is a lit circle, the floor is calm, the mouth has a gantry and a trestle, a buried lizard cannot be struck, a keeper nobody lets near mends (the nest could be shot from its rim), guests are told of the lamps
 - [x] The broken bridge (`--try bridge`)
-- [ ] In work: the giant mushroom, which brings the soft caps
+- [x] The giant mushroom (`--try mushroom`), which brings the soft caps: 5 floors of 5 m inside a hollow stem, a great glimmer on top that passes for the light until one is within 7 m, a way round the back by small caps
+- [ ] Playtest the mushroom: is the throw pleasant and easy to steer, does the camera hold inside the stem, does the light surprise, is the keeper's dome fair
 - [ ] Questions for Nathan: shorten the first gap of the bridge (6.5 m, whoever holds forward noses the glider down and falls), is the mending of a keeper nobody lets near too harsh (6 s, then 20 % a second), should the ram be stronger (a new hero wins 80 to 94 % on a bench without edges, 58 % against the keeper of the nest)
 - [ ] The mine's mouth is still partly hidden from the road by trees: `shows_mouth` asks the ground only
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
@@ -355,6 +356,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 | The giant nest and the abandoned mine, each keeper's own elite rule | Sonnet 5.6 | `nest.rs`, `mine.rs` in worldgen, `places/nest.rs` and `places/mine.rs` in sim and client | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
 | The broken bridge | Sonnet 5.6 | `bridge.rs` in worldgen, `places/bridge.rs` in sim and client, `places.rs` of worldgen, `bridge_tests.rs` of net | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
+| The giant mushroom and its soft caps | Sonnet 5.6 | `mushroom.rs` in worldgen, `places/mushroom.rs` in sim and client, `movement.rs`, `places.rs` of worldgen and sim, `mushroom_tests.rs` of sim and net | [ ] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.

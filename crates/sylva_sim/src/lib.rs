@@ -244,6 +244,8 @@ pub struct Body {
     pub unclung: f32,
     /// Came down or leapt with more speed than legs give: they run out of it.
     pub coasting: bool,
+    /// Thrown up by a soft cap, and still in the air from it (`movement.rs`).
+    pub sprung: bool,
     /// Seconds of the run that makes the stride grow, and since the last blow given or taken.
     pub strides: f32,
     pub quiet: f32,
@@ -282,6 +284,7 @@ impl Body {
             pushing: 0.0,
             unclung: 0.0,
             coasting: false,
+            sprung: false,
             strides: 0.0,
             quiet: glide::NO_FIGHT,
             spout: None,

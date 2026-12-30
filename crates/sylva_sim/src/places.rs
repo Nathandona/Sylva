@@ -24,6 +24,7 @@ use sylva_worldgen::{Dweller, GreatKind, RegionId};
 
 pub mod bridge;
 pub mod mine;
+pub mod mushroom;
 pub mod nest;
 pub mod temple;
 
@@ -52,6 +53,8 @@ pub enum Shape {
     Egg,
     /// A lizard of the mine under a heap of broken stone.
     Rubble,
+    /// The great glimmer of the giant mushroom, which passes for the light of the place.
+    Light,
 }
 
 /// Still and out of the way until woken: it neither thinks nor moves.
@@ -116,6 +119,9 @@ pub(crate) fn populate(
         if great.kind == GreatKind::Nest {
             new.insert((Dormant(Shape::Egg), nest::Clutch(site.id)));
         }
+        if great.kind == GreatKind::Mushroom {
+            new.insert((Dormant(Shape::Light), mushroom::Light::new(site.id)));
+        }
         if great.kind == GreatKind::Bridge {
             new.insert(bridge::Climbs::default());
         }
@@ -142,10 +148,12 @@ pub(crate) fn mark(mut commands: Commands, place: Res<Place>, new: Query<(Entity
 }
 
 /// Once it is an elite (`elites::raise`), the health that is its alone.
-pub(crate) fn harden(mut new: Query<(&mut Vitals, &mut crate::arms::Arms, &mut Gait, Has<Dormant>), (With<Keeper>, Added<Elite>)>) {
-    for (mut vitals, mut arms, mut gait, egg) in &mut new {
-        if egg {
-            gait.radius = nest::KEEPER_WIDTH;
+pub(crate) fn harden(mut new: Query<(&mut Vitals, &mut crate::arms::Arms, &mut Gait, Option<&Dormant>), (With<Keeper>, Added<Elite>)>) {
+    for (mut vitals, mut arms, mut gait, dormant) in &mut new {
+        match dormant.map(|dormant| dormant.0) {
+            Some(Shape::Egg) => gait.radius = nest::KEEPER_WIDTH,
+            Some(Shape::Light) => gait.radius = mushroom::WIDTH,
+            _ => {}
         }
         *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * HARDY).round(), f32::MAX);
         arms.gear.power = (arms.gear.power as f32 * MIGHT).round() as u32;
@@ -164,10 +172,11 @@ pub(crate) fn unstick(mut commands: Commands, time: Res<Time>, mut lost: Query<(
 }
 
 /// A keeper that nobody lets near closes its wounds: the fight is on its floor or not at all.
-pub(crate) fn answer(time: Res<Time>, mut news: MessageReader<Struck>, heroes: Query<(Entity, &Body, &Vitals), With<Player>>, mut keepers: Query<(Entity, &Body, &Gait, &mut Vitals, &mut Garrison), (With<Keeper>, Without<Player>)>) {
+pub(crate) fn answer(time: Res<Time>, place: Res<Place>, mut news: MessageReader<Struck>, heroes: Query<(Entity, &Body, &Vitals), With<Player>>, mut keepers: Query<(Entity, &Keeper, &Body, &Gait, &mut Vitals, &mut Garrison), Without<Player>>) {
     let hits: Vec<(Entity, Entity)> = news.read().map(|hit| (hit.by, hit.victim)).collect();
-    for (me, body, gait, mut vitals, mut garrison) in &mut keepers {
-        let near = heroes.iter().any(|(_, hero, vitals)| !vitals.is_down() && (hero.at.y - body.at.y).abs() < 1.2 && hero.at.xz().distance(body.at.xz()) < gait.radius + COME);
+    for (me, keeper, body, gait, mut vitals, mut garrison) in &mut keepers {
+        // On the dome of the mushroom the glimmer fights from afar, and comes to whoever is there.
+        let near = heroes.iter().any(|(_, hero, vitals)| !vitals.is_down() && ((hero.at.y - body.at.y).abs() < 1.2 && hero.at.xz().distance(body.at.xz()) < gait.radius + COME || mushroom::faces(&place, keeper.region, hero.at)));
         let landed = hits.iter().any(|(by, victim)| *by == me && heroes.contains(*victim));
         garrison.kept_off = if near || landed { 0.0 } else { garrison.kept_off + time.delta_secs() };
         if garrison.kept_off > KEPT_OFF && !vitals.is_down() && vitals.health < vitals.health_most {
@@ -234,3 +243,5 @@ pub(crate) fn waits(mut commands: Commands, place: Res<Place>, regions: Res<Regi
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod mushroom_tests;

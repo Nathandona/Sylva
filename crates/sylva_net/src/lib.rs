@@ -17,6 +17,8 @@ mod detour_tests;
 mod place_tests;
 #[cfg(test)]
 mod bridge_tests;
+#[cfg(test)]
+mod mushroom_tests;
 
 /// The tests that play two copies against the clock take turns: side by side they cannot keep
 /// its pace, and a late frame looks like a bad line.
@@ -48,7 +50,7 @@ pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 9;
+const PROTOCOL: u32 = 10;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.

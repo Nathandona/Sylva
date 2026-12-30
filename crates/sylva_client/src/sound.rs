@@ -95,7 +95,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items));
+            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items, springs));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -526,6 +526,16 @@ fn finds(
     }
     for news in solved.read() {
         ears.at(Snd::Solved, news.at, 0.9, 1.0, 2);
+    }
+}
+
+/// A soft cap of the giant mushroom throws somebody.
+fn springs(mut ears: Ears, heroes: Query<(Entity, &sylva_sim::Body), With<sylva_sim::Player>>, mut rose: Local<HashMap<Entity, f32>>) {
+    for (who, body) in &heroes {
+        let was = rose.insert(who, body.velocity.y);
+        if body.sprung && was.is_some_and(|was| body.velocity.y > was + 8.0) {
+            ears.of(who, Snd::Spring, body.at, 0.85, 2);
+        }
     }
 }
 

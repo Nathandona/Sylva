@@ -26,6 +26,8 @@ const GRAVITY_UP: f32 = 26.0;
 const GRAVITY_CUT: f32 = 52.0;
 const GRAVITY_DOWN: f32 = 38.0;
 const TOP_FALL: f32 = 24.0;
+/// How far a soft cap throws whoever lands on it, over its own top: the same from any height.
+pub const SPRING_HIGH: f32 = 6.5;
 /// Speed at which a column of wind throws whoever jumps in it, how little they weigh after that, how
 /// fast they come down at most, and how much faster than running they fly.
 const SOARS: f32 = 14.5;
@@ -85,6 +87,7 @@ pub fn step(
             || !keepers.is_empty() && place.0.terrain.last().at(ARENA_AT, 0.0).distance(here) < PEN * 2.0;
         // A column of air: jumps go far in it and the glider rises. Not in a closed arena, whose
         // walls it would carry one over.
+        let stood = body.grounded;
         let held = spouts.iter().find(|spout| hero && !penned && spout.holds(body.at));
         body.spout = held.map(|spout| (spout.at.xz(), spout.top()));
         if held.is_some() {
@@ -95,9 +98,22 @@ pub fn step(
         } else if !hero || !glide::lead(&mut body, &intent, gait, &place.0, fighter, vitals.as_deref_mut(), penned, dt) {
             advance(&mut body, &intent, gait, &place.0, careful, dt);
         }
+        // A soft cap throws up a hero who comes down on it or steps onto it. A blow never does.
+        let struck = fighter.is_some_and(|fighter| fighter.flinch > 0.0) || vitals.as_ref().is_some_and(|vitals| vitals.is_down());
+        if hero && body.grounded && !struck && (!stood || intent.walk.length_squared() > 0.09) && place.0.soft(body.at).is_some() {
+            spring(&mut body);
+        }
         intent.jump = false;
         intent.roll = false;
     }
+}
+
+/// Straight up, to a height that is always the same: one steers from there as in a jump.
+fn spring(body: &mut Body) {
+    let up = (2.0 * GRAVITY_UP * SPRING_HIGH).sqrt();
+    (body.velocity, body.shove, body.driven) = (Vec3::Y * up, Vec2::ZERO, None);
+    (body.grounded, body.gliding, body.borne, body.coasting, body.sprung) = (false, false, false, false, true);
+    (body.footing, body.jump_asked, body.roll, body.strides) = (0.0, 0.0, 0.0, 0.0);
 }
 
 /// An enemy that hangs in a column of air: up to its height and there, until it lets go.
@@ -110,8 +126,15 @@ fn hang(body: &mut Body, left: f32, world: &World, radius: f32, dt: f32) {
     body.at.y = raised(world, body.at, radius, (wanted - body.at.y) * (1.0 - (-8.0 * dt).exp())).max(under);
 }
 
-/// People do not stand inside each other. A roll or a dash slips past.
-pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>)>) {
+/// People do not stand inside each other. A roll or a dash slips past. Nobody is pushed into a
+/// wall, which would leave them standing on top of it.
+pub fn keep_apart(place: Res<Place>, mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>)>) {
+    let give = |body: &mut Body, radius: f32, by: Vec2| {
+        let next = body.at.xz() + by;
+        if floor(&place.0, next, body.at.y, radius) - body.at.y <= STEP_UP {
+            (body.at.x, body.at.z) = (next.x, next.y);
+        }
+    };
     let mut pairs = bodies.iter_combinations_mut();
     while let Some([(mut a, gait_a, alive_a, does_a), (mut b, gait_b, alive_b, does_b)]) = pairs.fetch_next() {
         let gap = b.at.xz() - a.at.xz();
@@ -128,10 +151,8 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
             (false, true) => 1.0,
             _ => 0.5,
         };
-        a.at.x -= push.x * gives;
-        a.at.z -= push.y * gives;
-        b.at.x += push.x * (1.0 - gives);
-        b.at.z += push.y * (1.0 - gives);
+        give(&mut a, gait_a.radius, -push * gives);
+        give(&mut b, gait_b.radius, push * (1.0 - gives));
     }
 }
 
@@ -186,6 +207,8 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     let gravity = match body.velocity.y {
         _ if body.borne => GLIDES,
         v if v <= 0.0 => GRAVITY_DOWN,
+        // Thrown by a soft cap, held jump or not.
+        _ if body.sprung => GRAVITY_UP,
         _ if intent.jump_held => GRAVITY_UP,
         _ => GRAVITY_CUT,
     };
@@ -228,6 +251,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         body.velocity.y = 0.0;
         body.grounded = true;
         body.borne = false;
+        body.sprung = false;
     } else {
         body.grounded = false;
     }

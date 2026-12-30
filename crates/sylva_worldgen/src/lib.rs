@@ -25,6 +25,7 @@ pub mod noise;
 pub mod places;
 pub mod temple;
 pub mod mine;
+pub mod mushroom;
 pub mod nest;
 pub mod props;
 pub mod roots;

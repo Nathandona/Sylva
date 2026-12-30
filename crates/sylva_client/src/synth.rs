@@ -85,6 +85,8 @@ sounds! {
     Swell: 1, Puff: 2, Creak: 1, Lure: 1, Flutter: 1,
     // A temple: a stone wheel that grinds round, and the water that follows it.
     Wheel: 1, Tide: 1,
+    // A soft cap of the giant mushroom that gives way and throws.
+    Spring: 2,
 }
 
 /// Loops of the place, which are always playing, more or less loudly.
@@ -634,6 +636,15 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             for (i, note) in [74.0, 79.0, 81.0, 86.0].into_iter().enumerate() {
                 w.pluck(hertz(note), 0.22 + i as f32 * 0.085, 0.5, 0.35, 0.3);
             }
+            w
+        }
+        // A skin stretched tight that gives way and comes back: a rising twang and a soft puff.
+        Snd::Spring => {
+            let mut w = wave(0.75);
+            w.tone(vary(75.0), vary(300.0), 0.1, env(0.0, 0.006, 0.13), 1.0);
+            w.tone(vary(160.0), vary(620.0), 0.14, env(0.03, 0.012, 0.11), 0.35);
+            w.hiss(Pass::Band, 400.0, 1700.0, 0.7, env(0.0, 0.06, 0.09), 0.45);
+            w.modes(vary(210.0), &WOOD, env(0.0, 0.002, 0.025));
             w
         }
         Snd::Wheel => {
