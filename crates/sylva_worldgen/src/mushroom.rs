@@ -48,7 +48,7 @@ pub(crate) const DESIGN: Design = Design {
         ("mushroom-hidden", 0.1, 9.0),
         ("mushroom-crack", -0.1, 8.0),
         ("mushroom-high", -0.6, 56.0),
-        ("mushroom-night", 0.22, 9.0),
+        ("mushroom-night", 0.45, 9.0),
     ],
     spot,
 };
@@ -379,7 +379,8 @@ fn spot(great: &Great, what: &str) -> Option<(Vec3, Vec3)> {
     };
     let soft = &great.softs;
     Some(match what {
-        "gate" | "night" => (point(1.5, -18.0, 0.0), point(0.0, 0.0, 8.0)),
+        "gate" => (point(1.5, -18.0, 0.0), point(0.0, 0.0, 8.0)),
+        "night" => (point(7.0, -38.0, 0.0), point(0.0, 0.0, 16.0)),
         "inside" => (point(0.4, -1.0, 0.0), point(-0.4, 5.0, 20.0)),
         "soft" => (point(3.2, 0.6, FLOORS[1]), soft.get(1)?.at),
         "floor" => (point(-1.6, 0.2, FLOORS[2]), point(-5.5, 1.5, FLOORS[2])),

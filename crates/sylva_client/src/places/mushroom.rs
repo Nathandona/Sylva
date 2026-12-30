@@ -22,9 +22,9 @@ use sylva_worldgen::{Assembly, Dweller, Great, GreatKind, Mat, Part, RegionId, V
 
 /// How much larger the great glimmer is drawn than others.
 const GREAT: f32 = 1.9;
-/// How far over its post the light hangs: high from afar, so that the cap does not hide it, and
-/// down to where the glimmer floats as somebody comes close.
-const HIGH: f32 = 13.0;
+/// How far over the cap the light hangs: high and over the middle from afar, so that the rim does
+/// not hide it, then down to where the glimmer floats over its post as somebody comes close.
+const HIGH: f32 = 15.0;
 const LOW: f32 = 1.6;
 /// Spores that rise inside one stem.
 const SPORES: usize = 46;
@@ -204,7 +204,8 @@ pub(super) fn shine(
         }
         let Some(great) = known(&place, beacon.0) else { continue };
         let far_off = afar(camera.translation.xz(), great.keep);
-        let over = great.keep + Vec3::Y * LOW.lerp(HIGH, far_off);
+        let middle = Vec3::new(great.at.x, great.keep.y, great.at.z);
+        let over = great.keep.lerp(middle, far_off) + Vec3::Y * LOW.lerp(HIGH, far_off);
         match mote {
             Some(mote) => {
                 let turn = mote.which as f32 * TAU / 7.0 + t * (0.35 + 0.05 * mote.which as f32);
