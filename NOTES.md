@@ -180,6 +180,8 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] Playtest the temple: is the trap understood without a word, is the water too slow, does one look for the wheel.
 - [ ] Two more second halls for the temple, each with its own trap, once this one is walked
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
+- Decided with Nathan (2026-12-30): the next four great places are a giant nest (giant roots), an abandoned mine (deep gorge), a broken bridge crossed partly by gliding (windy isles) and a climb inside a giant mushroom (great caps). Each great place, the fort and the temple too, has a named item with one special rule
+- [ ] Agree with Nathan on the plan of each of the four and on the six items (proposal sent on 2026-12-30) before anything is built
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
 - Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
