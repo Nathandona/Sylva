@@ -272,6 +272,8 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
 
+- [x] The cursed shrine (built, to playtest): whether the first bowl feels safe and the third tempting and dangerous, whether two rounds feel worth stopping at, whether the warnings on the ground are read in time, how it sounds, and whether it looks wrong enough from the road. `--try shrine`
+
 ### 16. Share it
 - [x] Title screen, heroes and worlds apart (six of each), and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
 - [x] Playing together from the menus: join a friend, invite friends, names, coming back after a cut line (not tried with two real windows: typing, pasting and copying a code were not tried either)
@@ -357,6 +359,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 | The giant nest and the abandoned mine, each keeper's own elite rule | Sonnet 5.6 | `nest.rs`, `mine.rs` in worldgen, `places/nest.rs` and `places/mine.rs` in sim and client | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
 | The broken bridge | Sonnet 5.6 | `bridge.rs` in worldgen, `places/bridge.rs` in sim and client, `places.rs` of worldgen, `bridge_tests.rs` of net | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
+| The cursed shrine | Sonnet 5.6 | `shrine.rs` of worldgen, sim and client, `shrine_tests.rs` of worldgen, sim and net | [ ] |
 | The giant mushroom and its soft caps | Sonnet 5.6 | `mushroom.rs` in worldgen, `places/mushroom.rs` in sim and client, `movement.rs`, `places.rs` of worldgen and sim, `mushroom_tests.rs` of sim and net | [x] the rules, the pushes in `movement.rs`, where it is placed and the pictures, not its plan nor its drawing |
 
 ### Found by the review of 2026-12-29
