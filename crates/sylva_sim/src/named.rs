@@ -14,6 +14,7 @@ use crate::{
     group::Fight,
     loot::{Gift, Luck},
     magic,
+    mastery::Perk,
     risk::Rested,
     spell::Dodged,
     wear::{Piece, Wear},
@@ -255,6 +256,8 @@ pub(crate) fn leave(commands: &mut Commands, by: Entity, body: &Body, fighter: &
             let length = far * (short + (long - short) * fighter.charge) * if arms.seeds.has(crate::arms::Seed::Gale) { crate::fight::CARRIES } else { 1.0 };
             (body.at, body.at + ahead * length, ROOTED, 1.0 + CHARGED * fighter.charge, Height::Roots)
         }
+        // A riposte that sweeps all round strikes all round again.
+        (Attack::Riposte, Shape::Arc { reach, .. }) if fighter.has(Perk::Whirl) => (body.at, body.at, reach * far, 1.0, Height::Swing),
         (_, Shape::Arc { reach, .. }) => (body.at, body.at + ahead * reach * far * 0.6, reach * far * 0.55, 1.0, Height::Swing),
         _ => return,
     };
@@ -265,6 +268,14 @@ pub(crate) fn leave(commands: &mut Commands, by: Entity, body: &Body, fighter: &
 
 /// How far above or below a blow of a named item still reaches, as a swing does.
 const LEVEL: f32 = 1.7;
+
+#[cfg(test)]
+impl Kept {
+    /// As if a glide had brought the hero down to `from`.
+    pub(crate) fn glided_to(&mut self, from: Vec3) {
+        (self.glided, self.peak, self.last) = (true, from.y, from);
+    }
+}
 
 /// How far a point is from the segment of an echo, seen from above.
 fn off(from: Vec2, to: Vec2, p: Vec2) -> f32 {

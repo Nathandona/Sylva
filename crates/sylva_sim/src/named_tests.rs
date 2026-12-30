@@ -1,6 +1,10 @@
 use super::*;
 use crate::movement::on_water;
-use sylva_worldgen::World;
+use crate::{magic::Blast, mastery::{Feat, Mastery, Perk}, wear::Charm};
+use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use crate::{SimPlugin, wild::Quiet};
+use std::{sync::Arc, time::Duration};
+use sylva_worldgen::{Great, GreatKind, Terrain, World, drafts::Draft};
 use crate::{
     Intent, Place,
     arms::{Seed, Temper, Weapon},
@@ -452,4 +456,134 @@ fn lily_boots_hold_over_deep_lakes_and_not_over_the_void() {
         })
         .expect("a brink");
     assert!(!on_water(&world, brink), "{brink}");
+}
+
+/// What a tough dummy this far ahead loses to one heavy attack made with a change of mastery.
+fn changed(kind: Weapon, attack: Attack, perk: Perk, knack: Option<Knack>, gap: f32) -> f32 {
+    let (mut app, hero, spawn) = arena();
+    gear(&mut app, hero, kind, knack);
+    let feat = Feat::ALL.into_iter().find(|feat| Perk::of(*feat).contains(&perk)).unwrap();
+    let mut mastery = Mastery::default();
+    mastery.done = u16::MAX;
+    mastery.picks[feat as usize] = 1 + Perk::of(feat).iter().position(|p| *p == perk).unwrap() as u8;
+    app.world_mut().entity_mut(hero).insert(mastery);
+    let foe = dummy(&mut app, spawn, Dweller::Elder, gap);
+    // Not quite on the line: straight behind is the one bearing that no sweep counts.
+    app.world_mut().get_mut::<Body>(foe).unwrap().at.x += 0.4;
+    run(&mut app, 2);
+    assert!(fighter(&app, hero).has(perk), "{perk:?} is not in hand");
+    if kind == Weapon::Sword {
+        app.world_mut().get_mut::<Fighter>(hero).unwrap().begin(attack);
+        run(&mut app, 240);
+    } else {
+        for tick in 0..240 {
+            wish(&mut app, hero, |i| (i.heavy, i.look) = (tick == 0, Some(Vec2::NEG_Y)));
+            app.update();
+        }
+    }
+    lost(&app, foe)
+}
+
+#[test]
+fn a_late_sting_keeps_up_with_the_changes_to_heavy_attacks() {
+    for (kind, attack, perk, gap) in [
+        (Weapon::Staff, Attack::Roots, Perk::Rooted, 3.0),
+        (Weapon::Daggers, Attack::Dash, Perk::DashWind, 3.0),
+        (Weapon::Daggers, Attack::Dash, Perk::FreeDash, 3.0),
+        (Weapon::Sword, Attack::Bash, Perk::BashOpens, 1.8),
+        (Weapon::Sword, Attack::Riposte, Perk::Leap, 2.0),
+        (Weapon::Sword, Attack::Riposte, Perk::Whirl, 2.0),
+        // What sweeps all round stings behind too.
+        (Weapon::Sword, Attack::Riposte, Perk::Whirl, -1.0),
+    ] {
+        let (plain, stung) = (changed(kind, attack, perk, None, gap), changed(kind, attack, perk, Some(Knack::LateSting), gap));
+        assert!(plain > 0.0, "{perk:?} {gap}: missed");
+        assert!(stung - plain > attack.blow().damage * 0.25, "{perk:?} {gap}: {plain} and {stung}");
+    }
+}
+
+#[test]
+fn a_shell_charm_and_an_eggshell_cloak_work_together() {
+    let (mut app, hero, spawn) = arena();
+    wear(&mut app, hero, Wear::EggshellCloak);
+    app.world_mut().get_mut::<Arms>(hero).unwrap().outfit.put(Piece { charm: Some(Charm::Shell), ..Piece::plain(Wear::LeatherHat) });
+    app.update();
+    let by = dummy(&mut app, spawn, Dweller::Hollow, 6.0);
+    let blast = |app: &mut App, damage: f32| {
+        let at = app.world().get::<Body>(hero).unwrap().at;
+        app.world_mut().spawn(Blast::new(by, Side::Foes, Seeds::default(), at, damage));
+        hear(app, 30)
+    };
+    // Whole, the charm takes half: what is left is not yet little enough for the shell.
+    let heard = blast(&mut app, 100.0);
+    assert!(heard.is_empty() && fighter(&app, hero).boons.shelled == 0.0);
+    assert!((vitals(&app, hero).health - 50.0).abs() < 1.0, "{}", vitals(&app, hero).health);
+    // The next one is felt whole, and shuts it.
+    run(&mut app, 60);
+    let heard = blast(&mut app, 30.0);
+    assert_eq!(heard.iter().filter(|chimed| chimed.chime == Chime::Shell).count(), 1);
+    assert!((vitals(&app, hero).health - 20.0).abs() < 1.0, "{}", vitals(&app, hero).health);
+}
+
+/// A column of rising air, the hero above it with the glider open and Ram's Fall in hand.
+#[test]
+fn a_rams_fall_out_of_a_draft_strikes_once_when_the_ground_is_reached() {
+    let (mut app, hero, spawn) = arena();
+    gear(&mut app, hero, Weapon::Staff, Some(Knack::RamsFall));
+    let draft = Draft { at: spawn, radius: 500.0, top: spawn.y + 30.0 };
+    app.world_mut().resource_mut::<Place>().0.home_mut().drafts.push(draft);
+    let mut body = app.world_mut().get_mut::<Body>(hero).unwrap();
+    body.at.y += 2.0;
+    (body.before, body.grounded, body.gliding, body.velocity) = (body.at, false, true, Vec3::ZERO);
+    let mut top = 0.0f32;
+    let heard = hear(&mut app, 60 * 5);
+    top = top.max(app.world().get::<Body>(hero).unwrap().at.y - spawn.y);
+    assert!(top > 12.0, "not borne up: {top}");
+    assert!(heard.is_empty(), "struck in mid air");
+    app.world_mut().resource_mut::<Place>().0.home_mut().drafts.pop();
+    let heard = hear(&mut app, 60 * 40);
+    assert!(app.world().get::<Body>(hero).unwrap().grounded);
+    let lands: Vec<_> = heard.iter().filter_map(|chimed| if let Chime::Lands(share) = chimed.chime { Some(share) } else { None }).collect();
+    assert_eq!(lands, [1.0]);
+}
+
+/// A temple with a hero of Ram's Fall at its way in.
+fn at_a_temple() -> (App, Entity, Arc<Great>) {
+    let terrain = Terrain { seed: 7 };
+    let id = terrain.first_of(GreatKind::Temple.design().character).expect("there are such regions");
+    let great = terrain.great(id).expect("and a place there");
+    let mut world = World::new(7);
+    world.follow(&[great.at.xz(), terrain.heart(id)]);
+    let mut app = App::new();
+    app.insert_resource(Place(world)).add_plugins((TimePlugin, SimPlugin)).insert_resource(Quiet).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+    let start = great.way[0];
+    let hero = app.world_mut().spawn((Player(0), Arms::new(Weapon::Staff), Body::new(start), Fighter::new(Side::Heroes), Vitals::hero(start))).id();
+    gear(&mut app, hero, Weapon::Staff, Some(Knack::RamsFall));
+    run(&mut app, 2);
+    (app, hero, great)
+}
+
+#[test]
+fn a_rams_fall_lands_in_a_temple_and_not_in_its_water() {
+    let (mut app, hero, great) = at_a_temple();
+    // Dropped as at the end of a glide, straight down.
+    let drop = |app: &mut App, from: Vec3| {
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body { grounded: false, ..Body::new(from) };
+        let mut kept = app.world_mut().get_mut::<Kept>(hero).unwrap();
+        (kept.glided, kept.peak, kept.last) = (true, from.y, from);
+        let heard = hear(app, 60 * 3);
+        let landed = heard.iter().any(|chimed| matches!(chimed.chime, Chime::Lands(_)));
+        (app.world().get::<Body>(hero).unwrap().at, landed)
+    };
+    // On the stone before the way in.
+    let (at, landed) = drop(&mut app, great.way[0] + Vec3::Y * 6.0);
+    assert!(landed, "no strike on stone, at {at}");
+    // Into the water: it takes the hero back to dry stone, which is no landing.
+    let taken = (-24..24).flat_map(|u| (-24..48).map(move |v| Vec2::new(u as f32, v as f32) * 0.5)).find_map(|q| {
+        let over = great.world(q);
+        let (at, landed) = drop(&mut app, Vec3::new(over.x, great.at.y + 5.0, over.y));
+        (at.xz().distance(over) > 3.0 && app.world().get::<Body>(hero).unwrap().grounded).then_some((q, landed))
+    });
+    let (q, landed) = taken.expect("some water in the temple");
+    assert!(!landed, "struck from the water at {q}");
 }

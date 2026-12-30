@@ -470,6 +470,25 @@ mod tests {
     }
 
     #[test]
+    fn a_rams_fall_strikes_whom_a_trial_calls() {
+        let (mut app, hero, _, _) = freed();
+        app.world_mut().get_mut::<Arms>(hero).unwrap().gear.knack = Some(crate::arms::Knack::RamsFall);
+        ask(&mut app, hero, 0);
+        let boss = keeper(&mut app)[0];
+        let ground = app.world().get::<Body>(boss).unwrap().at;
+        app.world_mut().entity_mut(boss).remove::<crate::foe::Brain>();
+        run(&mut app, 60 * 6);
+        let whole = app.world().get::<Vitals>(boss).unwrap().health;
+        let from = app.world().get::<Body>(boss).unwrap().at + Vec3::new(1.5, 6.0, 0.0);
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body { grounded: false, ..Body::new(from) };
+        let mut kept = app.world_mut().get_mut::<crate::named::Kept>(hero).unwrap();
+        kept.glided_to(from);
+        run(&mut app, 60 * 3);
+        assert!(app.world().resource::<Trials>().running.is_some(), "the trial ended");
+        assert!(app.world().get::<Vitals>(boss).unwrap().health < whole, "not struck, it stood at {ground}");
+    }
+
+    #[test]
     fn a_score_grows_with_the_hardships_up_to_twenty() {
         assert_eq!(score(0), 1);
         assert_eq!(score(Hardship::Twin.bit() | Hardship::NoHelp.bit()), 8);
