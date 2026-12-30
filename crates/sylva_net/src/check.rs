@@ -126,7 +126,7 @@ pub fn differences(server: &mut World, client: &mut World) -> Vec<String> {
         } else if (health - other.health).abs() > 0.01 {
             wrong.push(format!("{id} has {health} health on the host, {} on the guest", other.health));
         } else if at.distance(body.at) > near {
-            wrong.push(format!("{id} ({player:?}) is {} m away", at.distance(body.at)));
+            wrong.push(format!("{id} ({kind:?}, {player:?}) is {} m away: {at} on the host, {} on the guest", at.distance(body.at), body.at));
         }
     }
     for (remote, local) in map {

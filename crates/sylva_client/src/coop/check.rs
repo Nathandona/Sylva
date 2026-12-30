@@ -14,9 +14,11 @@ use sylva_worldgen::noise::hash;
 
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 /// Seconds of play between two comparisons, and how long the keys rest and the host holds still.
-const BETWEEN: u32 = 6 * 60;
+const BETWEEN: u32 = 6 * 60 + 30;
+/// A foe far from every guest is told of every 45 ticks, and drawn a little in the past: any shorter
+/// and its last steps are taken for a difference.
 const RESTS: u32 = 60;
-const HOLDS: u32 = 40;
+const HOLDS: u32 = 70;
 /// Comparisons of a visit.
 const GUEST_ROUNDS: u32 = 2;
 const HOST_ROUNDS: u32 = 2;
