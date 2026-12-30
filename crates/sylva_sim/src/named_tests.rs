@@ -1,4 +1,6 @@
 use super::*;
+use crate::movement::on_water;
+use sylva_worldgen::World;
 use crate::{
     Intent, Place,
     arms::{Seed, Temper, Weapon},
@@ -432,4 +434,22 @@ fn a_late_sting_follows_the_ground_up_a_slope() {
         let there = app.world().get::<Body>(foe).unwrap().at;
         assert_eq!(lost(&app, foe) > 0.0, !matches!(height, Height::Swing), "{height:?} {low} {high} {there}");
     }
+}
+
+#[test]
+fn lily_boots_hold_over_deep_lakes_and_not_over_the_void() {
+    // The deepest lake of 60 seeds, 2.2 m.
+    let (world, deep) = (World::new(134_624), Vec2::new(960.3, 356.3));
+    assert!(world.terrain.surface(deep.x, deep.y) < WATER_LEVEL - 2.0);
+    assert!(on_water(&world, deep));
+    // The brink of the void, as shallow as any lake.
+    let world = World::new(2024);
+    let brink = (0..400_000)
+        .map(|i| Vec2::new((i % 632) as f32, (i / 632) as f32) * 4.0 - 1264.0)
+        .find(|p| {
+            let under = WATER_LEVEL - world.terrain.surface(p.x, p.y);
+            (0.1..1.0).contains(&under) && world.terrain.shape(p.x, p.y).clouds > 0.8
+        })
+        .expect("a brink");
+    assert!(!on_water(&world, brink), "{brink}");
 }

@@ -233,11 +233,15 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
 }
 
-/// Water that lily boots find: the water of the land, not that of a temple, which has its own.
+/// The share of cloud past which what lies under the water level is open air (`terrain.rs`).
+const VOID_SHARE: f32 = 0.55;
+
+/// Water that lily boots find: that of the land, not that of a temple, which has its own. Land lies
+/// below the water in the void under the clouds too, and only the share of cloud tells them apart:
+/// lakes go down past 2 m, and above that share the land has no water at all.
 pub fn on_water(world: &World, p: Vec2) -> bool {
-    let ground = world.terrain.surface(p.x, p.y);
     let temple = |site: &sylva_worldgen::Site| site.great.as_ref().is_some_and(|great| great.kind == GreatKind::Temple && great.covers(p, 0.0));
-    ground < WATER_LEVEL && ground > WATER_LEVEL - 2.0 && !world.sites().any(temple)
+    world.terrain.surface(p.x, p.y) < WATER_LEVEL && world.terrain.shape(p.x, p.y).clouds <= VOID_SHARE && !world.sites().any(temple)
 }
 
 /// A guest is told where their hero stands in whole steps of a few millimetres. One who rests
