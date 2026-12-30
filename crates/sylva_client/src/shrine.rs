@@ -903,7 +903,7 @@ mod tests {
                 assert_ne!(tongue(one).parts.iter().map(|part| part.model.size).collect::<Vec<_>>(), tongue(*other).parts.iter().map(|part| part.model.size).collect::<Vec<_>>(), "{one:?} and {other:?}");
             }
         }
-        let land = Terrain::new(7);
+        let land = Terrain { seed: 7 };
         let (_, find) = closest(&land, Biome::OldForest).expect("a shrine in the forest");
         assert!(!floor(&around(&land, &find), &find).parts.is_empty());
     }

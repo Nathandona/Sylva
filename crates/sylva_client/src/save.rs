@@ -1322,6 +1322,19 @@ mod tests {
     }
 
     #[test]
+    fn an_old_world_has_no_shrine_asleep_and_a_new_one_keeps_them() {
+        let folder = folder("shrine");
+        let file = folder.join("world.ron");
+        create(&file, 41, "Wren").unwrap();
+        let fresh = fs::read_to_string(&file).unwrap();
+        assert!(!fresh.contains("shrines"), "as worlds were written before: {fresh}");
+        assert!(read::<Save>(&file).shrines.is_empty());
+        write(&file, &Save { shrines: vec![((2, -1), 4)], ..read::<Save>(&file) }).unwrap();
+        assert_eq!(read::<Save>(&file).shrines, vec![((2, -1), 4)]);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn the_wait_of_second_spring_is_kept() {
         let folder = folder("spring");
         let file = folder.join("hero.ron");

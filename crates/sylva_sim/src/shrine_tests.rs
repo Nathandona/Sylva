@@ -230,7 +230,7 @@ fn a_friend_down_is_helped_up_first_and_each_is_owed_what_they_were_there_for() 
     // The friend comes for the second, and there are more to climb out.
     game.stand(friend, Vec2::new(-1.0, -3.0));
     game.light(friend);
-    assert_eq!(game.shrine().rising.len(), RISE[1] * 2);
+    assert_eq!(game.shrine().rising.len(), RISE[1] + RISE[1] * 2 / 3);
     game.win();
     assert_eq!(game.shrine().shares.iter().map(|share| (share.player, share.rounds)).collect::<Vec<_>>(), vec![(0, 2), (1, 1)]);
     game.app.world_mut().get_mut::<Vitals>(friend).unwrap().health = 0.0;

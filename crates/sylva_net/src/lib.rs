@@ -14,6 +14,8 @@ mod named_tests;
 #[cfg(test)]
 mod detour_tests;
 #[cfg(test)]
+mod shrine_tests;
+#[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod bridge_tests;

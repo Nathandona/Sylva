@@ -40,7 +40,7 @@ const FALLEN: f64 = 1.6;
 /// Seconds the ground shows where one will climb out, and between two of them.
 pub const WARNS: f64 = 1.6;
 const APART: f64 = 0.45;
-/// How many climb out for each hero at each bowl, and the most there are at once.
+/// How many climb out at each bowl for a hero alone, and the most there are at once.
 pub const RISE: [usize; 3] = [3, 4, 5];
 const MOST: usize = 15;
 
@@ -144,7 +144,9 @@ pub fn asks(shrine: &Shrine, at: Vec3) -> Option<Ask> {
 /// Who climbs out at this bowl (from 1), for this many heroes: those of the land, mixed, and at
 /// the last bowl one of them an elite.
 pub fn wave(folk: &[Dweller], bowl: u8, heroes: usize, turn: usize) -> Vec<(Dweller, bool)> {
-    let count = (RISE[(bowl.clamp(1, 3) - 1) as usize] * heroes.max(1)).min(MOST);
+    let alone = RISE[(bowl.clamp(1, 3) - 1) as usize];
+    // Each friend brings two more for every three of those one meets alone.
+    let count = (alone + alone * 2 * (heroes.max(1) - 1) / 3).min(MOST);
     (0..count).map(|i| (folk[(turn + i * 3 / 2 + bowl as usize) % folk.len()], bowl == 3 && i == 0)).collect()
 }
 
