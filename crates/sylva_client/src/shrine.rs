@@ -814,7 +814,7 @@ pub fn spot(land: &Terrain, name: &str) -> Option<(Vec3, f32)> {
         "near" | "asleep" => (beside(1.4, -7.4), beside(-0.2, 2.5), 7.0),
         "one" => (beside(1.8, -4.6), beside(-0.3, 1.0), 8.5),
         "three" => (beside(-2.0, -4.8), beside(0.3, 1.0), 9.5),
-        "open" => (beside(3.4, -3.8), beside(0.2, 3.0), 6.0),
+        "open" => (beside(0.9, -3.0), beside(-0.2, 3.6), 6.0),
         _ => return None,
     };
     let from = if matches!(what, "road" | "night") { crate::detourviews::clear(land, from, to, back) } else { from };
