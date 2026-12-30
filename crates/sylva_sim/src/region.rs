@@ -74,6 +74,10 @@ pub struct Regions {
     /// The regions whose rope bridge was let down (`places/bridge.rs`), for good.
     #[serde(default)]
     pub roped: std::collections::BTreeSet<(i32, i32)>,
+    /// The day on which the shrine of a region was last lit: it sleeps until the next one
+    /// (`shrine.rs`).
+    #[serde(default)]
+    pub shrines: std::collections::BTreeMap<(i32, i32), u32>,
     /// What was earned for good and not yet taken, and where it lies.
     pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }

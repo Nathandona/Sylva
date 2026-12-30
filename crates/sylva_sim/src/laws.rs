@@ -80,11 +80,16 @@ pub(crate) fn mark(
     place: Res<Place>,
     trials: Res<Trials>,
     decreed: Option<Res<Decreed>>,
-    mut everyone: Query<(Entity, &Body, Option<&mut Under>), With<Fighter>>,
+    shrines: Query<&crate::shrine::Shrine>,
+    mut everyone: Query<(Entity, &Body, Option<&mut Under>, Has<Player>, Has<crate::shrine::Cursed>), With<Fighter>>,
 ) {
     let decreed = decreed.map_or_else(Laws::default, |decreed| decreed.0);
-    for (who, body, under) in &mut everyone {
-        let laws = in_force(&place, &trials, body.at).and(decreed);
+    for (who, body, under, hero, cursed) in &mut everyone {
+        let mut laws = in_force(&place, &trials, body.at).and(decreed);
+        // The curses of a shrine hold in its ring, for heroes and for those it called.
+        if hero || cursed {
+            laws = laws.and(crate::shrine::laws(&shrines, &place, body.at));
+        }
         match under {
             Some(mut under) => {
                 if under.0 != laws {

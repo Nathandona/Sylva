@@ -35,7 +35,7 @@ impl Law {
     const BLOWS: [Law; 3] = [Law::Chill, Law::Briar, Law::Squall];
 
     /// Whether they cannot hold together: they would ask the opposite of each other.
-    fn clashes(self, other: Law) -> bool {
+    pub(crate) fn clashes(self, other: Law) -> bool {
         self == other
             || Law::BLOWS.contains(&self) && Law::BLOWS.contains(&other)
             || matches!((self, other), (Law::Still, Law::Restless) | (Law::Restless, Law::Still))

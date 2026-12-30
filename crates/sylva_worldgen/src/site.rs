@@ -357,6 +357,7 @@ impl Site {
         // great place first: a caravan or a tower keeps clear of it.
         site.lay_great(&walked);
         site.lay_detour(&good, &trees);
+        site.lay_shrine(&good, &walked, &trees);
         site
     }
 

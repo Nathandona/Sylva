@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 
 use crate::{
     SimSystems, balance, book, canyon, clouds, crowd, elites, ending, fight, finds, foe, forest, frostthorn, fungal, gale, gardener, goal, ground, group, hours, laws, loot,
-    magic, mastery, movement, named, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, trials, wild,
+    magic, mastery, movement, named, newspells, night, packs, places, reasons, region, risk, roots, shield, shrine, skills, spell, trials, wild,
 };
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -43,7 +43,7 @@ pub(crate) fn plugin(app: &mut App) {
         FixedUpdate,
         (
             (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mine::wake, places::mark, places::nest::wake, places::mine::rouse, places::mushroom::wake, packs::mark, night::stir, laws::twins).chain(),
-            (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
+            (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, shrine::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
             (wild::travel, region::plant, trials::begin, region::adapt, roots::spawn, ending::unseal, ending::patrols, ending::chambers, roots::adopt, laws::mark).chain(),
@@ -59,7 +59,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (risk::revive, risk::take, places::temple::turn, places::bridge::let_down, places::mine::light, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
+            (risk::revive, risk::take, places::temple::turn, places::bridge::let_down, places::mine::light, shrine::touch, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
             (fight::act, places::mine::burrows, places::temple::blows, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
         )
             .chain()
@@ -90,7 +90,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (named::shells, risk::count, risk::fall, roots::stay, trials::watch, fight::fall_and_return, trials::leave, risk::rise, ending::light, risk::remember).chain().in_set(Falls),
+        (named::shells, risk::count, risk::fall, roots::stay, trials::watch, shrine::tend, fight::fall_and_return, trials::leave, risk::rise, ending::light, risk::remember).chain().in_set(Falls),
     );
     app.add_systems(
         FixedUpdate,

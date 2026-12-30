@@ -29,6 +29,7 @@ pub mod mushroom;
 pub mod nest;
 pub mod props;
 pub mod roots;
+pub mod shrine;
 pub mod site;
 pub mod skyland;
 pub mod terrain;

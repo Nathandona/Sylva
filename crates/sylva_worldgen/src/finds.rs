@@ -23,6 +23,8 @@ pub enum FindKind {
     Caravan,
     /// An old watchtower with a chest at its top (`tower.rs`).
     Tower,
+    /// A ring of stones around a figure that holds a chest, under a curse (`shrine.rs`).
+    Shrine,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +48,7 @@ impl FindKind {
             FindKind::Spring => (3.4, 0.55),
             FindKind::Waystone => (2.8, 0.8),
             FindKind::Caravan | FindKind::Tower => (6.0, 1.0),
+            FindKind::Shrine => (crate::shrine::RING, 1.0),
         }
     }
 }

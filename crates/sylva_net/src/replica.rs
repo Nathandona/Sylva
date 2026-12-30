@@ -24,7 +24,8 @@ pub(super) fn install(app: &mut App) {
     }
     objects!(loot::Fallen, loot::Chest, finds::Lantern, finds::Spring, ground::Sprout,
         region::Lotus, magic::Roots, magic::Blast, canyon::Vent, forest::Spoke,
-        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field, places::temple::Sluice, places::mine::Lamps, sylva_sim::named::Chimed);
+        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field, places::temple::Sluice, places::mine::Lamps, sylva_sim::named::Chimed,
+        sylva_sim::shrine::Shrine);
     app.register_required_components::<Body, Replicated>();
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
