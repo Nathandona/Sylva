@@ -214,7 +214,9 @@ pub(super) fn pose(posed: Option<Res<super::Posed>>, mut mines: Query<&mut Lamps
         "mine-second" => 0b11000,
         "mine-third" => 0b100_0000,
         "mine-hall" => 0b1_0000_0000,
-        "mine-lit" | "mine-hidden" | "mine-shaft" | "mine-high" => 0xfff,
+        // Two of the four of the great hall, so that its dark shows beside its light.
+        "mine-lit" => 0b1001_0000_0000,
+        "mine-hidden" | "mine-shaft" | "mine-high" => 0xfff,
         _ => return,
     };
     for mut lamps in &mut mines {

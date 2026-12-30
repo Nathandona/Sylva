@@ -33,6 +33,7 @@ pub(crate) const DESIGN: Design = Design {
     rugged: crate::places::RUGGED,
     crown: None,
     seen_from: 65.0,
+    mouth: None,
     views: &[("fort-road", -0.08, 7.0), ("fort-gate", -0.02, 8.0), ("fort-court", -0.3, 7.0), ("fort-walk", -0.35, 8.0), ("fort-keep", -0.35, 9.0), ("fort-hidden", -0.1, 8.0), ("fort-high", -0.72, 58.0), ("fort-night", -0.1, 8.0)],
     spot,
 };

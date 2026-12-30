@@ -19,7 +19,7 @@ pub(crate) const DESIGN: Design = Design {
     character: Character::DeepGorge,
     name: "Abandoned mine",
     short: "mine",
-    says: ["Something rare was left below. The lizards keep to the dark.", "The great lizard is gone."],
+    says: ["Something rare was left inside. The lizards keep to the dark.", "The great lizard is gone."],
     sign: ["..#####..", ".#######.", "##ooooo##", "##o...o##", "##o...o##", "##o.o.o##", "##o...o##", "##o...o##", "........."],
     inks: [Mat::RockDark, Mat::Bark],
     clearing: 4.0,
@@ -35,6 +35,7 @@ pub(crate) const DESIGN: Design = Design {
     rugged: 12.0,
     crown: Some(CROWN + 8.0),
     seen_from: 62.0,
+    mouth: Some(8.25),
     views: &[("mine-road", 0.05, 8.0), ("mine-gate", -0.12, 11.0), ("mine-first", -0.22, 7.0), ("mine-second", -0.22, 7.0), ("mine-third", -0.22, 7.0), ("mine-hall", -0.3, 9.0), ("mine-lit", -0.3, 9.0), ("mine-hidden", 0.05, 14.0), ("mine-shaft", -1.0, 7.0), ("mine-high", -1.0, 48.0), ("mine-night", -0.05, 9.0)],
     spot,
 };
@@ -227,6 +228,44 @@ fn cart(it: &mut Builder, (u, v): (f32, f32), floor: f32) {
     it.round(Stuff::Ore, (u + 0.5, v - 0.2), 0.4, floor + 1.25, floor + 1.5);
 }
 
+/// What tells the mouth from afar: a gantry of timber out in front of it with two lanterns, and a
+/// trestle that carries the rails out over the heaps of spoil, a cart left at its end.
+fn mouth(it: &mut Builder) {
+    let low = LEVELS[0];
+    for u in [-4.75, 3.75] {
+        let ground = it.ground(u + 0.5, -16.5);
+        it.block(Stuff::Wood, (u, u + 1.0), (-17.0, -16.0), ground - 0.5, 7.5);
+        // Back to the rock.
+        it.block(Stuff::Beam, (u + 0.25, u + 0.75), (-16.0, -14.0), 6.75, 7.25);
+    }
+    it.block(Stuff::Beam, (-5.75, 5.75), (-17.0, -16.0), 7.5, 8.25);
+    for u in [-3.25f32, 2.0] {
+        it.block(Stuff::Iron, (u + 0.5, u + 0.75), (-16.75, -16.5), 7.0, 7.5);
+        it.block(Stuff::Iron, (u - 0.25, u + 1.5), (-17.25, -16.0), 6.75, 7.0);
+        it.block(Stuff::Lamp, (u, u + 1.25), (-17.0, -16.25), 5.25, 6.75);
+        it.block(Stuff::Iron, (u - 0.25, u + 1.5), (-17.25, -16.0), 5.0, 5.25);
+    }
+    // The trestle, its posts down to the ground, braced.
+    for v in [-16.5f32, -19.0, -21.5] {
+        for u in [5.25f32, 7.25] {
+            let ground = it.ground(u + 0.25, v + 0.25);
+            it.block(Stuff::Wood, (u, u + 0.5), (v, v + 0.5), ground - 0.5, low - 0.25);
+        }
+        it.block(Stuff::Beam, (5.25, 7.75), (v, v + 0.5), low - 1.75, low - 1.25);
+    }
+    it.block(Stuff::Wood, (5.0, 8.0), (-22.0, -14.0), low - 0.5, low);
+    rails(it, false, 6.5, -22.0, -14.0, low);
+    cart(it, (6.5, -20.75), low);
+    // What has been tipped over the end and the side.
+    for (u, v, wide) in [(6.5f32, -23.0f32, 3.2f32), (9.0, -20.5, 2.4), (-8.0, -16.5, 2.8)] {
+        let ground = it.floor(u, v);
+        for (share, from, to) in [(1.0, -0.5, 0.75), (0.72, 0.75, 1.5), (0.45, 1.5, 2.25), (0.2, 2.25, 2.75)] {
+            it.round(Stuff::Spoil, (u, v), wide * share, ground + from, ground + to);
+        }
+    }
+    it.great.half.y = it.great.half.y.max(26.0);
+}
+
 /// A heap of broken stone against a wall.
 fn heap(it: &mut Builder, rng: &mut Rng, (u, v): (f32, f32), floor: f32) {
     for _ in 0..6 {
@@ -265,10 +304,11 @@ fn raise(terrain: &Terrain, great: &mut Great) {
     // A board that says nobody comes here any more, and spoil thrown out at the foot.
     it.block(Stuff::Wood, (-5.0, -4.75), (-15.0, -14.75), low - 1.0, 2.0);
     it.block(Stuff::Beam, (-6.0, -3.75), (-15.25, -15.0), 1.25, 2.0);
-    for (u, v) in [(6.0, -15.0), (-8.0, -15.5), (9.0, -14.0)] {
+    for (u, v) in [(9.5, -15.0), (-6.5, -17.5), (10.5, -18.0)] {
         let ground = it.floor(u, v);
         heap(&mut it, &mut rng, (u, v), ground);
     }
+    mouth(&mut it);
 
     // The timber of the halls and galleries.
     for u in [-12.0f32, -6.5, -1.0] {

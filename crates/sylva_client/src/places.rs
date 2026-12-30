@@ -55,7 +55,10 @@ fn first(land: &Terrain, kind: GreatKind) -> Option<(RegionId, Arc<Great>)> {
     let near = (-8..=8).flat_map(|x| (-8..=8).map(move |y| RegionId::new(x, y)));
     let mut of: Vec<RegionId> = near.filter(|id| land.character(*id) == Some(character)).collect();
     of.sort_by_key(|id| (id.x.abs() + id.y.abs(), id.x, id.y));
-    of.into_iter().find_map(|id| land.great(id).map(|great| (id, great)))
+    let shows = |id: RegionId, great: &Great| great.kind.design().mouth.is_none_or(|high| land.along_roads(id, 4.0).iter().any(|(p, _)| great.shows_mouth(land, *p, high)));
+    let mut all = of.iter().filter_map(|id| land.great(*id).map(|great| (*id, great)));
+    // One whose way in shows, where that tells the place, so that its views have something to see.
+    all.clone().find(|(id, great)| shows(*id, great)).or_else(|| all.next())
 }
 
 /// To look from one point to another.
@@ -76,8 +79,11 @@ fn road(land: &Terrain, id: RegionId, great: &Great, away: f32) -> Vec3 {
                 land.surface(q.x, q.y) < eye + (head - eye) * share
             })
     };
-    let points = land.along_roads(id, 4.0).into_iter().map(|(p, _)| p).filter(in_sight);
-    let p = points.min_by(|a, b| (a.distance(great.at.xz()) - away).abs().total_cmp(&(b.distance(great.at.xz()) - away).abs())).unwrap_or(great.at.xz());
+    // Where the way in must show, it is looked at from there, if the land allows it.
+    let shows = |p: &Vec2| great.kind.design().mouth.is_some_and(|high| great.shows_mouth(land, *p, high));
+    let off = |p: Vec2| (p.distance(great.at.xz()) - away).abs() + if shows(&p) { 0.0 } else { 1000.0 };
+    let points = land.along_roads(id, 4.0).into_iter().map(|(p, _)| p).filter(|p| shows(p) || in_sight(p));
+    let p = points.min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(great.at.xz());
     Vec3::new(p.x, land.surface(p.x, p.y), p.y)
 }
 

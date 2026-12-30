@@ -753,7 +753,7 @@ fn apply(
         land.hours = HoursUniform { dusk: still, night: still, rain: look.mist.with_w(0.0), wet: Vec4::new(1.0, 1.0, 1.0, 0.0) };
     }
     let middle = glows.0.iter().map(|glow| glow.truncate()).sum::<Vec3>() / glows.0.len().max(1) as f32;
-    land.lit = middle.extend(glows.0.iter().map(|glow| glow.truncate().distance(middle) + glow.w).fold(0.0, f32::max));
+    land.lit = middle.extend(glows.0.iter().map(|glow| glow.truncate().distance(middle) + if glow.w > 64.0 { glow.w - 64.0 + 4.1 } else { glow.w }).fold(0.0, f32::max));
     sun.look_to(-if below { &file.roots } else { &file.looks[0] }.sun_direction.truncate(), Vec3::Y);
     for (_, material) in inks.iter_mut() {
         material.land = land.clone();

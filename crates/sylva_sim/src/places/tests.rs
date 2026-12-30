@@ -239,6 +239,16 @@ fn a_sleeping_lizard_stays_under_in_the_light() {
     put(&mut app, heroes[0], at + Vec3::X * 1.5);
     run(&mut app, 120);
     assert!(app.world().get::<Dormant>(lizard).is_some(), "it came out in the light");
+    // It is under the ground: striking at it does nothing.
+    let whole = vitals(&app, lizard).health;
+    for tick in 0..240 {
+        let to = at.xz() - app.world().get::<Body>(heroes[0]).unwrap().at.xz();
+        wish(&mut app, heroes[0], |i: &mut Intent| (i.face, i.attack) = (Some(to.normalize_or_zero()), tick % 30 == 0));
+        app.update();
+    }
+    assert!(app.world().get::<Fighter>(lizard).unwrap().buried);
+    assert_eq!(vitals(&app, lizard).health, whole, "struck through the ground");
+    wish(&mut app, heroes[0], |i: &mut Intent| i.attack = false);
     set_lamps(&mut app, 0);
     put(&mut app, heroes[0], at + Vec3::X * 1.5);
     run(&mut app, 2);
@@ -281,3 +291,4 @@ fn the_keeper_always_has_somewhere_to_come_out() {
         assert!(came_out >= least, "it only went under {came_out} times with {lit:b}");
     }
 }
+

@@ -107,22 +107,25 @@ pub(crate) fn light(place: Res<Place>, mut mines: Query<&mut Lamps>, mut heroes:
 }
 
 /// A sleeping lizard comes out for a hero who is close, or who strikes it, unless a lamp holds
-/// its ground.
+/// its ground: there it is wholly under, and nothing reaches it.
 pub(crate) fn rouse(
     mut commands: Commands,
     place: Res<Place>,
     mines: Query<&Lamps>,
     heroes: Query<(&Body, &Vitals), With<Player>>,
-    mut asleep: Query<(Entity, &Body, &Dormant, &mut Brain)>,
+    mut asleep: Query<(Entity, &Body, &Dormant, &mut Brain, &mut Fighter)>,
     mut news: MessageReader<Struck>,
 ) {
     let struck: EntityHashSet = news.read().map(|hit| hit.victim).collect();
-    for (entity, body, dormant, mut brain) in &mut asleep {
+    for (entity, body, dormant, mut brain, mut fighter) in &mut asleep {
         if dormant.0 != Shape::Rubble {
             continue;
         }
         let lit = mines.iter().any(|lamps| great_of(&place, lamps.region).is_some_and(|great| lamps.lights(great, body.at)));
         let near = heroes.iter().any(|(hero, vitals)| !vitals.is_down() && (hero.at.y - body.at.y).abs() < 2.0 && hero.at.xz().distance(body.at.xz()) < STIRS);
+        if fighter.buried != lit {
+            fighter.buried = lit;
+        }
         if !lit && (near || struck.contains(&entity)) {
             commands.entity(entity).remove::<Dormant>();
             brain.mood = Mood::Hunt;

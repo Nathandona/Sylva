@@ -19,7 +19,7 @@ pub(crate) const DESIGN: Design = Design {
     character: Character::GiantRoots,
     name: "Giant nest",
     short: "nest",
-    says: ["Something rare lies in the nest. Not every egg sleeps.", "The great egg is broken."],
+    says: ["Something rare lies in the nest. Not every egg is an egg.", "The great egg is broken."],
     sign: [".........", "....#....", "#..###..#", "#.#####.#", "##.###.##", "#########", ".ooooooo.", "..ooooo..", "........."],
     inks: [Mat::Flower, Mat::Bark],
     clearing: 9.0,
@@ -34,6 +34,7 @@ pub(crate) const DESIGN: Design = Design {
     rugged: crate::places::RUGGED,
     crown: None,
     seen_from: 62.0,
+    mouth: None,
     views: &[("nest-road", -0.06, 8.0), ("nest-gate", -0.02, 8.0), ("nest-ramp", -0.28, 8.0), ("nest-bowl", -0.45, 9.0), ("nest-keeper", -0.3, 9.0), ("nest-hidden", -0.08, 8.0), ("nest-high", -0.72, 52.0), ("nest-night", -0.1, 8.0)],
     spot,
 };

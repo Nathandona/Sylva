@@ -260,6 +260,23 @@ fn lamp(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
     return steps(near * near, 4.0, 0.35) * side * 0.9;
 }
 
+// The pool of a lit lamp of a mine (a reach of 64 m more marks it): the very circle the rules hold
+// the lizards out of (`Lamps::lights`), by the voxels of the ground. 2 inside it, 1 on its edge.
+fn pool(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let radius = at.w - 64.0;
+    // The lamp hangs 1.6 m over its floor, and holds that floor to 2.5 m over or under.
+    let high = at.y - position.y;
+    if (high < -0.9 || high > 4.1) {
+        return 0.0;
+    }
+    let voxel = (floor((position.xz - normal.xz * 0.02) / GROUND_VOXEL) + 0.5) * GROUND_VOXEL;
+    let apart = distance(at.xz, voxel);
+    if (apart >= radius) {
+        return 0.0;
+    }
+    return select(2.0, 1.0, apart > radius - 0.35);
+}
+
 /// One of the three lights of magic. A reach of 32 m more marks a lamp that is carried in the dark:
 /// it is taken off, and the light is twice as strong.
 fn magic(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
@@ -337,8 +354,18 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let from_lit = position - land.lit.xyz;
     if (dot(from_lit, from_lit) < land.lit.w * land.lit.w) {
         let shine = turned(land.now.glow, land.then.glow).rgb;
+        var held = 0.0;
         for (var i = 0u; i < 8u; i++) {
-            ink += shine * lamp(land.glows[i], position, normal);
+            if (land.glows[i].w > 64.0) {
+                held = max(held, pool(land.glows[i], position, normal));
+            } else {
+                ink += shine * lamp(land.glows[i], position, normal);
+            }
+        }
+        // Pools that meet are one: only their outer edge is drawn bright.
+        if (held > 0.0) {
+            // On what stands up it is only a glow.
+            ink += shine * select(0.55, 1.35, held < 1.5) * select(0.22, 1.0, normal.y > 0.5);
         }
     }
     let flash = magic(fog.base_color, position, normal) + magic(fog.directional_light_color, position, normal) + magic(vec4<f32>(fog.be, fog.directional_light_exponent), position, normal);

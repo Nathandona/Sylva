@@ -108,6 +108,8 @@ pub const ARRIVAL: f32 = 1.6;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fighter {
     pub side: Side,
+    /// Asleep under ground a lamp holds (`places/mine.rs`): nothing reaches it.
+    pub buried: bool,
     pub swing: Option<Attack>,
     /// Seconds since the current swing began.
     pub since: f32,
@@ -226,6 +228,7 @@ impl Fighter {
     pub fn new(side: Side) -> Self {
         Self {
             side,
+            buried: false,
             swing: None,
             since: 0.0,
             flinch: 0.0,
@@ -308,7 +311,7 @@ impl Fighter {
 
     /// A guardian in the middle of its change: it cannot be touched.
     pub fn waking(&self) -> bool {
-        self.swing == Some(Attack::Wake)
+        self.swing == Some(Attack::Wake) || self.buried
     }
 
     pub fn winding_up(&self) -> bool {
@@ -783,7 +786,7 @@ pub fn act(time: Res<Time>, mut everyone: Everyone, arms: Query<(&Arms, &Gait)>,
     let dt = time.delta_secs();
     let standing: Vec<(Entity, Side, Vec2)> = everyone
         .iter()
-        .filter(|(_, _, _, _, vitals)| !vitals.is_down() && vitals.arriving == 0.0)
+        .filter(|(_, _, _, fighter, vitals)| !vitals.is_down() && vitals.arriving == 0.0 && !fighter.buried)
         .map(|(entity, body, _, fighter, _)| (entity, fighter.side, body.at.xz()))
         .collect();
 

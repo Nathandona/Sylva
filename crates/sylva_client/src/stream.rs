@@ -774,7 +774,9 @@ fn glow(camera: Single<&Transform, With<Camera3d>>, trees: Query<&Lights>, burni
         return;
     }
     let tree = tree.into_iter().flat_map(|lights| lights.0.iter().copied());
-    let lamps: Vec<Vec4> = mine.into_iter().chain(tree).take(MAX_GLOWS).map(|light| light.extend(8.0)).collect();
+    // The lamps of a mine light a flat circle, the one of the rules (`pool` in `ink.wesl`).
+    let mine = mine.into_iter().map(|light| light.extend(64.0 + sylva_sim::places::mine::LIT));
+    let lamps: Vec<Vec4> = mine.chain(tree.map(|light| light.extend(8.0))).take(MAX_GLOWS).collect();
     if glows.0 != lamps {
         glows.0 = lamps;
     }

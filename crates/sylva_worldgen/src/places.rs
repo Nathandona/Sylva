@@ -83,6 +83,8 @@ pub struct Design {
     pub drops: bool,
     /// How far along the road it is first looked at, in the view `road`.
     pub seen_from: f32,
+    /// Height of what tells the way in, if some road in front of it must show it (`shows_mouth`).
+    pub mouth: Option<f32>,
     /// The views of `--capture`: name, pitch and how far the camera hangs.
     pub views: &'static [(&'static str, f32, f32)],
     /// Where a view of its own stands and what it looks at. `road`, `gate`, `night`, `hidden` and
@@ -157,6 +159,8 @@ pub enum Stuff {
     Ramp,
     /// The rock of a mine, striped outside and dim within.
     Lode,
+    /// Broken stone thrown out of a mine, paler than the cliffs.
+    Spoil,
     /// Timber overhead, the sleepers, rails and iron of a mine, and a glint of ore: drawn only
     /// but for the iron and the stone in a cart.
     Beam,
@@ -265,7 +269,23 @@ impl Great {
         self.at.xz() + vec2(q.x * cos + q.y * sin, -q.x * sin + q.y * cos)
     }
 
-    /// Whether a point lies on the ground it takes, so many metres around it included.
+    /// Whether the way in shows from this point of a road: in front of it, and no land between.
+    pub fn shows_mouth(&self, terrain: &Terrain, from: Vec2, high: f32) -> bool {
+        let mouth = self.world(Vec2::new(0.0, -16.0));
+        let front = (self.world(Vec2::new(0.0, -10.0)) - self.at.xz()).normalize_or_zero();
+        let far = from.distance(mouth);
+        if !(20.0..80.0).contains(&far) || (from - mouth).normalize_or_zero().dot(front) < 0.7 {
+            return false;
+        }
+        let (eye, head) = (terrain.surface(from.x, from.y) + 2.5, self.at.y + high);
+        (1..(far / 3.0) as i32).all(|i| {
+            let share = i as f32 * 3.0 / far;
+            let p = from.lerp(mouth, share);
+            terrain.surface(p.x, p.y) < eye + (head - eye) * share
+        })
+    }
+
+    /// Whether this point is within `margin` of the ground it takes.
     pub fn covers(&self, p: Vec2, margin: f32) -> bool {
         let q = self.local(p).abs();
         q.x < self.half.x + margin && q.y < self.half.y + margin
@@ -375,6 +395,14 @@ impl Great {
         }
     }
 
+    /// Whether this point of a floor inside the rock is within a step of where the rock rises.
+    fn by_a_wall(&self, q: Vec2, floor: f32) -> bool {
+        [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().any(|way| {
+            let p = q + *way * 0.7;
+            !self.hollow.iter().any(|(min, max, level, _)| p.cmpge(*min).all() && p.cmplt(*max).all() && (floor - level).abs() < 0.8)
+        })
+    }
+
     fn paint(&self, block: &Block, q: Vec2, y: f32, voxel: f32, salt: i32) -> Mat {
         let world = self.world(q);
         let top = y + voxel > block.top;
@@ -409,7 +437,7 @@ impl Great {
                 _ => self.layer(y, world, speck(0.4, salt + 45)),
             },
             Stuff::Step => {
-                if top { Mat::Path } else if speck(0.9, salt + 11) > 0.7 { Mat::RockDark } else { Mat::Rock }
+                if top && self.kind == GreatKind::Mine { Mat::MossDark } else if top { Mat::Path } else if speck(0.9, salt + 11) > 0.7 { Mat::RockDark } else { Mat::Rock }
             }
             Stuff::Wood => {
                 if speck(2.0, salt + 13) > 0.72 { Mat::BarkDark } else { Mat::Bark }
@@ -514,15 +542,13 @@ impl Great {
                 let layer = self.layer(y, world, speck(0.4, salt + 67));
                 let floor = within && top && self.hollow.iter().any(|(min, max, floor, _)| q.cmpge(*min).all() && q.cmplt(*max).all() && (block.top - floor).abs() < 0.2);
                 match () {
-                    // Trodden earth and grit under foot, with the way paler than the rest.
-                    _ if floor && speck(0.8, salt + 69) > 0.7 => Mat::Path,
-                    _ if floor && speck(1.7, salt + 71) > 0.55 => Mat::Rock,
-                    _ if floor => Mat::Earth,
-                    _ if within && speck(0.7, salt + 73) > 0.83 => Mat::Earth,
+                    // One calm colour of trodden earth under foot, darker along the walls.
+                    _ if floor && self.by_a_wall(q, block.top) => Mat::Earth,
+                    _ if floor => Mat::MossDark,
+                    // The stripes go on inside, softly.
                     _ if within => match layer {
-                        Mat::Ochre | Mat::Path => Mat::Rock,
-                        Mat::Rock => Mat::RockDark,
-                        _ => Mat::Earth,
+                        Mat::Ochre | Mat::Path => Mat::Earth,
+                        _ => Mat::RockDark,
                     },
                     _ if top && speck(0.5, salt + 75) > 0.6 => Mat::MossDark,
                     _ if top => Mat::Moss,
@@ -530,6 +556,11 @@ impl Great {
                     _ => layer,
                 }
             }
+            Stuff::Spoil => match speck(1.8, salt + 87) {
+                n if n > 0.7 => Mat::Ochre,
+                n if n > 0.2 => Mat::Path,
+                _ => Mat::Rock,
+            },
             Stuff::Beam => if speck(2.0, salt + 79) > 0.7 { Mat::Bark } else { Mat::BarkDark },
             Stuff::Track => Mat::BarkDark,
             Stuff::Rail | Stuff::Iron => if speck(2.0, salt + 81) > 0.85 { Mat::Ochre } else { Mat::Ink },
@@ -716,29 +747,36 @@ impl Site {
         let ground = Ground { site: self, walked };
         let heart = self.heart_tree.xz();
         let seed = (hash(id.x, terrain.seed + 960, id.y) * 16_000_000.0) as u32 + 1;
-        let mut rng = Rng::new(seed);
         let roads: Vec<Vec2> = terrain.along_roads(id, 6.0).into_iter().map(|(p, _)| p).collect();
         let nearest = |p: Vec2| roads.iter().copied().min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p))).unwrap_or(heart);
-        for _ in 0..9000 {
-            if roads.is_empty() {
-                break;
-            }
-            let from = roads[rng.index(roads.len())];
-            let middle = from + Vec2::from_angle(rng.angle()) * rng.range(20.0, 90.0);
-            let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
-            let yaw = (-facing.x).atan2(-facing.y);
-            let mut great = Great::plan(kind, seed, middle, yaw);
-            great.striped = terrain.biome(id) == Biome::RedCanyon;
-            let Some((low, high)) = ground.bears(&great) else { continue };
-            // It is measured from the highest ground under it.
-            great.at.y = (high * 2.0).ceil() / 2.0;
-            great.low = (low * 2.0).floor() / 2.0;
-            if kind.design().crown.is_some_and(|crown| !ground.seen(&great, crown)) {
-                continue;
-            }
-            (kind.design().raise)(&terrain, &mut great);
-            if ground.free(&great) {
-                return Some(great);
+        // A spot whose mouth shows, if the land has one: else one that only shows its head.
+        let tries = if kind.design().mouth.is_some() { &[true, false][..] } else { &[false] };
+        for &strict in tries {
+            let mut rng = Rng::new(seed);
+            for _ in 0..9000 {
+                if roads.is_empty() {
+                    break;
+                }
+                let from = roads[rng.index(roads.len())];
+                let middle = from + Vec2::from_angle(rng.angle()) * rng.range(20.0, 90.0);
+                let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
+                let yaw = (-facing.x).atan2(-facing.y);
+                let mut great = Great::plan(kind, seed, middle, yaw);
+                great.striped = terrain.biome(id) == Biome::RedCanyon;
+                let Some((low, high)) = ground.bears(&great) else { continue };
+                // It is measured from the highest ground under it.
+                great.at.y = (high * 2.0).ceil() / 2.0;
+                great.low = (low * 2.0).floor() / 2.0;
+                if kind.design().crown.is_some_and(|crown| !ground.seen(&great, crown)) {
+                    continue;
+                }
+                if strict && kind.design().mouth.is_some_and(|high| !roads.iter().any(|from| great.shows_mouth(&terrain, *from, high))) {
+                    continue;
+                }
+                (kind.design().raise)(&terrain, &mut great);
+                if ground.free(&great) {
+                    return Some(great);
+                }
             }
         }
         None
