@@ -5,7 +5,10 @@
 //! To add a piece: a `Wear`, its line in `Wear::spot`, its rule below, its words in `words.rs` and
 //! its shape in `clothes.rs` (client).
 
-use crate::arms::Seed;
+use crate::{
+    arms::Seed,
+    named::{LAMP_SHOWS, LILY_ROLL, SHELL_LASTS, SHELL_ROLLS},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -37,6 +40,10 @@ pub enum Wear {
     LeatherBoots,
     BarkBoots,
     BriarBoots,
+    /// The named ones, which only great places give (`named.rs`).
+    LilyBoots,
+    EggshellCloak,
+    LampHat,
 }
 
 /// Each piece of silk, the rime cloak and briar boots make blows hurt this much more.
@@ -112,6 +119,10 @@ impl Piece {
 }
 
 impl Wear {
+    /// Those that only great places give. They are in no chest and no enemy leaves them.
+    pub const NAMED: [Wear; 3] = [Wear::LilyBoots, Wear::EggshellCloak, Wear::LampHat];
+
+    /// Those that are found.
     pub const ALL: [Wear; 14] = [
         Wear::SilkHat, Wear::LeatherHat, Wear::BarkHat, Wear::LotusHat, Wear::CraneHat, Wear::SilkCloak, Wear::LeatherCloak, Wear::BarkCloak, Wear::RimeCloak,
         Wear::CinderCloak, Wear::SilkBoots, Wear::LeatherBoots, Wear::BarkBoots, Wear::BriarBoots,
@@ -119,9 +130,9 @@ impl Wear {
 
     pub fn spot(self) -> Spot {
         match self {
-            Wear::SilkHat | Wear::LeatherHat | Wear::BarkHat | Wear::LotusHat | Wear::CraneHat => Spot::Hat,
-            Wear::SilkCloak | Wear::LeatherCloak | Wear::BarkCloak | Wear::RimeCloak | Wear::CinderCloak => Spot::Cloak,
-            Wear::SilkBoots | Wear::LeatherBoots | Wear::BarkBoots | Wear::BriarBoots => Spot::Boots,
+            Wear::SilkHat | Wear::LeatherHat | Wear::BarkHat | Wear::LotusHat | Wear::CraneHat | Wear::LampHat => Spot::Hat,
+            Wear::SilkCloak | Wear::LeatherCloak | Wear::BarkCloak | Wear::RimeCloak | Wear::CinderCloak | Wear::EggshellCloak => Spot::Cloak,
+            Wear::SilkBoots | Wear::LeatherBoots | Wear::BarkBoots | Wear::BriarBoots | Wear::LilyBoots => Spot::Boots,
         }
     }
 
@@ -143,6 +154,10 @@ impl Wear {
             Wear::BriarBoots => (200, 500),
             Wear::CinderCloak => (40, 90),
             Wear::CraneHat => (12, 30),
+            // Fixed, as the rules have it: metres, hundredths of a second, and nothing.
+            Wear::LampHat => (LAMP_SHOWS as u32, LAMP_SHOWS as u32),
+            Wear::EggshellCloak => ((SHELL_LASTS * 100.0) as u32, (SHELL_LASTS * 100.0) as u32),
+            Wear::LilyBoots => (0, 0),
         }
     }
 
@@ -220,11 +235,11 @@ impl Outfit {
     }
 
     pub fn rolls_for(&self) -> f32 {
-        (1.0 - self.gain(Wear::LeatherCloak)) * self.cost(Wear::CinderCloak, BURNING)
+        (1.0 - self.gain(Wear::LeatherCloak)) * self.cost(Wear::CinderCloak, BURNING) * self.cost(Wear::EggshellCloak, SHELL_ROLLS)
     }
 
     pub fn rolls(&self) -> f32 {
-        (1.0 + self.gain(Wear::LeatherBoots)) * self.cost(Wear::BarkBoots, SHORT)
+        (1.0 + self.gain(Wear::LeatherBoots)) * self.cost(Wear::BarkBoots, SHORT) * self.cost(Wear::LilyBoots, LILY_ROLL)
     }
 
     pub fn pace(&self) -> f32 {

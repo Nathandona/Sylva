@@ -7,6 +7,7 @@
 //! Every machine moves its own water and pads towards it (`flow`), and stands on what it moved.
 
 use crate::{
+    arms::Arms,
     arms::{Attack, Seed},
     Body, Gait, movement, Intent, Place, Player,
     fight::{Fighter, Vitals},
@@ -350,7 +351,7 @@ pub(crate) fn ashore(place: Res<Place>, temples: Query<(&Sluice, &Flow)>, mut he
 
 /// Whoever first stands on the balcony finds a piece for each hero in the temple, and it is done
 /// for this world.
-pub(crate) fn win(mut commands: Commands, place: Res<Place>, temples: Query<&Sluice>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, heroes: Query<(&Player, &Body)>) {
+pub(crate) fn win(mut commands: Commands, place: Res<Place>, temples: Query<&Sluice>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, mut heroes: Query<(&Player, &Body, &mut Arms)>) {
     for sluice in &temples {
         let region = sluice.region;
         if regions.conquered.contains(&(region.x, region.y)) {
@@ -358,7 +359,7 @@ pub(crate) fn win(mut commands: Commands, place: Res<Place>, temples: Query<&Slu
         }
         let Some(great) = great_of(&place, region) else { continue };
         let Some(last) = great.halls.last() else { continue };
-        let reached = heroes.iter().any(|(_, body)| {
+        let reached = heroes.iter().any(|(_, body, _)| {
             let q = great.local(body.at.xz());
             body.grounded && (body.at.y - great.at.y - UPPER).abs() < 0.2 && q.cmpge(last.goal.0).all() && q.cmple(last.goal.1).all()
         });
@@ -368,12 +369,14 @@ pub(crate) fn win(mut commands: Commands, place: Res<Place>, temples: Query<&Slu
         regions.conquered.insert((region.x, region.y));
         // Side by side, by their place among those who are there: a seat is kept for good in a
         // world, so its number says nothing of how many stand here.
-        let mut there: Vec<Player> = heroes.iter().filter(|(_, body)| great.covers(body.at.xz(), 2.0)).map(|(player, _)| *player).collect();
+        let mut there: Vec<Player> = heroes.iter().filter(|(_, body, _)| great.covers(body.at.xz(), 2.0)).map(|(player, ..)| *player).collect();
         there.sort_unstable_by_key(|player| player.0);
         let middle = (there.len() as f32 - 1.0) / 2.0;
         for (i, player) in there.into_iter().enumerate() {
             let along = great.world(Vec2::new((i as f32 - middle) * 0.8, 0.0)) - great.world(Vec2::ZERO);
-            super::award(&mut commands, &mut regions, &mut luck, region, player, great.keep + Vec3::new(along.x, 0.0, along.y));
+            if let Some((.., mut arms)) = heroes.iter_mut().find(|(other, ..)| **other == player) {
+                super::award(&mut commands, &mut regions, &mut luck, &place, region, player, &mut arms, great.keep + Vec3::new(along.x, 0.0, along.y));
+            }
         }
     }
 }

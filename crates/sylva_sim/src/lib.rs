@@ -32,6 +32,7 @@ pub mod laws;
 pub mod loot;
 pub mod magic;
 pub mod movement;
+pub mod named;
 pub mod newspells;
 pub mod night;
 pub mod numbers;
@@ -226,6 +227,8 @@ pub struct Body {
     /// How far a roll goes, compared to a usual one, and whether feet hold on ice: see `wear.rs`.
     pub rolls: f32,
     pub rooted: bool,
+    /// Lily boots: a pad opens under each step on water (`named.rs`).
+    pub lily: bool,
     /// The last place with solid ground all around: a fall into the clouds ends there.
     pub firm: Vec3,
     /// Under the glider, and how: see `glide.rs`.
@@ -269,6 +272,7 @@ impl Body {
             borne: false,
             rolls: 1.0,
             rooted: false,
+            lily: false,
             firm: at,
             gliding: false,
             climbing: None,

@@ -9,6 +9,7 @@ use crate::{
     forest,
     gardener,
     magic,
+    named::{self, SHELL_AT, SHELL_LASTS, SHELL_LEFT},
     spell::{self, Flight, Marks, PERFECT, Refused, Why},
     movement::{ROLL_TIME, heading, turn_towards},
     mastery::Perk,
@@ -186,12 +187,30 @@ pub struct Fighter {
     pub boons: Boons,
     /// A statue of ice, which only looks like a hero.
     pub decoy: bool,
+    /// An eggshell cloak that has not shut since the last rest.
+    egg: bool,
     pub perks: u32,
     /// Seconds left in which what a perfect dodge set up waits for its blow.
     pub(crate) primed: f32,
 }
 
 impl Fighter {
+    /// Nothing hurts them: a wandering light.
+    pub(crate) fn untouchable(mut self) -> Self {
+        self.mercy = f32::INFINITY;
+        self
+    }
+
+    /// Neither pushes nor is pushed.
+    pub(crate) fn weightless(&self) -> bool {
+        self.mercy == f32::INFINITY
+    }
+
+    /// Wears the lamp that enemies see from further off.
+    pub(crate) fn lamp(&self) -> bool {
+        self.wears.wears(Wear::LampHat)
+    }
+
     /// Drops what only the rules ask of an enemy, and counts its blows in coarser steps: a guest
     /// draws it and never plays it, and what has not changed is not sent again. The guest fills
     /// in the time between two steps.
@@ -244,6 +263,7 @@ impl Fighter {
             spells: [None; 3],
             boons: Boons::default(),
             decoy: false,
+            egg: false,
             swings: 0,
             drawn: [(0, 0); 4],
             dodged: false,
@@ -319,7 +339,7 @@ impl Fighter {
 
     pub(crate) fn can_be_hurt_by(&self, side: Side, body: &Body, vitals: &Vitals) -> bool {
         let dodging = body.roll > ROLL_TIME * (1.0 - DODGE);
-        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing() && !self.waking()
+        self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing() && !self.waking() && self.boons.shelled == 0.0
     }
 
     /// Burrowing: out of reach until just before it comes out.
@@ -654,6 +674,12 @@ impl Wound {
         }
         vitals.calm = 0.0;
         fighter.hurt_by = Some(self.by);
+        // A shell shuts round whoever is left nearly dead, or dead.
+        if fighter.egg && vitals.health <= vitals.health_most * SHELL_AT {
+            vitals.health = vitals.health.max(SHELL_LEFT);
+            (fighter.egg, fighter.bleeds) = (false, 0.0);
+            (fighter.boons.shelled, fighter.boons.shell_floor) = (SHELL_LASTS, vitals.health);
+        }
         let deadly = vitals.is_down();
         // Warned blows are not stopped by light ones, only by heavy ones.
         let stands_firm = fighter.side == Side::Foes && (fighter.winding_up() || fighter.firm > 0.0 || fighter.tough || fighter.swing == Some(Attack::Tumble))
@@ -713,6 +739,9 @@ impl Wound {
         if fighter.side == Side::Heroes {
             fighter.mercy = MERCY;
             body.roll = 0.0;
+        }
+        if fighter.boons.shelled > 0.0 {
+            fighter.bleeds = 0.0;
         }
         body.freeze = blow.freeze;
         let at = body.at + Vec3::Y * 1.1 - Vec3::new(towards.x, 0.0, towards.y) * self.girth;
@@ -832,6 +861,8 @@ fn pass_time(body: &mut Body, fighter: &mut Fighter, vitals: &mut Vitals, arms: 
     let cold = if fighter.chill > 0.0 { CHILLED_PACE } else { 1.0 };
     let wears = arms.outfit;
     (fighter.wears, vitals.drinks, vitals.draws) = (wears, wears.drinks(), wears.draws());
+    fighter.egg = wears.wears(Wear::EggshellCloak) && !arms.cracked;
+    body.lily = wears.wears(Wear::LilyBoots);
     (body.pace, body.rolls, body.rooted) = (cold * wears.pace() * fighter.marks.slowed() * fighter.marks.dozes() * fighter.boons.pace() * if fighter.sipping { DRINK_PACE } else { 1.0 }, if fighter.side == Side::Foes { ASIDE } else { wears.rolls() }, wears.wears(Wear::BarkBoots));
     let slowed = dt * (0.5 + 0.5 * cold) * if fighter.is_angry(&vitals) { ANGER } else { 1.0 };
     // Neither is read past a few seconds, and one that stops growing need not be sent again.
@@ -1214,6 +1245,9 @@ pub fn strike(
             spell::leaves_fire(&mut commands, by, ahead);
             commands.spawn(magic::Blast::new(by, fighter.side, seeds, ahead, Attack::Bash.blow().damage * 0.5 * arms.might()));
         }
+        if !fighter.released && attack.is_heavy() {
+            named::leave(&mut commands, by, &body, &fighter, arms, attack, (fighter.dash_from, fighter.dash));
+        }
         if !fighter.released && attack.is_heavy() && fighter.knows(Skill::PunchingBag) {
             fighter.boons.punch = true;
         }
@@ -1332,7 +1366,7 @@ pub fn bleed(time: Res<Time>, mut everyone: Everyone, mut news: MessageWriter<St
     let thorned: Vec<(Entity, f32, bool)> = everyone.iter().filter(|(.., fighter, _)| fighter.knows(Skill::LongThorns) || fighter.knows(Skill::HungryBrambles)).map(|(who, .., fighter, _)| (who, fighter.gashes(), fighter.knows(Skill::HungryBrambles))).collect();
     let mut fed = Vec::new();
     for (victim, body, _, mut fighter, mut vitals) in &mut everyone {
-        if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 || fighter.waking() {
+        if fighter.bleeds <= 0.0 || vitals.is_down() || body.freeze > 0.0 || fighter.waking() || fighter.boons.shelled > 0.0 {
             continue;
         }
         fighter.bleeds -= dt;

@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 
 use crate::{
     SimSystems, balance, book, canyon, clouds, crowd, elites, ending, fight, finds, foe, forest, frostthorn, fungal, gale, gardener, goal, ground, group, hours, laws, loot,
-    magic, mastery, movement, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, trials, wild,
+    magic, mastery, movement, named, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, trials, wild,
 };
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -69,7 +69,7 @@ pub(crate) fn plugin(app: &mut App) {
         FixedUpdate,
         (
             (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, fungal::spores).chain(),
-            (gardener::hexes, spell::dodge, laws::fallen, laws::dodges, shield::answer, mastery::count, frostthorn::linger, frostthorn::tend).chain(),
+            (gardener::hexes, named::fade, named::echoes, named::ready, named::falls, spell::dodge, named::lights, laws::fallen, laws::dodges, shield::answer, mastery::count, frostthorn::linger, frostthorn::tend).chain(),
             (gardener::weak_points, gale::count, gale::tend, ending::laws, balance::weigh).chain(),
         )
             .chain()
@@ -90,7 +90,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (risk::count, risk::fall, roots::stay, trials::watch, fight::fall_and_return, trials::leave, risk::rise, ending::light, risk::remember).chain().in_set(Falls),
+        (named::shells, risk::count, risk::fall, roots::stay, trials::watch, fight::fall_and_return, trials::leave, risk::rise, ending::light, risk::remember).chain().in_set(Falls),
     );
     app.add_systems(
         FixedUpdate,

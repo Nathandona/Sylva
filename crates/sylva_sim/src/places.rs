@@ -5,6 +5,8 @@
 
 use crate::{
     Body, Place, Player,
+    arms::Arms,
+    named::Named,
     elites::{Elite, Rule},
     fight::{Struck, Vitals},
     foe::{Brain, Mood, foe, strengthen},
@@ -117,7 +119,7 @@ pub(crate) fn unstick(mut commands: Commands, time: Res<Time>, mut lost: Query<(
 }
 
 /// Whoever beats the keeper finds their piece, which waits, and the place is done for this world.
-pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, keepers: Query<(&Keeper, &Body, &crate::group::Fight)>, heroes: Query<(Entity, &Player, &Body)>) {
+pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, mut regions: ResMut<Regions>, mut luck: ResMut<Luck>, place: Res<Place>, keepers: Query<(&Keeper, &Body, &crate::group::Fight)>, mut heroes: Query<(Entity, &Player, &Body, &mut Arms)>) {
     for hit in news.read().filter(|hit| hit.deadly) {
         let Ok((keeper, body, fight)) = keepers.get(hit.victim) else { continue };
         let region = keeper.region;
@@ -125,21 +127,37 @@ pub(crate) fn claim(mut commands: Commands, mut news: MessageReader<Struck>, mut
             continue;
         }
         let alone = heroes.iter().count() == 1;
-        for (who, player, hero) in &heroes {
+        for (who, player, hero, mut arms) in &mut heroes {
             if !alone && hit.by != who && !fight.includes(*player, hero.at, body.at) {
                 continue;
             }
-            award(&mut commands, &mut regions, &mut luck, region, *player, body.at);
+            award(&mut commands, &mut regions, &mut luck, &place, region, *player, &mut arms, body.at);
         }
     }
 }
 
-/// A rare piece of clothing for one hero, which lies there until they take it.
-fn award(commands: &mut Commands, regions: &mut Regions, luck: &mut Luck, region: RegionId, player: Player, at: Vec3) {
+/// What a great place gives one hero, which lies there until they take it: its named item, or a
+/// rare piece of clothing for one who has it already, whose named weapon grows to the power of
+/// this region. One thrown away is not had, and can be won again in another such place.
+#[allow(clippy::too_many_arguments)]
+fn award(commands: &mut Commands, regions: &mut Regions, luck: &mut Luck, place: &Place, region: RegionId, player: Player, arms: &mut Arms, at: Vec3) {
     let luck = luck.of(player);
-    let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
-    let wear = common[luck.below(common.len())];
-    let gift = Gift::Wear(luck.sew(wear, 1.0));
+    let far = place.0.terrain.far(region);
+    let named = place.0.site(region).and_then(|site| site.great.as_ref()).and_then(|great| Named::of_place(great.kind.design().short));
+    // One that waits on the ground to be taken is had too.
+    let waits = |named: Named| regions.owed.iter().any(|((_, _, owner, _), (gift, _))| *owner == Some(player.0) && named.is(gift));
+    let gift = match named.filter(|named| !named.had(arms) && !waits(*named)) {
+        Some(named) => named.gift(arms, far, luck),
+        None => {
+            if let Some(named) = named {
+                let power = luck.find(1.0, far).power;
+                named.raise(arms, power);
+            }
+            let common: Vec<Wear> = Wear::ALL.into_iter().filter(|wear| wear.grows_with().is_none()).collect();
+            let wear = common[luck.below(common.len())];
+            Gift::Wear(luck.sew(wear, 1.0))
+        }
+    };
     let owed = spoil(region, player);
     regions.owed.insert(owed, (gift, at));
     commands.spawn(Fallen { owner: Some(player), stays: true, owed: Some(owed), ..Fallen::new(gift, at) });

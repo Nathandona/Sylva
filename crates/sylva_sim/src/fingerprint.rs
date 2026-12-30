@@ -87,7 +87,12 @@ struct Print {
 
 fn one<T: Component + Debug>(entity: &EntityRef, hash: &mut Hash) {
     if let Some(part) = entity.get::<T>() {
-        write!(hash, "{part:?}").unwrap();
+        // What the named items added, as it rests: no bot wears them, and the numbers below hold.
+        let mut told = format!("{part:?}");
+        for rest in ["lily: false, ", "egg: false, ", "cracked: false, ", "shelled: 0.0, shell_floor: 0.0, "] {
+            told = told.replace(rest, "");
+        }
+        hash.write_str(&told).unwrap();
     }
 }
 

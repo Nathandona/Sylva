@@ -13,7 +13,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use std::f32::consts::{PI, TAU};
-use sylva_worldgen::{World, first_tree::ARENA_AT, world::HEADROOM};
+use crate::named::LILY_PACE;
+use sylva_worldgen::{GreatKind, World, first_tree::ARENA_AT, terrain::WATER_LEVEL, world::HEADROOM};
 
 /// Speed when diving into a roll, and when getting back up.
 const ROLL_SPEED: (f32, f32) = (7.6, 4.4);
@@ -115,7 +116,7 @@ pub fn keep_apart(mut bodies: Query<(&mut Body, &Gait, &Vitals, Option<&Fighter>
     while let Some([(mut a, gait_a, alive_a, does_a), (mut b, gait_b, alive_b, does_b)]) = pairs.fetch_next() {
         let gap = b.at.xz() - a.at.xz();
         let room = gait_a.radius + gait_b.radius;
-        let apart = gap.length_squared() >= room * room || (a.at.y - b.at.y).abs() > 1.5;
+        let apart = gap.length_squared() >= room * room || (a.at.y - b.at.y).abs() > 1.5 || [does_a, does_b].into_iter().flatten().any(Fighter::weightless);
         let dashes = [does_a, does_b].into_iter().flatten().any(Fighter::dashing);
         if apart || dashes || a.roll > 0.0 || b.roll > 0.0 || alive_a.is_down() || alive_b.is_down() {
             continue;
@@ -209,7 +210,11 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
         body.at.z = pushed.y;
     }
 
-    let floor = floor(world, body.at.xz(), body.at.y, gait.radius);
+    let ground = floor(world, body.at.xz(), body.at.y, gait.radius);
+    // Lily boots: a pad opens on the water under whoever goes fast enough, and they sink when not.
+    let water = body.lily && ground < WATER_LEVEL && on_water(world, body.at.xz());
+    let runs = body.velocity.xz().length() > LILY_PACE && body.at.y > WATER_LEVEL - STEP_UP;
+    let floor = if water && runs { WATER_LEVEL } else { ground };
     let wanted = body.velocity.y * dt;
     let up = raised(world, body.at, gait.radius, wanted);
     if up < body.at.y + wanted {
@@ -217,7 +222,7 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     }
     body.at.y = up;
     // While walking downhill, stay glued to small steps instead of falling off each one.
-    let snap = body.grounded && body.velocity.y <= 0.0 && body.at.y - floor < STEP_UP;
+    let snap = body.grounded && body.velocity.y <= 0.0 && body.at.y - floor < STEP_UP && !(water && !runs);
     if body.at.y <= floor || snap {
         body.at.y = floor;
         body.velocity.y = 0.0;
@@ -226,6 +231,13 @@ fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful
     } else {
         body.grounded = false;
     }
+}
+
+/// Water that lily boots find: the water of the land, not that of a temple, which has its own.
+pub fn on_water(world: &World, p: Vec2) -> bool {
+    let ground = world.terrain.surface(p.x, p.y);
+    let temple = |site: &sylva_worldgen::Site| site.great.as_ref().is_some_and(|great| great.kind == GreatKind::Temple && great.covers(p, 0.0));
+    ground < WATER_LEVEL && ground > WATER_LEVEL - 2.0 && !world.sites().any(temple)
 }
 
 /// A guest is told where their hero stands in whole steps of a few millimetres. One who rests

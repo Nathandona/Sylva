@@ -84,6 +84,9 @@ pub struct Boons {
     pub(crate) leeched_from: Option<Entity>,
     /// Seconds left in which the next blow is stopped.
     pub stops: f32,
+    /// Seconds left of the shell of an eggshell cloak, and the health it holds (`named.rs`).
+    pub shelled: f32,
+    pub(crate) shell_floor: f32,
     /// Seconds left of leaving cinders behind, and where the last were.
     pub(crate) trail: f32,
     #[serde(skip)]
@@ -126,7 +129,7 @@ pub struct Boons {
 impl Boons {
     pub(crate) fn pass(&mut self, dt: f32) {
         for timer in [
-            &mut self.skin_left, &mut self.swift, &mut self.stops, &mut self.cold_skin, &mut self.bark, &mut self.hedge,
+            &mut self.skin_left, &mut self.swift, &mut self.stops, &mut self.shelled, &mut self.cold_skin, &mut self.bark, &mut self.hedge,
             &mut self.skin_of_bark, &mut self.skating, &mut self.unseen, &mut self.zero_wait, &mut self.oak_left,
             &mut self.light, &mut self.slip, &mut self.eye, &mut self.dive, &mut self.row_left, &mut self.row_wait,
         ] {

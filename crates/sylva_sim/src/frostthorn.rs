@@ -492,7 +492,7 @@ pub fn unseen(fighter: &Fighter) -> bool {
 }
 
 /// Those the enemies may hunt: players, and statues of them.
-pub(crate) type Heroes = Or<(With<Player>, With<Double>)>;
+pub(crate) type Heroes = Or<(With<Player>, With<Double>, With<crate::named::Wanderlight>)>;
 
 #[cfg(test)]
 #[path = "frostthorn_tests.rs"]

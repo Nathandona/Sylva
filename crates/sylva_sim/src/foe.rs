@@ -272,6 +272,7 @@ pub fn think(
     fights: Query<&crate::group::Fight>,
     time: Res<Time>,
     heroes: Query<(Entity, &Body, &Vitals, &Fighter), (crate::frostthorn::Heroes, Without<Brain>)>,
+    stubborn: Query<(&Foe, Has<crate::places::Keeper>)>,
     mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
     mut news: MessageReader<Struck>,
 ) {
@@ -287,9 +288,11 @@ pub fn think(
     let closest = |me: Entity, here: Vec3| {
         let near = |a: &(Entity, &Body, &Vitals, &Fighter), b: &(Entity, &Body, &Vitals, &Fighter)| a.1.at.xz().distance(here.xz()).total_cmp(&b.1.at.xz().distance(here.xz()));
         // A statue of ice draws whoever is near, then whoever grew the brambles they touched.
+        // A wandering light does not draw keepers and guardians.
+        let keeps = stubborn.get(me).is_ok_and(|(foe, keeper)| keeper || foe.0.guards());
         let statue = heroes
             .iter()
-            .filter(|hero| hero.3.decoy && hunts(hero) && hero.1.at.distance(here) < crate::spells::double::DRAWS)
+            .filter(|hero| hero.3.decoy && !(keeps && hero.3.weightless()) && hunts(hero) && hero.1.at.distance(here) < crate::spells::double::DRAWS)
             .min_by(near);
         let grower = provoked.iter().find(|(foe, _)| *foe == me).and_then(|(_, by)| heroes.get(*by).ok()).filter(&hunts);
         let target = fights.get(me).ok().and_then(|fight| fight.target).and_then(|target| heroes.get(target).ok()).filter(|hero| !crate::frostthorn::unseen(hero.3));
@@ -327,7 +330,7 @@ pub fn think(
             (intent.walk, intent.attack, intent.heavy) = (Vec2::ZERO, false, false);
             continue;
         }
-        let here = body.at.xz();
+        let (here, here_y) = (body.at.xz(), body.at.y);
         let hunted = closest(me, body.at);
         let prey = hunted.map(|(_, hero, ..)| hero.at.xz());
         let gap = prey.map(|at| at - here);
@@ -346,7 +349,11 @@ pub fn think(
             continue;
         }
         match brain.mood {
-            Mood::Rest => rest(*kind, &mut brain, &mut intent, &mut vitals, here, far, strayed, dt, &mut calls),
+            Mood::Rest => {
+                // A lamp is seen from further off.
+                let lit = heroes.iter().any(|hero| hero.3.lamp() && hunts(&hero) && hero.1.at.xz().distance(here) < ways(*kind).notices * crate::named::LAMP_SEEN && (hero.1.at.y - here_y).abs() < 6.0);
+                rest(*kind, &mut brain, &mut intent, &mut vitals, here, if lit { 0.0 } else { far }, strayed, dt, &mut calls)
+            }
             Mood::Hunt => hunt(*kind, me, &mut brain, &mut intent, fighter, &vitals, &fights, hunted, far, ahead, here, dt, &pack, &mut turns),
             Mood::Circle(left) => circle(&mut brain, &mut intent, fighter, ways(*kind), left, far, ahead, dt),
         }

@@ -135,6 +135,10 @@ pub enum Knack {
     Sunder,
     /// The third hit of a chain throws back.
     Squall,
+    /// Those of the named weapons, which only great places give (`named.rs`).
+    LateSting,
+    RamsFall,
+    Wandering,
 }
 
 impl Knack {
@@ -262,13 +266,16 @@ pub struct Arms {
     pub folded: Vec<Piece>,
     /// Larger bags received so far.
     pub bags: usize,
+    /// The eggshell cloak has shut since the last rest (`named.rs`).
+    #[serde(default)]
+    pub cracked: bool,
     /// The socket of each, for those that are planted.
     sockets: [usize; Seed::ALL.len()],
 }
 
 impl Arms {
     pub fn new(weapon: Weapon) -> Self {
-        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), bags: 0, sockets: std::array::from_fn(|i| i) }
+        Self { gear: Gear::worn(weapon), bag: Vec::new(), rested: None, seeds: Seeds::default(), found: Seeds::default(), hearts: 0, outfit: Outfit::default(), folded: Vec::new(), bags: 0, cracked: false, sockets: std::array::from_fn(|i| i) }
     }
 
     /// What a hero sets out with.
@@ -507,6 +514,9 @@ pub enum Attack {
     Toll,
     Halo,
     Swat,
+    /// The second strike of a Late Sting, and the landing of Ram's Fall (`named.rs`).
+    Echo,
+    Landing,
     /// The gesture of a spell. It does nothing by itself: see `spell.rs`.
     Spell,
     /// The knight's three cuts, then what letting the shield go strikes with: see `shield.rs`.
@@ -657,6 +667,14 @@ impl Attack {
                 windup: 0.15, strike: 0.12, recover: 0.36, shape: Shape::Arc { reach: 2.2, half: 1.3 }, damage: 22.0,
                 shove: 13.0, lunge: 8.0, glide: 0.0, stamina: 12.0, freeze: 0.10, staggers: true, breaks: true, charge: 0.0,
             },
+            Attack::Echo => &Blow {
+                windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Shot { range: 0.0, speed: 0.0 }, damage: 0.0,
+                shove: 2.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.04, staggers: false, breaks: false, charge: 0.0,
+            },
+            Attack::Landing => &Blow {
+                windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Shot { range: 0.0, speed: 0.0 }, damage: 0.0,
+                shove: 8.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.08, staggers: true, breaks: false, charge: 0.0,
+            },
             Attack::Warded => &Blow {
                 windup: 0.0, strike: 0.0, recover: 0.0, shape: Shape::Shot { range: 0.0, speed: 0.0 }, damage: 0.0,
                 shove: 0.0, lunge: 0.0, glide: 0.0, stamina: 0.0, freeze: 0.0, staggers: false, breaks: false, charge: 0.0,
@@ -799,7 +817,7 @@ impl Attack {
 
     /// The heavy blow of a hero: it breaks shields and fills the balance bar.
     pub fn is_heavy(self) -> bool {
-        matches!(self, Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash)
+        matches!(self, Attack::Roots | Attack::Dash | Attack::Riposte | Attack::Bash | Attack::Landing)
     }
 
     /// The third of a chain.

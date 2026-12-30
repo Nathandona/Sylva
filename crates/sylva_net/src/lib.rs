@@ -42,7 +42,7 @@ pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 7;
+const PROTOCOL: u32 = 8;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.

@@ -88,7 +88,7 @@ fn the_keeper_leaves_a_piece_for_each_who_was_there_and_only_once() {
     let mut seats: Vec<_> = prizes.iter().map(|(owed, _)| owed.2).collect();
     seats.sort();
     assert_eq!(seats, [Some(0), Some(1), Some(2)], "those who were there, each once");
-    assert!(prizes.iter().all(|(_, (gift, _))| matches!(gift, Gift::Wear(piece) if piece.charm.is_some())), "rare pieces");
+    assert!(prizes.iter().all(|(_, (gift, _))| matches!(gift, Gift::Gear(gear) if gear.knack == Some(crate::arms::Knack::LateSting))), "the item of a fort");
     let _ = friends;
 
     // Struck again, or met again, it gives nothing more.
