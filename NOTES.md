@@ -351,6 +351,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The six named items of the great places | Sonnet 5.6 | `named.rs` and `named_tests.rs` of the sim, `named.rs` of the client, `fight.rs`, `movement.rs`, `places.rs` of the sim | [x] the rules, what a guest is told and the pictures |
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 | The giant nest and the abandoned mine, each keeper's own elite rule | Sonnet 5.6 | `nest.rs`, `mine.rs` in worldgen, `places/nest.rs` and `places/mine.rs` in sim and client | [ ] |
+| The broken bridge | Sonnet 5.6 | `bridge.rs` in worldgen, `places/bridge.rs` in sim and client, `places.rs` of worldgen, `bridge_tests.rs` of net | [ ] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.

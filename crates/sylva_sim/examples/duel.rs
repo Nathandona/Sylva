@@ -1,7 +1,7 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `fort|nest|mine [seed]` (the keeper of that place beside the guardian and the wanted of its region), `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
+//! `main` (default), `only <names> <far>`, `fort|nest|mine|bridge [seed]` (the keeper of that place beside the guardian and the wanted of its region), `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `tree [names] [--scenes a,b] [--heroes 1,2]` (the skill tree and strong mixes at 0, 6, 18 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
@@ -340,7 +340,7 @@ fn hours(many: u32, threads: usize) {
     }
 }
 
-/// The keeper of a great place (`fort`, `nest`, `mine`) beside the guardian and the wanted of the
+/// The keeper of a great place (`fort`, `nest`, `mine`, `bridge`) beside the guardian and the wanted of the
 /// same region, in the first three regions of its character that hold both, one hero and four.
 /// On flat ground: no eggs beside it, and no lamps.
 fn keeper(short: &str, seed: u32, fights: u32, threads: usize) {
@@ -450,7 +450,7 @@ fn main() {
         }
         "seeds" => seeds(fights, threads),
         "named" => named_weapons(fights, threads),
-        place @ ("fort" | "nest" | "mine") => keeper(place, args.get(1).and_then(|a| a.parse().ok()).unwrap_or(7), fights, threads),
+        place @ ("fort" | "nest" | "mine" | "bridge") => keeper(place, args.get(1).and_then(|a| a.parse().ok()).unwrap_or(7), fights, threads),
         "wanted" => wanted(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "blows" => [0, 2].into_iter().for_each(|far| blows(far, fights, threads)),
         "hour" => hours(number("--fights", 100), threads),

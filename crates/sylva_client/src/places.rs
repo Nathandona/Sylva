@@ -2,6 +2,7 @@
 //! `--try <short>` puts the hero at the gate of one, and the views of `--capture` its plan names
 //! stand where one does on the way through.
 
+mod bridge;
 pub mod mine;
 mod nest;
 mod temple;
@@ -25,6 +26,7 @@ impl Plugin for PlacesPlugin {
             .init_resource::<mine::Burning>()
             .add_systems(Startup, (nest::carve, mine::carve))
             .add_systems(Update, (mine::hang, mine::cover, mine::stir, mine::burst).chain().after(SimSystems))
+            .add_systems(Update, (bridge::pose, bridge::hang).chain().after(SimSystems))
             .add_systems(Update, (nest::dress, nest::breathe, nest::grow, nest::hatch, nest::rattle).chain().after(SimSystems));
     }
 }

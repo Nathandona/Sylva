@@ -530,7 +530,17 @@ fn finds(
 }
 
 /// A wheel that turns and the water that follows, a pad that is pushed: heard where they are.
-fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>, mut rattled: MessageReader<Rattled>, mines: Query<(Entity, &Lamps)>, mut burnt: Local<HashMap<Entity, u32>>) {
+fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>, mut rattled: MessageReader<Rattled>, mines: Query<(Entity, &Lamps)>, mut burnt: Local<HashMap<Entity, u32>>, regions: Res<Regions>, mut roped: Local<Option<std::collections::BTreeSet<(i32, i32)>>>) {
+    // A rope bridge that runs out and drops into place.
+    if let Some(was) = roped.as_ref() {
+        for (x, y) in regions.roped.difference(was) {
+            let Some(great) = place.0.site(sylva_worldgen::RegionId::new(*x, *y)).and_then(|site| site.great.as_deref()) else { continue };
+            let at = sylva_worldgen::bridge::post(great);
+            ears.at(Snd::Wheel, at, 1.0, 0.8, 2);
+            ears.at(Snd::Stone, at, 0.9, 0.6, 2);
+        }
+    }
+    *roped = Some(regions.roped.clone());
     // A lamp of a mine that catches, or goes out.
     for (entity, lamps) in &mines {
         let Some(was) = burnt.insert(entity, lamps.lit) else { continue };
