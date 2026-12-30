@@ -478,29 +478,46 @@ fn raise(commands: &mut Commands, place: &Place, region: RegionId, find: &Find, 
     let ink = || MeshMaterial3d(ink.0.clone());
     let turn = Quat::from_rotation_y(find.yaw);
     let ground = |local: Vec2| frame(find.at, find.yaw, local, &place.0.terrain);
+    // All that never moves is one shape, so that the shrine costs little to draw.
+    let mut still = Assembly::default();
+    let mut add = |what: Assembly, at: Transform| {
+        let place = Transform::from_translation(at.translation - find.at).with_rotation(at.rotation).with_scale(at.scale).compute_affine();
+        for mut part in what.parts {
+            part.transform = place * part.transform;
+            still.push(part);
+        }
+    };
     for (i, spot) in STONES.iter().enumerate() {
         let (tall, side, back) = lean(find.at, i);
         let salt = i as i32 + (find.at.x * 3.0) as i32;
         // Its face to the middle of the ring.
         let tilt = Quat::from_rotation_y(find.yaw + spot) * Quat::from_rotation_z(side) * Quat::from_rotation_x(back);
-        commands.spawn((Stands(region), Mesh3d(meshes.add(standing(&standing_stone(tall, salt), Strokes::Short).build())), ink(), Transform::from_translation(ground(stone(*spot))).with_rotation(tilt)));
+        add(standing_stone(tall, salt), Transform::from_translation(ground(stone(*spot))).with_rotation(tilt));
     }
-    commands.spawn((Stands(region), Mesh3d(meshes.add(standing(&floor(place, find), Strokes::Short).build())), ink(), Transform::from_translation(find.at), NotShadowCaster));
+    add(floor(place, find), Transform::from_translation(find.at));
     let base = ground(FIGURE);
     let place_at = |up: f32, x: f32, z: f32| Transform::from_translation(base + turn * Vec3::new(x, up, z)).with_rotation(turn);
-    commands.spawn((Stands(region), Mesh3d(meshes.add(standing(&colossus(), Strokes::Short).build())), ink(), place_at(0.0, 0.0, 0.0)));
+    add(colossus(), place_at(0.0, 0.0, 0.0));
+    add(chest_body(), place_at(CHEST_UP, 0.0, -0.44).with_scale(Vec3::splat(1.25)));
+    for k in 0..3 {
+        let (x, y) = mark_at(k);
+        add(gem(Mat::Ink), place_at(y, x, -0.64));
+    }
+    for bowl in BOWLS {
+        add(pillar(), Transform::from_translation(ground(bowl)).with_rotation(turn));
+    }
+    for (which, local, yaw) in [(0, Vec2::new(-3.9, -1.6), 0.4), (1, Vec2::new(3.6, -2.4), 2.1), (2, Vec2::new(1.3, 2.6), 0.9), (3, Vec2::new(-1.7, 3.1), -0.6)] {
+        add(remains(which), Transform::from_translation(ground(local)).with_rotation(Quat::from_rotation_y(find.yaw + yaw)));
+    }
+    commands.spawn((Stands(region), Mesh3d(meshes.add(standing(&still, Strokes::Short).build())), ink(), Transform::from_translation(find.at)));
     commands.spawn((Stands(region), Awake(region), Mesh3d(meshes.add(mesh_of(&glow()))), ink(), place_at(0.0, 0.0, 0.0), NotShadowCaster));
-    commands.spawn((Stands(region), Mesh3d(meshes.add(mesh_of(&chest_body()))), ink(), place_at(CHEST_UP, 0.0, -0.44).with_scale(Vec3::splat(1.25))));
     commands.spawn((Stands(region), Lid(region), Mesh3d(meshes.add(mesh_of(&chest_lid()))), ink(), place_at(CHEST_UP + 10.0 * FINE, 0.0, -0.44 + 5.6 * FINE).with_scale(Vec3::splat(1.25))));
     commands.spawn((Stands(region), Hoard(region), Mesh3d(meshes.add(mesh_of(&hoard()))), ink(), place_at(CHEST_UP + 9.0 * FINE, 0.0, -0.44), Visibility::Hidden));
     for side in [-1.0, 1.0] {
         commands.spawn((Stands(region), Shutter(region, side), Mesh3d(meshes.add(mesh_of(&shutter(side)))), ink(), place_at(0.99, side * 0.6, -0.68)));
     }
-    let dim = meshes.add(mesh_of(&gem(Mat::Ink)));
     for k in 0..3u8 {
-        let x = (k as f32 - 1.0) * 0.36;
-        let y = 2.68 + if k == 1 { 0.1 } else { 0.0 };
-        commands.spawn((Stands(region), Mesh3d(dim.clone()), ink(), place_at(y, x, -0.64)));
+        let (x, y) = mark_at(k);
         commands.spawn((Stands(region), Mark(region, k), Mesh3d(meshes.add(mesh_of(&gem(Mat::Gale)))), ink(), place_at(y, x, -0.66), Visibility::Hidden));
     }
     let splinter = meshes.add(mesh_of(&shard()));
@@ -508,17 +525,16 @@ fn raise(commands: &mut Commands, place: &Place, region: RegionId, find: &Find, 
         commands.spawn((Stands(region), Shard(region, k, base + Vec3::Y * (HEAD_UP + 0.5)), Mesh3d(splinter.clone()), ink(), Transform::from_translation(base), Visibility::Hidden, NotShadowCaster));
     }
     commands.spawn((Stands(region), Breath(region), Shines(0.0), Transform::from_translation(base + turn * Vec3::new(0.0, 1.5, -1.1)), Visibility::default()));
-    let post = meshes.add(standing(&pillar(), Strokes::Short).build());
     for (i, bowl) in BOWLS.iter().enumerate() {
-        let at = ground(*bowl);
-        commands.spawn((Stands(region), Mesh3d(post.clone()), ink(), Transform::from_translation(at).with_rotation(turn)));
-        let mouth = at + Vec3::Y * BOWL_HIGH;
+        let mouth = ground(*bowl) + Vec3::Y * BOWL_HIGH;
         let flame = Flame { region, bowl: i as u8, law: curses[i], at: mouth };
-        commands.spawn((Stands(region), flame, Shines(0.0), Mesh3d(meshes.add(mesh_of(&tongue(curses[i])))), ink(), Transform::from_translation(mouth).with_scale(Vec3::ZERO), NotShadowCaster));
+        commands.spawn((Stands(region), flame, Shines(0.0), Mesh3d(meshes.add(mesh_of(&tongue(curses[i])))), ink(), Transform::from_translation(mouth).with_scale(Vec3::ZERO), Visibility::Hidden, NotShadowCaster));
     }
-    for (which, local, yaw) in [(0, Vec2::new(-3.9, -1.6), 0.4), (1, Vec2::new(3.6, -2.4), 2.1), (2, Vec2::new(1.3, 2.6), 0.9), (3, Vec2::new(-1.7, 3.1), -0.6)] {
-        commands.spawn((Stands(region), Mesh3d(meshes.add(mesh_of(&remains(which)))), ink(), Transform::from_translation(ground(local)).with_rotation(Quat::from_rotation_y(find.yaw + yaw))));
-    }
+}
+
+/// Where the marks over the chest are, to its side and up.
+fn mark_at(which: u8) -> (f32, f32) {
+    ((which as f32 - 1.0) * 0.36, 2.68 + if which == 1 { 0.1 } else { 0.0 })
 }
 
 /// How much the chest holds by now: the rounds that were won.
@@ -595,7 +611,7 @@ fn figure(
         shines.0 = if awake(shrine) { 2.2 + won(shrine) as f32 * 0.9 + (t * 1.3).sin() * 0.35 } else { 0.0 };
     }
     // Motes that rise around the figure while it is awake.
-    if (t * 22.0) as i32 == ((t - dt) * 22.0) as i32 {
+    if (t * 10.0) as i32 == ((t - dt) * 10.0) as i32 {
         return;
     }
     for shrine in &shrines {
@@ -607,7 +623,7 @@ fn figure(
         let out = Vec2::from_angle(dice(1) * TAU) * (0.9 + dice(2) * 0.9);
         let base = frame(shrine.at, shrine.yaw, FIGURE, &place.0.terrain);
         let at = base + Vec3::new(out.x, 0.2 + dice(3) * 2.0, out.y);
-        spark(&mut commands, &chips, &ink, Mat::Gale, at, Vec3::new(-out.y * 0.15, 0.6 + dice(4) * 0.5, out.x * 0.15), -0.1, 3.0, 0.1);
+        spark(&mut commands, &chips, &ink, Mat::Gale, at, Vec3::new(-out.y * 0.15, 0.7 + dice(4) * 0.5, out.x * 0.15), -0.1, 2.4, 0.11);
     }
 }
 
@@ -618,14 +634,14 @@ fn bowls(
     time: Res<Time>,
     heroes: Query<&Body, With<Player>>,
     shrines: Query<&Shrine>,
-    mut flames: Query<(&Flame, &mut Transform, &mut Shines)>,
+    mut flames: Query<(&Flame, &mut Transform, &mut Shines, &mut Visibility)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
     mut count: Local<i32>,
 ) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let puffs = (t * 9.0) as i32 != ((t - dt) * 9.0) as i32;
-    for (flame, mut drawn, mut shines) in &mut flames {
+    for (flame, mut drawn, mut shines, mut seen) in &mut flames {
         let Some(shrine) = shrines.iter().find(|shrine| shrine.region == flame.region) else { continue };
         let lit = flame.bowl < shrine.lit && matches!(shrine.stage, Stage::Fighting | Stage::Calm);
         let next = flame.bowl == shrine.lit && matches!(shrine.stage, Stage::Ready | Stage::Calm);
@@ -642,6 +658,11 @@ fn bowls(
             _ => Quat::from_rotation_y((t * 1.4 + flame.bowl as f32).sin() * 0.8),
         };
         shines.0 = grown * 3.0;
+        // One that is out is not drawn at all.
+        let wanted = if grown > 0.02 { Visibility::Inherited } else { Visibility::Hidden };
+        if *seen != wanted {
+            *seen = wanted;
+        }
         if !puffs || !(lit || next) || !heroes.iter().any(|hero| hero.at.distance(flame.at) < 55.0) {
             continue;
         }
