@@ -95,7 +95,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items, springs));
+            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items, springs, shrines));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -527,6 +527,36 @@ fn finds(
     for news in solved.read() {
         ears.at(Snd::Solved, news.at, 0.9, 1.0, 2);
     }
+}
+
+/// What a cursed shrine does, read from what everyone is told of it.
+fn shrines(mut ears: Ears, shrines: Query<(Entity, &sylva_sim::shrine::Shrine)>, mut before: Local<HashMap<Entity, sylva_sim::shrine::Shrine>>) {
+    use sylva_sim::shrine::Stage;
+    for (entity, now) in &shrines {
+        let Some(was) = before.insert(entity, now.clone()) else { continue };
+        let at = now.at + Vec3::Y;
+        if now.lit > was.lit && now.stage == Stage::Fighting {
+            ears.at(Snd::Cursed, at, 1.0, 1.0 - 0.08 * (now.lit - 1) as f32, 3);
+            ears.at(Snd::Ignite, at, 0.7, 0.8, 2);
+        }
+        // Each mark that leaves the ground, one that climbs out of it.
+        for one in was.rising.iter().filter(|one| !now.rising.iter().any(|other| other.when == one.when)) {
+            if now.stage == Stage::Fighting {
+                ears.at(Snd::Split, one.at, 0.8, 1.0, 2);
+            }
+        }
+        for one in now.rising.iter().filter(|one| !was.rising.iter().any(|other| other.when == one.when)).take(1) {
+            ears.at(Snd::Rumble, one.at, 0.7, 0.8, 2);
+        }
+        match (was.stage, now.stage) {
+            (Stage::Fighting, Stage::Calm) => ears.at(Snd::Hushed, at, 1.0, 1.0, 3),
+            (Stage::Fighting | Stage::Calm, Stage::Asleep | Stage::Ready) => ears.at(Snd::Snuffed, at, 1.0, 1.0, 3),
+            (Stage::Asleep, Stage::Ready) => ears.at(Snd::Wakes, at, 0.9, 1.0, 2),
+            (_, Stage::Spent) if was.stage != Stage::Spent => ears.at(Snd::Chest, at, 1.0, 0.75, 3),
+            _ => {}
+        }
+    }
+    before.retain(|entity, _| shrines.contains(*entity));
 }
 
 /// A soft cap of the giant mushroom throws somebody.

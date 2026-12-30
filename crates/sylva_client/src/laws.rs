@@ -71,11 +71,13 @@ fn wrap(v: f32, middle: f32, size: f32) -> f32 {
 
 /// Each law moves in its own way: dust falls, the fallen's sparks rise, the still ones hang.
 #[allow(clippy::too_many_arguments)]
-fn drift(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, shapes: Res<Shapes>, heroes: Query<(&Player, &Body)>, mut motes: Query<(&mut Mote, &mut Mesh3d, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
+fn drift(me: Res<crate::Me>, time: Res<Time>, place: Res<Place>, shapes: Res<Shapes>, heroes: Query<(&Player, &Body)>, shrines: Query<&sylva_sim::shrine::Shrine>, mut motes: Query<(&mut Mote, &mut Mesh3d, &mut Transform, &mut Visibility)>, mut turn: Local<i32>) {
     let Some((_, hero)) = heroes.iter().find(|(player, _)| **player == me.0) else { return };
     let terrain = place.0.terrain;
     // Down in the rooms, what drifts is what the room is under.
     let under = place.0.room().filter(|_| crate::roots::below(hero.at)).map_or_else(|| terrain.laws(terrain.region(hero.at.xz())), |room| room.laws);
+    // And the curses of a shrine one stands in.
+    let under = shrines.iter().filter(|shrine| shrine.within(hero.at) && matches!(shrine.stage, sylva_sim::shrine::Stage::Fighting | sylva_sim::shrine::Stage::Calm)).fold(under, |under, shrine| under.and(sylva_worldgen::shrine::cursed(sylva_sim::shrine::curses(&place.0, shrine.region), shrine.lit)));
     let laws: Vec<Law> = under.iter().filter(|law| *law != Law::Night).collect();
     *turn = (*turn + 1) % MOTES;
     let now = time.elapsed_secs_wrapped();

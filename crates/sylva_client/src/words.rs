@@ -170,6 +170,21 @@ pub fn decree(law: Law) -> &'static str {
     }
 }
 
+/// What the curse of a bowl does, said at the bowl before it is lit.
+pub fn curse(law: Law) -> &'static str {
+    match law {
+        Law::Thirst => "flasks heal nothing, perfect dodges do",
+        Law::Still => "breath only returns while you stand still",
+        Law::Burst => "the fallen burst a moment later",
+        Law::Chill => "every enemy blow carries frost",
+        Law::Briar => "every enemy blow carries thorns",
+        Law::Squall => "every enemy blow carries wind",
+        Law::Restless => "the ground rises under who stays put",
+        Law::Rising => "the fallen rise unless a reaction felled them",
+        Law::Twins | Law::Night => law_name(law),
+    }
+}
+
 /// What a hardship of a trial is called, and what it means.
 pub fn hardship(hardship: Hardship) -> [&'static str; 2] {
     match hardship {

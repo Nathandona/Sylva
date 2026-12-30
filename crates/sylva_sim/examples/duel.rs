@@ -1,7 +1,7 @@
 //! The tables of the player made of numbers. See `docs/balance.md`.
 //!
 //! `cargo run -p sylva_sim --example duel -- [what] [--heroes N] [--fights N] [--threads N]`, where `what` is
-//! `main` (default), `only <names> <far>`, `fort|nest|mine|bridge|mushroom [seed]` (the keeper of that place beside the guardian and the wanted of its region), `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
+//! `main` (default), `shrine` (one, two and three bowls of the cursed shrine), `only <names> <far>`, `fort|nest|mine|bridge|mushroom [seed]` (the keeper of that place beside the guardian and the wanted of its region), `roots [1,2,4]` (runs of the Roots, how deep), `matrix`, `weapons [parts]`, `seeds`, `blows`, `hour`, `first`, `wanted [part]`, or
 //! `tree [names] [--scenes a,b] [--heroes 1,2]` (the skill tree and strong mixes at 0, 6, 18 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
@@ -363,6 +363,65 @@ fn keeper(short: &str, seed: u32, fights: u32, threads: usize) {
     }
 }
 
+/// The cursed shrine: one bowl, then two, then three, as they are lit one after the other, with
+/// what one has left of health, gourds and sap carried over. In the shrines closest to the start,
+/// under their own curses.
+fn shrine(fights: u32, threads: usize) {
+    let land = Terrain { seed: 7 };
+    let mut near: Vec<RegionId> = (-4..=4).flat_map(|x| (-4..=4).map(move |y| RegionId::new(x, y))).filter(|id| land.shrine(*id)).collect();
+    near.sort_by_key(|id| (land.far(*id), id.x, id.y));
+    near.truncate(12);
+    let heroes = heroes();
+    println!("\n== the cursed shrine, {heroes} heroes, {fights} fights a line, {} shrines at distance {} to {} ==", near.len(), land.far(near[0]), land.far(near[near.len() - 1]));
+    println!("{:6} {:20}  {:18}  {:18}", "", "round won %", "cleared from the start %", "health lost % of the round");
+    for skill in Skill::ALL {
+        let next = std::sync::atomic::AtomicU32::new(0);
+        let done = std::sync::Mutex::new([[0.0f32; 3]; 3]);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    let mut bench = Bench::default();
+                    bench.heroes = heroes;
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if i >= fights {
+                            break;
+                        }
+                        let id = near[i as usize % near.len()];
+                        let far = land.far(id);
+                        let kit = Kit::at(far, Weapon::HELD[(i as usize / near.len()) % 3], true);
+                        let folk = land.character_at(land.heart(id)).folk();
+                        let curses = land.curses(id).expect("a shrine");
+                        let turn = i as usize % folk.len();
+                        let mut carry = None;
+                        for bowl in 1..=3u8 {
+                            let foes: Vec<Who> = sylva_sim::shrine::wave(folk, bowl, heroes as usize, turn)
+                                .into_iter()
+                                .map(|(kind, elite)| if elite && sylva_sim::elites::Elite::of(kind).is_some() { Who::Elite(kind) } else { Who::Plain(kind) })
+                                .collect();
+                            bench.laws = sylva_worldgen::shrine::cursed(curses, bowl);
+                            let scene = Scene::new("bowl", &foes);
+                            let tally = bench.fight(&Setup { scene: &scene, far, kit: &kit, skill, seed: i * 613 + bowl as u32 * 29, carry });
+                            let mut done = done.lock().unwrap();
+                            let at = bowl as usize - 1;
+                            done[at][0] += 1.0;
+                            done[at][1] += tally.won as f32;
+                            done[at][2] += tally.lost;
+                            carry = tally.end;
+                            if tally.won == 0 {
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let done = done.into_inner().unwrap();
+        let of = |f: &dyn Fn(&[f32; 3]) -> f32| done.iter().map(|d| format!("{:4.0}", f(d))).collect::<Vec<_>>().join(" ");
+        println!("{:6} {}        {}            {}", skill.name(), of(&|d| 100.0 * d[1] / d[0].max(1.0)), of(&|d| 100.0 * d[1] / fights as f32), of(&|d| 100.0 * d[2] / d[0].max(1.0)));
+    }
+}
+
 fn find(name: &str) -> Scene {
     let mut all: Vec<Scene> = ORDINARY.into_iter().chain(GUARDIANS).chain([Dweller::Strider]).map(alone).collect();
     all.extend(groups());
@@ -384,6 +443,7 @@ fn main() {
     let (fights, threads) = (number("--fights", 200), number("--threads", 4).min(4) as usize);
     let start = Instant::now();
     match args.first().filter(|a| !a.starts_with("--")).map_or("main", String::as_str) {
+        "shrine" => shrine(fights, threads),
         "group" => {
             let names = ["hollow", "2 hollows+thistle", "camp", "camp of 4", "stalker", "elite boulder", "elite lizard", "elder"];
             let mut fights_in = scenes(0).into_iter().filter(|(scene, _)| names.contains(&scene.name.as_str()))
