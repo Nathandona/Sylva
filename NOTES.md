@@ -182,10 +182,12 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - Decided with Nathan (2026-12-30): the next four great places are a giant nest (giant roots), an abandoned mine (deep gorge), a broken bridge crossed partly by gliding (windy isles) and a climb inside a giant mushroom (great caps). Each great place, the fort and the temple too, has a named item with one special rule
 - Agreed with Nathan (2026-12-30), plans and items: nest (false eggs that breathe, a boulder as keeper), mine (goes up inside the rock, lamps lit by hand keep lizards in the ground), bridge (glide, ride the wind, a ram on the deck that climbs back badly hurt, the first across lets down a rope bridge), mushroom (soft caps that throw one up, the light on top is the keeper). Items: Late Sting (fort), Lily boots (temple), Eggshell cloak (nest), Lamp hat (mine), Ram's Fall (bridge), Wandering Light (mushroom). The first place of a kind gives its item, later ones a random rare piece and bring the named weapon up to their power. Each keeper has the elite rule of its kind, each place is painted by its land
-- [x] The six named items (`sylva_sim/src/named.rs`, `--try named`, views `named-*`). The nest and the mine are not built: their items are given once a place of that `short` exists
+- [x] The six named items (`sylva_sim/src/named.rs`, `--try named`, views `named-*`).
 - [ ] Playtest the named items: is Late Sting worth taking (bots with daggers win 11 % sooner, with a staff 4 %), are the eggshell and the lamp's price fair, is running on water pleasant. A named item thrown away can be won again in another such place, while the thrown one still lies where it fell
 - [ ] Questions for Nathan on the items: does the second strike of Late Sting take the bonus of a dash from behind (not today), should a sweep all round also reach a foe exactly behind (an old rule of the game). The lamp hat costs 1.1 to 2.5 ms a frame at night, measured on a busy machine: to time again when it rests
-- [ ] In work: the nest then the mine. Then the bridge and the mushroom, which bring new ways to move
+- [x] The giant nest and the abandoned mine (`--try nest`, `--try mine`)
+- [ ] Playtest both: are the eggs that sleep told from the others, is the way up the mine clear, do the lamps make sense without a word, is the camera good in its halls
+- [ ] In work: a second pass on the mine, then the bridge and the mushroom, which bring new ways to move
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
 - Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
@@ -347,6 +349,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The fort and the sunken temple | Sonnet 5.6 | `places.rs`, `fort.rs`, `temple.rs` in worldgen, sim and client | [x] the rules, the placement and the pictures |
 | The six named items of the great places | Sonnet 5.6 | `named.rs` and `named_tests.rs` of the sim, `named.rs` of the client, `fight.rs`, `movement.rs`, `places.rs` of the sim | [x] the rules, what a guest is told and the pictures |
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
+| The giant nest and the abandoned mine, each keeper's own elite rule | Sonnet 5.6 | `nest.rs`, `mine.rs` in worldgen, `places/nest.rs` and `places/mine.rs` in sim and client | [ ] |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.

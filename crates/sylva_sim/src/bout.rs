@@ -57,15 +57,14 @@ pub enum Who {
     Role(Dweller, Role),
     /// The wanted of a region, with this rule.
     Wanted(Dweller, Odd),
-    /// The keeper of a fort.
-    Keeper,
+    /// The keeper of a great place, of this kind.
+    Keeper(Dweller),
 }
 
 impl Who {
     pub fn kind(self) -> Dweller {
         match self {
-            Who::Keeper => Dweller::Scorpion,
-            Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) | Who::Wanted(kind, _) => kind,
+            Who::Keeper(kind) | Who::Plain(kind) | Who::Elite(kind) | Who::Role(kind, _) | Who::Wanted(kind, _) => kind,
         }
     }
 }
@@ -493,7 +492,7 @@ impl Bench {
                 Who::Plain(_) => {}
                 Who::Elite(_) => drop(foe.insert(Elite::of(kind).expect("an elite of this kind"))),
                 Who::Role(_, role) => drop(foe.insert(*role)),
-                Who::Keeper => drop(foe.insert((Elite::of(kind).unwrap_or(Elite::with(crate::elites::Rule::Plain)), places::Keeper { region: sylva_worldgen::RegionId::X }))),
+                Who::Keeper(_) => drop(foe.insert((Elite::of(kind).unwrap_or(Elite::with(crate::elites::Rule::Plain)), places::Keeper { region: sylva_worldgen::RegionId::X }))),
                 Who::Wanted(_, odd) => {
                     let (rule, role) = reasons::rule(*odd);
                     foe.insert((Elite::with(rule), reasons::Quarry { region: sylva_worldgen::RegionId::X, odd: *odd }));
