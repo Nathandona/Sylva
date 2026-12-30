@@ -45,7 +45,7 @@ pub(crate) const DESIGN: Design = Design {
         ("bridge-gate", -0.16, 9.0),
         ("bridge-gap", -0.34, 10.0),
         ("bridge-pier", -0.24, 9.0),
-        ("bridge-column", -0.3, 4.6),
+        ("bridge-column", -0.3, 8.0),
         ("bridge-keeper", -0.24, 9.0),
         ("bridge-post", -0.32, 6.0),
         ("bridge-rope", -0.26, 11.0),
@@ -553,9 +553,11 @@ fn spot(great: &Great, what: &str) -> Option<(Vec3, Vec3)> {
         "night" => (at(1.0, -44.0, 0.0), at(0.0, FIRST_GAP.0, 0.0)),
         "gap" => (at(1.5, FIRST_GAP.0 - 1.0, 0.0), at(-6.0, -14.0, 0.0)),
         "pier" => (at(1.5, FIRST_GAP.1 + 1.0, 0.0), at(0.0, -5.0, 0.0)),
-        "column" => (at(1.0, SECOND_GAP.0 - 0.8, 0.0), at(-0.5, 30.0, 0.0)),
+        // From just beside the deck, so that whoever keeps the pier does not stand in the way.
+        "column" => (at(1.0, SECOND_GAP.0 - 0.8, 0.0), at(-12.0, 16.0, 0.0)),
         "keeper" => (at(1.0, SECOND_GAP.1 + 1.5, 0.0), great.keep),
-        "post" => (at(0.0, POST.1 + 2.5, 0.0), at(-3.0, POST.1 - 2.0, 0.0)),
+        // In reach of the post, so that its words show.
+        "post" => (at(POST.0 + 1.3, POST.1 + 0.8, 0.0), at(POST.0 - 1.0, POST.1 - 3.0, 0.0)),
         "rope" => (at(1.2, SECOND_GAP.0 - 2.5, 0.0), at(0.0, 26.0, 0.0)),
         // From beside, out over the clouds.
         "under" => (at(3.4, -23.5, UNDER), at(-12.0, -14.0, UNDER)),
