@@ -343,7 +343,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::places::VIEWS.iter()).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::places::VIEWS.iter()).chain(crate::named::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -386,7 +386,7 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play, stake, feats, skillful, company, crate::detourviews::stage).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake, feats, skillful, company, crate::detourviews::stage, crate::named::stage).chain().after(crate::camera::command_hero));
 }
 
 /// A knight with some feats done and some changes taken, for the page that shows them.
@@ -1050,7 +1050,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::detourviews::spot(&place.0.terrain, view.name)).or_else(|| crate::places::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name)).or_else(|| crate::trials::spot(&place.0.terrain, view.name));
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::detourviews::spot(&place.0.terrain, view.name)).or_else(|| crate::places::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name)).or_else(|| crate::trials::spot(&place.0.terrain, view.name)).or_else(|| crate::named::spot(&place.0, view.name));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -1065,7 +1065,7 @@ fn run(
     }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.
-    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || crate::places::is_view(view.name) {
+    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("named-") || crate::places::is_view(view.name) {
         regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
     }
     // No word of having arrived there, which would hide half the view.
@@ -1087,7 +1087,7 @@ fn run(
     }
     if frame == 0 {
         menu.page = match view.name {
-            "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" | "16-bag-drag" | "16-bag-seed" | "16-bag-lift" => Some(Page::Bag),
+            "12-weapon" | "12-large" | "13-seed" | "16-clothes" | "16-bag-empty" | "16-bag-compare" | "16-bag-drag" | "16-bag-seed" | "16-bag-lift" | "named-board" => Some(Page::Bag),
             "13-tree" => Some(Page::Tree),
             "14-pause" => Some(Page::Pause),
             "14-invite" | "14-invite-code" => Some(Page::Invite),

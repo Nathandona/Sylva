@@ -1,6 +1,7 @@
 //! What things are called, and what they do, in plain words.
 
 use crate::spells::{bark, cinders, double, grasp, hail, meteor, sleeping, step, swarm, updraft};
+use sylva_sim::named;
 use sylva_sim::{
     book::Combo,
     skills::{Skill, Spell},
@@ -541,6 +542,9 @@ pub fn wear(wear: Wear) -> &'static str {
         Wear::LeatherBoots => "Leather boots",
         Wear::BarkBoots => "Bark boots",
         Wear::BriarBoots => "Briar boots",
+        Wear::LilyBoots => "Lily boots",
+        Wear::EggshellCloak => "Eggshell cloak",
+        Wear::LampHat => "Lamp hat",
     }
 }
 
@@ -568,6 +572,9 @@ pub fn trade(piece: &Piece) -> [String; 2] {
         Wear::BriarBoots => [format!("Enemies you roll past bleed for {}.", much.replace(" s", " seconds")), thin],
         Wear::CinderCloak => [format!("Each roll leaves an explosion behind, {much} as strong as a heavy attack."), format!("Rolling costs {} more stamina.", percent(wear::BURNING))],
         Wear::CraneHat => [format!("Your attacks reach {much} further."), "Blows throw you twice as far.".into()],
+        Wear::LilyBoots => ["A lily pad opens under each step, so you can run on water. Stop, and you sink.".into(), format!("You roll {} less far.", percent(named::LILY_ROLL))],
+        Wear::EggshellCloak => [format!("Near death a shell shuts for {:.0} seconds and nothing hurts, once each rest.", named::SHELL_LASTS), format!("Rolling costs {} more stamina.", percent(named::SHELL_ROLLS))],
+        Wear::LampHat => [format!("Lights the dark, and shows you chests and hidden ways within {:.0} m.", named::LAMP_SHOWS), format!("Enemies notice you from {} further.", percent(named::LAMP_SEEN))],
     }
 }
 
@@ -631,6 +638,9 @@ pub fn kind(weapon: Weapon) -> &'static str {
 
 pub fn gear(gear: &Gear) -> String {
     let first = match (gear.rank, gear.knack) {
+        (_, Some(Knack::LateSting)) => return "Late Sting".into(),
+        (_, Some(Knack::RamsFall)) => return "Ram's Fall".into(),
+        (_, Some(Knack::Wandering)) => return "Wandering Light".into(),
         (Rank::Worn, _) => "Worn",
         (_, Some(Knack::Winter)) => "Winter",
         (_, Some(Knack::Reaper)) => "Reaper",
@@ -659,6 +669,10 @@ pub fn knack(knack: Knack) -> &'static str {
         Knack::Nectar => "The third hit in a row gives you health back.",
         Knack::Sunder => "Hurts much more an enemy whose balance is broken.",
         Knack::Squall => "The third hit in a row throws the enemy back.",
+        // Their numbers are the rules': the test below holds these words to them.
+        Knack::LateSting => "Heavy attacks strike again a second later, a third as hard.",
+        Knack::RamsFall => "Land from a glide to strike all around, harder from higher up.",
+        Knack::Wandering => "A perfect dodge leaves a light that foes chase, then it bursts.",
     }
 }
 
@@ -712,12 +726,19 @@ pub fn lower(text: &str) -> String {
 
 /// How rare a piece is.
 pub fn piece_rank(piece: &Piece) -> Rank {
-    if piece.charm.is_some() { Rank::Rare } else { Rank::Fine }
+    if piece.charm.is_some() || Wear::NAMED.contains(&piece.wear) { Rank::Rare } else { Rank::Fine }
 }
 
 /// The number that tells a piece from others of its kind.
 pub fn much(wear: Wear, gain: u32) -> String {
-    if matches!(wear, Wear::RimeCloak | Wear::BriarBoots) { format!("{:.1} s", gain as f32 / 100.0) } else { format!("{gain}%") }
+    match wear {
+        Wear::RimeCloak | Wear::BriarBoots => format!("{:.1} s", gain as f32 / 100.0),
+        Wear::EggshellCloak => format!("{} s", gain / 100),
+        Wear::LampHat => format!("{gain} m"),
+        // They have no number.
+        Wear::LilyBoots => String::new(),
+        _ => format!("{gain}%"),
+    }
 }
 
 pub fn rank(rank: Rank) -> &'static str {
@@ -755,7 +776,7 @@ pub fn sign(gift: Gift, arms: &Arms) -> String {
         Gift::HeartFruit => "Heart-fruit".into(),
         Gift::HeartSeed => "Heart-seed".into(),
         Gift::Wear(piece) => {
-            let name = format!("{} {}", wear(piece.wear), much(piece.wear, piece.gain));
+            let name = format!("{} {}", wear(piece.wear), much(piece.wear, piece.gain)).trim_end().to_string();
             match arms.best(piece.wear) {
                 Some(own) => format!("{name} (yours: {})", much(own.wear, own.gain)),
                 None => format!("{name} ({})", rank(piece_rank(&piece)).to_lowercase()),
@@ -879,6 +900,13 @@ fn outfits(now: &Arms, then: &Arms, out: &mut Vec<(bool, String)>) {
     if fire.0 != fire.1 {
         out.push((fire.1 > fire.0, if fire.1 > 0.0 { format!("Rolls leave fire, {:.0}% of a heavy hit", fire.1 * 100.0) } else { "Rolls leave no fire".into() }));
     }
+    for (piece, says) in [(Wear::LilyBoots, "run on water"), (Wear::EggshellCloak, "a shell near death"), (Wear::LampHat, "a lamp that shows what is hidden")] {
+        match (a.wears(piece), b.wears(piece)) {
+            (false, true) => out.push((true, format!("You gain {says}"))),
+            (true, false) => out.push((false, format!("You lose {says}"))),
+            _ => {}
+        }
+    }
     // The charms that no number above speaks of.
     for one in [Charm::Bramble, Charm::Dew, Charm::Warmth, Charm::Shell] {
         match (a.charmed(one), b.charmed(one)) {
@@ -893,6 +921,16 @@ fn outfits(now: &Arms, then: &Arms, out: &mut Vec<(bool, String)>) {
 mod tests {
     use super::*;
     use sylva_sim::wear::Outfit;
+
+    #[test]
+    fn named_items_tell_the_numbers_of_the_rules() {
+        assert_eq!((named::STINGS_AFTER, (named::STING * 3.0).round()), (1.0, 1.0));
+        assert_eq!(gear(&Gear { knack: Some(Knack::RamsFall), ..Gear::worn(Weapon::Staff) }), "Ram's Fall");
+        for one in Wear::NAMED {
+            assert_eq!(piece_rank(&Piece::plain(one)), Rank::Rare);
+            assert!(trade(&Piece::plain(one)).iter().all(|says| !says.contains("{")));
+        }
+    }
 
     fn said(now: &Arms, then: &Arms) -> Vec<(bool, String)> {
         differences(now, then)

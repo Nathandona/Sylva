@@ -94,6 +94,22 @@ fn weave(wear: Option<Wear>, r: f32, angle: f32, y: f32, p: IVec3) -> Option<Mat
                 _ => Mat::Flower,
             })
         }
+        // A miner's round cap of dark leather, with a band, a narrow brim and a lamp in front.
+        Some(Wear::LampHat) => {
+            let front = (turn - 0.25).abs() * TAU * r;
+            let lamp = Vec3::new(front, y - 3.6, r - 11.4);
+            if lamp.truncate().length() < 3.4 && (-1.4..2.6).contains(&lamp.z) {
+                return Some(if lamp.truncate().length() > 2.2 { Mat::Ochre } else if lamp.z > 0.8 { Mat::Glow } else { Mat::Flame });
+            }
+            let top = if r < 11.0 { hat_height(r) + 1.8 } else { 2.0 - (r - 11.0) * 0.4 };
+            (r < 14.0 && y <= top && y > top - 2.0).then_some(match () {
+                _ if (9.4..11.2).contains(&r) => Mat::Ochre,
+                _ if front < 1.2 && r < 9.4 => Mat::Path,
+                _ if r > 12.8 => Mat::BarkDark,
+                _ if hash(p.x / 3, 5, p.z / 3) > 0.7 => Mat::Bark,
+                _ => Mat::Earth,
+            })
+        }
         _ => {
             let turn = angle * (3 + ring * 2) as f32 / TAU + ring as f32 * 0.37;
             // Leaves around the rim, every other one longer and higher.
@@ -231,6 +247,11 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
                     let tongue = angle * 4.0 + 20.0;
                     1.0 + (tongue.fract() - 0.5).abs() * (4.0 + hash(tongue as i32, 9, 2) * 9.0)
                 }
+                // Broken off like the edge of a shell.
+                Some(Wear::EggshellCloak) => {
+                    let tooth = angle * 5.0 + 20.0;
+                    (tooth.fract() - 0.5).abs() * 8.0 + hash(tooth as i32, 3, 3) * 2.0
+                }
                 // The cape ends in pointed leaves, the cloak is torn by brambles.
                 _ if cape => (angle * 4.0).cos().abs() * 5.0,
                 _ => strip * strip * 6.0,
@@ -278,6 +299,17 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
                     _ if fold < -0.55 => Mat::Ink,
                     _ => Mat::BarkDark,
                 },
+                Some(Wear::EggshellCloak) => {
+                    // Cracks that wander down it, and speckles.
+                    let crack = angle * 2.2 + (down * 0.55).sin() * 0.22 + (down * 1.3).sin() * 0.08 + 20.0;
+                    match () {
+                        _ if (crack.fract() - 0.5).abs() < 0.07 && down > 3.0 => Mat::BarkDark,
+                        _ if y < hem + 1.2 => Mat::Path,
+                        _ if hash(p.x, p.y, p.z) > 0.93 => Mat::Ochre,
+                        _ if fold < -0.6 => Mat::ClothLight,
+                        _ => Mat::Flower,
+                    }
+                }
                 _ if cape || fold < -0.75 => Mat::CinnabarDark,
                 _ => Mat::Cinnabar,
             })
@@ -289,6 +321,7 @@ pub fn cloak(piece: Option<Piece>) -> Assembly {
         Some(Wear::RimeCloak) => (27, 13, 1.2),
         Some(Wear::SilkCloak) => (27, 9, 1.0),
         Some(Wear::CinderCloak) => (27, 12, 1.3),
+        Some(Wear::EggshellCloak) => (24, 14, 1.8),
         _ => (27, 12, 1.2),
     };
     out.push(part(cloth(long, 0.0, false), [16.5, long as f32 - 1.0, 13.5], [0.0; 3], Quat::IDENTITY));
@@ -350,6 +383,17 @@ pub fn shin(piece: Option<Piece>) -> Assembly {
                 }
                 _ => None,
             },
+            // A round lily pad under each foot, green stalks up the leg and a flower at the ankle.
+            Some(Wear::LilyBoots) => {
+                let pad = Vec2::new(x as f32, z as f32 - 3.6);
+                match y {
+                    0 => (pad.length() < 4.7 && !(x == 0 && z < 2)).then_some(if pad.length() > 3.6 { Mat::LeafDark } else { Mat::LeafMid }),
+                    1 => sole(2, 7).then_some(Mat::LeafLight),
+                    2 => (sole(2, 7) && z > 2).then_some(Mat::LeafMid),
+                    3 | 4 if x >= 3 && (3..=6).contains(&z) => Some(if y == 3 { Mat::Petal } else { Mat::Flower }),
+                    _ => (y >= 0 && y < 9 && leg(2)).then_some(if (p.x + p.z + p.y / 3) % 3 == 0 { Mat::LeafDark } else { Mat::LeafLight }),
+                }
+            }
             _ => match y {
                 0 | 1 => sole(2, 7).then_some(if y == 0 { Mat::BarkDark } else { Mat::Bark }),
                 2 | 3 => (x <= 2 && z > 2 && z < 8 && !(x == 2 && z == 7)).then_some(if y == 2 { Mat::Bark } else { Mat::BarkDark }),

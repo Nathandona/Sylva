@@ -73,6 +73,9 @@ sounds! {
     Unfurl: 1, Updraft: 1, Grip: 3,
     // Finds and places.
     Chest: 1, Lantern: 1, Pick: 1, Planted: 1, Reached: 1, Solved: 1, Fell: 1, Travel: 1,
+    // The named items of the great places: a sting, a shell that shuts, a light left and its
+    // burst, a heavy landing, a lily pad and the lamp finding something.
+    Sting: 1, Shell: 1, Wisp: 1, WispOut: 1, Ram: 1, Lily: 3, Glint: 1,
     // Boards.
     Tick: 1, Tok: 1, Page: 1, Refused: 1,
     // Instruments of the music. See `music.rs`.
@@ -649,6 +652,57 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             w.hiss(Pass::Low, 350.0, 1100.0, 0.7, env(0.0, 0.7, 2.0), 0.5);
             w.hiss(Pass::Band, 900.0, 500.0, 0.5, env(0.3, 0.9, 1.7), 0.3);
             w.crackle(60.0, 400.0, 1600.0, env(0.2, 0.6, 1.8), 0.35);
+            w
+        }
+        Snd::Sting => {
+            let mut w = wave(0.5);
+            w.hiss(Pass::High, 2400.0, 5200.0, 0.4, env(0.0, 0.003, 0.03), 0.6);
+            w.tone(1150.0, 240.0, 0.07, env(0.0, 0.004, 0.09), 0.6);
+            blow(&mut w, 105.0, 380.0, 0.3);
+            w
+        }
+        Snd::Shell => {
+            let mut w = wave(1.6);
+            w.crackle(260.0, 1800.0, 5200.0, env(0.0, 0.002, 0.04), 0.7);
+            for (i, note) in [64.0, 71.0, 76.0].into_iter().enumerate() {
+                w.modes(hertz(note), &CHIME, env(0.02 + i as f32 * 0.02, 0.01, 0.4));
+            }
+            w.hiss(Pass::Low, 900.0, 500.0, 0.6, env(0.0, 0.05, 0.3), 0.25);
+            w
+        }
+        Snd::Wisp => {
+            let mut w = wave(1.3);
+            w.tone(hertz(81.0), hertz(88.0), 0.25, env(0.0, 0.08, 0.3), 0.4);
+            w.modes(hertz(93.0), &CHIME, env(0.12, 0.01, 0.25));
+            w.hiss(Pass::Band, 1800.0, 3600.0, 0.3, env(0.0, 0.2, 0.25), 0.2);
+            w
+        }
+        Snd::WispOut => {
+            let mut w = wave(0.9);
+            w.hiss(Pass::Band, 3800.0, 600.0, 0.6, env(0.0, 0.006, 0.14), 1.0);
+            w.tone(620.0, 140.0, 0.12, env(0.0, 0.005, 0.14), 0.5);
+            w.modes(hertz(76.0), &CHIME, env(0.01, 0.004, 0.2));
+            w
+        }
+        Snd::Ram => {
+            let mut w = wave(1.3);
+            blow(&mut w, 46.0, 130.0, 1.0);
+            w.modes(92.0, &WOOD, env(0.0, 0.004, 0.14));
+            w.hiss(Pass::Low, 800.0, 140.0, 0.8, env(0.02, 0.02, 0.3), 0.9);
+            w.crackle(140.0, 300.0, 2200.0, env(0.04, 0.02, 0.22), 0.7);
+            w
+        }
+        Snd::Lily => {
+            let mut w = wave(0.3);
+            w.tone(vary(240.0), vary(640.0), 0.05, env(0.0, 0.008, 0.04), 0.8);
+            w.hiss(Pass::Band, vary(1100.0), 1900.0, 0.6, env(0.0, 0.012, 0.035), 0.5);
+            w
+        }
+        Snd::Glint => {
+            let mut w = wave(1.4);
+            for (i, note) in [88.0, 95.0].into_iter().enumerate() {
+                w.modes(hertz(note), &CHIME, env(i as f32 * 0.11, 0.005, 0.22));
+            }
             w
         }
         Snd::Lantern => {

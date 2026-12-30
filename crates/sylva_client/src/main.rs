@@ -56,6 +56,7 @@ mod monkey;
 mod swap;
 mod mushroomfolk;
 mod music;
+mod named;
 mod names;
 mod notice;
 mod places;
@@ -120,7 +121,7 @@ fn give_memory_back() {
 fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings: settings::SettingsPlugin) {
     // The rules and the line are always there: a window may host, join and come home without
     // closing. The rules rest while it is a guest.
-    app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin, places::PlacesPlugin));
+    app.add_plugins((sylva_sim::SimPlugin, sylva_net::plugin, coop::CoopPlugin, names::NamesPlugin, places::PlacesPlugin, named::NamedPlugin));
     app.add_plugins((
         look::LookPlugin,
         (scene::ScenePlugin { seed: open.seed }, journey::JourneyPlugin { open }, weather::WeatherPlugin, stream::StreamPlugin, skyfolk::SkyfolkPlugin, canyonfolk::CanyonfolkPlugin, damp::DampPlugin, mushroomfolk::MushroomfolkPlugin, fauna::FaunaPlugin, mist::MistPlugin, laws::FarPlugin, trials::TrialsPlugin),
@@ -303,7 +304,7 @@ fn options() -> Option<Options> {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try roots|far|trial|glide|caravan|tower|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try named|roots|far|trial|glide|caravan|tower|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -354,6 +355,7 @@ fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sy
             "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
             "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),
             "roots" => app.add_systems(PostStartup, roots::tries::try_out.after(save::load)),
+            "named" => app.add_systems(PostStartup, named::try_out.after(save::load)),
             // A great place by its short name, or else a planted region.
             _ => match places::named(&tried) {
                 Some(kind) => app.add_systems(PostStartup, places::try_out(kind).after(save::load)),

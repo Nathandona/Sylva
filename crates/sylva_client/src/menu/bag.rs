@@ -160,7 +160,7 @@ fn power(arms: &Arms, own: Own) -> (Rank, u32) {
         Own::Folded(which) => {
             let piece = arms.folded[which];
             let (least, most) = piece.wear.range();
-            (words::piece_rank(&piece), 100 * piece.gain.saturating_sub(least) / (most - least).max(1))
+            (words::piece_rank(&piece), if most == least { 100 } else { 100 * piece.gain.saturating_sub(least) / (most - least) })
         }
         Own::Worn(_) => (Rank::Worn, 0),
     }
@@ -565,7 +565,7 @@ fn clothes(out: &mut Sheet<Act>, seen: &Seen, piece: &Piece, then: Option<&Arms>
     let wear = piece.wear;
     let rank = words::piece_rank(piece);
     let most = wear.range().1;
-    let beside = if piece.gain == most { "the best".into() } else { format!("of {}", words::much(wear, most)) };
+    let beside = if Wear::NAMED.contains(&wear) { "one of its own".into() } else if piece.gain == most { "the best".into() } else { format!("of {}", words::much(wear, most)) };
     let mut y = heading(out, words::wear(wear), (rank_word(rank), words::rank(rank).into()), &words::much(wear, piece.gain), beside, What::Wear(*piece, 34.0));
     let [gives, costs] = words::trade(piece);
     // In place of another kind of piece, the changes below already say what it gives.

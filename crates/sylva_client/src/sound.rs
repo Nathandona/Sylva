@@ -27,6 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sylva_sim::places::temple::{Flow, Sluice};
+use sylva_sim::named::{Chime, Chimed};
 use sylva_sim::{
     skills::Spell,
     book::Discovered,
@@ -94,7 +95,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing));
+            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -904,6 +905,24 @@ fn foot(stride: f32) -> i32 {
     ((stride - PI / 2.0) / PI).floor().rem_euclid(2.0) as i32
 }
 
+/// The named items of the great places where they act. The glint is the lamp's wearer's alone,
+/// as what it shows is.
+fn items(mut ears: Ears, news: Query<&Chimed, Added<Chimed>>, shown: Query<(), Added<crate::named::Shown>>) {
+    for news in &news {
+        match news.chime {
+            Chime::Waits => {}
+            Chime::Stings => ears.at(Snd::Sting, news.to, 0.8, 1.0, 2),
+            Chime::Shell => ears.of(news.by, Snd::Shell, news.at, 1.0, 3),
+            Chime::Lit => ears.of(news.by, Snd::Wisp, news.at, 0.7, 2),
+            Chime::Burst => ears.at(Snd::WispOut, news.at, 0.85, 1.0, 2),
+            Chime::Lands(share) => ears.of(news.by, Snd::Ram, news.at, 0.4 + share * 0.6, 2),
+        }
+    }
+    if !shown.is_empty() {
+        ears.here(Snd::Glint, 0.35, 1.0, 1);
+    }
+}
+
 fn feet(
     mut ears: Ears,
     place: Res<Place>,
@@ -939,6 +958,8 @@ fn feet(
         let ground = || {
             let land = place.0.terrain;
             match land.biome(land.region(body.at.xz())) {
+                // A pad takes each step (`named.rs`).
+                _ if body.at.y < WATER_LEVEL + 0.05 && body.lily => Snd::Lily,
                 _ if body.at.y < WATER_LEVEL + 0.05 => Snd::Splash,
                 Biome::CloudSea => Snd::Gravel,
                 Biome::RedCanyon => Snd::Sand,

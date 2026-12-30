@@ -229,8 +229,51 @@ fn heart(gear: &Gear) -> Mat {
         Some(Knack::Nectar) => Mat::Petal,
         Some(Knack::Sunder) => Mat::Ember,
         Some(Knack::Squall) => Mat::Gale,
+        Some(Knack::LateSting) => Mat::Flame,
+        Some(Knack::RamsFall) => Mat::Path,
+        Some(Knack::Wandering) => Mat::Glow,
         None => Mat::Glow,
     }
+}
+
+/// What a named weapon carries where its light sits, so that it is known at a glance: a wasp's
+/// barbed tail, two curled horns, or a light that hangs free inside a broken ring.
+fn mark(out: &mut Assembly, gear: &Gear, at: [f32; 3], turn: Quat) {
+    let model = match gear.knack {
+        Some(Knack::LateSting) => solid(3, 15, 11, |p| {
+            let (x, y, z) = ((p.x - 1) as f32, p.y as f32, (p.z - 5) as f32);
+            // Swells, then curves out to a point, striped as a wasp is.
+            let t = y / 14.0;
+            let middle = (t * t) * 5.0 - 1.0;
+            let half = if t < 0.6 { 1.0 + (t * 5.2).sin() * 1.2 } else { (1.0 - t) * 2.4 + 0.4 };
+            let barb = p.y == 8 && (z - middle) < -half && (z - middle) > -half - 2.0 && x == 0.0;
+            (barb || (z - middle).hypot(x * 1.4) <= half).then_some(if t > 0.82 || (p.y / 3) % 2 == 1 { Mat::Ink } else { Mat::Ochre })
+        }),
+        Some(Knack::RamsFall) => solid(3, 13, 21, |p| {
+            let (y, z) = ((p.y - 6) as f32, (p.z - 10) as f32);
+            // Each horn rises from the middle, turns over and curls back in.
+            let from = Vec2::new(z.abs() - 5.0, y);
+            let turn = from.y.atan2(from.x);
+            let gone = (std::f32::consts::PI - turn).rem_euclid(std::f32::consts::TAU);
+            let wide = 4.6 - gone * 0.45;
+            let thick = 1.7 - gone * 0.18;
+            let horn = gone < 5.6 && (from.length() - wide).abs() < thick && (p.x - 1).abs() as f32 <= (thick - 0.4).max(0.0);
+            horn.then_some(if (gone * 4.0) as i32 % 2 == 0 { Mat::Path } else { Mat::Earth })
+        }),
+        Some(Knack::Wandering) => solid(3, 15, 13, |p| {
+            let (x, y) = ((p.z - 6) as f32, (p.y - 7) as f32);
+            let far = x.hypot(y);
+            // The light, then a gap of air, then the ring, open at its top.
+            if far < 2.4 {
+                return Some(Mat::Glow);
+            }
+            let open = y > 0.0 && x.abs() < 2.5;
+            (p.x == 1 && (far - 5.8).abs() < 0.75 && !open).then_some(if y.abs() < 1.0 { Mat::Glow } else { Mat::Flower })
+        }),
+        _ => return,
+    };
+    let middle = model.size.as_vec3() / 2.0;
+    out.push(part(model, middle.into(), at, turn));
 }
 
 /// Pale driftwood, to stand out against trunks. Held at its origin. The crook grew around a glowing seed.
@@ -290,6 +333,8 @@ pub fn staff(gear: &Gear) -> Assembly {
     let middle = seed.size.as_vec3() / 2.0;
     let seed_at = [(centre.x + 0.5 - 5.5) / 1.5, (centre.y - hand) / 1.5, 0.0];
     out.push(part(seed, middle.into(), seed_at, Quat::from_rotation_z(0.3)));
+    // Above the crook, and across it.
+    mark(&mut out, gear, [seed_at[0], seed_at[1] + 4.6, 0.0], Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
     if rare {
         for (x, y, turn, lean) in [(2.4, 22.6, 0.6f32, 0.9f32), (-0.3, 18.6, 3.4, 1.0), (-0.3, 15.0, 1.9, 0.8)] {
             let leaf = solid(5, 10, 1, |p| {
@@ -350,6 +395,7 @@ pub fn dagger(gear: &Gear) -> Assembly {
         let seed = solid(5, 3, 3, |p| (Vec3::new((p.x - 2) as f32 * 0.7, (p.y - 1) as f32, (p.z - 1) as f32).length() < 1.5).then_some(light));
         out.push(part(seed, [2.5, 1.5, 1.5], [0.0, (neck - hand) / 1.5 + 0.2, 0.0], Quat::IDENTITY));
     }
+    mark(&mut out, gear, [0.0, (neck - hand) / 1.5 + 0.2, 0.0], Quat::IDENTITY);
     out
 }
 
@@ -401,6 +447,7 @@ pub fn sword(gear: &Gear) -> Assembly {
         });
         out.push(part(tassel, [0.5, 6.5, 1.5], [0.0, -SWORD_HAND / 1.5, 1.3], Quat::from_rotation_x(0.35)));
     }
+    mark(&mut out, gear, [0.0, (guard as f32 + 1.0 - SWORD_HAND) / 1.5, 0.0], Quat::IDENTITY);
     out
 }
 

@@ -142,11 +142,15 @@ enum Does {
     Nectar,
     Sunder,
     Squall,
+    LateSting,
+    RamsFall,
+    Wandering,
 }
 
-const DOES: [(Does, Knack); 10] = [
+const DOES: [(Does, Knack); 13] = [
     (Does::Winter, Knack::Winter), (Does::Reaper, Knack::Reaper), (Does::Spring, Knack::Spring), (Does::Harvest, Knack::Harvest), (Does::Breath, Knack::Breath),
     (Does::Rime, Knack::Rime), (Does::Barbed, Knack::Barbed), (Does::Nectar, Knack::Nectar), (Does::Sunder, Knack::Sunder), (Does::Squall, Knack::Squall),
+    (Does::LateSting, Knack::LateSting), (Does::RamsFall, Knack::RamsFall), (Does::Wandering, Knack::Wandering),
 ];
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -223,7 +227,7 @@ fn cloth_of(piece: &Piece, worn: bool) -> Cloth {
 }
 
 fn known_wear(name: &str) -> Option<Wear> {
-    Wear::ALL.into_iter().find(|wear| format!("{wear:?}") == name)
+    Wear::ALL.into_iter().chain(Wear::NAMED).find(|wear| format!("{wear:?}") == name)
 }
 
 /// The piece a file tells of, within what the game gives.
@@ -310,6 +314,9 @@ struct Save {
     /// Empty flasks.
     #[serde(skip_serializing_if = "is_zero")]
     flasks: u8,
+    /// The eggshell has shut since the last rest.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cracked: bool,
     /// Ordinary enemies that stay beaten until a rest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     beaten: Vec<((i32, i32), usize)>,
@@ -390,7 +397,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), conquered: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), spring: 0.0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), conquered: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, cracked: false, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), spring: 0.0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -407,6 +414,7 @@ impl Save {
             bag: arms.bag.iter().map(Tool::of).collect(),
             rested: arms.rested.as_ref().map(Tool::of),
             hearts: arms.hearts,
+            cracked: arms.cracked,
             wardrobe: {
                 let worn = arms.clothes().count() - arms.folded.len();
                 let cloth = |(i, piece): (usize, Piece)| cloth_of(&piece, i < worn);
@@ -482,7 +490,7 @@ impl Save {
         (self.wardrobe, self.clothes, self.feats) = (from.wardrobe.clone(), from.clothes.clone(), from.feats.clone());
         (self.awaited, self.flasks, self.grown, self.bags) = (from.awaited, from.flasks, from.grown.clone(), from.bags);
         (self.bounties, self.skills, self.keys, self.offered) = (from.bounties.clone(), from.skills.clone(), from.keys.clone(), from.offered);
-        (self.deepest, self.spring) = (from.deepest, from.spring);
+        (self.deepest, self.spring, self.cracked) = (from.deepest, from.spring, from.cracked);
         self.book = from.book.clone();
     }
 
@@ -639,6 +647,7 @@ impl Save {
         }
         arms.rested = self.rested.map(Tool::gear);
         arms.hearts = self.hearts.min(HEARTS_LIMIT);
+        arms.cracked = self.cracked;
         for cloth in &self.wardrobe {
             let Some(piece) = piece_of(cloth) else { continue };
             let wear = piece.wear;
