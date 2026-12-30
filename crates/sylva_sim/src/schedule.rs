@@ -68,7 +68,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, fungal::spores, places::nest::pen).chain(),
+            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, places::answer, fungal::spores, places::nest::pen).chain(),
             (gardener::hexes, named::fade, named::echoes, named::ready, named::falls, spell::dodge, named::lights, laws::fallen, laws::dodges, shield::answer, mastery::count, frostthorn::linger, frostthorn::tend).chain(),
             (gardener::weak_points, gale::count, gale::tend, ending::laws, balance::weigh).chain(),
         )

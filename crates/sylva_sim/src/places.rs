@@ -36,6 +36,12 @@ const MIGHT: f32 = 1.2;
 /// Metres from its post, up or down, at which one of the holders is lost, and for how long.
 const LOST: f32 = 2.0;
 const PATIENCE: f32 = 3.0;
+/// A keeper that for this long has neither come to anyone nor landed a blow mends, this share of
+/// its health each second: whoever shoots it from where it cannot go gets nothing by it.
+pub const KEPT_OFF: f32 = 6.0;
+const MENDS_KEPT_OFF: f32 = 0.2;
+/// Come to someone: this far beside its own width, on about the same floor.
+const COME: f32 = 2.0;
 
 /// What someone who has not woken looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +69,7 @@ pub struct Keeper {
 #[derive(Component, Default)]
 pub struct Garrison {
     lost: f32,
+    kept_off: f32,
 }
 
 /// Where a prize of a great place waits among what is owed: beside the regions of the world, so
@@ -148,6 +155,19 @@ pub(crate) fn unstick(mut commands: Commands, time: Res<Time>, mut lost: Query<(
         garrison.lost = if astray { garrison.lost + time.delta_secs() } else { 0.0 };
         if garrison.lost > PATIENCE {
             commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// A keeper that nobody lets near closes its wounds: the fight is on its floor or not at all.
+pub(crate) fn answer(time: Res<Time>, mut news: MessageReader<Struck>, heroes: Query<(Entity, &Body, &Vitals), With<Player>>, mut keepers: Query<(Entity, &Body, &Gait, &mut Vitals, &mut Garrison), (With<Keeper>, Without<Player>)>) {
+    let hits: Vec<(Entity, Entity)> = news.read().map(|hit| (hit.by, hit.victim)).collect();
+    for (me, body, gait, mut vitals, mut garrison) in &mut keepers {
+        let near = heroes.iter().any(|(_, hero, vitals)| !vitals.is_down() && (hero.at.y - body.at.y).abs() < 1.2 && hero.at.xz().distance(body.at.xz()) < gait.radius + COME);
+        let landed = hits.iter().any(|(by, victim)| *by == me && heroes.contains(*victim));
+        garrison.kept_off = if near || landed { 0.0 } else { garrison.kept_off + time.delta_secs() };
+        if garrison.kept_off > KEPT_OFF && !vitals.is_down() && vitals.health < vitals.health_most {
+            vitals.health = (vitals.health + vitals.health_most * MENDS_KEPT_OFF * time.delta_secs()).min(vitals.health_most);
         }
     }
 }

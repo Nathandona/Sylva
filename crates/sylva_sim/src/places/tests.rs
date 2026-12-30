@@ -292,3 +292,52 @@ fn the_keeper_always_has_somewhere_to_come_out() {
     }
 }
 
+
+/// Stands a hero at this spot of the place and has them shoot at the keeper for half a minute,
+/// never moving. The keeper's health at the end, of its most, and whether they were hurt.
+fn shot_from(kind: GreatKind, spot: impl FnOnce(&Great) -> Vec2, over: f32) -> (f32, bool) {
+    let (mut app, heroes, great, _) = at_a(kind, false);
+    let hero = heroes[0];
+    put(&mut app, hero, great.keep - Vec3::Z * 4.0);
+    run(&mut app, 60);
+    let keeper = keepers(&mut app)[0];
+    app.world_mut().entity_mut(keeper).remove::<Dormant>();
+    let p = spot(&great);
+    let y = app.world().resource::<Place>().0.floor(p.x, p.y, great.keep.y + over);
+    let at = Vec3::new(p.x, y, p.y);
+    put(&mut app, hero, at);
+    let mut hurt = false;
+    for tick in 0..1800 {
+        let Some(to) = app.world().get::<Body>(keeper).map(|body| body.at.xz() - at.xz()) else { break };
+        wish(&mut app, hero, |i: &mut Intent| (i.face, i.attack) = (Some(to.normalize_or_zero()), tick % 30 == 0));
+        let health = &mut app.world_mut().get_mut::<Vitals>(hero).unwrap().health;
+        hurt |= tick > 0 && *health < 100.0;
+        *health = 100.0;
+        app.update();
+    }
+    let left = app.world().get::<Vitals>(keeper).map_or(1.0, |vitals| vitals.health / vitals.health_most);
+    (left, hurt)
+}
+
+#[test]
+fn the_keeper_of_a_nest_cannot_be_worn_down_from_its_rim() {
+    for turn in [Vec2::new(0.0, 8.0), Vec2::new(-1.6, -8.0), Vec2::new(11.2, -3.2)] {
+        let (left, hurt) = shot_from(GreatKind::Nest, |great| great.at.xz() + turn, 3.0);
+        assert!(hurt || left > 0.9, "from {turn}: {left} of its health left, and never answered");
+    }
+}
+
+#[test]
+fn the_keeper_of_a_mine_cannot_be_worn_down_from_its_props() {
+    // On the load of the cart, and behind the posts and the heaps along the walls of the hall.
+    for (share, over) in [(Vec2::new(0.84, 0.5), 2.0), (Vec2::new(0.19, 0.02), 0.5), (Vec2::new(0.91, 0.07), 0.5), (Vec2::new(0.5, 0.96), 0.5)] {
+        let spot = |great: &Great| {
+            let (min, max) = sylva_worldgen::mine::hall(great);
+            // The hall is mirrored with its mine: shares run from its doorway side.
+            let across = if max.x > 10.0_f32 - 0.1 { share.x } else { 1.0 - share.x };
+            great.world(min + (max - min) * Vec2::new(across, share.y))
+        };
+        let (left, hurt) = shot_from(GreatKind::Mine, spot, over);
+        assert!(hurt || left > 0.9, "at {share}: {left} of its health left, and never answered");
+    }
+}
