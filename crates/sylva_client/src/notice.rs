@@ -587,6 +587,14 @@ mod tests {
         for wear in sylva_sim::wear::Wear::ALL {
             all.extend((0..12).map(|_| Notice::Wear(luck.sew(wear, 0.7))));
         }
+        // The named items, which no chance gives: each with every charm it can be found with.
+        for wear in sylva_sim::wear::Wear::NAMED {
+            let charms = std::iter::once(None).chain(sylva_sim::wear::Charm::ALL.map(Some));
+            all.extend(charms.map(|charm| Notice::Wear(sylva_sim::wear::Piece { charm, ..sylva_sim::wear::Piece::plain(wear) })));
+        }
+        for kind in Weapon::HELD {
+            all.extend([Knack::LateSting, Knack::RamsFall, Knack::Wandering].map(|knack| Notice::Gear(Gear { knack: Some(knack), slots: 3, power: 20, rank: sylva_sim::arms::Rank::Rare, kind, temper: Some((sylva_sim::arms::Temper::Keen, 50)) })));
+        }
         all.extend((0..30).map(|_| Notice::Gear(luck.find(0.3, 9))));
         all.extend((0..60).map(|i| Notice::Wanted(7 + i / 8, RegionId::new(1 + i % 8, i / 8))));
         for kind in Weapon::HELD {

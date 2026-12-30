@@ -1092,6 +1092,48 @@ mod tests {
     }
 
     #[test]
+    fn every_named_item_is_saved_and_loaded() {
+        use sylva_sim::named::Named;
+        let folder = folder("named");
+        let file = folder.join("hero.ron");
+        for named in Named::ALL {
+            let (mut arms, vitals) = hero();
+            let (knack, wear) = (
+                match named {
+                    Named::LateSting => Some(Knack::LateSting),
+                    Named::RamsFall => Some(Knack::RamsFall),
+                    Named::WanderingLight => Some(Knack::Wandering),
+                    _ => None,
+                },
+                match named {
+                    Named::LilyBoots => Some(Wear::LilyBoots),
+                    Named::EggshellCloak => Some(Wear::EggshellCloak),
+                    Named::LampHat => Some(Wear::LampHat),
+                    _ => None,
+                },
+            );
+            // One in use and one put by, so that both ways of writing it are read back.
+            if let Some(knack) = knack {
+                arms.gear = Gear { rank: Rank::Rare, power: 17, slots: 3, knack: Some(knack), ..arms.gear };
+                arms.bag.push(arms.gear);
+            }
+            if let Some(wear) = wear {
+                arms.outfit.put(Piece { charm: Some(Charm::Dew), ..Piece::plain(wear) });
+                arms.folded = vec![Piece::plain(wear)];
+            }
+            // A shell that has been used stays used until a rest.
+            arms.cracked = true;
+            let save = Save::of(&arms, &vitals);
+            write(&file, &save).unwrap();
+            let (mut again, mut vitals) = hero();
+            read::<Save>(&file).give(&mut again, &mut vitals);
+            assert_eq!(Save::of(&again, &vitals), save, "{named:?}");
+            assert_eq!((again.gear, again.outfit, again.bag.clone(), again.folded.clone(), again.cracked), (arms.gear, arms.outfit, arms.bag.clone(), arms.folded.clone(), true), "{named:?}");
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn what_is_owed_is_kept() {
         let mut regions = Regions::default();
         let prize = Gift::Gear(Gear { rank: Rank::Rare, power: 17, slots: 3, ..Gear::worn(Weapon::Sword) });
