@@ -49,6 +49,7 @@ pub mod shield;
 pub mod skills;
 pub mod spell;
 pub mod spells;
+pub mod tracks;
 pub mod trials;
 #[cfg(test)]
 mod detour_tests;

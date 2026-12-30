@@ -100,7 +100,7 @@ pub enum Near {
 pub fn in_reach<'a>(at: Vec3, rest: Vec3, tree: Option<Vec3>, chests: impl Iterator<Item = (Entity, &'a Chest)>, gifts: impl Iterator<Item = (Entity, &'a Fallen)>, lanterns: impl Iterator<Item = (Entity, &'a Lantern)>) -> Option<Near> {
     // One that burns can be lit again before it goes out.
     let lanterns = lanterns.filter(|(_, lantern)| !lantern.done && lantern.left < BURNS * 0.8).map(|(entity, lantern)| (Near::Lantern(entity), lantern.at, LANTERN_REACH));
-    let chests = chests.filter(|(_, chest)| !chest.open).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
+    let chests = chests.filter(|(_, chest)| !chest.open && chest.seal != Some(Seal::Beast)).map(|(entity, chest)| (Near::Chest(entity), chest.at, CHEST_REACH));
     let gifts = gifts.filter(|(_, gift)| gift.age >= gift.waits && gift.called_by.is_none()).map(|(entity, gift)| (Near::Gift(entity), gift.at, CHEST_REACH));
     let root = std::iter::once((Near::Root, rest, REST_REACH));
     let closest = chests.chain(gifts).chain(lanterns).chain(root).map(|(near, place, reach)| (near, place.distance(at), reach)).filter(|(_, far, reach)| far < reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(near, ..)| near);

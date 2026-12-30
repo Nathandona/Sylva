@@ -291,6 +291,8 @@ struct Save {
     /// Regions whose rope bridge was let down.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     roped: Vec<(i32, i32)>,
+    /// How far the beast of each of these regions was followed, and whether it was reached.
+    tracks: Vec<((i32, i32), (u8, bool))>,
     /// The best score of a trial at each heart-tree.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trials: Vec<((i32, i32), u8)>,
@@ -400,7 +402,7 @@ fn is_nought(count: &u32) -> bool {
 
 impl Default for Save {
     fn default() -> Self {
-        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), conquered: Vec::new(), roped: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, cracked: false, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), spring: 0.0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
+        Self { health_most: 100.0, health: None, found: Vec::new(), planted: Vec::new(), sockets: Vec::new(), held: Held::Staff, hand: None, bag: Vec::new(), rested: None, hearts: 0, regions: Vec::new(), reached: Vec::new(), tamed: Vec::new(), chests: Vec::new(), read: Vec::new(), rests: Vec::new(), hunted: Vec::new(), conquered: Vec::new(), roped: Vec::new(), tracks: Vec::new(), trials: Vec::new(), armed: Vec::new(), rests_in: (0, 0), opened: Vec::new(), heart: false, region: None, clothes: Vec::new(), wardrobe: Vec::new(), awaited: (0, SPARED), played: 0.0, flasks: 0, cracked: false, beaten: Vec::new(), light: None, deaths: 0, ended: false, order: Vec::new(), feats: Feats::default(), equipped: Vec::new(), victors: Vec::new(), offers: Vec::new(), owed: Vec::new(), id: 0, name: String::new(), grown: Vec::new(), bounties: Vec::new(), skills: Vec::new(), keys: Vec::new(), offered: 0, deepest: 0, depths: 0, book: Vec::new(), spring: 0.0, bags: 0, heroes: Vec::new(), lights: Vec::new() }
     }
 }
 
@@ -501,7 +503,7 @@ impl Save {
     fn world_part(&self) -> Self {
         Self {
             regions: self.regions.clone(), reached: self.reached.clone(), tamed: self.tamed.clone(), chests: self.chests.clone(), read: self.read.clone(),
-            rests: self.rests.clone(), hunted: self.hunted.clone(), conquered: self.conquered.clone(), roped: self.roped.clone(), trials: self.trials.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
+            rests: self.rests.clone(), hunted: self.hunted.clone(), conquered: self.conquered.clone(), roped: self.roped.clone(), tracks: self.tracks.clone(), trials: self.trials.clone(), armed: self.armed.clone(), equipped: self.equipped.clone(), victors: self.victors.clone(),
             offers: self.offers.clone(), owed: self.owed.clone(), order: self.order.clone(), deaths: self.deaths, ended: self.ended, played: self.played,
             beaten: self.beaten.clone(), heroes: self.heroes.clone(), lights: self.lights.clone(), depths: self.depths, ..default()
         }
@@ -555,6 +557,7 @@ impl Save {
         self.hunted.sort_unstable();
         self.conquered = regions.conquered.iter().copied().collect();
         self.roped = regions.roped.iter().copied().collect();
+        self.tracks = regions.tracks.iter().map(|(region, far)| (*region, *far)).collect();
         self.trials = regions.best.iter().map(|(region, score)| (*region, *score)).collect();
         self.armed = regions.armed.iter().map(pair).collect();
         self.armed.sort_unstable();
@@ -602,6 +605,7 @@ impl Save {
         regions.hunted.extend(self.hunted.iter().map(id));
         regions.conquered.extend(self.conquered.iter().copied());
         regions.roped.extend(self.roped.iter().copied());
+        regions.tracks.extend(self.tracks.iter().copied());
         regions.deepest = regions.deepest.max(self.depths);
         regions.best.extend(self.trials.iter().copied());
         regions.armed.extend(self.armed.iter().map(id));

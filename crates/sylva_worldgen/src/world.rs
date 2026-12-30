@@ -37,6 +37,9 @@ pub struct World {
     floats: Vec<(Vec2, Vec2, f32)>,
     /// The regions whose broken bridge has its rope bridge let down (`bridge.rs`).
     ropes: Vec<RegionId>,
+    /// The beasts that lie on the ground and stop whoever walks into them. The rules of the game
+    /// move these (`sylva_sim/src/tracks.rs`).
+    beasts: Vec<Solid>,
     /// The great caps over each of those squares, to stand on and to walk under.
     caps: HashMap<IVec2, Vec<Cap>>,
     /// The room of the Roots that is laid out, on its own patch far from everything (`roots.rs`).
@@ -52,7 +55,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), floats: Vec::new(), ropes: Vec::new(), room: None };
+        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), floats: Vec::new(), ropes: Vec::new(), beasts: Vec::new(), room: None };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {
@@ -76,6 +79,14 @@ impl World {
 
     pub fn set_ropes(&mut self, ropes: Vec<RegionId>) {
         self.ropes = ropes;
+    }
+
+    pub fn beasts(&self) -> &[Solid] {
+        &self.beasts
+    }
+
+    pub fn set_beasts(&mut self, beasts: Vec<Solid>) {
+        self.beasts = beasts;
     }
 
     /// Lays a room of the Roots on their patch, or takes it away.

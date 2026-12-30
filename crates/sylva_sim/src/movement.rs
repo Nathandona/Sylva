@@ -156,7 +156,7 @@ pub fn keep_apart(place: Res<Place>, mut bodies: Query<(&mut Body, &Gait, &Vital
     }
 }
 
-fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful: bool, dt: f32) {
+pub(crate) fn advance(body: &mut Body, intent: &Intent, gait: &Gait, world: &World, careful: bool, dt: f32) {
     body.before = body.at;
     let walk = intent.walk.clamp_length_max(1.0);
 
@@ -310,7 +310,7 @@ fn around(p: Vec2, radius: f32) -> impl Iterator<Item = Vec2> {
 }
 
 fn push_out(world: &World, mut p: Vec2, feet: f32, radius: f32) -> Vec2 {
-    for solid in world.solids(p) {
+    for solid in world.solids(p).iter().chain(world.beasts()) {
         if feet < solid.top - 0.1 && solid.touches(p, radius) {
             p = solid.at + (p - solid.at).normalize_or(Vec2::X) * (solid.reach(p) + radius);
         }

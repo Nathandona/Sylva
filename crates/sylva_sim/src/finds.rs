@@ -45,6 +45,8 @@ impl Slain {
 pub enum Seal {
     Guards,
     Lanterns,
+    /// On the back of a beast that nobody has reached yet (`tracks.rs`).
+    Beast,
 }
 
 #[derive(Component, Debug)]
@@ -126,6 +128,7 @@ pub(crate) fn seal(site: &Site, which: usize) -> Option<Seal> {
     site.keeper(which).and_then(|find| match find.kind {
         FindKind::Camp | FindKind::Caravan => Some(Seal::Guards),
         FindKind::Lanterns => Some(Seal::Lanterns),
+        FindKind::Tracks => Some(Seal::Beast),
         _ => None,
     })
 }

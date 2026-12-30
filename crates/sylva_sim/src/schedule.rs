@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 
 use crate::{
     SimSystems, balance, book, canyon, clouds, crowd, elites, ending, fight, finds, foe, forest, frostthorn, fungal, gale, gardener, goal, ground, group, hours, laws, loot,
-    magic, mastery, movement, named, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, trials, wild,
+    magic, mastery, movement, named, newspells, night, packs, places, reasons, region, risk, roots, shield, skills, spell, tracks, trials, wild,
 };
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -37,13 +37,13 @@ pub(crate) fn plugin(app: &mut App) {
     use Phase::*;
     app.configure_sets(FixedUpdate, (World, Think, Act, Hits, Consequences, Loot, Falls, Move).chain().in_set(SimSystems));
     // Outside the phases: a guest moves the water and the pads it was told of, too.
-    app.add_systems(FixedUpdate, (places::temple::flow, places::bridge::ropes).chain().before(World));
+    app.add_systems(FixedUpdate, (places::temple::flow, places::bridge::ropes, tracks::bulk).chain().before(World));
 
     app.add_systems(
         FixedUpdate,
         (
             (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mine::wake, places::mark, places::nest::wake, places::mine::rouse, places::mushroom::wake, packs::mark, night::stir, laws::twins).chain(),
-            (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
+            (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, tracks::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
             (wild::travel, region::plant, trials::begin, region::adapt, roots::spawn, ending::unseal, ending::patrols, ending::chambers, roots::adopt, laws::mark).chain(),
@@ -94,7 +94,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (places::temple::carry, movement::keep_apart, movement::step, places::bridge::climbs, places::temple::ashore, places::temple::win, places::temple::hint, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide).chain().in_set(Move),
+        (places::temple::carry, movement::keep_apart, movement::step, places::bridge::climbs, places::temple::ashore, places::temple::win, places::temple::hint, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide, tracks::mind, tracks::carry).chain().in_set(Move),
     );
 }
 

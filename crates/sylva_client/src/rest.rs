@@ -269,6 +269,8 @@ fn hint(
                 None => ("Open", Mat::Malachite),
                 Some(Seal::Guards) => ("Sealed: beat all who keep it", Mat::CinnabarDark),
                 Some(Seal::Lanterns) => ("Sealed: light the four gourds together", Mat::CinnabarDark),
+                // Never offered: nobody reaches the chest of a beast that stands (`in_reach`).
+                Some(Seal::Beast) => ("", Mat::Malachite),
             };
             (chest.at + Vec3::Y * 1.15 - left, says.to_string(), color)
         }),

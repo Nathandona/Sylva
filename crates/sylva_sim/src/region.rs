@@ -74,6 +74,9 @@ pub struct Regions {
     /// The regions whose rope bridge was let down (`places/bridge.rs`), for good.
     #[serde(default)]
     pub roped: std::collections::BTreeSet<(i32, i32)>,
+    /// How often the beast of the tracks of a region ran off, and whether it was reached (`tracks.rs`).
+    #[serde(default)]
+    pub tracks: BTreeMap<(i32, i32), (u8, bool)>,
     /// What was earned for good and not yet taken, and where it lies.
     pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }

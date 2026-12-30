@@ -97,6 +97,8 @@ pub struct Site {
     pub finds: Vec<Find>,
     /// The old tower of this region, if it has one (`detours.rs`).
     pub tower: Option<crate::tower::Tower>,
+    /// The prints that lead to a beast, if this region has them (`tracks.rs`).
+    pub tracks: Option<crate::tracks::Tracks>,
     /// Where ice breaks out of the ground, and how large, if this place is planted with frost.
     pub crystals: Vec<(Vec3, f32)>,
     /// Where great lotuses open if it is planted with bloom.
@@ -278,6 +280,7 @@ impl Site {
             bands: Vec::new(),
             finds: Vec::new(),
             tower: None,
+            tracks: None,
             crystals: Vec::new(),
             lotuses: Vec::new(),
             sprouts: Vec::new(),
@@ -357,6 +360,8 @@ impl Site {
         // great place first: a caravan or a tower keeps clear of it.
         site.lay_great(&walked);
         site.lay_detour(&good, &trees);
+        // Those with neither have tracks to follow.
+        site.lay_tracks(&|p| walked.reaches(p), &good, &trees, &peaks);
         site
     }
 
