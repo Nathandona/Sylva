@@ -207,7 +207,7 @@ mod tests {
                 let site = Site::new(terrain, id);
                 let all = [("spawn", site.spawn), ("rest", site.rest), ("tree", site.heart_tree)].into_iter()
                     .chain(site.chests.iter().map(|(at, _)| ("chest", *at)))
-                    .chain(site.lairs.iter().map(|(_, at)| ("lair", *at)))
+                    .chain(site.lairs.iter().enumerate().filter(|(i, _)| !site.great.as_ref().is_some_and(|great| great.aloft(*i))).map(|(_, (_, at))| ("lair", *at)))
                     .chain(site.lotuses.iter().map(|at| ("lotus", *at)))
                     .chain(site.sprouts.iter().map(|at| ("sprout", *at)))
                     .chain(site.crystals.iter().map(|(at, _)| ("crystal", *at)))

@@ -34,6 +34,8 @@ pub(crate) const DESIGN: Design = Design {
     // Its stairs make up for ground that falls away in front of it.
     rugged: 12.0,
     crown: Some(CROWN + 8.0),
+    over: None,
+    gaps: false,
     seen_from: 62.0,
     mouth: Some(8.25),
     views: &[("mine-road", 0.05, 8.0), ("mine-gate", -0.12, 11.0), ("mine-first", -0.22, 7.0), ("mine-second", -0.22, 7.0), ("mine-third", -0.22, 7.0), ("mine-hall", -0.3, 9.0), ("mine-lit", -0.3, 9.0), ("mine-hidden", 0.05, 14.0), ("mine-shaft", -1.0, 7.0), ("mine-high", -1.0, 48.0), ("mine-night", -0.05, 9.0)],

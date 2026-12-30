@@ -71,6 +71,9 @@ pub struct Regions {
     /// The regions whose great place was won (`places.rs`).
     #[serde(default)]
     pub conquered: std::collections::BTreeSet<(i32, i32)>,
+    /// The regions whose rope bridge was let down (`places/bridge.rs`), for good.
+    #[serde(default)]
+    pub roped: std::collections::BTreeSet<(i32, i32)>,
     /// What was earned for good and not yet taken, and where it lies.
     pub owed: BTreeMap<Owed, (Gift, Vec3)>,
 }

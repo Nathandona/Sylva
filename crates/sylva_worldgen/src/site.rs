@@ -715,7 +715,7 @@ mod tests {
                 let reached = |p: Vec2| (-1..=1).any(|x| (-1..=1).any(|z| walked.reaches(p + vec2(x as f32, z as f32) * Walked::CELL)));
                 let all = [("spawn", site.spawn), ("rest", site.rest)].into_iter()
                     .chain(site.chests.iter().map(|(at, _)| ("chest", *at)))
-                    .chain(site.lairs.iter().map(|(_, at)| ("lair", *at)))
+                    .chain(site.lairs.iter().enumerate().filter(|(i, _)| !site.great.as_ref().is_some_and(|great| great.aloft(*i))).map(|(_, (_, at))| ("lair", *at)))
                     .chain(site.sight.iter().map(|(at, _)| ("sight", *at)))
                     .chain(site.finds.iter().flat_map(|find| find.marks.iter().copied().chain([find.at])).map(|at| ("find", at)));
                 for (what, at) in all {

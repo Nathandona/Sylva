@@ -7,6 +7,7 @@
 //! Its own enemies come after those of the region (see `Site::lay_great`).
 
 use crate::character::Character;
+use crate::drafts::Draft;
 use crate::noise::{Rng, hash};
 use crate::temple::{self, Hall};
 use crate::site::{Dweller, Site, Walked};
@@ -41,7 +42,7 @@ macro_rules! great_places {
 }
 
 // Every great place there is, and the file that says its plan.
-great_places!(Fort => fort, Temple => temple, Nest => nest, Mine => mine);
+great_places!(Fort => fort, Temple => temple, Nest => nest, Mine => mine, Bridge => bridge);
 
 /// Where an enemy of a place stands, in its frame, and who it is if not any of the region.
 pub(crate) type Post = (Vec2, Option<Dweller>);
@@ -81,6 +82,11 @@ pub struct Design {
     pub sheer: Option<f32>,
     /// Its hidden way ends in a drop: it is not walked, and whoever tries it is not stopped by it.
     pub drops: bool,
+    /// For a place that spans nothing: what bears it, in place of the ground. Says the foot of
+    /// what goes down from it and the height everything is measured from.
+    pub(crate) over: Option<fn(&Terrain, &Great, RegionId) -> Option<(f32, f32)>>,
+    /// Its way has gaps to jump or glide over: only its start is walked when it is laid.
+    pub gaps: bool,
     /// How far along the road it is first looked at, in the view `road`.
     pub seen_from: f32,
     /// Height of what tells the way in, if some road in front of it must show it (`shows_mouth`).
@@ -121,6 +127,16 @@ pub enum Stuff {
     Banner,
     /// The pole that carries it, drawn only.
     Pole,
+    /// The pale stone of a great bridge in courses and bands, the flags of its deck, its roofs of
+    /// tiles and the banded rock that carries a tower.
+    Span,
+    Paved,
+    Tile,
+    Crag,
+    /// Gold of bells and finials, the stumps of a parapet and fallen stones, drawn only.
+    Gilt,
+    Baluster,
+    Chip,
     /// Courses of pale garden stone, marked where the water stood.
     Garden,
     /// The stone above a round opening.
@@ -194,7 +210,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff | Stuff::Beam | Stuff::Track | Stuff::Rail | Stuff::Glint)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Gilt | Stuff::Baluster | Stuff::Chip | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff | Stuff::Beam | Stuff::Track | Stuff::Rail | Stuff::Glint)
     }
 }
 
@@ -229,9 +245,17 @@ pub struct Great {
     pub hollow: Vec<(Vec2, Vec2, f32, f32)>,
     /// Where the lamps of a mine hang.
     pub lamps: Vec<Vec3>,
+    /// Columns of rising air of its own, which come after those of the region.
+    pub drafts: Vec<Draft>,
 }
 
 impl Great {
+    /// Whether this lair is of a place that stands over gaps: its enemies are over the void, and
+    /// are reached by jumping.
+    pub fn aloft(&self, lair: usize) -> bool {
+        self.kind.design().gaps && self.garrison.contains(&lair)
+    }
+
     /// The ground it asks for, with nothing on it yet.
     fn plan(kind: GreatKind, seed: u32, middle: Vec2, yaw: f32) -> Self {
         let design = kind.design();
@@ -254,6 +278,7 @@ impl Great {
             striped: false,
             hollow: Vec::new(),
             lamps: Vec::new(),
+            drafts: Vec::new(),
         }
     }
 
@@ -446,6 +471,52 @@ impl Great {
                 if y - block.bottom < 0.4 + speck(3.0, salt + 15) * 0.6 { Mat::Ochre } else { Mat::CinnabarDark }
             }
             Stuff::Pole => Mat::BarkDark,
+            // Long blocks of pale stone, a darker band every few courses, moss where it is damp.
+            Stuff::Span | Stuff::Baluster | Stuff::Chip => {
+                let course = (y / 0.75).floor();
+                let joint = (y / 0.75).rem_euclid(1.0) < 0.3 * voxel / 0.25 || ((q.x + q.y + course * 0.9) / 1.75).rem_euclid(1.0) < 0.12 * voxel / 0.25;
+                match () {
+                    _ if top && speck(0.9, salt + 87) > 0.82 => Mat::MossDark,
+                    _ if top => Mat::Rock,
+                    _ if (course as i32).rem_euclid(5) == 0 => Mat::RockDark,
+                    _ if joint => Mat::RockDark,
+                    _ if speck(0.45, salt + 89) > 0.93 => Mat::MossDark,
+                    _ if speck(0.7, salt + 91) > 0.9 => Mat::Path,
+                    _ => Mat::Rock,
+                }
+            }
+            // Flags, worn, with moss in the joints and a kerb of paler stone at the edges.
+            Stuff::Paved => {
+                let row = (q.y / 1.25).floor();
+                let joint = (q.y / 1.25).rem_euclid(1.0) < 0.14 * voxel / 0.25 || ((q.x + row * 0.8) / 1.5).rem_euclid(1.0) < 0.12 * voxel / 0.25;
+                match () {
+                    _ if top && speck(0.55, salt + 93) > 0.93 => Mat::MossDark,
+                    _ if top && joint => Mat::RockDark,
+                    _ if top && speck(0.5, salt + 95) > 0.62 => Mat::Rock,
+                    _ if top => Mat::Path,
+                    _ if (y / 0.5).rem_euclid(2.0) < 1.0 && speck(0.8, salt + 97) > 0.55 => Mat::RockDark,
+                    _ => Mat::Rock,
+                }
+            }
+            Stuff::Tile => {
+                let row = ((q.x + q.y) / 0.5).floor();
+                match () {
+                    _ if top && row.rem_euclid(2.0) == 0.0 => Mat::LeafMid,
+                    _ if top && speck(1.1, salt + 99) > 0.8 => Mat::LeafLight,
+                    _ if top => Mat::LeafDark,
+                    _ => Mat::LeafDark,
+                }
+            }
+            // Banded as the rock of the isles is.
+            Stuff::Crag => match () {
+                _ if top && speck(0.45, salt + 101) > 0.72 => Mat::MossDark,
+                _ if top => Mat::Moss,
+                _ if block.top - y < 1.2 && speck(0.9, salt + 103) > 0.5 => Mat::MossDark,
+                _ if ((y - self.at.y) * 0.45).floor().rem_euclid(4.0) == 1.0 => Mat::Path,
+                _ if speck(0.5, salt + 105) > 0.62 => Mat::RockDark,
+                _ => Mat::Rock,
+            },
+            Stuff::Gilt => if speck(2.0, salt + 107) > 0.7 { Mat::Path } else { Mat::Ochre },
             Stuff::Garden | Stuff::Arch | Stuff::Balcony => {
                 let over = y - self.at.y;
                 let course = (over / 1.5).floor();
@@ -708,6 +779,10 @@ impl Ground<'_> {
                 return way.first().is_some_and(|p| reached(*p));
             }
             let mut points = way.clone();
+            if great.kind.design().gaps {
+                points.truncate(3);
+                return way.first().is_some_and(|p| reached(*p)) && great.walks(&site.terrain, &points);
+            }
             // Where nobody keeps it, the last stretch may be no walk: the water of a temple.
             if great.kind.design().keeper.is_some() {
                 points.push(great.keep);
@@ -738,6 +813,7 @@ impl Site {
             self.bands.push(from..self.lairs.len());
         }
         great.garrison = first..self.lairs.len();
+        self.drafts.extend(great.drafts.iter().copied());
         self.great = Some(Arc::new(great));
     }
 
@@ -758,12 +834,19 @@ impl Site {
                     break;
                 }
                 let from = roads[rng.index(roads.len())];
-                let middle = from + Vec2::from_angle(rng.angle()) * rng.range(20.0, 90.0);
-                let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
+                let way = Vec2::from_angle(rng.angle());
+                // One that spans nothing runs straight out from beside the road.
+                let over = kind.design().over;
+                let middle = from + way * if over.is_some() { rng.range(62.0, 78.0) } else { rng.range(20.0, 90.0) };
+                let facing = if over.is_some() { -way } else { (nearest(middle) - middle).normalize_or(Vec2::Y) };
                 let yaw = (-facing.x).atan2(-facing.y);
                 let mut great = Great::plan(kind, seed, middle, yaw);
                 great.striped = terrain.biome(id) == Biome::RedCanyon;
-                let Some((low, high)) = ground.bears(&great) else { continue };
+                let found = match over {
+                    Some(over) => over(&terrain, &great, id),
+                    None => ground.bears(&great),
+                };
+                let Some((low, high)) = found else { continue };
                 // It is measured from the highest ground under it.
                 great.at.y = (high * 2.0).ceil() / 2.0;
                 great.low = (low * 2.0).floor() / 2.0;
@@ -836,7 +919,11 @@ mod tests {
                 let Some(great) = terrain.great(id) else { continue };
                 let mut world = World::new(terrain.seed);
                 world.follow(&[great.at.xz(), terrain.heart(id)]);
+                // A way with gaps is crossed by its own tests (`bridge.rs` of the rules).
                 for (name, way) in [("way", &great.way), ("hidden", &great.hidden)] {
+                    if kind.design().gaps {
+                        break;
+                    }
                     if name == "hidden" && kind.design().drops {
                         continue;
                     }

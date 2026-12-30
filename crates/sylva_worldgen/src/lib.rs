@@ -15,6 +15,7 @@ pub mod gifts;
 pub mod groves;
 pub mod hollow;
 pub mod isles;
+pub mod bridge;
 mod kit;
 pub mod landmark;
 pub mod laws;

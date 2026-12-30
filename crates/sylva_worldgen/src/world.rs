@@ -35,6 +35,8 @@ pub struct World {
     /// What floats on the water of a great place and is stood on: two corners and its top. The
     /// rules of the game move these (`sylva_sim/src/places/temple.rs`).
     floats: Vec<(Vec2, Vec2, f32)>,
+    /// The regions whose broken bridge has its rope bridge let down (`bridge.rs`).
+    ropes: Vec<RegionId>,
     /// The great caps over each of those squares, to stand on and to walk under.
     caps: HashMap<IVec2, Vec<Cap>>,
     /// The room of the Roots that is laid out, on its own patch far from everything (`roots.rs`).
@@ -50,7 +52,7 @@ impl World {
     /// The world around the first glade.
     pub fn new(seed: i32) -> Self {
         let terrain = Terrain { seed };
-        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), floats: Vec::new(), room: None };
+        let mut world = Self { terrain, sites: Sites::from_iter([(HOME, Site::new(terrain, HOME))]), coming: HashMap::new(), tiles: HashMap::new(), caps: HashMap::new(), floats: Vec::new(), ropes: Vec::new(), room: None };
         let middle = tile_of(crate::terrain::CENTRE);
         for z in -2..=2 {
             for x in -2..=2 {
@@ -66,6 +68,14 @@ impl World {
 
     pub fn set_floats(&mut self, floats: Vec<(Vec2, Vec2, f32)>) {
         self.floats = floats;
+    }
+
+    pub fn ropes(&self) -> &[RegionId] {
+        &self.ropes
+    }
+
+    pub fn set_ropes(&mut self, ropes: Vec<RegionId>) {
+        self.ropes = ropes;
     }
 
     /// Lays a room of the Roots on their patch, or takes it away.
@@ -217,8 +227,9 @@ impl World {
         let towers = self.sites.values().filter_map(|site| site.tower.as_ref()).flat_map(move |tower| tower.columns(x, z));
         let places = self.sites.values().filter_map(|site| site.great.as_deref()).flat_map(move |great| great.columns(x, z));
         let p = vec2(x, z);
+        let ropes = self.ropes.iter().filter_map(|id| self.sites.get(id)?.great.as_deref()).filter_map(move |great| crate::bridge::rope(great, x, z));
         let afloat = self.floats.iter().filter(move |(min, max, _)| p.cmpge(*min).all() && p.cmple(*max).all()).map(|(_, _, top)| (top - 0.5, *top));
-        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers).chain(places).chain(afloat)
+        self.sites.values().flat_map(|site| &site.isles).filter_map(move |isle| isle.stands(x, z)).chain(caps).chain(towers).chain(places).chain(ropes).chain(afloat)
     }
 
     /// Whether an eye at this point would be inside something: in the ground, or in the rock of an

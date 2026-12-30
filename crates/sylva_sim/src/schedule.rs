@@ -37,7 +37,7 @@ pub(crate) fn plugin(app: &mut App) {
     use Phase::*;
     app.configure_sets(FixedUpdate, (World, Think, Act, Hits, Consequences, Loot, Falls, Move).chain().in_set(SimSystems));
     // Outside the phases: a guest moves the water and the pads it was told of, too.
-    app.add_systems(FixedUpdate, places::temple::flow.before(World));
+    app.add_systems(FixedUpdate, (places::temple::flow, places::bridge::ropes).chain().before(World));
 
     app.add_systems(
         FixedUpdate,
@@ -59,7 +59,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (risk::revive, risk::take, places::temple::turn, places::mine::light, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
+            (risk::revive, risk::take, places::temple::turn, places::bridge::let_down, places::mine::light, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
             (fight::act, places::mine::burrows, places::temple::blows, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
         )
             .chain()
@@ -94,7 +94,7 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.add_systems(
         FixedUpdate,
-        (places::temple::carry, movement::keep_apart, movement::step, places::temple::ashore, places::temple::win, places::temple::hint, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide).chain().in_set(Move),
+        (places::temple::carry, movement::keep_apart, movement::step, places::bridge::climbs, places::temple::ashore, places::temple::win, places::temple::hint, laws::restless, roots::hold_still, roots::progress, gardener::shut_in, forest::roots, clouds::tide).chain().in_set(Move),
     );
 }
 

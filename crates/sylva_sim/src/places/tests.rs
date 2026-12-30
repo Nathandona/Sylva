@@ -43,6 +43,8 @@ fn keepers(app: &mut App) -> Vec<Entity> {
 #[test]
 fn a_hero_walks_both_ways_in() {
     let kept = GreatKind::ALL.iter().filter(|kind| kind.design().keeper.is_some());
+    // A way with gaps is crossed by its own test, with jumps and a glide.
+    let kept = kept.filter(|kind| !kind.design().gaps);
     for (&kind, hidden) in kept.flat_map(|kind| [(kind, false), (kind, true)]).filter(|(kind, hidden)| !(*hidden && kind.design().drops)) {
         let (mut app, heroes, great, _) = at_a(kind, true);
         let hero = heroes[0];

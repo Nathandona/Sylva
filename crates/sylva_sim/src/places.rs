@@ -22,6 +22,7 @@ use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use sylva_worldgen::{Dweller, GreatKind, RegionId};
 
+pub mod bridge;
 pub mod mine;
 pub mod nest;
 pub mod temple;
@@ -114,6 +115,9 @@ pub(crate) fn populate(
         new.insert((rule, Keeper { region: site.id }, Garrison::default()));
         if great.kind == GreatKind::Nest {
             new.insert((Dormant(Shape::Egg), nest::Clutch(site.id)));
+        }
+        if great.kind == GreatKind::Bridge {
+            new.insert(bridge::Climbs::default());
         }
     }
 }

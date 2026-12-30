@@ -33,6 +33,8 @@ pub(crate) const DESIGN: Design = Design {
     drops: false,
     rugged: crate::places::RUGGED,
     crown: None,
+    over: None,
+    gaps: false,
     seen_from: 62.0,
     mouth: None,
     views: &[("nest-road", -0.06, 8.0), ("nest-gate", -0.02, 8.0), ("nest-ramp", -0.28, 8.0), ("nest-bowl", -0.45, 9.0), ("nest-keeper", -0.3, 9.0), ("nest-hidden", -0.08, 8.0), ("nest-high", -0.72, 52.0), ("nest-night", -0.1, 8.0)],

@@ -34,6 +34,8 @@ pub(crate) const DESIGN: Design = Design {
     drops: false,
     rugged: crate::places::RUGGED,
     crown: None,
+    over: None,
+    gaps: false,
     seen_from: 60.0,
     mouth: None,
     views: &[("temple-road", -0.1, 7.0), ("temple-gate", -0.12, 8.0), ("temple-first-low", -0.66, 8.0), ("temple-first-high", -0.66, 8.0), ("temple-second-low", -0.5, 9.0), ("temple-second-high", -0.5, 9.0), ("temple-trap", -0.5, 9.0), ("temple-gate-clear", -0.5, 9.0), ("temple-balcony", -0.7, 6.0), ("temple-high", -0.85, 52.0), ("temple-night", -0.45, 9.0)],
