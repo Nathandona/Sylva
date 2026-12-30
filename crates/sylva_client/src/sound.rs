@@ -26,7 +26,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
-use sylva_sim::places::{nest::Rattled, temple::{Flow, Sluice}};
+use sylva_sim::places::{mine::Lamps, nest::Rattled, temple::{Flow, Sluice}};
 use sylva_sim::named::{Chime, Chimed};
 use sylva_sim::{
     skills::Spell,
@@ -530,7 +530,19 @@ fn finds(
 }
 
 /// A wheel that turns and the water that follows, a pad that is pushed: heard where they are.
-fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>, mut rattled: MessageReader<Rattled>) {
+fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>, mut rattled: MessageReader<Rattled>, mines: Query<(Entity, &Lamps)>, mut burnt: Local<HashMap<Entity, u32>>) {
+    // A lamp of a mine that catches, or goes out.
+    for (entity, lamps) in &mines {
+        let Some(was) = burnt.insert(entity, lamps.lit) else { continue };
+        let Some(great) = place.0.site(lamps.region).and_then(|site| site.great.as_deref()) else { continue };
+        for (i, at) in great.lamps.iter().enumerate() {
+            match (was & (1 << i) != 0, lamps.is_lit(i)) {
+                (false, true) => ears.at(Snd::Ignite, *at, 0.8, 0.8, 2),
+                (true, false) => ears.at(Snd::Fizzle, *at, 1.0, 0.7, 2),
+                _ => {}
+            }
+        }
+    }
     // The nest shakes: stone on wood, deep.
     for news in rattled.read() {
         ears.at(Snd::Stone, news.at, 1.0, 0.45, 2);

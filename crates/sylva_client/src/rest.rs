@@ -257,6 +257,7 @@ fn hint(
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
     camera: Query<&Transform, (With<Camera3d>, Without<Hint>)>,
     mut shown: Local<f32>,
+    mines: Query<&sylva_sim::places::mine::Lamps>,
 ) {
     let Some((body, arms)) = own(me.0, &heroes) else { return };
     let facing = Quat::from_rotation_y(orbit.yaw);
@@ -285,6 +286,8 @@ fn hint(
     });
     let wheel = place.0.around(body.at).great.as_deref().filter(|great| sylva_sim::places::temple::wheel_in_reach(great, body.at).is_some());
     let reached = wheel.map(|_| (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Turn the wheel".to_string(), Mat::Malachite)).or(reached);
+    let lamp = mines.iter().any(|lamps| place.0.site(lamps.region).and_then(|site| site.great.as_deref()).is_some_and(|great| sylva_sim::places::mine::lamp_in_reach(great, lamps, body.at).is_some()));
+    let reached = lamp.then(|| (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Light".to_string(), Mat::Ochre)).or(reached);
     // A friend who is down comes before all the rest.
     let down = friends.iter().find(|(player, other, vitals, _)| **player != me.0 && vitals.is_down() && body.at.distance(other.at) < HELP_REACH);
     let reached = down.map(|(_, other, ..)| (other.at + Vec3::Y * 1.4 - left, "Help up".to_string(), Mat::Sprout)).or(reached);

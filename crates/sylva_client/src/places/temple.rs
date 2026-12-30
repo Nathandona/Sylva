@@ -24,7 +24,7 @@ const FLIES: usize = 14;
 
 /// Sets the water and the pads for the view of `--capture` that is being drawn.
 pub(super) fn pose(mut commands: Commands, posed: Option<Res<Posed>>, mut temples: Query<(Entity, &mut Sluice)>) {
-    let Some(posed) = posed else { return };
+    let Some(posed) = posed.filter(|posed| posed.0.starts_with("temple")) else { return };
     for (entity, mut sluice) in &mut temples {
         let (high, pads) = match posed.0 {
             "temple-first-high" => ([true, false], [1, 0]),

@@ -12,7 +12,7 @@ use std::f32::consts::{PI, TAU};
 use sylva_sim::{
     Body, Place,
     foe::Foe,
-    places::{Dormant, Keeper, nest::Rattled},
+    places::{Dormant, Keeper, Shape, nest::Rattled},
 };
 use sylva_worldgen::{Assembly, GreatKind, Mat, Part, VoxelModel, noise::hash};
 
@@ -65,10 +65,13 @@ pub(super) fn dress(
     mut commands: Commands,
     shells: Res<Shells>,
     ink: Res<Ink>,
-    sleepers: Query<(Entity, &Children), (With<Dormant>, With<Foe>)>,
+    sleepers: Query<(Entity, &Dormant, &Children), With<Foe>>,
     mut parts: Query<(&mut Visibility, Has<Shell>)>,
 ) {
-    for (entity, children) in &sleepers {
+    for (entity, dormant, children) in &sleepers {
+        if dormant.0 != Shape::Egg {
+            continue;
+        }
         let mut shelled = false;
         for child in children.iter() {
             if let Ok((mut shown, shell)) = parts.get_mut(child) {
@@ -118,6 +121,9 @@ pub(super) fn hatch(
 ) {
     for entity in woken.read() {
         let Ok((body, children, great)) = foes.get(entity) else { continue };
+        if !children.iter().any(|child| shells.contains(child)) {
+            continue;
+        }
         for child in children.iter() {
             if shells.contains(child) {
                 commands.entity(child).despawn();
@@ -130,7 +136,7 @@ pub(super) fn hatch(
     }
 }
 
-fn burst(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, size: f32, count: i32) {
+pub(super) fn burst(commands: &mut Commands, chips: &Chips, ink: &Ink, at: Vec3, size: f32, count: i32) {
     for i in 0..count {
         let dice = |salt: i32| hash(i, salt, (at.x * 7.0 + at.z) as i32);
         let way = Vec2::from_angle(dice(1) * TAU);

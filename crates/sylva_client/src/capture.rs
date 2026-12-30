@@ -1060,7 +1060,7 @@ fn run(
         }
     }
     // Once the temple is there to be asked.
-    if frame == 2 && view.name.starts_with("temple-") {
+    if frame == 2 && (view.name.starts_with("temple-") || view.name.starts_with("mine-")) {
         commands.insert_resource(crate::places::Posed(view.name));
     }
     tame.0 = view.name.starts_with('5');

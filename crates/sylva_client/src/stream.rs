@@ -3,6 +3,7 @@
 //! its new version is ready, so nothing is ever missing.
 
 use crate::{
+    places::mine::Burning,
     fade::{self, Fades},
     grown::Gourds,
     look::{Glows, Ink, MAX_GLOWS, SUN_ONLY},
@@ -763,10 +764,17 @@ fn hide_far(mut commands: Commands, new: Query<(Entity, &Aabb), (Added<Aabb>, Wi
 }
 
 /// The lamps of the closest heart-tree.
-fn glow(camera: Single<&Transform, With<Camera3d>>, trees: Query<&Lights>, mut glows: ResMut<Glows>) {
+fn glow(camera: Single<&Transform, With<Camera3d>>, trees: Query<&Lights>, burning: Res<Burning>, mut glows: ResMut<Glows>) {
     let away = |lights: &&Lights| lights.0.first().map_or(f32::MAX, |light| light.distance_squared(camera.translation));
-    let Some(lights) = trees.iter().min_by(|a, b| away(a).total_cmp(&away(b))) else { return };
-    let lamps: Vec<Vec4> = lights.0.iter().take(MAX_GLOWS).map(|light| light.extend(8.0)).collect();
+    // The lit lamps of a mine close by come first, the heart-tree takes what is left.
+    let mut mine: Vec<Vec3> = burning.0.iter().copied().filter(|lamp| lamp.distance(camera.translation) < 48.0).collect();
+    mine.sort_by(|a, b| a.distance_squared(camera.translation).total_cmp(&b.distance_squared(camera.translation)));
+    let tree = trees.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
+    if tree.is_none() && mine.is_empty() && glows.0.is_empty() {
+        return;
+    }
+    let tree = tree.into_iter().flat_map(|lights| lights.0.iter().copied());
+    let lamps: Vec<Vec4> = mine.into_iter().chain(tree).take(MAX_GLOWS).map(|light| light.extend(8.0)).collect();
     if glows.0 != lamps {
         glows.0 = lamps;
     }

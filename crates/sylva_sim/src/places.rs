@@ -22,6 +22,7 @@ use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
 use sylva_worldgen::{Dweller, GreatKind, RegionId};
 
+pub mod mine;
 pub mod nest;
 pub mod temple;
 
@@ -42,6 +43,8 @@ const PATIENCE: f32 = 3.0;
 pub enum Shape {
     /// A boulder among the eggs of the nest.
     Egg,
+    /// A lizard of the mine under a heap of broken stone.
+    Rubble,
 }
 
 /// Still and out of the way until woken: it neither thinks nor moves.
@@ -120,6 +123,9 @@ pub(crate) fn mark(mut commands: Commands, place: Res<Place>, new: Query<(Entity
         let egg = great.kind == GreatKind::Nest && foe.is_some_and(|foe| foe.0 == Dweller::Boulder);
         if egg && body.is_some_and(|body| body.at.xz().distance(great.at.xz()) < sylva_worldgen::nest::BOWL && body.at.y > great.at.y + 1.0) {
             commands.entity(entity).insert((Dormant(Shape::Egg), nest::Clutch(lair.region)));
+        }
+        if great.kind == GreatKind::Mine && foe.is_some_and(|foe| foe.0 == Dweller::Lizard) {
+            commands.entity(entity).insert(Dormant(Shape::Rubble));
         }
     }
 }

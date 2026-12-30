@@ -43,9 +43,10 @@ fn keepers(app: &mut App) -> Vec<Entity> {
 #[test]
 fn a_hero_walks_both_ways_in() {
     let kept = GreatKind::ALL.iter().filter(|kind| kind.design().keeper.is_some());
-    for (&kind, hidden) in kept.flat_map(|kind| [(kind, false), (kind, true)]) {
+    for (&kind, hidden) in kept.flat_map(|kind| [(kind, false), (kind, true)]).filter(|(kind, hidden)| !(*hidden && kind.design().drops)) {
         let (mut app, heroes, great, _) = at_a(kind, true);
         let hero = heroes[0];
+        eprintln!("{kind:?}");
         let way = if hidden { great.hidden.clone() } else { great.way.clone() };
         *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::new(way[0]);
         for (leg, point) in way.iter().skip(1).chain([&great.keep]).enumerate() {
@@ -185,5 +186,98 @@ fn a_roll_against_the_rim_wakes_one_more_but_never_more_than_two() {
         assert_eq!(awake_beside_keeper(&mut app), turn.min(nest::AWAKE), "turn {turn}");
         let body = app.world().get::<Body>(keeper).unwrap().at;
         assert!(body.xz().distance(great.at.xz()) <= sylva_worldgen::nest::BOWL - 1.0, "the keeper stays in the bowl");
+    }
+}
+
+fn lamps(app: &mut App) -> Option<mine::Lamps> {
+    app.world_mut().query::<&mine::Lamps>().iter(app.world()).next().copied()
+}
+
+fn set_lamps(app: &mut App, lit: u32) {
+    for mut lamps in app.world_mut().query::<&mut mine::Lamps>().iter_mut(app.world_mut()) {
+        lamps.lit = lit;
+    }
+}
+
+fn put(app: &mut App, who: Entity, at: Vec3) {
+    *app.world_mut().get_mut::<Body>(who).unwrap() = Body::new(at);
+}
+
+#[test]
+fn a_guest_lights_a_lamp_and_it_stays_while_someone_is_there() {
+    let (mut app, heroes, great, _) = at_a(GreatKind::Mine, true);
+    let guest = hero(&mut app, 1, great.way[0]);
+    run(&mut app, 2);
+    assert_eq!(lamps(&mut app).expect("the lamps are there").lit, 0);
+    put(&mut app, guest, great.lamps[0] - Vec3::Y * 1.6 + Vec3::X);
+    wish(&mut app, guest, |intent: &mut Intent| intent.reach_out = true);
+    run(&mut app, 2);
+    assert_eq!(lamps(&mut app).unwrap().lit, 1);
+    // It is still lit a long while later, and forgotten only once everyone has left.
+    run(&mut app, 600);
+    assert_eq!(lamps(&mut app).unwrap().lit, 1);
+    for who in [heroes[0], guest] {
+        put(&mut app, who, great.at + Vec3::X * 150.0);
+    }
+    run(&mut app, 2);
+    assert!(lamps(&mut app).is_none());
+}
+
+#[test]
+fn a_sleeping_lizard_stays_under_in_the_light() {
+    let (mut app, heroes, great, _) = at_a(GreatKind::Mine, false);
+    run(&mut app, 90);
+    let asleep = |app: &mut App| {
+        let mut found = app.world_mut().query::<(Entity, &Body, &Dormant)>();
+        found.iter(app.world()).filter(|(.., dormant)| dormant.0 == Shape::Rubble).map(|(entity, body, _)| (entity, body.at)).collect::<Vec<_>>()
+    };
+    let all = asleep(&mut app);
+    assert!(all.len() >= 3, "{} lizards sleep", all.len());
+    let (lizard, at) = *all.iter().min_by(|a, b| a.1.distance(great.lamps[0]).total_cmp(&b.1.distance(great.lamps[0]))).unwrap();
+    assert!(at.xz().distance(great.lamps[0].xz()) < mine::LIT, "the first lizard sleeps by the lamp of the mouth");
+    set_lamps(&mut app, 1);
+    put(&mut app, heroes[0], at + Vec3::X * 1.5);
+    run(&mut app, 120);
+    assert!(app.world().get::<Dormant>(lizard).is_some(), "it came out in the light");
+    set_lamps(&mut app, 0);
+    put(&mut app, heroes[0], at + Vec3::X * 1.5);
+    run(&mut app, 2);
+    assert!(app.world().get::<Dormant>(lizard).is_none(), "it sleeps on in the dark");
+}
+
+/// With lamps lit, watches the keeper go under again and again: where it comes out is dark, or a
+/// lamp has just gone out for it.
+#[test]
+fn the_keeper_always_has_somewhere_to_come_out() {
+    let (mut app, heroes, great, _) = at_a(GreatKind::Mine, false);
+    let hero = heroes[0];
+    put(&mut app, hero, great.keep - Vec3::Z * 4.0);
+    run(&mut app, 120);
+    let keeper = keepers(&mut app)[0];
+    let every = (1 << great.lamps.len()) - 1;
+    for (lit, least) in [(every, 1), (1 << 8, 2)] {
+        set_lamps(&mut app, lit);
+        let (mut came_out, mut under) = (0, false);
+        for tick in 0..60 * 60 {
+            // The hero stays well, and moves about the hall so as to be leapt at.
+            app.world_mut().get_mut::<Vitals>(hero).unwrap().health = 100.0;
+            if tick % 240 == 0 {
+                let at = app.world().get::<Body>(keeper).unwrap().at;
+                let spot = great.lamps[8 + tick / 240 % 4] - Vec3::Y * 1.6;
+                put(&mut app, hero, at.lerp(spot, (5.5 / at.distance(spot).max(0.1)).min(1.0)));
+            }
+            app.update();
+            let now = app.world().get::<Fighter>(keeper).unwrap().under();
+            if under && !now {
+                came_out += 1;
+                let at = app.world().get::<Body>(keeper).unwrap().at;
+                let lamps = lamps(&mut app).unwrap();
+                assert!(!lamps.lights(&great, at), "it came out in the light at {at}, lamps {:b}", lamps.lit);
+                // Lit again, so that it is asked the same every time.
+                set_lamps(&mut app, lit);
+            }
+            under = now;
+        }
+        assert!(came_out >= least, "it only went under {came_out} times with {lit:b}");
     }
 }

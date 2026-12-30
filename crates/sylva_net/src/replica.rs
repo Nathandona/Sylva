@@ -32,7 +32,7 @@ pub(super) fn install(app: &mut App) {
         .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
-        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>().replicate::<places::Dormant>()
+        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>().replicate::<places::Dormant>().replicate::<places::mine::Lamps>()
         .replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
         .replicate::<sylva_sim::book::Book>();

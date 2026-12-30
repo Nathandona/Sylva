@@ -78,8 +78,12 @@ fn drift(
     time: Res<Time>,
     camera: Single<&Transform, (With<Camera3d>, Without<Leaf>)>,
     mut leaves: Query<(&Leaf, &mut Transform)>,
+    place: Res<Place>,
 ) {
     let (width, height) = (34.0, 13.0);
+    // Nothing blows about in the halls of a mine.
+    let eye = camera.translation;
+    let indoors = place.0.around(eye).great.as_ref().is_some_and(|great| great.kind == sylva_worldgen::GreatKind::Mine && great.covers(eye.xz(), 0.0) && eye.y < great.at.y + 22.0);
     for (Leaf(i), mut leaf) in &mut leaves {
         let t = time.elapsed_secs() + i * 37.0;
         let wrap = |v: f32, around: f32, size: f32| around + (v - around).rem_euclid(size) - size / 2.0;
@@ -93,7 +97,7 @@ fn drift(
         );
         // Never right against the lens.
         let away = leaf.translation.distance(camera.translation);
-        leaf.scale = Vec3::splat(((away - 1.0) / 1.5).clamp(0.0, 1.0));
+        leaf.scale = Vec3::splat(if indoors { 0.0 } else { ((away - 1.0) / 1.5).clamp(0.0, 1.0) });
         leaf.rotation = Quat::from_euler(EulerRot::XYZ, t * 1.3, t * 0.9 + i, (t * 1.1).sin());
     }
 }

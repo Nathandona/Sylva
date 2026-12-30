@@ -2,6 +2,7 @@
 //! `--try <short>` puts the hero at the gate of one, and the views of `--capture` its plan names
 //! stand where one does on the way through.
 
+pub mod mine;
 mod nest;
 mod temple;
 
@@ -20,8 +21,10 @@ pub struct PlacesPlugin;
 
 impl Plugin for PlacesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (temple::pose, temple::show, temple::follow).chain().after(SimSystems))
-            .add_systems(Startup, nest::carve)
+        app.add_systems(Update, (mine::pose, temple::pose, temple::show, temple::follow).chain().after(SimSystems))
+            .init_resource::<mine::Burning>()
+            .add_systems(Startup, (nest::carve, mine::carve))
+            .add_systems(Update, (mine::hang, mine::cover, mine::stir, mine::burst).chain().after(SimSystems))
             .add_systems(Update, (nest::dress, nest::breathe, nest::grow, nest::hatch, nest::rattle).chain().after(SimSystems));
     }
 }
@@ -62,7 +65,18 @@ fn toward(from: Vec3, to: Vec3) -> f32 {
 
 /// A road point some `away` metres from the place.
 fn road(land: &Terrain, id: RegionId, great: &Great, away: f32) -> Vec3 {
-    let points = land.along_roads(id, 4.0).into_iter().map(|(p, _)| p);
+    let head = great.at.y + great.kind.design().crown.unwrap_or(0.0) - 4.0;
+    let in_sight = |p: &Vec2| {
+        let eye = land.surface(p.x, p.y) + 2.5;
+        let far = p.distance(great.at.xz());
+        great.kind.design().crown.is_none()
+            || (1..((far - great.half.x) / 3.0).floor() as i32).all(|i| {
+                let share = i as f32 * 3.0 / far;
+                let q = p.lerp(great.at.xz(), share);
+                land.surface(q.x, q.y) < eye + (head - eye) * share
+            })
+    };
+    let points = land.along_roads(id, 4.0).into_iter().map(|(p, _)| p).filter(in_sight);
     let p = points.min_by(|a, b| (a.distance(great.at.xz()) - away).abs().total_cmp(&(b.distance(great.at.xz()) - away).abs())).unwrap_or(great.at.xz());
     Vec3::new(p.x, land.surface(p.x, p.y), p.y)
 }

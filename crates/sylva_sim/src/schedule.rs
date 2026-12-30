@@ -42,7 +42,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mark, places::nest::wake, packs::mark, night::stir, laws::twins).chain(),
+            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mine::wake, places::mark, places::nest::wake, places::mine::rouse, packs::mark, night::stir, laws::twins).chain(),
             (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
@@ -59,8 +59,8 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (risk::revive, risk::take, places::temple::turn, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
-            (fight::act, places::temple::blows, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
+            (risk::revive, risk::take, places::temple::turn, places::mine::light, loot::handle, risk::rest, goal::remember, reasons::arm, risk::drink, forest::wake, mastery::equip, skills::equip).chain(),
+            (fight::act, places::mine::burrows, places::temple::blows, spell::cast, fight::strike, fungal::sow, spell::send_back, fight::bleed, wild::fall).chain(),
         )
             .chain()
             .in_set(Act),

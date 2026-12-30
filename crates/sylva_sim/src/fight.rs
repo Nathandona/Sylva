@@ -342,6 +342,24 @@ impl Fighter {
         self.side != side && !vitals.is_down() && vitals.arriving == 0.0 && self.mercy == 0.0 && !dodging && !self.dashing() && !self.waking() && self.boons.shelled == 0.0
     }
 
+    /// Turns a leap that has committed towards another spot, to come down there.
+    pub(crate) fn redirect(&mut self, body: &mut Body, to: Vec2) {
+        let Some(blow) = self.swing.filter(|attack| attack.leaps()).map(Attack::blow) else { return };
+        let left = ((blow.windup + blow.strike - self.since) / blow.strike).min(1.0);
+        let gap = to - body.at.xz();
+        if left < 0.15 || gap == Vec2::ZERO {
+            return;
+        }
+        self.dash = gap.length() / left;
+        self.aim = heading(gap);
+        body.yaw = self.aim;
+        // Where it is said to come down is measured from here.
+        if self.since >= blow.windup {
+            let ahead = body.forward() * self.dash;
+            self.dash_from = Vec3::new(to.x - ahead.x, self.dash_from.y, to.y - ahead.y);
+        }
+    }
+
     /// Burrowing: out of reach until just before it comes out.
     pub fn under(&self) -> bool {
         let blow = Attack::Burrow.blow();

@@ -41,7 +41,7 @@ macro_rules! great_places {
 }
 
 // Every great place there is, and the file that says its plan.
-great_places!(Fort => fort, Temple => temple, Nest => nest);
+great_places!(Fort => fort, Temple => temple, Nest => nest, Mine => mine);
 
 /// Where an enemy of a place stands, in its frame, and who it is if not any of the region.
 pub(crate) type Post = (Vec2, Option<Dweller>);
@@ -60,6 +60,10 @@ pub struct Design {
     pub inks: [Mat; 2],
     /// How far around its ground nothing grows.
     pub clearing: f32,
+    /// How much the ground it takes may rise and fall.
+    pub rugged: f32,
+    /// Height that must be in sight of the road at `seen_from`, if the land could hide it.
+    pub crown: Option<f32>,
     /// Half the size of the ground it takes, and without its outer stairs.
     pub(crate) room: fn(u32) -> (Vec2, Vec2),
     /// Whether it is only turned by quarters.
@@ -70,6 +74,9 @@ pub struct Design {
     pub(crate) posts: fn(&Great, &mut Rng) -> Vec<Vec<Post>>,
     /// Who keeps it, if somebody does. One walks to the keeper by both ways.
     pub keeper: Option<Dweller>,
+    /// The floors its groups of enemies stand on, one for each, over its ground. Where there are
+    /// none, they stand on the top of whatever is there.
+    pub levels: &'static [f32],
     /// Its walls give no hold higher than this over its ground, nor does a balcony.
     pub sheer: Option<f32>,
     /// Its hidden way ends in a drop: it is not walked, and whoever tries it is not stopped by it.
@@ -148,6 +155,16 @@ pub enum Stuff {
     /// A giant root, and one that is walked up.
     Root,
     Ramp,
+    /// The rock of a mine, striped outside and dim within.
+    Lode,
+    /// Timber overhead, the sleepers, rails and iron of a mine, and a glint of ore: drawn only
+    /// but for the iron and the stone in a cart.
+    Beam,
+    Track,
+    Rail,
+    Iron,
+    Ore,
+    Glint,
 }
 
 /// A box, or an upright round, from `bottom` to `top`, in the frame of its place.
@@ -173,7 +190,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff | Stuff::Beam | Stuff::Track | Stuff::Rail | Stuff::Glint)
     }
 }
 
@@ -204,6 +221,10 @@ pub struct Great {
     pub halls: Vec<Hall>,
     /// Whether it stands in the red canyon, whose walls and rock are striped.
     pub striped: bool,
+    /// What a mass of rock is hollow with: corners, floor and ceiling in the world.
+    pub hollow: Vec<(Vec2, Vec2, f32, f32)>,
+    /// Where the lamps of a mine hang.
+    pub lamps: Vec<Vec3>,
 }
 
 impl Great {
@@ -227,6 +248,8 @@ impl Great {
             garrison: 0..0,
             halls: Vec::new(),
             striped: false,
+            hollow: Vec::new(),
+            lamps: Vec::new(),
         }
     }
 
@@ -485,6 +508,37 @@ impl Great {
                     _ => Mat::Bark,
                 }
             }
+            Stuff::Lode => {
+                // Within a hand of a hall or gallery, it is the inside of the rock.
+                let within = self.hollow.iter().any(|(min, max, floor, ceiling)| q.cmpgt(*min - 0.35).all() && q.cmplt(*max + 0.35).all() && y > floor - 0.35 && y < ceiling + 0.35);
+                let layer = self.layer(y, world, speck(0.4, salt + 67));
+                let floor = within && top && self.hollow.iter().any(|(min, max, floor, _)| q.cmpge(*min).all() && q.cmplt(*max).all() && (block.top - floor).abs() < 0.2);
+                match () {
+                    // Trodden earth and grit under foot, with the way paler than the rest.
+                    _ if floor && speck(0.8, salt + 69) > 0.7 => Mat::Path,
+                    _ if floor && speck(1.7, salt + 71) > 0.55 => Mat::Rock,
+                    _ if floor => Mat::Earth,
+                    _ if within && speck(0.7, salt + 73) > 0.83 => Mat::Earth,
+                    _ if within => match layer {
+                        Mat::Ochre | Mat::Path => Mat::Rock,
+                        Mat::Rock => Mat::RockDark,
+                        _ => Mat::Earth,
+                    },
+                    _ if top && speck(0.5, salt + 75) > 0.6 => Mat::MossDark,
+                    _ if top => Mat::Moss,
+                    _ if speck(0.5, salt + 77) > 0.94 => Mat::RockDark,
+                    _ => layer,
+                }
+            }
+            Stuff::Beam => if speck(2.0, salt + 79) > 0.7 { Mat::Bark } else { Mat::BarkDark },
+            Stuff::Track => Mat::BarkDark,
+            Stuff::Rail | Stuff::Iron => if speck(2.0, salt + 81) > 0.85 { Mat::Ochre } else { Mat::Ink },
+            Stuff::Ore => match speck(2.2, salt + 83) {
+                n if n > 0.85 => Mat::Ochre,
+                n if n > 0.45 => Mat::Rock,
+                _ => Mat::RockDark,
+            },
+            Stuff::Glint => if speck(2.0, salt + 85) > 0.5 { Mat::Ochre } else { Mat::Path },
             Stuff::Leaf => match speck(1.4, salt + 33) {
                 n if n > 0.66 => Mat::LeafLight,
                 n if n > 0.25 => Mat::LeafMid,
@@ -495,7 +549,7 @@ impl Great {
 }
 
 /// How uneven the ground under a place on its own mesa may be, in metres.
-const RUGGED: f32 = 7.0;
+pub(crate) const RUGGED: f32 = 7.0;
 
 /// Laid out once and kept: it costs a whole site, and several threads ask.
 type Kept = HashMap<(i32, RegionId), Option<Arc<Great>>>;
@@ -566,11 +620,32 @@ impl Ground<'_> {
                     return None;
                 }
                 range = (range.0.min(shape.height), range.1.max(shape.height));
-                if range.1 - range.0 > RUGGED {
+                if range.1 - range.0 > great.kind.design().rugged {
                     return None;
                 }
         }
         terrain.landmark(self.site.id).is_none_or(|sight| !great.covers(sight.at.xz(), 12.0)).then_some(range)
+    }
+
+    /// Whether the head of a place shows over the land from some road near `seen_from` away.
+    fn seen(&self, great: &Great, crown: f32) -> bool {
+        let (terrain, seen_from) = (self.site.terrain, great.kind.design().seen_from);
+        let head = great.at.y + crown;
+        let middle = great.at.xz();
+        terrain.along_roads(self.site.id, 8.0).into_iter().any(|(from, _)| {
+            let far = from.distance(middle);
+            if (far - seen_from).abs() > 18.0 {
+                return false;
+            }
+            let eye = terrain.surface(from.x, from.y) + 2.5;
+            // As far as the place itself.
+            let steps = ((far - great.half.x) / 3.0).floor() as i32;
+            (1..=steps).all(|i| {
+                let share = i as f32 * 3.0 / far;
+                let p = from.lerp(middle, share);
+                terrain.surface(p.x, p.y) < eye + (head - 4.0 - eye) * share
+            })
+        })
     }
 
     /// Whether what the region has leaves room for these blocks, and they can be walked to.
@@ -620,12 +695,13 @@ impl Site {
         let first = self.lairs.len();
         let folk = self.terrain.character(self.id).map_or(&[Dweller::Scorpion][..], Character::folk);
         let mut rng = Rng::new(great.seed + 71);
-        for band in (kind.design().posts)(&great, &mut rng) {
+        for (group, band) in (kind.design().posts)(&great, &mut rng).into_iter().enumerate() {
             let from = self.lairs.len();
             for (q, who) in band {
                 let who = who.unwrap_or_else(|| folk[rng.index(folk.len())]);
                 let p = great.world(q);
-                let y = great.top_at(q).filter(|top| *top > self.terrain.surface(p.x, p.y)).unwrap_or_else(|| self.terrain.surface(p.x, p.y));
+                let floor = kind.design().levels.get(group).map(|level| great.at.y + level);
+                let y = floor.or_else(|| great.top_at(q).filter(|top| *top > self.terrain.surface(p.x, p.y))).unwrap_or_else(|| self.terrain.surface(p.x, p.y));
                 self.lairs.push((who, vec3(p.x, y, p.y)));
             }
             self.bands.push(from..self.lairs.len());
@@ -657,6 +733,9 @@ impl Site {
             // It is measured from the highest ground under it.
             great.at.y = (high * 2.0).ceil() / 2.0;
             great.low = (low * 2.0).floor() / 2.0;
+            if kind.design().crown.is_some_and(|crown| !ground.seen(&great, crown)) {
+                continue;
+            }
             (kind.design().raise)(&terrain, &mut great);
             if ground.free(&great) {
                 return Some(great);
@@ -782,6 +861,29 @@ mod tests {
             assert!(great.garrison.len() >= 7, "seed {}, {id}", terrain.seed);
         }
         println!("{placed} of {all} giant roots regions have a nest");
+        assert!(placed * 100 >= all * 60, "only {placed} of {all}");
+    }
+
+    #[test]
+    fn the_mines_are_found_and_nothing_of_what_was_there_moves() {
+        let (mut all, mut placed) = (0, 0);
+        for (terrain, id) in places(GreatKind::Mine, 100, 1) {
+            all += 1;
+            let Some(great) = terrain.great(id) else { continue };
+            placed += 1;
+            let site = Site::new(terrain, id);
+            let old = &site.lairs[..great.garrison.start];
+            let others = site.chests.iter().map(|(at, _)| *at).chain(old.iter().map(|(_, at)| *at)).chain(site.finds.iter().map(|find| find.at)).chain([site.spawn, site.rest]);
+            for at in others {
+                assert!(!great.crowds(at.xz(), 1.0), "seed {}, {id}: the mine stands on what was there at {at}", terrain.seed);
+            }
+            assert!(great.garrison.len() >= 7 && great.lamps.len() == 12, "seed {}, {id}", terrain.seed);
+            // A hall is under its roof: rock stands over every lamp.
+            for lamp in &great.lamps {
+                assert!(great.columns(lamp.x, lamp.z).any(|(bottom, _)| bottom > lamp.y), "seed {}, {id}: a lamp with no roof at {lamp}", terrain.seed);
+            }
+        }
+        println!("{placed} of {all} deep gorge regions have a mine");
         assert!(placed * 100 >= all * 60, "only {placed} of {all}");
     }
 
