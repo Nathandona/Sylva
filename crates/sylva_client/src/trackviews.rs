@@ -28,7 +28,7 @@ macro_rules! views {
     };
 }
 
-views!(("tracks-road", -0.36, 7.0), ("tracks-sign", -0.34, 4.5), ("tracks-beast", -0.3, 6.0), ("tracks-looks", -0.3, 7.0), ("tracks-kneels", -0.34, 6.0), ("tracks-night", -0.3, 7.0));
+views!(("tracks-road", -0.36, 7.0), ("tracks-sign", -0.34, 4.5), ("tracks-beast", -0.3, 6.0), ("tracks-looks", -0.3, 7.0), ("tracks-kneels", -0.34, 6.0), ("tracks-night", -0.3, 7.0), ("tracks-map", -0.3, 7.0));
 
 /// The closest region of a land that has tracks.
 fn closest(land: &Terrain, biome: Biome) -> Option<Site> {
@@ -68,7 +68,7 @@ pub fn spot(land: &Terrain, name: &str) -> Option<(Vec3, f32)> {
     world.follow(&[middle]);
     let beside = |x: f32, z: f32| middle + turned(yaw, Vec2::new(x, z));
     let (from, to, back) = match what {
-        "road" => {
+        "road" | "map" => {
             let way = &tracks.stretches[0];
             let start = way[0];
             let to = way[way.len().min(7) - 1];

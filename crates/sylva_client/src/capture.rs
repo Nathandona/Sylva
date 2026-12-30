@@ -1099,7 +1099,7 @@ fn run(
             "15-settings" => Some(Page::Settings),
             "16-keys" => Some(Page::Keys),
             "16-sound" => Some(Page::Sound),
-            "17-map" | "17-map-friend" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" | "f-map" | "t-map" => Some(Page::Map),
+            "17-map" | "17-map-friend" | "46-told-map" | "46-told-region" | "46-told-other" | "88-canyon-map" | "m-map" | "f-map" | "t-map" | "tracks-map" => Some(Page::Map),
             "t-board" => Some(Page::Trial),
             "17-grow" | "17-give" => Some(Page::Grow),
             "18-feats" => Some(Page::Feats),
@@ -1221,7 +1221,7 @@ fn run(
                     _ => {}
                 }
             }
-            "f-map" => {
+            "f-map" | "tracks-map" => {
                 chart.learn(body.at.xz(), 150.0);
                 chart.zoom = 1;
                 menu.point(3);
