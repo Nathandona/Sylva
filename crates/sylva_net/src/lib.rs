@@ -14,6 +14,9 @@ mod named_tests;
 #[cfg(test)]
 mod detour_tests;
 #[cfg(test)]
+#[path = "tracks_tests.rs"]
+mod tracks_tests;
+#[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod bridge_tests;

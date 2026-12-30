@@ -1143,6 +1143,23 @@ mod tests {
     }
 
     #[test]
+    fn how_far_a_beast_was_followed_is_kept_and_old_saves_load() {
+        let mut regions = Regions::default();
+        regions.tracks.insert((2, -1), (2, false));
+        regions.tracks.insert((-3, 0), (1, true));
+        let text = ron::to_string(&Save::default().with(&regions, &Luck::new(1))).unwrap();
+        let mut back = Regions::default();
+        ron::from_str::<Save>(&text).unwrap().lay(&mut back, &mut Luck::new(1));
+        assert_eq!(back.tracks, regions.tracks);
+        // A save from before there were any says nothing of them.
+        let old = ron::to_string(&Save::default()).unwrap().replace("tracks:[],", "");
+        assert!(!old.contains("tracks"), "{old}");
+        let mut back = Regions::default();
+        ron::from_str::<Save>(&old).unwrap().lay(&mut back, &mut Luck::new(1));
+        assert!(back.tracks.is_empty());
+    }
+
+    #[test]
     fn what_is_owed_is_kept() {
         let mut regions = Regions::default();
         let prize = Gift::Gear(Gear { rank: Rank::Rare, power: 17, slots: 3, ..Gear::worn(Weapon::Sword) });
