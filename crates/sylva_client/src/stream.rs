@@ -359,6 +359,15 @@ impl Job {
         !self.terrain.on_great(plant.at.xz())
     }
 
+    /// What is low lies flat where the beast of the tracks went.
+    fn standing(&self, corner: Vec2, side: f32) -> impl Fn(&Placement) -> bool + use<> {
+        let trodden = self.terrain.trodden(corner, side);
+        move |plant| {
+            let low = matches!(plant.kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom | Kind::Drift | Kind::Reeds | Kind::Flowers | Kind::Mushrooms);
+            !low || trodden.iter().all(|(at, radius)| plant.at.xz().distance(*at) > *radius)
+        }
+    }
+
     fn merge(&self, plants: impl Iterator<Item = Placement>, level: usize) -> Vec<Thing> {
         let mut builder = MeshBuilder::default();
         for plant in plants {
@@ -387,17 +396,17 @@ impl Job {
             }
             Layer::Woods => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom | Kind::Peak);
-                let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind))).filter(|plant| self.clear_of_places(plant));
+                let plants = self.terrain.trees(at).into_iter().chain(self.by_hand(corner, TILE).filter(|plant| !small(&plant.kind))).filter(|plant| self.clear_of_places(plant)).filter(self.standing(corner, TILE));
                 if level > 0 {
                     return self.merge(plants.filter(|plant| is_far(plant.kind)), [DISTANT, HAZY][level - 1]);
                 }
                 // Reeds, lotus leaves and flowers are part of the woods here, one mesh for the square.
-                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at).into_iter().filter(|plant| self.clear_of_places(plant))).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift | Kind::Glowcaps));
+                let (low, rest): (Vec<Placement>, Vec<Placement>) = plants.chain(self.terrain.litter(at).into_iter().filter(|plant| self.clear_of_places(plant)).filter(self.standing(corner, TILE))).partition(|plant| matches!(plant.kind, Kind::Reeds | Kind::Pads | Kind::Drift | Kind::Glowcaps));
                 rest.into_iter().map(|plant| Thing::Shared(plant.kind, plant.variant, stands(&plant))).chain(self.merge(low.into_iter(), MIDDLE)).collect()
             }
             Layer::Grass => {
                 let small = |kind: &Kind| matches!(kind, Kind::Tuft | Kind::Fern | Kind::Sage | Kind::Cloudbloom);
-                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))).filter(|plant| self.clear_of_places(plant)), [FINE, MIDDLE][level])
+                self.merge(self.terrain.undergrowth(at).into_iter().chain(self.by_hand(corner, PATCH).filter(|plant| small(&plant.kind))).filter(|plant| self.clear_of_places(plant)).filter(self.standing(corner, PATCH)), [FINE, MIDDLE][level])
             }
             Layer::Peak => {
                 let peaks = self.terrain.peak(at).into_iter().chain(self.by_hand(corner, RANGE).filter(|plant| plant.kind == Kind::Peak));

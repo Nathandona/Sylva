@@ -84,6 +84,8 @@ mod thistle;
 mod tips;
 mod title;
 mod tower;
+mod tracks;
+mod trackviews;
 mod trials;
 mod titles;
 mod wanderer;
@@ -129,7 +131,7 @@ fn game(app: &mut App, open: journey::Open, chart: chart::ChartPlugin, settings:
         hero::HeroPlugin,
         (hollow::HollowPlugin, thistle::ThistlePlugin, boulder::BoulderPlugin, gifts::GiftPlugin),
         effects::EffectsPlugin,
-        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin, caravan::CaravanPlugin, tower::TowerPlugin),
+        (magic::MagicPlugin, cast::CastPlugin, blades::BladesPlugin, rest::RestPlugin, chest::ChestPlugin, grown::GrownPlugin, finds::FindsPlugin, caravan::CaravanPlugin, tower::TowerPlugin, tracks::TracksPlugin),
         (hud::HudPlugin, board::BoardPlugin, eye::EyePlugin, menu::MenuPlugin, notice::NoticePlugin, tips::TipsPlugin, goal::GoalPlugin),
         (chart, relief::ReliefPlugin),
         settings,
@@ -304,7 +306,7 @@ fn options() -> Option<Options> {
             None
         }
         Some(other) => {
-            eprintln!("unknown option {other}. Usage: sylva [--try named|roots|far|trial|glide|caravan|tower|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
+            eprintln!("unknown option {other}. Usage: sylva [--try named|roots|far|trial|glide|caravan|tower|tracks|ending|gardener|new|wild|frost|thorn|bloom|ember|gale|armor|spells|dusk|night|rain | --capture <folder> [frost|thorn|bloom|ember|gale|spells|dusk|night|rain] [view...] | --motion <folder> [act...] | --monkey [seed|title|flash|swap]]");
             std::process::exit(2);
         }
         None => None,
@@ -351,6 +353,7 @@ fn add_playing(app: &mut App, played: Played, host: Option<u16>, join: Option<sy
             "glide" => app.add_systems(PostStartup, glider::try_out.after(save::load)),
             "caravan" => app.add_systems(PostStartup, detourviews::try_out("caravan").after(save::load)),
             "tower" => app.add_systems(PostStartup, detourviews::try_out("tower").after(save::load)),
+            "tracks" => app.add_systems(PostStartup, trackviews::try_out.after(save::load)),
             "ending" | "gardener" => app.add_systems(PostStartup, endtry::try_out(tried == "gardener").after(save::load)),
             "far" => app.add_systems(PostStartup, laws::try_out.after(save::load)),
             "trial" => app.add_systems(PostStartup, trials::try_out.after(save::load)),

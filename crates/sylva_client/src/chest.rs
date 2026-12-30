@@ -10,7 +10,7 @@ use crate::{
     meshing::mesh_of,
 };
 use bevy::prelude::*;
-use sylva_sim::{Body, Player, SimSystems, loot::Chest};
+use sylva_sim::{Body, Player, SimSystems, finds::Seal, loot::Chest};
 use sylva_worldgen::{Assembly, Mat, noise::hash};
 
 pub struct ChestPlugin;
@@ -20,6 +20,10 @@ impl Plugin for ChestPlugin {
         app.add_systems(Update, (dress, unseal, lure, open).chain().after(SimSystems));
     }
 }
+
+/// Where it is drawn, when that is not where it is taken from: on the back of a beast.
+#[derive(Component)]
+pub struct Raised(pub Vec3);
 
 /// How far it is open, 0 to 1.
 #[derive(Component)]
@@ -129,7 +133,8 @@ fn dress(mut commands: Commands, new: Query<(Entity, &Chest), Added<Chest>>, ink
     let [body, lid, bonds] = [body(), lid(), bonds()].map(|shape| meshes.add(mesh_of(&shape)));
     for (entity, chest) in &new {
         // Opened in an earlier game: no light comes out of it again.
-        let sealed = chest.seal.is_some() && !chest.open;
+        // Nobody keeps one that rides on a beast: it is only out of reach.
+        let sealed = chest.seal.is_some_and(|seal| seal != Seal::Beast) && !chest.open;
         let ajar = if chest.open { 0.99 } else { 0.0 };
         commands
             .entity(entity)
@@ -159,7 +164,7 @@ const RATTLES: (f32, f32) = (2.4, 0.55);
 fn lure(
     mut commands: Commands,
     time: Res<Time>,
-    mut chests: Query<(&Chest, &mut Shines, &Children)>,
+    mut chests: Query<(&Chest, &mut Shines, &Children, Option<&Raised>)>,
     mut lids: Query<&mut Transform, With<Lid>>,
     heroes: Query<&Body, With<Player>>,
     chips: Res<Chips>,
@@ -170,7 +175,8 @@ fn lure(
     if dt == 0.0 {
         return;
     }
-    for (chest, mut shines, children) in chests.iter_mut().filter(|(chest, ..)| !chest.open && chest.seal.is_none()) {
+    for (chest, mut shines, children, raised) in chests.iter_mut().filter(|(chest, ..)| !chest.open && chest.seal.is_none()) {
+        let stands = raised.map_or(chest.at, |raised| raised.0);
         // Each at its own time.
         let t = t + chest.at.x * 0.7;
         let near = heroes.iter().map(|body| body.at.distance(chest.at)).fold(f32::MAX, f32::min);
@@ -192,7 +198,7 @@ fn lure(
         let mut gap = |salt: i32| {
             *count = (*count + 1) % 100_000;
             let dice = |n: i32| hash(*count, salt * 10 + n, 57);
-            (chest.at + turn * Vec3::new((dice(1) - 0.5) * 1.0, 0.42, -0.38), dice(2), dice(3))
+            (stands + turn * Vec3::new((dice(1) - 0.5) * 1.0, 0.42, -0.38), dice(2), dice(3))
         };
         let every = |rate: f32| (t * rate).floor() != ((t - dt) * rate).floor();
         // Threads of light, as over a rare weapon, to be seen from afar.
@@ -218,19 +224,19 @@ fn lure(
 fn open(
     mut commands: Commands,
     time: Res<Time>,
-    mut chests: Query<(&Chest, &mut Shines, &Children)>,
+    mut chests: Query<(&Chest, &mut Shines, &Children, Option<&Raised>)>,
     mut lids: Query<(&mut Lid, &mut Transform)>,
     chips: Res<Chips>,
     ink: Res<Ink>,
 ) {
-    for (chest, mut shines, children) in chests.iter_mut().filter(|(chest, ..)| chest.open) {
+    for (chest, mut shines, children, raised) in chests.iter_mut().filter(|(chest, ..)| chest.open) {
         for child in children.iter() {
             let Ok((mut lid, mut drawn)) = lids.get_mut(child) else { continue };
             if lid.0 >= 1.0 {
                 continue;
             }
             if lid.0 == 0.0 {
-                let at = chest.at + Vec3::Y * 0.5;
+                let at = raised.map_or(chest.at, |raised| raised.0) + Vec3::Y * 0.5;
                 ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::Glow], at, Vec3::Y, 20, 4.5, 0.42, 0.34);
                 for i in 0..34 {
                     let dice = |salt: i32| hash(i, salt, 83);

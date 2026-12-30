@@ -3,6 +3,7 @@
 //! nor a tower. All is laid after what was there, from dice of their own, so that nothing moves and
 //! worlds begun earlier stay right. What the beast does is in `tracks.rs` of the simulation.
 
+use std::sync::{Mutex, OnceLock};
 use crate::detours::turned;
 use crate::finds::{Find, FindKind};
 use crate::fungi::Cap;
@@ -84,6 +85,8 @@ const CELL: f32 = 3.0;
 const SIDE: i32 = 150;
 /// The beast must be far from the fight: who lies in wait keeps this far from its resting places.
 const UNHEARD: f32 = 45.0;
+/// The room that lets a sign be seen.
+const SIGN_SEEN: f32 = 4.0;
 
 impl Terrain {
     /// Whether this region has tracks to follow, if there is room for them.
@@ -337,6 +340,9 @@ impl Site {
         let way = &tracks.stretches[0];
         let marks = tracks.rests.iter().map(|rest| rest.at).collect();
         self.finds.push(Find { kind: FindKind::Tracks, at: ground(way[0]), yaw: heading(way[1] - way[0]), marks, chest: Some(chest), lairs: first..first });
+        // Those that stand stop whoever walks into them.
+        let stands = tracks.signs.iter().filter(|sign| matches!(sign.kind, SignKind::Branch | SignKind::Bark));
+        self.solids.extend(stands.map(|sign| Solid::round(vec2(sign.at.x, sign.at.z), 0.3)));
         self.tracks = Some(tracks);
     }
 
@@ -508,7 +514,25 @@ impl Site {
             let next = stretches[k + 1][0];
             let way = (next - last).normalize_or(Vec2::Y);
             let side = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
-            let at = [side, -side].into_iter().map(|side| last + way * 1.0 + way.perp() * side * 1.5).find(|p| ground.open(*p)).unwrap_or(last + way);
+            // Where the least grows around it and between it and who comes along the trail: a sign
+            // that a toadstool hides says nothing.
+            let grown = grown_around(&terrain, last + way);
+            let came = stretches[k][stretches[k].len().saturating_sub(4)];
+            let room = |p: Vec2| {
+                let line = p - came;
+                let off = |at: &Vec2| at.distance(came + line * ((*at - came).dot(line) / line.length_squared().max(0.1)).clamp(0.0, 1.0));
+                grown.iter().map(off).fold(SIGN_SEEN, f32::min)
+            };
+            let mut at = last + way;
+            let mut most = -1.0;
+            for (on, off) in [(1.0, 1.5), (1.0, 2.4), (0.0, 2.0), (2.2, 1.6), (-0.8, 2.2), (2.2, 2.8), (-2.0, 2.4)] {
+                for side in [side, -side] {
+                    let p = last + way * on + way.perp() * side * off;
+                    if room(p) > most && ground.open(p) {
+                        (at, most) = (p, room(p));
+                    }
+                }
+            }
             signs.push(Sign { kind: kinds.swap_remove(rng.index(kinds.len())), at: lift(at), yaw: heading(way) });
         }
         // Nothing is printed on the road itself.
@@ -525,6 +549,45 @@ impl Site {
             ambush: 0..0,
         };
         Some((tracks, lairs))
+    }
+}
+
+/// Where something grows close to a point, solid or not.
+fn grown_around(terrain: &Terrain, p: Vec2) -> Vec<Vec2> {
+    let middle = (p / TILE).floor().as_ivec2();
+    let near = |at: &Vec2| at.distance(p) < SIGN_SEEN + 4.0;
+    (-1..=1).flat_map(|x| (-1..=1).map(move |z| middle + ivec2(x, z))).flat_map(|tile| terrain.trees(tile)).map(|plant| vec2(plant.at.x, plant.at.z)).filter(near).collect()
+}
+
+/// What the tracks of each region tread down, as its site found it.
+type Trodden = HashMap<(i32, RegionId), Vec<(Vec2, f32)>>;
+
+fn trodden() -> &'static Mutex<Trodden> {
+    static TRODDEN: OnceLock<Mutex<Trodden>> = OnceLock::new();
+    TRODDEN.get_or_init(Default::default)
+}
+
+impl Terrain {
+    pub(crate) fn keep_tracks(&self, id: RegionId, tracks: Option<&Tracks>) {
+        let Some(tracks) = tracks else { return };
+        let way = tracks.stretches.iter().chain(&tracks.flights).flatten().map(|p| (*p, 1.8));
+        let signs = tracks.signs.iter().map(|sign| (vec2(sign.at.x, sign.at.z), 3.6));
+        let rests = tracks.rests.iter().map(|rest| (vec2(rest.at.x, rest.at.z), 3.4));
+        let mut kept = trodden().lock().expect("never poisoned");
+        if kept.len() > 512 {
+            kept.clear();
+        }
+        kept.insert((self.seed, id), way.chain(signs).chain(rests).collect());
+    }
+
+    /// The rounds of a square of land where nothing low stands, for the beast went over them. Only
+    /// what is drawn heeds them, and only for sites already laid out: it never waits.
+    pub fn trodden(&self, corner: Vec2, side: f32) -> Vec<(Vec2, f32)> {
+        let kept = trodden().lock().expect("never poisoned");
+        let within = |(at, radius): &&(Vec2, f32)| (*at - corner - side / 2.0).abs().max_element() < side / 2.0 + radius;
+        // A trail stays within its region, and a region reaches no further from its heart.
+        let regions = self.regions_near(corner + side / 2.0, side + 320.0);
+        regions.into_iter().filter_map(|id| kept.get(&(self.seed, id))).flatten().filter(within).copied().collect()
     }
 }
 

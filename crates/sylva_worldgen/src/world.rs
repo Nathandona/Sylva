@@ -152,6 +152,7 @@ impl World {
                 if let Some(site) = self.coming.remove(&id) {
                     let site = site.join().expect("a site can always be laid out");
                     terrain.keep_great(id, site.great.clone());
+                    terrain.keep_tracks(id, site.tracks.as_ref());
                     self.sites.insert(id, site);
                 }
             }

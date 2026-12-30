@@ -30,15 +30,16 @@ fn actor(act: &str) -> Option<(Dweller, f32)> {
 }
 
 pub fn is_act(act: &str) -> bool {
-    actor(act).is_some()
+    actor(act).is_some() || crate::trackviews::is_act(act)
 }
 
 pub fn gap(act: &str) -> Option<f32> {
-    actor(act).map(|(_, gap)| gap)
+    actor(act).map(|(_, gap)| gap).or_else(|| crate::trackviews::is_act(act).then_some(0.0))
 }
 
 /// Sets the one who plays in front of the hero.
 pub fn enter(act: &str, commands: &mut Commands, home: Vec3) {
+    crate::trackviews::enter(act, commands, home);
     if let Some((kind, _)) = actor(act) {
         commands.spawn(foe(kind, home, 1)).remove::<Brain>().insert(Intent { face: Some(Vec2::Y), ..default() });
     }

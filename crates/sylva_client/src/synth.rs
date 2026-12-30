@@ -87,6 +87,9 @@ sounds! {
     Wheel: 1, Tide: 1,
     // A soft cap of the giant mushroom that gives way and throws.
     Spring: 2,
+    // The beast of the tracks: its slow breath, the grunt before it looks, the heave as it gets
+    // up, its heavy feet and a long sigh.
+    BeastBreath: 2, BeastStirs: 1, BeastRises: 1, BeastStep: 3, BeastSigh: 1,
 }
 
 /// Loops of the place, which are always playing, more or less loudly.
@@ -636,6 +639,46 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             for (i, note) in [74.0, 79.0, 81.0, 86.0].into_iter().enumerate() {
                 w.pluck(hertz(note), 0.22 + i as f32 * 0.085, 0.5, 0.35, 0.3);
             }
+            w
+        }
+        // In through a great nose, and out again, lower: heard before it is seen.
+        Snd::BeastBreath => {
+            let mut w = wave(3.6);
+            w.hiss(Pass::Band, 190.0, 420.0, 0.6, env(0.0, 0.9, 0.3), 0.5);
+            w.hiss(Pass::Band, 330.0, 130.0, 0.6, env(1.75, 0.25, 0.55), 0.9);
+            w.tone(vary(62.0), vary(46.0), 1.0, env(1.75, 0.3, 0.55), 0.45);
+            w
+        }
+        // Two notes that rise, as a question: it is about to look.
+        Snd::BeastStirs => {
+            let mut w = wave(1.4);
+            w.tone(78.0, 112.0, 0.12, env(0.0, 0.03, 0.14), 0.9);
+            w.tone(156.0, 224.0, 0.12, env(0.0, 0.03, 0.12), 0.35);
+            w.tone(110.0, 196.0, 0.22, env(0.42, 0.05, 0.28), 1.0);
+            w.tone(220.0, 392.0, 0.22, env(0.42, 0.05, 0.24), 0.45);
+            w.pluck(hertz(74.0), 0.42, 0.45, 0.5, 0.3);
+            w.pluck(hertz(81.0), 0.55, 0.45, 0.5, 0.3);
+            w
+        }
+        Snd::BeastRises => {
+            let mut w = wave(1.3);
+            w.tone(130.0, 62.0, 0.4, env(0.0, 0.05, 0.3), 1.0);
+            w.tone(262.0, 124.0, 0.4, env(0.0, 0.05, 0.24), 0.4);
+            w.crackle(70.0, 300.0, 1500.0, env(0.15, 0.1, 0.25), 0.4);
+            w.hiss(Pass::Low, 500.0, 180.0, 0.8, env(0.3, 0.15, 0.3), 0.5);
+            w
+        }
+        Snd::BeastStep => {
+            let mut w = wave(0.5);
+            w.tone(vary(68.0), 40.0, 0.04, env(0.0, 0.004, 0.1), 1.0);
+            w.hiss(Pass::Low, vary(700.0), 180.0, 0.8, env(0.0, 0.004, 0.07), 0.6);
+            w.crackle(90.0, 700.0, 2400.0, env(0.01, 0.005, 0.07), 0.2);
+            w
+        }
+        Snd::BeastSigh => {
+            let mut w = wave(2.0);
+            w.hiss(Pass::Band, 520.0, 150.0, 0.6, env(0.0, 0.2, 0.45), 0.9);
+            w.tone(104.0, 58.0, 0.8, env(0.0, 0.15, 0.45), 0.6);
             w
         }
         // A skin stretched tight that gives way and comes back: a rising twang and a soft puff.

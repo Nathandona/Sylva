@@ -26,6 +26,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
+use sylva_sim::tracks::{Beast, Doing};
 use sylva_sim::places::{mine::Lamps, nest::Rattled, temple::{Flow, Sluice}};
 use sylva_sim::named::{Chime, Chimed};
 use sylva_sim::{
@@ -95,7 +96,7 @@ impl Plugin for SoundPlugin {
         app.insert_resource(Out { send, dice: Dice::new(11) })
             .init_resource::<Listener>()
             .add_systems(PostUpdate, listen.after(TransformSystems::Propagate))
-            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items, springs));
+            .add_systems(Update, (blows, finds, temples, threats, ground, garden, colossus, feet, places, boards, titles, stakes, ambience, crossing, items, springs, beasts));
         if self.counted {
             // Built at once, so that the measure covers the whole game.
             let since = Instant::now();
@@ -1066,6 +1067,51 @@ fn crossing(
         was.insert(who, (body.gliding, lifts, climbs.map(|far| if far >= HANDHOLD { 0.0 } else { far })));
     }
     was.retain(|who, _| heroes.contains(*who));
+}
+
+/// The beast of the tracks: it breathes as it dozes, and each thing it does is heard.
+fn beasts(
+    mut ears: Ears,
+    time: Res<Time>,
+    beasts: Query<(Entity, &Beast, &GlobalTransform)>,
+    mut known: Local<HashMap<Entity, (Doing, f32)>>,
+) {
+    known.retain(|entity, _| beasts.contains(*entity));
+    for (which, beast, at) in &beasts {
+        let at = at.translation() + Vec3::Y * 1.5;
+        // Seconds until its next breath or footfall.
+        let (was, wait) = known.entry(which).or_insert((beast.doing, 0.5));
+        *wait -= time.delta_secs();
+        if *was != beast.doing {
+            *was = beast.doing;
+            let heard = match beast.doing {
+                Doing::Stirs => Some((Snd::BeastStirs, 1.0, 1.0)),
+                Doing::Rises => Some((Snd::BeastRises, 1.0, 1.0)),
+                Doing::Sighs => Some((Snd::BeastSigh, 0.9, 1.0)),
+                Doing::Kneels => Some((Snd::BeastSigh, 0.9, 0.82)),
+                Doing::Settles => Some((Snd::BeastRises, 0.6, 0.8)),
+                _ => None,
+            };
+            if let Some((snd, gain, rate)) = heard {
+                ears.at(snd, at, gain, rate, 3);
+            }
+        }
+        if *wait > 0.0 {
+            continue;
+        }
+        match beast.doing {
+            Doing::Trots => {
+                ears.at(Snd::BeastStep, at - Vec3::Y * 1.5, 0.9, 1.0, 2);
+                *wait = 0.42;
+            }
+            Doing::Dozes | Doing::Kneels => {
+                // Carries further than what is as small as a chest.
+                ears.at(Snd::BeastBreath, at, 1.0, 1.0, 1);
+                *wait = 4.19;
+            }
+            _ => *wait = 0.2,
+        }
+    }
 }
 
 /// Chests that open and lanterns that are lit. What was so before is not heard again.

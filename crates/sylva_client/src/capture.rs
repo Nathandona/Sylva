@@ -343,7 +343,7 @@ pub struct Capture {
 
 impl Capture {
     fn views<'a>(only: &'a [String]) -> impl Iterator<Item = &'static View> + 'a {
-        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::places::VIEWS.iter()).chain(crate::named::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
+        AFAR.iter().map(|(_, view)| view).chain(CANYON).chain(crate::damp::VIEWS).chain(crate::laws::VIEWS).chain(crate::trials::VIEWS).chain(crate::heights::VIEWS).chain(crate::countries::VIEWS).chain(crate::detourviews::VIEWS).chain(crate::trackviews::VIEWS).chain(crate::places::VIEWS.iter()).chain(crate::named::VIEWS).chain(VIEWS).filter(move |view| only.is_empty() || only.iter().any(|name| name == view.name))
     }
 
     /// The view that is up, and how many frames it has had.
@@ -386,7 +386,7 @@ pub fn install(app: &mut App, folder: PathBuf, only: Vec<String>) {
         .insert_resource(Clock { held: Some(0.0), ..Clock::at(0.5) })
         .add_systems(PostStartup, aim_at_image)
         // What a scene asks for is said after the keys, which ask for nothing here.
-        .add_systems(Update, (run, stage::play, stake, feats, skillful, company, crate::detourviews::stage, crate::named::stage).chain().after(crate::camera::command_hero));
+        .add_systems(Update, (run, stage::play, stake, feats, skillful, company, crate::detourviews::stage, crate::trackviews::stage, crate::named::stage).chain().after(crate::camera::command_hero));
 }
 
 /// A knight with some feats done and some changes taken, for the page that shows them.
@@ -535,7 +535,7 @@ fn wall_of(place: &Place) -> (Vec3, Vec2) {
 #[derive(Resource)]
 pub struct Acts(pub Vec<String>);
 
-const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals", "glide", "glidebank", "glideopen", "climb", "stride", "sword-stand", "sword-ready", "sword-walk", "sword-run", "sword-cuts", "sword-guard", "sword-parry", "sword-riposte", "sword-bash", "sword-roll", "sword-climb", "sword-glide", "knight-frost", "knight-thorn", "knight-bloom", "knight-ember", "knight-gale"];
+const ACTS: &[&str] = &["pod", "stand", "walk", "run", "roll", "jump", "combo", "heavy", "claw", "death", "kill", "strafe", "push", "frost", "thorn", "bloom", "spit", "tumble", "greatclaw", "quake", "pounce", "rake", "aside", "gift", "seeds", "blades", "bladerun", "cuts", "dash", "leap", "swap", "ember", "emberdash", "gear", "rare", "rareblades", "menu", "chest", "drop", "heart", "plantfrost", "plantthorn", "plantbloom", "plantember", "plantgale", "clothes", "gale", "dart", "butt", "gust", "paw", "roar", "leaps", "fall", "pincer", "sting", "snap", "burrow", "coals", "scour", "scythe", "stoop", "shards", "upheaval", "cast-frost", "cast-thorn", "cast-bloom", "cast-ember", "cast-gale", "knife-frost", "knife-thorn", "knife-bloom", "knife-ember", "knife-gale", "reap", "fell", "twin", "bristle", "stomp", "maul", "lash", "crush", "wake", "peck", "wingsweep", "trample", "toll", "halo", "swat", "drink", "topple-elder", "topple-stalker", "topple-lion", "topple-mantis", "strider-claw", "strider-leap", "strider-coals", "glide", "glidebank", "glideopen", "climb", "stride", "sword-stand", "sword-ready", "sword-walk", "sword-run", "sword-cuts", "sword-guard", "sword-parry", "sword-riposte", "sword-bash", "sword-roll", "sword-climb", "sword-glide", "knight-frost", "knight-thorn", "knight-bloom", "knight-ember", "knight-gale", "beast-walk", "beast-look", "beast-kneel"];
 /// The new blows of the forest and of the clouds, told to whoever makes them like those of the canyon.
 const BLOWS: [(Attack, Dweller, f32); 15] = [
     (Attack::Reap, Dweller::Hollow, 2.4),
@@ -688,7 +688,7 @@ fn act(
             foe.yaw = PI;
         }
         let yaw = if *name == "climb" { sylva_sim::movement::heading(wall_of(&place).1) + [0.8, 0.25, -0.8][capture.view % 3] } else { yaw };
-        *orbit = Orbit { yaw, pitch: -0.12, distance: if name.starts_with("glide") { 5.2 } else if *name == "climb" { 4.5 } else if name.starts_with("plant") { 11.0 } else if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
+        *orbit = Orbit { yaw, pitch: -0.12, distance: if name.starts_with("glide") { 5.2 } else if *name == "climb" { 4.5 } else if name.starts_with("plant") { 11.0 } else if crate::trackviews::is_act(name) { 10.0 } else if big { 9.0 } else if gap > 2.0 { 5.5 } else { 3.6 }, ..default() };
         return;
     }
     let since = frame - ready;
@@ -1013,7 +1013,7 @@ fn run(
             _ if named("late-rain") => Clock { held: Some(1.0), ..Clock::at(0.0) },
             _ if named("rain") => Clock { held: Some(1.0), ..usual },
             _ if named("dusk") => Clock { played: Clock::at(0.82).played, ..usual },
-            _ if view.name.starts_with("caravan-night") || view.name.starts_with("tower-night") => Clock::at(0.88),
+            _ if view.name.starts_with("caravan-night") || view.name.starts_with("tower-night") || view.name.starts_with("tracks-night") => Clock::at(0.88),
             _ if named("night") => Clock { played: Clock::at(0.0).played, ..usual },
             _ => usual,
         };
@@ -1050,7 +1050,7 @@ fn run(
         });
         let (at, turned) = if CANYON.iter().any(|other| other.name == view.name) { canyon_spot(&place.0.terrain, view) } else { (at, turned) };
         let (at, turned) = if view.name == "30-draft-far" { far_from_draft(&place.0.terrain) } else { (at, turned) };
-        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::detourviews::spot(&place.0.terrain, view.name)).or_else(|| crate::places::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name)).or_else(|| crate::trials::spot(&place.0.terrain, view.name)).or_else(|| crate::named::spot(&place.0, view.name));
+        let high = crate::heights::spot(&place.0.terrain, view.name).or_else(|| crate::countries::spot(&place.0.terrain, view.name)).or_else(|| crate::detourviews::spot(&place.0.terrain, view.name)).or_else(|| crate::trackviews::spot(&place.0.terrain, view.name)).or_else(|| crate::places::spot(&place.0.terrain, view.name)).or_else(|| crate::goal::spot(&place.0, view.name)).or_else(|| crate::damp::spot(&place.0.terrain, view)).or_else(|| crate::laws::spot(&place.0.terrain, view.name)).or_else(|| crate::trials::spot(&place.0.terrain, view.name)).or_else(|| crate::named::spot(&place.0, view.name));
         let (at, turned) = high.map_or((at, turned), |(at, yaw)| (at.xz(), yaw));
         let feet = high.map_or_else(|| place.0.terrain.surface(at.x, at.y), |(at, _)| at.y);
         **body = Body::new(Vec3::new(at.x, feet, at.y));
@@ -1069,7 +1069,7 @@ fn run(
     }
     tame.0 = view.name.starts_with('5');
     // Nor in those of the high places.
-    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("named-") || crate::places::is_view(view.name) {
+    if view.name.starts_with('h') || view.name.starts_with("c-") || view.name.starts_with("caravan-") || view.name.starts_with("tower-") || view.name.starts_with("tracks-") || view.name.starts_with("named-") || crate::places::is_view(view.name) {
         regions.reached.extend(place.0.terrain.regions_near(body.at.xz(), 900.0));
     }
     // No word of having arrived there, which would hide half the view.
