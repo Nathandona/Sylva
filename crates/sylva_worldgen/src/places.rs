@@ -10,7 +10,7 @@ use crate::character::Character;
 use crate::noise::{Rng, hash};
 use crate::temple::{self, Hall};
 use crate::site::{Dweller, Site, Walked};
-use crate::terrain::{CENTRE, HOME, RegionId, Terrain, WATER_LEVEL, stratum};
+use crate::terrain::{Biome, CENTRE, HOME, RegionId, Terrain, WATER_LEVEL, stratum};
 use crate::world::HEADROOM;
 use crate::voxel::{Assembly, Mat, Part, VoxelModel};
 use crate::woods::RANGE;
@@ -186,6 +186,8 @@ pub struct Great {
     pub garrison: Range<usize>,
     /// The halls of water of a temple, in order.
     pub halls: Vec<Hall>,
+    /// Whether it stands in the red canyon, whose walls and rock are striped.
+    pub striped: bool,
 }
 
 impl Great {
@@ -208,6 +210,7 @@ impl Great {
             keep: Vec3::ZERO,
             garrison: 0..0,
             halls: Vec::new(),
+            striped: false,
         }
     }
 
@@ -319,6 +322,15 @@ impl Great {
         out
     }
 
+    /// The face of rock at this height: the courses of the canyon where it stands, else plain stone.
+    fn layer(&self, y: f32, world: Vec2, speck: f32) -> Mat {
+        match () {
+            _ if self.striped => stratum(y, world).1,
+            _ if speck > 0.7 => Mat::RockDark,
+            _ => Mat::Rock,
+        }
+    }
+
     fn paint(&self, block: &Block, q: Vec2, y: f32, voxel: f32, salt: i32) -> Mat {
         let world = self.world(q);
         let top = y + voxel > block.top;
@@ -338,19 +350,19 @@ impl Great {
                     _ if joint => Mat::RockDark,
                     _ if lip => Mat::Ochre,
                     _ if speck(0.55, salt + 5) > 0.93 => Mat::Earth,
-                    _ => stratum(y, world).1,
+                    _ => self.layer(y, world, speck(0.4, salt + 41)),
                 }
             }
             Stuff::Court => match () {
                 _ if top && speck(0.45, salt + 17) > 0.8 => Mat::MossDark,
                 _ if top && speck(0.9, salt + 19) > 0.78 => Mat::Path,
                 _ if top => Mat::Moss,
-                _ => stratum(y, world).1,
+                _ => self.layer(y, world, speck(0.4, salt + 43)),
             },
             Stuff::Rock => match () {
                 _ if top && speck(0.9, salt + 7) > 0.75 => Mat::MossDark,
                 _ if speck(0.8, salt + 9) > 0.62 => Mat::RockDark,
-                _ => stratum(y, world).1,
+                _ => self.layer(y, world, speck(0.4, salt + 45)),
             },
             Stuff::Step => {
                 if top { Mat::Path } else if speck(0.9, salt + 11) > 0.7 { Mat::RockDark } else { Mat::Rock }
@@ -578,6 +590,7 @@ impl Site {
             let facing = (nearest(middle) - middle).normalize_or(Vec2::Y);
             let yaw = (-facing.x).atan2(-facing.y);
             let mut great = Great::plan(kind, seed, middle, yaw);
+            great.striped = terrain.biome(id) == Biome::RedCanyon;
             let Some((low, high)) = ground.bears(&great) else { continue };
             // It is measured from the highest ground under it.
             great.at.y = (high * 2.0).ceil() / 2.0;
