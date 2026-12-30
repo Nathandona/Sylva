@@ -24,7 +24,7 @@ pub(super) fn install(app: &mut App) {
     }
     objects!(loot::Fallen, loot::Chest, finds::Lantern, finds::Spring, ground::Sprout,
         region::Lotus, magic::Roots, magic::Blast, canyon::Vent, forest::Spoke,
-        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field, places::temple::Sluice, sylva_sim::named::Chimed);
+        clouds::Tide, fungal::Cloud, gardener::Hex, gardener::Stroke, spell::Field, places::temple::Sluice, places::mine::Lamps, sylva_sim::named::Chimed);
     app.register_required_components::<Body, Replicated>();
     app.register_required_components::<magic::Shot, Replicated>();
     app.replicate::<Player>().replicate::<Gait>().replicate::<Arms>()
@@ -32,7 +32,7 @@ pub(super) fn install(app: &mut App) {
         .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
-        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>().replicate::<places::Dormant>().replicate::<places::mine::Lamps>()
+        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>().replicate::<places::Dormant>()
         .replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
         .replicate::<sylva_sim::book::Book>();

@@ -13,6 +13,8 @@ mod line_tests;
 mod named_tests;
 #[cfg(test)]
 mod detour_tests;
+#[cfg(test)]
+mod place_tests;
 
 /// The tests that play two copies against the clock take turns: side by side they cannot keep
 /// its pace, and a late frame looks like a bad line.
