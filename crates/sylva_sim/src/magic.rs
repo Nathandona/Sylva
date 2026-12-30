@@ -14,6 +14,8 @@ use std::f32::consts::TAU;
 /// How sharply a shot follows its target, in radians per second.
 const FOLLOWS: f32 = 3.5;
 const ROOT_WIDTH: f32 = 0.7;
+/// How far above or below where they left the roots still reach.
+pub(crate) const ROOT_HEIGHT: f32 = 2.5;
 /// Seconds during which roots hurt as they come out.
 const WAVE: f32 = 0.22;
 /// How long roots stay out, and how long they stay in bloom.
@@ -408,7 +410,7 @@ pub fn spread(
             let girth = gaits.get(someone).map_or(0.3, |gait| gait.radius);
             let gap = body.at - line.from;
             let (along, across) = (gap.xz().dot(line.way), gap.xz().perp_dot(line.way).abs());
-            if !(0.0..line.reached + girth).contains(&along) || across > ROOT_WIDTH + girth || gap.y.abs() > 2.5 {
+            if !(0.0..line.reached + girth).contains(&along) || across > ROOT_WIDTH + girth || gap.y.abs() > ROOT_HEIGHT {
                 continue;
             }
             if line.seeds.has(Seed::Bloom) && fighter.side == line.side && !vitals.is_down() {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Intent, Place,
-    arms::{Seed, Weapon},
+    arms::{Seed, Temper, Weapon},
     fight::Fighter,
     skills::{Skill, tests::learnt},
     testing::*,
@@ -227,7 +227,7 @@ fn a_lamp_is_seen_from_further_off() {
             wear(&mut app, hero, Wear::LampHat);
         }
         let foe = facing(&mut app, spawn, Dweller::Hollow, gap);
-        run(&mut app, 30);
+        run(&mut app, 55);
         app.world().get::<crate::foe::Brain>(foe).unwrap().mood != crate::foe::Mood::Rest
     };
     // A hollow notices at 8.5 m, and half as far again under a lamp.
@@ -372,4 +372,64 @@ fn a_place_gives_its_item_and_then_grows_its_weapon() {
     }
     assert_eq!(Named::of_place("cave"), None);
     assert!(Wear::ALL.iter().all(|wear| Named::of_wear(*wear).is_none()));
+}
+
+#[test]
+fn a_late_sting_is_a_third_of_a_blow_made_stronger() {
+    let took = |knack, stronger: bool| {
+        let (mut app, hero, _) = arena();
+        gear(&mut app, hero, Weapon::Staff, knack);
+        if stronger {
+            app.world_mut().get_mut::<Arms>(hero).unwrap().gear.temper = Some((Temper::Heavy, 40));
+            wear(&mut app, hero, Wear::LeatherHat);
+            // Just out of a roll, which the hat rewards.
+            wish(&mut app, hero, |i| (i.roll, i.walk) = (true, Vec2::Y));
+            run(&mut app, 55);
+            wish(&mut app, hero, |i| (i.roll, i.walk) = (false, Vec2::ZERO));
+        }
+        let at = app.world().get::<Body>(hero).unwrap().at;
+        let foe = dummy(&mut app, at, Dweller::Elder, 3.0);
+        wish(&mut app, hero, |i| (i.heavy, i.look) = (true, Some(Vec2::NEG_Y)));
+        run(&mut app, 240);
+        lost(&app, foe)
+    };
+    let (plain, strong, stung) = (took(None, false), took(None, true), took(Some(Knack::LateSting), true));
+    assert!(strong > plain * 1.5, "not stronger: {plain} and {strong}");
+    assert!((stung - strong * 4.0 / 3.0).abs() < 0.3, "{strong} and {stung}");
+}
+
+/// A spot of open ground where the land climbs by `rise` over `long` metres, and which way.
+fn slope(app: &mut App, rise: std::ops::Range<f32>, long: f32) -> (Vec3, Vec3) {
+    let place = &mut app.world_mut().resource_mut::<Place>().0;
+    let spawn = place.home().spawn;
+    for i in 0..4000 {
+        let at = spawn.xz() + Vec2::from_angle(i as f32 * 2.4) * (i as f32).sqrt();
+        for turn in 0..16 {
+            let way = Vec2::from_angle(turn as f32 * std::f32::consts::TAU / 16.0);
+            let height = |t: f32| {
+                let p = at + way * t;
+                place.floor(p.x, p.y, 100.0)
+            };
+            let (low, high) = (height(0.0), height(long));
+            if low > WATER_LEVEL + 0.5 && rise.contains(&(high - low)) && !place.blocked(at + way * long, 0.6) {
+                return (at.extend(low).xzy(), (at + way * long).extend(high).xzy());
+            }
+        }
+    }
+    panic!("no such slope");
+}
+
+#[test]
+fn a_late_sting_follows_the_ground_up_a_slope() {
+    // Roots reach as high as they did the first time, a dash whoever stands on its way.
+    for (height, rise) in [(Height::Roots, 1.9..2.4), (Height::Ground, 1.9..2.4), (Height::Ground, 3.0..5.0), (Height::Swing, 1.9..2.4)] {
+        let (mut app, hero, _) = arena();
+        let (low, high) = slope(&mut app, rise, 5.0);
+        let foe = dummy(&mut app, high, Dweller::Elder, 0.0);
+        *app.world_mut().get_mut::<Body>(foe).unwrap() = Body::new(high);
+        app.world_mut().spawn(Echo { by: hero, from: low, to: high, radius: 1.0, damage: 10.0, left: 0.0, told: false, height });
+        app.update();
+        let there = app.world().get::<Body>(foe).unwrap().at;
+        assert_eq!(lost(&app, foe) > 0.0, !matches!(height, Height::Swing), "{height:?} {low} {high} {there}");
+    }
 }

@@ -7,7 +7,7 @@
 //! `to add a named item`: see AGENTS.md.
 
 use crate::{
-    Body, Gait, Player,
+    Body, Gait, Place, Player,
     arms::{Arms, Attack, CHARGED, Gear, Knack, Rank, Seeds, Shape},
     balance,
     fight::{Everyone, Fighter, Side, Struck, Vitals, Wound},
@@ -208,6 +208,18 @@ pub struct Echo {
     damage: f32,
     left: f32,
     told: bool,
+    height: Height,
+}
+
+/// Which of those under an echo it reaches, as the blow it follows did.
+#[derive(Clone, Copy, Debug)]
+enum Height {
+    /// Those about as high as where the swing was made.
+    Swing,
+    /// Those as high as roots go.
+    Roots,
+    /// Those who stand on the ground it follows, up a slope as down it.
+    Ground,
 }
 
 /// The light a perfect dodge leaves, which foes go for. It is a body that nothing can hurt.
@@ -237,18 +249,22 @@ pub(crate) fn leave(commands: &mut Commands, by: Entity, body: &Body, fighter: &
     let blow = attack.blow();
     let ahead = Vec3::new(body.forward().x, 0.0, body.forward().y);
     let far = arms.outfit.reaches();
-    let (from, to, radius, charged) = match (attack, blow.shape) {
-        (Attack::Dash, _) => (dash.0, dash.0 + ahead * dash.1, DASHED, 1.0 + fighter.charge),
+    let (from, to, radius, charged, height) = match (attack, blow.shape) {
+        (Attack::Dash, _) => (dash.0, dash.0 + ahead * dash.1, DASHED, 1.0 + fighter.charge, Height::Ground),
         (_, Shape::Roots { short, long, .. }) => {
             let length = far * (short + (long - short) * fighter.charge) * if arms.seeds.has(crate::arms::Seed::Gale) { crate::fight::CARRIES } else { 1.0 };
-            (body.at, body.at + ahead * length, ROOTED, 1.0 + CHARGED * fighter.charge)
+            (body.at, body.at + ahead * length, ROOTED, 1.0 + CHARGED * fighter.charge, Height::Roots)
         }
-        (_, Shape::Arc { reach, .. }) => (body.at, body.at + ahead * reach * far * 0.6, reach * far * 0.55, 1.0),
+        (_, Shape::Arc { reach, .. }) => (body.at, body.at + ahead * reach * far * 0.6, reach * far * 0.55, 1.0, Height::Swing),
         _ => return,
     };
+    // `force` already holds what the weapon and the clothes add to this swing (`numbers::force`).
     let damage = blow.damage * arms.might() * fighter.force * fighter.marks.weak() * charged * STING;
-    commands.spawn(Echo { by, from, to, radius, damage, left: STINGS_AFTER, told: false });
+    commands.spawn(Echo { by, from, to, radius, damage, left: STINGS_AFTER, told: false, height });
 }
+
+/// How far above or below a blow of a named item still reaches, as a swing does.
+const LEVEL: f32 = 1.7;
 
 /// How far a point is from the segment of an echo, seen from above.
 fn off(from: Vec2, to: Vec2, p: Vec2) -> f32 {
@@ -265,7 +281,7 @@ fn smite(
     attack: Attack,
     seeds: Seeds,
     damage: f32,
-    middle: Vec3,
+    level: impl Fn(Vec3) -> bool,
     reaches: impl Fn(Vec3, f32) -> Option<Vec2>,
     everyone: &mut Everyone,
     gaits: &Query<&Gait>,
@@ -275,7 +291,7 @@ fn smite(
     let (mut struck, mut healed) = (Vec::new(), 0.0);
     for (victim, mut body, _, mut fighter, mut vitals) in everyone.iter_mut() {
         let girth = gaits.get(victim).map_or(0.3, |gait| gait.radius);
-        if (body.at.y - middle.y).abs() > 1.7 || !fighter.can_be_hurt_by(Side::Heroes, &body, &vitals) {
+        if !level(body.at) || !fighter.can_be_hurt_by(Side::Heroes, &body, &vitals) {
             continue;
         }
         let Some(towards) = reaches(body.at, girth) else { continue };
@@ -296,6 +312,7 @@ pub(crate) fn echoes(
     mut commands: Commands,
     time: Res<Time>,
     mut echoes: Query<(Entity, &mut Echo)>,
+    place: Res<Place>,
     mut everyone: Everyone,
     gaits: Query<&Gait>,
     mut news: MessageWriter<Struck>,
@@ -312,10 +329,18 @@ pub(crate) fn echoes(
         }
         let way = (to - from).xz().normalize_or(Vec2::Y);
         let reaches = |at: Vec3, girth: f32| (off(from.xz(), to.xz(), at.xz()) < radius + girth).then_some(way);
-        let middle = (from + to) / 2.0;
-        // The blow goes where the first one went, whatever height that was.
-        let middle = middle.with_y(from.y);
-        smite(echo.by, Attack::Echo, Seeds::default(), echo.damage, middle, reaches, &mut everyone, &gaits, &mut news, &mut commands);
+        let height = echo.height;
+        let level = |at: Vec3| match height {
+            Height::Swing => (at.y - from.y).abs() <= LEVEL,
+            Height::Roots => (at.y - from.y).abs() <= magic::ROOT_HEIGHT,
+            Height::Ground => {
+                let along = to.xz() - from.xz();
+                let share = ((at.xz() - from.xz()).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let under = from.xz() + along * share;
+                (at.y - place.0.floor(under.x, under.y, at.y)).abs() <= LEVEL
+            }
+        };
+        smite(echo.by, Attack::Echo, Seeds::default(), echo.damage, level, reaches, &mut everyone, &gaits, &mut news, &mut commands);
         chime(&mut commands, echo.by, from, to, Chime::Stings);
         commands.entity(entity).despawn();
     }
@@ -414,7 +439,7 @@ pub(crate) fn falls(
             let gap = there.xz() - at.xz();
             (gap.length() < FALL_REACH + girth).then_some(gap.normalize_or(Vec2::Y))
         };
-        let (struck, healed) = smite(hero, Attack::Landing, arms.seeds, damage, at, reaches, &mut everyone, &gaits, &mut news, &mut commands);
+        let (struck, healed) = smite(hero, Attack::Landing, arms.seeds, damage, |there: Vec3| (there.y - at.y).abs() <= LEVEL, reaches, &mut everyone, &gaits, &mut news, &mut commands);
         for foe in struck {
             if let Ok((_, _, _, mut fighter, _)) = everyone.get_mut(foe)
                 && (fighter.tough || fighter.guard.shield)
