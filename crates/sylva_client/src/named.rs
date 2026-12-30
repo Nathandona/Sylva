@@ -18,6 +18,7 @@ use sylva_sim::{
     Body, Intent, Place, Player, SimSystems,
     arms::{Arms, Gear, Knack, Rank, SLOTS_LIMIT, Weapon},
     fight::Vitals,
+    hours::Clock,
     loot::Chest,
     movement::on_water,
     named::{self, Chime, Chimed},
@@ -45,6 +46,8 @@ struct Shapes {
     orb: Handle<Mesh>,
     mark: Handle<Mesh>,
     hidden: Handle<Mesh>,
+    /// The pieces of the eggshell, each with the way it lies from the middle.
+    plates: Vec<(Vec3, Handle<Mesh>)>,
 }
 
 /// The shell around a hero, and how long it still shows.
@@ -52,7 +55,55 @@ struct Shapes {
 struct Dome {
     around: Entity,
     left: f32,
-    wait: f32,
+}
+
+/// One piece of it.
+#[derive(Component)]
+struct Plate(Vec3);
+
+/// Half the width and half the height of the egg, and the size of its voxels.
+const EGG: Vec2 = Vec2::new(0.95, 1.2);
+const EGG_VOXEL: f32 = 0.065;
+/// Seconds in which the pieces close round the hero, and in which they fly off at the end.
+const SHUTS: f32 = 0.18;
+const BREAKS: f32 = 0.22;
+
+/// The shell, broken into pieces with cracks between them: the way each lies and its voxels. Every
+/// voxel of the skin of the egg goes to the closest of thirteen points spread over it, and is left
+/// out where two are about as close.
+fn eggshell() -> Vec<(Vec3, VoxelModel)> {
+    let seeds: Vec<Vec3> = (0..13)
+        .map(|i| {
+            let high = 1.0 - (i as f32 + 0.5) / 13.0 * 2.0;
+            let turn = i as f32 * 2.4;
+            let wide = (1.0 - high * high).sqrt();
+            Vec3::new(turn.cos() * wide, high, turn.sin() * wide)
+        })
+        .collect();
+    let size = IVec3::new((EGG.x * 2.0 / EGG_VOXEL) as i32 + 2, (EGG.y * 2.0 / EGG_VOXEL) as i32 + 2, (EGG.x * 2.0 / EGG_VOXEL) as i32 + 2);
+    // Where a voxel lies on the unit ball, if it is of the skin.
+    let on_skin = move |p: IVec3| {
+        let at = (p.as_vec3() + Vec3::splat(0.5) - size.as_vec3() / 2.0) * EGG_VOXEL;
+        // Narrower at the top than at the foot.
+        let wide = EGG.x * (1.0 - 0.14 * (at.y / EGG.y).clamp(-1.0, 1.0));
+        let q = at / Vec3::new(wide, EGG.y, wide);
+        ((q.length() - 1.0).abs() < EGG_VOXEL * 0.75).then(|| q.normalize())
+    };
+    seeds
+        .iter()
+        .enumerate()
+        .map(|(plate, way)| {
+            let model = VoxelModel::from_fn(size, |p| {
+                let way = on_skin(p)?;
+                // Jagged, as a shell breaks.
+                let jag = |i: usize| hash(p.x / 2 + i as i32 * 31, p.y / 2, p.z / 2) * 0.09;
+                let mut near: Vec<(f32, usize)> = seeds.iter().enumerate().map(|(i, seed)| (way.distance(*seed) + jag(i), i)).collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                (near[0].1 == plate && near[1].0 - near[0].0 > 0.16).then(|| if hash(p.x, p.y, p.z + 91) > 0.93 { Mat::Path } else { Mat::Flower })
+            });
+            (*way, model)
+        })
+        .collect()
 }
 
 /// A Wandering Light where its owner stood.
@@ -106,6 +157,7 @@ fn shapes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         orb: meshes.add(shape(orb, 0.045)),
         mark: meshes.add(shape(mark, 1.0 / 9.0)),
         hidden: meshes.add(shape(hidden, 1.0 / 9.0)),
+        plates: eggshell().into_iter().map(|(way, model)| (way, meshes.add(shape(model, EGG_VOXEL)))).collect(),
     });
 }
 
@@ -130,7 +182,11 @@ fn chimes(mut commands: Commands, news: Query<&Chimed, Added<Chimed>>, shapes: R
                 ring(&mut commands, &chips, &ink, &[Mat::Ochre, Mat::Flame, Mat::Ink], to, Vec3::Y, 14, 6.0, 0.4, 0.3);
             }
             Chime::Shell => {
-                commands.spawn((Dome { around: news.by, left: named::SHELL_LASTS, wait: 0.0 }, Shines(2.6), Transform::from_translation(at + Vec3::Y * 0.9)));
+                commands.spawn((Dome { around: news.by, left: named::SHELL_LASTS }, Shines(2.6), Transform::from_translation(at + Vec3::Y * 0.95), Visibility::default())).with_children(|egg| {
+                    for (way, plate) in &shapes.plates {
+                        egg.spawn((Plate(*way), Mesh3d(plate.clone()), MeshMaterial3d(ink.0.clone()), Transform::from_translation(*way * 0.7), NotShadowCaster));
+                    }
+                });
                 ring(&mut commands, &chips, &ink, &[Mat::Flower, Mat::ClothLight], at + Vec3::Y * 0.9, Vec3::Y, 20, 4.0, 0.3, 0.35);
             }
             Chime::Lit => {
@@ -157,38 +213,43 @@ fn chimes(mut commands: Commands, news: Query<&Chimed, Added<Chimed>>, shapes: R
     }
 }
 
-/// Plates of shell that turn around the hero for as long as nothing hurts them.
-fn domes(mut commands: Commands, time: Res<Time>, mut domes: Query<(Entity, &mut Dome, &mut Transform)>, heroes: Query<&Body>, chips: Res<Chips>, ink: Res<Ink>) {
+/// The egg of shell round a hero for as long as nothing hurts them: its pieces close, turn slowly
+/// with them, and fly apart at the end.
+fn domes(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut domes: Query<(Entity, &mut Dome, &mut Transform, &Children), Without<Plate>>,
+    mut plates: Query<(&Plate, &mut Transform)>,
+    heroes: Query<&Body>,
+    chips: Res<Chips>,
+    ink: Res<Ink>,
+) {
     let (now, delta) = (time.elapsed_secs(), time.delta_secs());
-    for (entity, mut dome, mut place) in &mut domes {
+    for (entity, mut dome, mut place, pieces) in &mut domes {
+        let whole = dome.left > 0.0;
         dome.left -= delta;
-        dome.wait -= delta;
         let Ok(body) = heroes.get(dome.around) else {
             commands.entity(entity).despawn();
             continue;
         };
-        if dome.left <= 0.0 {
-            // It breaks apart.
+        if whole && dome.left <= 0.0 {
             for i in 0..24 {
                 let way = Vec3::new(hash(i, 1, 7) - 0.5, hash(i, 2, 7) - 0.3, hash(i, 3, 7) - 0.5).normalize_or(Vec3::Y);
                 spark(&mut commands, &chips, &ink, Mat::Flower, place.translation + way, way * 3.0, 9.0, 0.5, 0.09);
             }
+        }
+        if dome.left <= -BREAKS {
             commands.entity(entity).despawn();
             continue;
         }
-        place.translation = body.at + Vec3::Y * 0.9;
-        if dome.wait > 0.0 {
-            continue;
-        }
-        dome.wait = 0.05;
-        // Short lived, so that they keep with the hero.
-        for i in 0..14 {
-            let turn = i as f32 * 2.4 + now * 1.6;
-            let high = (i as f32 + 0.5) / 14.0 * 2.0 - 1.0;
-            let wide = (1.0 - high * high).sqrt();
-            let from = place.translation + Vec3::new(turn.cos() * wide, high, turn.sin() * wide) * 1.15;
-            let along = Vec3::new(-turn.sin(), 0.0, turn.cos()) * 0.22;
-            streak(&mut commands, &chips, &ink, if i % 4 == 0 { Mat::Ochre } else { Mat::Flower }, from - along, from + along, 0.07, 0.07);
+        place.translation = body.at + Vec3::Y * 0.95;
+        place.rotation = Quat::from_rotation_y(now * 0.5);
+        let age = named::SHELL_LASTS - dome.left;
+        let apart = (1.0 - age / SHUTS).max(0.0) * 0.7 + (-dome.left).max(0.0) * 6.0;
+        for piece in pieces {
+            if let Ok((plate, mut at)) = plates.get_mut(*piece) {
+                at.translation = plate.0 * apart;
+            }
         }
     }
 }
@@ -245,17 +306,26 @@ fn pads(
     }
 }
 
-/// The light round whoever wears a lamp hat.
-fn lamps(mut commands: Commands, heroes: Query<(Entity, &Body, &Arms), With<Player>>, mut carried: Query<(Entity, &Carried, &mut Transform)>) {
-    for (entity, carried, mut at) in &mut carried {
+/// How far the lamp hat lights in daylight and in the dead of night, in metres, and how high it
+/// hangs. In the dark that is a warm pool a few metres wide on the ground.
+const LAMP_REACH: (f32, f32) = (3.2, 7.5);
+const LAMP_HIGH: f32 = 1.5;
+
+/// The light round whoever wears a lamp hat. It is one of the lights of magic (`flashes` in
+/// `look.rs`), which may move every frame: the lamps of the land may not.
+fn lamps(mut commands: Commands, clock: Res<Clock>, heroes: Query<(Entity, &Body, &Arms), With<Player>>, mut carried: Query<(Entity, &Carried, &mut Shines, &mut Transform)>) {
+    // `dark` is 2 at night.
+    // Past sundown it is also marked to shine twice as strong (`magic` in `ink.wesl`).
+    let reach = LAMP_REACH.0.lerp(LAMP_REACH.1, clock.dark() / 2.0) + if clock.dark() > 1.0 { 32.0 } else { 0.0 };
+    for (entity, carried, mut shines, mut at) in &mut carried {
         match heroes.get(carried.0) {
-            Ok((_, body, arms)) if arms.outfit.wears(Wear::LampHat) => at.translation = body.at + Vec3::Y * 1.6,
+            Ok((_, body, arms)) if arms.outfit.wears(Wear::LampHat) => (shines.0, at.translation) = (reach, body.at + Vec3::Y * LAMP_HIGH),
             _ => commands.entity(entity).despawn(),
         }
     }
     for (hero, body, arms) in &heroes {
-        if arms.outfit.wears(Wear::LampHat) && !carried.iter().any(|(_, carried, _)| carried.0 == hero) {
-            commands.spawn((Carried(hero), Shines(3.2), Transform::from_translation(body.at + Vec3::Y * 1.6)));
+        if arms.outfit.wears(Wear::LampHat) && !carried.iter().any(|(_, carried, ..)| carried.0 == hero) {
+            commands.spawn((Carried(hero), Shines(reach), Transform::from_translation(body.at + Vec3::Y * LAMP_HIGH)));
         }
     }
 }
@@ -369,8 +439,10 @@ pub fn spot(world: &sylva_worldgen::World, name: &str) -> Option<(Vec3, f32)> {
             let ways = (0..24).map(|i| Vec2::from_angle(i as f32 * TAU / 24.0));
             let high = |p: Vec2| world.terrain.surface(p.x, p.y);
             let hidden = |at: Vec2| (1..20).any(|i| high(at.lerp(chest, i as f32 / 20.0)) > (high(at) + 2.0).lerp(high(chest) + 0.5, i as f32 / 20.0));
+            // Dry ground all round, for the pool to lie on.
+            let dry = |p: Vec2| (0..16).all(|i| high(p + Vec2::from_angle(i as f32 * TAU / 16.0) * 4.0) > WATER_LEVEL + 0.4) && high(p) > WATER_LEVEL + 0.4;
             let spots = [30.0, 24.0, 18.0].into_iter().flat_map(|far| ways.clone().map(move |way| (chest - way * far, way)));
-            let mut open = spots.filter(|(at, way)| !on_water(world, *at) && !world.blocked(*at, 2.0) && open_behind(world, *at, *way, 5.0, high(*at)));
+            let mut open = spots.filter(|(at, way)| dry(*at) && !world.blocked(*at, 2.0) && open_behind(world, *at, *way, 5.0, high(*at)));
             let (at, way) = open.clone().find(|(at, _)| hidden(*at)).or_else(|| open.next())?;
             Some((Vec3::new(at.x, world.terrain.surface(at.x, at.y), at.y), (-way.x).atan2(-way.y)))
         }

@@ -260,6 +260,13 @@ fn lamp(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
     return steps(near * near, 4.0, 0.35) * side * 0.9;
 }
 
+/// One of the three lights of magic. A reach of 32 m more marks a lamp that is carried in the dark:
+/// it is taken off, and the light is twice as strong.
+fn magic(at: vec4<f32>, position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let carried = step(32.0, at.w);
+    return lamp(vec4<f32>(at.xyz, at.w - 32.0 * carried), position, normal) * (1.0 + carried);
+}
+
 fn sky_seen_in(dir: vec3<f32>) -> vec3<f32> {
     let sky = told(fog.bi.z);
     let low = far_at(turned(land.now.sky_low, land.then.sky_low), land.hours.dusk.sky_low, land.hours.night.sky_low, land.hours.rain, sky);
@@ -334,7 +341,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             ink += shine * lamp(land.glows[i], position, normal);
         }
     }
-    let flash = lamp(fog.base_color, position, normal) + lamp(fog.directional_light_color, position, normal) + lamp(vec4<f32>(fog.be, fog.directional_light_exponent), position, normal);
+    let flash = magic(fog.base_color, position, normal) + magic(fog.directional_light_color, position, normal) + magic(vec4<f32>(fog.be, fog.directional_light_exponent), position, normal);
     ink += land.now.glow.rgb * flash;
     var color = albedo * ink;
 
