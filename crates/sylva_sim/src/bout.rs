@@ -493,7 +493,7 @@ impl Bench {
                 Who::Plain(_) => {}
                 Who::Elite(_) => drop(foe.insert(Elite::of(kind).expect("an elite of this kind"))),
                 Who::Role(_, role) => drop(foe.insert(*role)),
-                Who::Keeper => drop(foe.insert((Elite::with(Rule::Venom), places::Keeper { region: sylva_worldgen::RegionId::X }))),
+                Who::Keeper => drop(foe.insert((Elite::of(kind).unwrap_or(Elite::with(Rule::Plain)), places::Keeper { region: sylva_worldgen::RegionId::X }))),
                 Who::Wanted(_, odd) => {
                     let (rule, role) = reasons::rule(*odd);
                     foe.insert((Elite::with(rule), reasons::Quarry { region: sylva_worldgen::RegionId::X, odd: *odd }));

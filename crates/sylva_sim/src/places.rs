@@ -86,7 +86,8 @@ pub(crate) fn populate(
         let mut new = commands.spawn((foe(kind, great.keep, dice), lair));
         new.insert(Body { yaw: heading((great.way[0] - great.keep).xz()), ..Body::new(great.keep) });
         strengthen(&mut new, kind, great.keep, place.0.terrain.far(site.id));
-        new.insert((Elite::with(Rule::Venom), Keeper { region: site.id }, Garrison::default()));
+        let rule = Elite::of(kind).unwrap_or(Elite::with(Rule::Plain));
+        new.insert((rule, Keeper { region: site.id }, Garrison::default()));
     }
 }
 
