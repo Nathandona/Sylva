@@ -200,6 +200,11 @@ fn keeper(app: &mut App) -> Entity {
     app.world_mut().query_filtered::<Entity, With<Keeper>>().single(app.world()).expect("one keeper")
 }
 
+/// On the dome, close enough to the light to wake it.
+fn near(great: &Great) -> Vec3 {
+    great.keep + (great.softs[4].to - great.keep).with_y(0.0).normalize() * 4.0
+}
+
 fn asleep(app: &App, who: Entity) -> bool {
     app.world().get::<Dormant>(who).is_some()
 }
@@ -216,7 +221,12 @@ fn the_light_wakes_up_close_and_sleeps_again_once_all_have_gone() {
     put(&mut app, hero, great.keep - Vec3::new(9.0, 0.0, 0.0));
     run(&mut app, 30);
     assert!(asleep(&app, it), "it wakes only up close");
+    // Where the last throw lands one, it is still only a light.
     put(&mut app, hero, great.softs[4].to);
+    run(&mut app, 30);
+    assert!(asleep(&app, it), "it woke before one could look at it");
+    let close = near(&great);
+    put(&mut app, hero, close);
     run(&mut app, 5);
     assert!(!asleep(&app, it));
     put(&mut app, hero, great.way[0]);
@@ -279,7 +289,7 @@ fn nobody_can_shoot_it_from_below() {
 #[test]
 fn one_thrown_into_the_hole_rises_back() {
     let (mut app, hero, great) = at_a(7, false);
-    put(&mut app, hero, great.softs[4].to);
+    put(&mut app, hero, near(&great));
     run(&mut app, 30);
     let it = keeper(&mut app);
     run(&mut app, 30);

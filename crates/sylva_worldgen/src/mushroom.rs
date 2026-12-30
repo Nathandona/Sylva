@@ -40,7 +40,7 @@ pub(crate) const DESIGN: Design = Design {
     views: &[
         ("mushroom-road", 0.3, 9.0),
         ("mushroom-gate", 0.16, 9.0),
-        ("mushroom-inside", 0.8, 5.0),
+        ("mushroom-inside", 0.7, 5.0),
         ("mushroom-soft", -0.42, 6.0),
         ("mushroom-floor", -0.3, 7.0),
         ("mushroom-top", -0.3, 11.0),
@@ -371,7 +371,6 @@ pub fn on_dome(great: &Great, p: Vec3) -> bool {
 }
 
 fn spot(great: &Great, what: &str) -> Option<(Vec3, Vec3)> {
-    let (way, keep) = (&great.way, great.keep);
     let s = side(great.seed);
     // A point of the plan in the world.
     let point = |u: f32, v: f32, y: f32| {
@@ -383,12 +382,12 @@ fn spot(great: &Great, what: &str) -> Option<(Vec3, Vec3)> {
         "gate" | "night" => (point(1.5, -18.0, 0.0), point(0.0, 0.0, 8.0)),
         "inside" => (point(0.4, -1.0, 0.0), point(-0.4, 5.0, 20.0)),
         "soft" => (point(3.2, 0.6, FLOORS[1]), soft.get(1)?.at),
-        "floor" => (point(-3.6, 3.4, FLOORS[2]), point(1.0, -2.0, FLOORS[2])),
+        "floor" => (point(-1.6, 0.2, FLOORS[2]), point(-5.5, 1.5, FLOORS[2])),
         "top" => (point(-6.5, -5.5, TOP), point(1.0, 4.0, TOP)),
-        "keeper" => (point(2.2, 2.4, TOP), keep),
+        "keeper" => (point(5.6, 3.0, TOP), point(1.5, 7.8, TOP)),
         "hidden" => (point(-20.0, 9.0, 0.0), point(-8.0, 2.0, 7.0)),
         "crack" => (point(-9.2, 1.6, LEDGE), point(-4.0, -0.5, LEDGE)),
-        "high" => (way[0], point(0.0, 0.0, 14.0)),
+        "high" => (great.way[0], point(0.0, 0.0, 14.0)),
         _ => return None,
     })
 }

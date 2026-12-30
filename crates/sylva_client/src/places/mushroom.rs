@@ -24,7 +24,7 @@ use sylva_worldgen::{Assembly, Dweller, Great, GreatKind, Mat, Part, RegionId, V
 const GREAT: f32 = 1.9;
 /// How far over its post the light hangs: high from afar, so that the cap does not hide it, and
 /// down to where the glimmer floats as somebody comes close.
-const HIGH: f32 = 10.0;
+const HIGH: f32 = 13.0;
 const LOW: f32 = 1.6;
 /// Spores that rise inside one stem.
 const SPORES: usize = 46;
@@ -50,8 +50,8 @@ pub struct Cushion {
 #[derive(Component)]
 pub struct Beacon(RegionId);
 
-fn hangs(eye: Vec2, under: Vec3) -> f32 {
-    LOW + (HIGH - LOW) * ((eye.distance(under.xz()) - 14.0) / 30.0).clamp(0.0, 1.0)
+fn afar(eye: Vec2, under: Vec3) -> f32 {
+    ((eye.distance(under.xz()) - 14.0) / 30.0).clamp(0.0, 1.0)
 }
 
 /// A mote of the light or a spore of the stem: where it goes round, and its own number.
@@ -203,7 +203,8 @@ pub(super) fn shine(
             *shown = wanted;
         }
         let Some(great) = known(&place, beacon.0) else { continue };
-        let over = great.keep + Vec3::Y * hangs(camera.translation.xz(), great.keep);
+        let far_off = afar(camera.translation.xz(), great.keep);
+        let over = great.keep + Vec3::Y * LOW.lerp(HIGH, far_off);
         match mote {
             Some(mote) => {
                 let turn = mote.which as f32 * TAU / 7.0 + t * (0.35 + 0.05 * mote.which as f32);
@@ -214,7 +215,8 @@ pub(super) fn shine(
             None => {
                 at.translation = over;
                 // It breathes, as a lamp would not.
-                at.scale = Vec3::splat(1.0 + 0.07 * (t * 1.4).sin() + 0.02 * (t * 5.3).sin());
+                // Larger from afar, so that it is seen.
+                at.scale = Vec3::splat((1.0 + 0.07 * (t * 1.4).sin() + 0.02 * (t * 5.3).sin()) * 1.0_f32.lerp(1.8, far_off));
                 at.rotation = Quat::from_rotation_y(t * 0.25);
             }
         }
@@ -312,7 +314,7 @@ pub(super) fn dress(
     }
 }
 
-/// For the views of `--capture`: a hero over a soft cap, and the glimmer awake.
+/// For the views of `--capture`: a hero in the air over a soft cap, and the glimmer awake.
 pub(super) fn pose(
     mut commands: Commands,
     posed: Option<Res<super::Posed>>,
@@ -331,10 +333,15 @@ pub(super) fn pose(
         place.0.sites().filter_map(|site| Some((site.id, site.great.clone().filter(|great| great.kind == GreatKind::Mushroom)?))).min_by(|a, b| a.1.at.distance(body.at).total_cmp(&b.1.at.distance(body.at)))
     });
     let Some((region, great)) = mine else { return };
-    if name == "mushroom-soft" {
-        let soft = great.softs[1];
+    // Just over a cap, or half way up to the next floor, seen from below.
+    let thrown = match name {
+        "mushroom-soft" => Some((great.softs[1], 1.5)),
+        "mushroom-inside" => Some((great.softs[0], 4.5)),
+        _ => None,
+    };
+    if let Some((soft, over)) = thrown {
         for mut body in &mut heroes {
-            let at = soft.at + Vec3::Y * 1.5;
+            let at = soft.at + Vec3::Y * over;
             (body.at, body.before, body.velocity, body.grounded, body.sprung) = (at, at, Vec3::Y * 10.0, false, true);
         }
         for mut cushion in &mut cushions {

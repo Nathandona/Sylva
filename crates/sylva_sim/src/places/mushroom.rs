@@ -17,7 +17,7 @@ use sylva_worldgen::{Great, GreatKind, RegionId, mushroom::on_dome};
 /// The great glimmer is this wide, in metres from its middle.
 pub const WIDTH: f32 = 0.85;
 /// How near a hero comes before the light wakes, on its own floor.
-pub const WAKES_AT: f32 = 7.0;
+pub const WAKES_AT: f32 = 5.0;
 /// With nobody this near, it goes back to being a light.
 pub const SLEEPS_PAST: f32 = 22.0;
 /// Seconds it may be below its dome before it is back on it.
