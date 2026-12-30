@@ -186,7 +186,7 @@ fn both_windows_see_a_guests_shell_second_strike_light_and_landing() {
         arms.gear = Gear { rank: Rank::Rare, knack: Some(knack), ..arms.gear };
     };
     let (mut host, mut theirs) = (Vec::new(), Vec::new());
-    let mut watch = |server: &mut App, client: &mut App, seconds: f32, host: &mut Vec<_>, theirs: &mut Vec<_>| {
+    let watch = |server: &mut App, client: &mut App, seconds: f32, host: &mut Vec<_>, theirs: &mut Vec<_>| {
         until(server, &mut [client], seconds, |server, guests| {
             hear(server, host);
             hear(guests[0], theirs);
