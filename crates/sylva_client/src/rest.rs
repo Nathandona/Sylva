@@ -24,7 +24,7 @@ use sylva_sim::{
     Body, Place, Player, SimSystems,
     arms::{Arms, Gear, Weapon},
     finds::{Lantern, Seal},
-    loot::{Chest, Fallen, Near, REST_REACH, in_reach},
+    loot::{CHEST_REACH, Chest, Fallen, Near, REST_REACH, in_reach},
     region::Regions,
 };
 use sylva_worldgen::{Assembly, Mat, Part, RegionId, VoxelModel, noise::hash};
@@ -257,7 +257,7 @@ fn hint(
     mut hint: Single<(&mut Hint, &mut Mesh3d, &mut Transform)>,
     camera: Query<&Transform, (With<Camera3d>, Without<Hint>)>,
     mut shown: Local<f32>,
-    mines: Query<&sylva_sim::places::mine::Lamps>,
+    (mines, shrines): (Query<&sylva_sim::places::mine::Lamps>, Query<&sylva_sim::shrine::Shrine>),
 ) {
     let Some((body, arms)) = own(me.0, &heroes) else { return };
     let facing = Quat::from_rotation_y(orbit.yaw);
@@ -292,6 +292,20 @@ fn hint(
     let reached = lamp.then(|| (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Light".to_string(), Mat::Ochre)).or(reached);
     let post = sylva_sim::places::bridge::post_in_reach(&place.0, &regions, body.at);
     let reached = post.map(|_| (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), "Let down the bridge".to_string(), Mat::Malachite)).or(reached);
+    let asked = shrines.iter().find_map(|shrine| sylva_sim::shrine::asks(shrine, body.at).map(|ask| (shrine, ask)));
+    // What lies there to be taken comes first.
+    let reached = asked.filter(|_| !fallen.iter().any(|(_, gift)| gift.for_player(me.0) && gift.at.distance(body.at) < CHEST_REACH)).map(|(shrine, ask)| {
+        use sylva_sim::shrine::Ask;
+        let downed = friends.iter().any(|(player, other, vitals, _)| *player != me.0 && vitals.is_down() && shrine.within(other.at));
+        let (says, color) = match ask {
+            _ if downed && matches!(ask, Ask::Light(_) | Ask::Open) => ("Sealed: help your friend up first".to_string(), Mat::CinnabarDark),
+            Ask::Light(bowl) => (format!("Light: {}", words::curse(sylva_sim::shrine::curses(&place.0, shrine.region)[bowl])), Mat::Ochre),
+            Ask::Open => ("Open the chest, and end it".to_string(), Mat::Malachite),
+            Ask::Shut => ("Sealed: light a bowl first".to_string(), Mat::CinnabarDark),
+            Ask::Asleep => ("Sealed: it sleeps until morning".to_string(), Mat::CinnabarDark),
+        };
+        (body.at + Vec3::Y * 1.5 + facing * Vec3::new(0.7, 0.0, 0.2), says, color)
+    }).or(reached);
     // A friend who is down comes before all the rest.
     let down = friends.iter().find(|(player, other, vitals, _)| **player != me.0 && vitals.is_down() && body.at.distance(other.at) < HELP_REACH);
     let reached = down.map(|(_, other, ..)| (other.at + Vec3::Y * 1.4 - left, "Help up".to_string(), Mat::Sprout)).or(reached);

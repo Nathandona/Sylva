@@ -220,7 +220,7 @@ mod tests {
             wanted[which] += 1;
             let Some(find) = detour_of(&site) else { continue };
             laid[which] += 1;
-            assert_eq!((find.kind, site.finds.last().unwrap()), (kind, find), "seed {seed}: laid last");
+            assert_eq!((find.kind, site.finds.iter().rfind(|find| find.kind != FindKind::Shrine).unwrap()), (kind, find), "seed {seed}: laid last");
             let p = vec2(find.at.x, find.at.z);
             let road = terrain.shape(p.x, p.y).road;
             assert!((7.0..36.0).contains(&road), "seed {seed}: {road} m from a road");

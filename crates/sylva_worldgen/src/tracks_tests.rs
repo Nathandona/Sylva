@@ -30,7 +30,7 @@ fn tracks_are_where_they_should_be() {
         let Some(tracks) = &site.tracks else { continue };
         count.0 += 1;
         laid += 1;
-        let find = site.finds.last().unwrap();
+        let find = site.finds.iter().rfind(|find| find.kind != FindKind::Shrine).unwrap();
         assert_eq!((find.kind, find.chest), (FindKind::Tracks, Some(site.chests.len() - 1)), "seed {seed}: laid last");
         assert_eq!(*site.bands.last().unwrap(), tracks.ambush);
         assert!((2..=3).contains(&tracks.ambush.len()), "seed {seed}");

@@ -25,6 +25,8 @@ pub enum FindKind {
     Tower,
     /// Where the prints of a huge beast leave a road (`tracks.rs`). Its chest is on its back.
     Tracks,
+    /// A ring of stones around a figure that holds a chest, under a curse (`shrine.rs`).
+    Shrine,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +51,7 @@ impl FindKind {
             FindKind::Waystone => (2.8, 0.8),
             FindKind::Caravan | FindKind::Tower => (6.0, 1.0),
             FindKind::Tracks => (3.0, 1.0),
+            FindKind::Shrine => (crate::shrine::RING, 1.0),
         }
     }
 }

@@ -10,6 +10,7 @@ use sylva_worldgen::{RegionId, noise::{smoothstep, value}};
 pub const DAY: f64 = 24.0 * 60.0;
 /// The first game starts here, as a share of the day: 0 is midnight.
 const MORNING: f64 = 0.34;
+const DAWN: f64 = 0.25;
 /// How far from midnight the night ends, and how long it takes, as shares of the day. Less than a
 /// third of the day is dark.
 const DARK: f32 = 0.13;
@@ -31,6 +32,11 @@ impl Clock {
     /// Later today or tomorrow, at this share of the day.
     pub fn at(share: f64) -> Self {
         Self { played: (share - MORNING).rem_euclid(1.0) * DAY, held: None }
+    }
+
+    /// Which day this is: it turns as the sun comes up.
+    pub fn day(&self) -> u32 {
+        (self.played / DAY + MORNING - DAWN).max(0.0) as u32
     }
 
     /// Which night this is, or the next one: it turns at noon.

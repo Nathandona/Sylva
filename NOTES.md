@@ -195,7 +195,9 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] Decided with Nathan (2026-12-30), to do after the shrine and the tracks: the bridge's first gap from 6.5 m to about 5 m, the mending of a keeper nobody lets near to 10 % a second after 10 s (6 s and 20 % today), and the sword's all-round sweep also reaches a foe exactly behind
 - [ ] Should the ram be stronger (a new hero wins 80 to 94 % on a bench without edges, 58 % against the keeper of the nest): once Nathan has played it
 - Decided with Nathan (2026-12-30): **the cursed shrine**, a third of all regions, three bowls to light, each a curse of the far lands and more enemies in its ring; after each one opens the chest or goes on. One bowl gives what a camp does, two better, three a rare piece for certain (the one small place that may). Falling or leaving loses only what was at stake, and it can be tried again the next day. **The tracks**, the regions without a caravan or a tower: footprints to a gentle beast with a chest on its back, reached by standing still when it looks, that runs twice at most and is never fought
-- [ ] In work: the cursed shrine and the tracks, one helper each
+- [ ] In work: the three small fixes above
+- Left as they are unless Nathan says otherwise (2026-12-30): no shrine in the deep gorges (never flat enough) nor where three laws leave no room for three curses, leaving the game in the middle of a shrine loses the stake, a beast that ran stays where it went
+- Bench of the shrine, share of rounds won alone (first, second, third bowl): new 100, 72, 36 %, usual 100, 85, 59 %, good 100, 90, 76 %. A usual pair wins 38 % of the third, four 45 %
 - [ ] The mine's mouth is still partly hidden from the road by trees: `shows_mouth` asks the ground only
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
@@ -276,6 +278,8 @@ None of it is needed for the ending. Each comes only if the steps above are good
 - [ ] Village: moved to step 10d
 - [x] Glider and climbing (built in step 10b)
 - [x] Music for each biome (a first, generative form: a mode for each land, a theme on the title screen, drums in a fight; to judge by ear)
+
+- [x] The cursed shrine (built, to playtest): whether the first bowl feels safe and the third tempting and dangerous, whether two rounds feel worth stopping at, whether the warnings on the ground are read in time, how it sounds, and whether it looks wrong enough from the road. `--try shrine`
 
 ### 16. Share it
 - [x] Title screen, heroes and worlds apart (six of each), and "Leave to title" (to playtest: glide, voxel fade and arrival were not seen moving)
@@ -362,8 +366,9 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 | The giant nest and the abandoned mine, each keeper's own elite rule | Sonnet 5.6 | `nest.rs`, `mine.rs` in worldgen, `places/nest.rs` and `places/mine.rs` in sim and client | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
 | The broken bridge | Sonnet 5.6 | `bridge.rs` in worldgen, `places/bridge.rs` in sim and client, `places.rs` of worldgen, `bridge_tests.rs` of net | [x] the rules, the plan of the bridge, what a guest is told and the pictures |
+| The cursed shrine | Sonnet 5.6 | `shrine.rs` of worldgen, sim and client, `shrine_tests.rs` of worldgen, sim and net | [x] the rules, where it is placed and the pictures, not its drawing |
 | The giant mushroom and its soft caps | Sonnet 5.6 | `mushroom.rs` in worldgen, `places/mushroom.rs` in sim and client, `movement.rs`, `places.rs` of worldgen and sim, `mushroom_tests.rs` of sim and net | [x] the rules, the pushes in `movement.rs`, where it is placed and the pictures, not its plan nor its drawing |
-| The tracks to follow and the beast | Sonnet 5.6 | `tracks.rs` in worldgen, sim and client, `trackviews.rs`, `stream.rs`, `tracks_tests.rs` of worldgen, sim and net | [ ] |
+| The tracks to follow and the beast | Sonnet 5.6 | `tracks.rs` in worldgen, sim and client, `trackviews.rs`, `stream.rs`, `tracks_tests.rs` of worldgen, sim and net | [x] the rules, how the trail is found and the pictures, not the drawing |
 
 ### Found by the review of 2026-12-29
 Opus 5.6 read the five features above at `d1fbeec`, without playing. 1 to 5 were fixed first (Sonnet 5.6, read by Opus 5.6), as they damaged saves or lost what a hero carried. The others come after the cleanup (step 10e), which moved the same code: some names below are now in other files.

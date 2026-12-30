@@ -46,6 +46,7 @@ pub mod roster;
 mod schedule;
 pub mod mastery;
 pub mod shield;
+pub mod shrine;
 pub mod skills;
 pub mod spell;
 pub mod spells;

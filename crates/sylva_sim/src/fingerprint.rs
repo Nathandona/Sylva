@@ -254,7 +254,7 @@ const WRITTEN: &[(&str, u64)] = &[
     ("three at the lion", 0xfd8726cdd8a04405),
     ("three at the mantis", 0x9b82ca0c97c1599d),
     ("moth", 0xae2b324d8b43ec88),
-    ("three at the gardener", 0xbc89d606b14ee847),
+    ("three at the gardener", 0x8e3e0f8f8cfea7f9),
     ("plain staff", 0x41a3283fefee7996),
     ("plain daggers", 0xa0c81c105e897a65),
     ("plain sword", 0x91e977522a7a7cbb),

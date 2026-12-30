@@ -90,6 +90,9 @@ sounds! {
     // The beast of the tracks: its slow breath, the grunt before it looks, the heave as it gets
     // up, its heavy feet and a long sigh.
     BeastBreath: 2, BeastStirs: 1, BeastRises: 1, BeastStep: 3, BeastSigh: 1,
+    // The cursed shrine: a bowl that takes its curse, ground that splits, a round won, the shrine
+    // that goes dark and the one that wakes.
+    Cursed: 1, Split: 2, Hushed: 1, Snuffed: 1, Wakes: 1,
 }
 
 /// Loops of the place, which are always playing, more or less loudly.
@@ -769,6 +772,45 @@ pub fn make(snd: Snd, take: u32) -> Vec<f32> {
             let mut w = wave(0.9);
             w.pluck(hertz(81.0), 0.0, 0.45, 0.2, 0.6);
             w.pluck(hertz(88.0), 0.08, 0.45, 0.25, 0.6);
+            w
+        }
+        Snd::Cursed => {
+            // A cracked bell, low, and two notes that do not agree, as the flame catches.
+            let mut w = wave(2.6);
+            w.modes(98.0, &BELL, env(0.0, 0.006, 0.7));
+            w.tone(207.0, 196.0, 0.8, env(0.05, 0.3, 0.6), 0.25);
+            w.tone(293.0, 277.0, 0.8, env(0.05, 0.3, 0.6), 0.18);
+            w.hiss(Pass::Low, 300.0, 1500.0, 0.6, env(0.0, 0.08, 0.25), 0.9);
+            w.crackle(90.0, 800.0, 3000.0, env(0.05, 0.1, 0.4), 0.5);
+            w
+        }
+        Snd::Split => {
+            let mut w = wave(0.9);
+            w.crackle(220.0, 150.0, 1100.0, env(0.0, 0.05, 0.22), 1.0);
+            w.hiss(Pass::Low, vary(320.0), 110.0, 0.8, env(0.0, 0.03, 0.2), 0.9);
+            blow(&mut w, vary(58.0), vary(160.0), 0.5);
+            w
+        }
+        Snd::Hushed => {
+            // Everything lets go at once: a breath out and one clear stroke.
+            let mut w = wave(2.8);
+            w.hiss(Pass::Band, 2400.0, 300.0, 0.4, env(0.0, 0.1, 0.5), 0.5);
+            w.modes(hertz(62.0), &BELL, env(0.25, 0.01, 0.7));
+            w.modes(hertz(69.0), &CHIME, env(0.4, 0.02, 0.5));
+            w
+        }
+        Snd::Snuffed => {
+            let mut w = wave(2.4);
+            w.tone(220.0, 46.0, 0.9, env(0.0, 0.1, 0.7), 0.6);
+            w.hiss(Pass::Low, 1400.0, 120.0, 0.7, env(0.0, 0.05, 0.6), 0.9);
+            w.modes(73.0, &BELL, env(0.3, 0.02, 0.5));
+            w
+        }
+        Snd::Wakes => {
+            let mut w = wave(2.2);
+            w.tone(55.0, 82.0, 0.7, env(0.0, 0.5, 0.6), 0.5);
+            w.crackle(80.0, 200.0, 900.0, env(0.1, 0.3, 0.4), 0.6);
+            w.modes(hertz(74.0), &CHIME, env(0.9, 0.05, 0.5));
             w
         }
         Snd::Planted => {

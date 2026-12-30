@@ -317,7 +317,7 @@ pub fn migrate(root: &Path) -> io::Result<()> {
 pub fn clear(world: &mut World, seed: i32) {
     land(world, seed);
     let mut things = world.query_filtered::<(Entity, Has<Lasts>, Has<Bound>), (
-        Or<(With<Transform>, With<Body>, With<Chest>, With<Lantern>, With<Spring>, With<Fallen>, With<Sprout>, With<Field>, With<Shot>, With<Roots>, With<Blast>, With<Lotus>, With<Sluice>)>,
+        Or<(With<Transform>, With<Body>, With<Chest>, With<Lantern>, With<Spring>, With<Fallen>, With<Sprout>, With<Field>, With<Shot>, With<Roots>, With<Blast>, With<Lotus>, With<Sluice>, With<sylva_sim::shrine::Shrine>)>,
         Without<ChildOf>,
     )>();
     let gone: Vec<Entity> = things.iter(world).filter(|(_, lasts, bound)| !lasts || *bound).map(|(thing, ..)| thing).collect();

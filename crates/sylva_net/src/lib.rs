@@ -17,6 +17,8 @@ mod detour_tests;
 #[path = "tracks_tests.rs"]
 mod tracks_tests;
 #[cfg(test)]
+mod shrine_tests;
+#[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod bridge_tests;
@@ -53,7 +55,7 @@ pub use link::{Line, Loss, PORT, Reach, Where, at_home, close, host, join};
 /// The most health a visitor can bring.
 const HEALTH_MOST: f32 = 400.0;
 /// Bump for incompatible changes even when the registered type names stay the same.
-const PROTOCOL: u32 = 10;
+const PROTOCOL: u32 = 11;
 /// Friends in one world, beside the host.
 const GUESTS: usize = 3;
 /// The longest name anybody carries, in letters.

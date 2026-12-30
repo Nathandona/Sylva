@@ -362,6 +362,7 @@ impl Site {
         site.lay_detour(&good, &trees);
         // Those with neither have tracks to follow.
         site.lay_tracks(&|p| walked.reaches(p), &good, &trees, &peaks);
+        site.lay_shrine(&good, &walked, &trees);
         site
     }
 

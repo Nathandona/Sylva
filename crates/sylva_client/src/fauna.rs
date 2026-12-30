@@ -257,7 +257,7 @@ fn suits(world: &World, p: Vec2, room: f32) -> bool {
     let shape = world.terrain.shape(p.x, p.y);
     let at = Vec3::new(p.x, shape.height, p.y);
     shape.height > WATER_LEVEL + 0.3 && shape.clouds < 0.4 && shape.river > 5.5 && shape.road > 2.5 && shape.bare < 0.4 && !world.blocked(p, room) && !stilled(world, p)
-        && world.around(at).finds.iter().all(|find| !matches!(find.kind, FindKind::Camp | FindKind::Caravan) || find.at.distance(at) > 16.0)
+        && world.around(at).finds.iter().all(|find| !matches!(find.kind, FindKind::Camp | FindKind::Caravan | FindKind::Shrine) || find.at.distance(at) > 16.0)
 }
 
 /// Ground it can run on.

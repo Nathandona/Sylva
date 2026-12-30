@@ -89,7 +89,7 @@ pub fn spot(land: &Terrain, name: &str) -> Option<(Vec3, f32)> {
 
 /// Where to stand so that neither a trunk, a stem nor a rise hides what is looked at: the asked
 /// place, or else one turned around it. The camera hangs `back` metres behind.
-fn clear(land: &Terrain, from: Vec2, to: Vec2, back: f32) -> Vec2 {
+pub fn clear(land: &Terrain, from: Vec2, to: Vec2, back: f32) -> Vec2 {
     let mut world = World::new(land.seed);
     world.follow(&[to]);
     let ground = land.surface(to.x, to.y);
