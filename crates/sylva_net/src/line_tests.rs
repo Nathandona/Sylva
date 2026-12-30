@@ -11,7 +11,7 @@ use sylva_worldgen::noise::hash;
 const STEP: Duration = Duration::from_nanos(16_666_667);
 
 /// Plays both sides at the speed of the game until `done`, and says whether it came.
-fn until(server: &mut App, guests: &mut [&mut App], seconds: f32, mut done: impl FnMut(&mut App, &mut [&mut App]) -> bool) -> bool {
+pub(crate) fn until(server: &mut App, guests: &mut [&mut App], seconds: f32, mut done: impl FnMut(&mut App, &mut [&mut App]) -> bool) -> bool {
     let start = Instant::now();
     for frame in 1.. {
         if done(server, guests) {
@@ -31,7 +31,7 @@ fn line(app: &App) -> Line {
     app.world().resource::<Line>().clone()
 }
 
-fn joined(app: &mut App) -> bool {
+pub(crate) fn joined(app: &mut App) -> bool {
     let me = app.world().resource::<Me>().0;
     line(app) == Line::Joined && app.world_mut().query::<&Player>().iter(app.world()).any(|player| *player == me)
 }
@@ -40,7 +40,7 @@ fn heroes(app: &mut App) -> usize {
     app.world_mut().query::<&Player>().iter(app.world()).count()
 }
 
-fn port(server: &App) -> u16 {
+pub(crate) fn port(server: &App) -> u16 {
     match line(server) {
         Line::Open { port, .. } => port,
         other => panic!("not open: {other:?}"),
@@ -52,17 +52,17 @@ fn call(port: u16) -> Where {
 }
 
 /// What a bad link does to packets between a guest and the host.
-struct Bad {
+pub(crate) struct Bad {
     /// One way.
-    delay: Duration,
+    pub(crate) delay: Duration,
     /// Added at random, so that packets overtake one another.
-    jitter: Duration,
-    lost: f32,
-    cut: Arc<AtomicBool>,
+    pub(crate) jitter: Duration,
+    pub(crate) lost: f32,
+    pub(crate) cut: Arc<AtomicBool>,
 }
 
 /// Passes packets on to the host and back, badly. One guest at a time, whoever spoke last.
-fn through(port: u16, bad: Bad) -> u16 {
+pub(crate) fn through(port: u16, bad: Bad) -> u16 {
     // The guest speaks IPv4 and the host listens in IPv6 alone: no other path can be found.
     let (near, away) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("[::1]:0").unwrap());
     near.set_nonblocking(true).unwrap();

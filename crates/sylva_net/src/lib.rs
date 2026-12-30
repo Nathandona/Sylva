@@ -10,6 +10,8 @@ pub mod check;
 #[cfg(test)]
 mod line_tests;
 #[cfg(test)]
+mod named_tests;
+#[cfg(test)]
 mod detour_tests;
 
 /// The tests that play two copies against the clock take turns: side by side they cannot keep
