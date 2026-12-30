@@ -353,6 +353,11 @@ impl Fighter {
         self.mercy = (self.mercy - dt).max(0.0);
     }
 
+    /// A roll that ran into something, as into a tree: the one who rolled stops and is dazed.
+    pub(crate) fn dazed(&mut self, seconds: f32) {
+        (self.swing, self.flinch, self.firm) = (None, seconds, 0.0);
+    }
+
     /// Notes a blow or a shot of `by` that a roll or a dash has just slipped out of.
     pub(crate) fn slips(&mut self, by: Entity, side: Side, body: &Body, vitals: &Vitals, shot: bool) {
         let blow = Attack::Dash.blow();

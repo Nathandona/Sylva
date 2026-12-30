@@ -273,7 +273,7 @@ pub fn think(
     time: Res<Time>,
     heroes: Query<(Entity, &Body, &Vitals, &Fighter), (crate::frostthorn::Heroes, Without<Brain>)>,
     stubborn: Query<(&Foe, Has<crate::places::Keeper>)>,
-    mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals)>,
+    mut foes: Query<(Entity, &Foe, &mut Brain, &mut Intent, &Body, &Fighter, &mut Vitals), Without<crate::places::Dormant>>,
     mut news: MessageReader<Struck>,
 ) {
     let dt = time.delta_secs();

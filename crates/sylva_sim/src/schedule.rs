@@ -42,7 +42,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mark, packs::mark, night::stir, laws::twins).chain(),
+            (roots::command, hours::tick, roots::gifts::sustain, roots::lay, wild::follow, wild::populate, reasons::populate, places::populate, places::temple::wake, places::mark, places::nest::wake, packs::mark, night::stir, laws::twins).chain(),
             (elites::raise, reasons::harden, places::harden, wild::furnish, finds::lay, wild::reach, reasons::waits, places::waits, finds::read, places::unstick).chain(),
             // `roots::spawn` comes after those four: they have never seen a foe of the Roots on the
             // tick it appears, and the runs play differently if they do.
@@ -68,7 +68,7 @@ pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, fungal::spores).chain(),
+            (magic::fly, magic::spread, magic::burst, spell::resolve, gardener::strokes, reasons::claim, places::claim, fungal::spores, places::nest::pen).chain(),
             (gardener::hexes, named::fade, named::echoes, named::ready, named::falls, spell::dodge, named::lights, laws::fallen, laws::dodges, shield::answer, mastery::count, frostthorn::linger, frostthorn::tend).chain(),
             (gardener::weak_points, gale::count, gale::tend, ending::laws, balance::weigh).chain(),
         )

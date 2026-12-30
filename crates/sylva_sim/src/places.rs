@@ -4,12 +4,12 @@
 //! world.
 
 use crate::{
-    Body, Place, Player,
+    Body, Gait, Place, Player,
     arms::Arms,
     named::Named,
     elites::{Elite, Rule},
     fight::{Struck, Vitals},
-    foe::{Brain, Mood, foe, strengthen},
+    foe::{Brain, Foe, Mood, foe, strengthen},
     loot::{Fallen, Gift, Luck},
     movement::heading,
     region::{Owed, Regions},
@@ -20,8 +20,9 @@ use crate::{
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec3, Vec3Swizzles};
 use bevy_time::Time;
-use sylva_worldgen::RegionId;
+use sylva_worldgen::{Dweller, GreatKind, RegionId};
 
+pub mod nest;
 pub mod temple;
 
 /// The place of a keeper among the enemies of a region: apart from all others.
@@ -34,6 +35,19 @@ const MIGHT: f32 = 1.2;
 /// Metres from its post, up or down, at which one of the holders is lost, and for how long.
 const LOST: f32 = 2.0;
 const PATIENCE: f32 = 3.0;
+
+/// What someone who has not woken looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum Shape {
+    /// A boulder among the eggs of the nest.
+    Egg,
+}
+
+/// Still and out of the way until woken: it neither thinks nor moves.
+#[derive(Component, Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Dormant(pub Shape);
 
 /// The one who keeps the great place of a region.
 #[derive(Component, Clone, Copy, Debug)]
@@ -88,21 +102,34 @@ pub(crate) fn populate(
         strengthen(&mut new, kind, great.keep, place.0.terrain.far(site.id));
         let rule = Elite::of(kind).unwrap_or(Elite::with(Rule::Plain));
         new.insert((rule, Keeper { region: site.id }, Garrison::default()));
+        if great.kind == GreatKind::Nest {
+            new.insert((Dormant(Shape::Egg), nest::Clutch(site.id)));
+        }
     }
 }
 
 /// Marks those of the garrison as they come.
-pub(crate) fn mark(mut commands: Commands, place: Res<Place>, new: Query<(Entity, &Lair), Added<Lair>>) {
-    for (entity, lair) in &new {
-        if place.0.site(lair.region).and_then(|site| site.great.as_ref()).is_some_and(|great| great.garrison.contains(&lair.which)) {
-            commands.entity(entity).insert(Garrison::default());
+pub(crate) fn mark(mut commands: Commands, place: Res<Place>, new: Query<(Entity, &Lair, Option<&Foe>, Option<&Body>), Added<Lair>>) {
+    for (entity, lair, foe, body) in &new {
+        let Some(great) = place.0.site(lair.region).and_then(|site| site.great.as_ref()) else { continue };
+        if !great.garrison.contains(&lair.which) {
+            continue;
+        }
+        commands.entity(entity).insert(Garrison::default());
+        // The boulders posted on the floor of a nest sleep among its eggs.
+        let egg = great.kind == GreatKind::Nest && foe.is_some_and(|foe| foe.0 == Dweller::Boulder);
+        if egg && body.is_some_and(|body| body.at.xz().distance(great.at.xz()) < sylva_worldgen::nest::BOWL && body.at.y > great.at.y + 1.0) {
+            commands.entity(entity).insert((Dormant(Shape::Egg), nest::Clutch(lair.region)));
         }
     }
 }
 
 /// Once it is an elite (`elites::raise`), the health that is its alone.
-pub(crate) fn harden(mut new: Query<(&mut Vitals, &mut crate::arms::Arms), (With<Keeper>, Added<Elite>)>) {
-    for (mut vitals, mut arms) in &mut new {
+pub(crate) fn harden(mut new: Query<(&mut Vitals, &mut crate::arms::Arms, &mut Gait, Has<Dormant>), (With<Keeper>, Added<Elite>)>) {
+    for (mut vitals, mut arms, mut gait, egg) in &mut new {
+        if egg {
+            gait.radius = nest::KEEPER_WIDTH;
+        }
         *vitals = Vitals::foe(vitals.returns_to(), (vitals.health_most * HARDY).round(), f32::MAX);
         arms.gear.power = (arms.gear.power as f32 * MIGHT).round() as u32;
     }

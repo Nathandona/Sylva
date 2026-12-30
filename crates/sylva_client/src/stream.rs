@@ -355,7 +355,7 @@ impl Job {
 
     /// Nothing grows where a great place stands.
     fn clear_of_places(&self, plant: &Placement) -> bool {
-        !self.terrain.on_great(plant.at.xz(), 1.5)
+        !self.terrain.on_great(plant.at.xz())
     }
 
     fn merge(&self, plants: impl Iterator<Item = Placement>, level: usize) -> Vec<Thing> {

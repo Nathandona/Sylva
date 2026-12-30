@@ -41,7 +41,7 @@ macro_rules! great_places {
 }
 
 // Every great place there is, and the file that says its plan.
-great_places!(Fort => fort, Temple => temple);
+great_places!(Fort => fort, Temple => temple, Nest => nest);
 
 /// Where an enemy of a place stands, in its frame, and who it is if not any of the region.
 pub(crate) type Post = (Vec2, Option<Dweller>);
@@ -58,6 +58,8 @@ pub struct Design {
     /// Its sign on the map, row by row from the top: `#` in the first colour, `o` in the second.
     pub sign: [&'static str; 9],
     pub inks: [Mat; 2],
+    /// How far around its ground nothing grows.
+    pub clearing: f32,
     /// Half the size of the ground it takes, and without its outer stairs.
     pub(crate) room: fn(u32) -> (Vec2, Vec2),
     /// Whether it is only turned by quarters.
@@ -70,6 +72,8 @@ pub struct Design {
     pub keeper: Option<Dweller>,
     /// Its walls give no hold higher than this over its ground, nor does a balcony.
     pub sheer: Option<f32>,
+    /// Its hidden way ends in a drop: it is not walked, and whoever tries it is not stopped by it.
+    pub drops: bool,
     /// How far along the road it is first looked at, in the view `road`.
     pub seen_from: f32,
     /// The views of `--capture`: name, pitch and how far the camera hangs.
@@ -132,6 +136,18 @@ pub enum Stuff {
     Roof,
     /// The crown of a small tree, drawn only.
     Leaf,
+    /// Woven branches, the straw bedding they hold, and twigs, straw and fluff that are drawn
+    /// only.
+    Weave,
+    Bedding,
+    Twig,
+    Straw,
+    Fluff,
+    /// An egg, which is cover.
+    Egg,
+    /// A giant root, and one that is walked up.
+    Root,
+    Ramp,
 }
 
 /// A box, or an upright round, from `bottom` to `top`, in the frame of its place.
@@ -157,7 +173,7 @@ impl Block {
     }
 
     pub fn solid(&self) -> bool {
-        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring)
+        !matches!(self.stuff, Stuff::Banner | Stuff::Pole | Stuff::Lamp | Stuff::Leaf | Stuff::Ring | Stuff::Twig | Stuff::Straw | Stuff::Fluff)
     }
 }
 
@@ -230,6 +246,11 @@ impl Great {
     pub fn covers(&self, p: Vec2, margin: f32) -> bool {
         let q = self.local(p).abs();
         q.x < self.half.x + margin && q.y < self.half.y + margin
+    }
+
+    /// Whether nothing grows at a point, for this place.
+    pub fn clears(&self, p: Vec2) -> bool {
+        self.covers(p, self.kind.design().clearing)
     }
 
     /// Whether a point is within so many metres of the ground it takes or of one of its ways in,
@@ -426,6 +447,44 @@ impl Great {
                 _ => Mat::Rock,
             },
             Stuff::Roof => if y + voxel > block.top && speck(0.9, salt + 39) > 0.6 { Mat::MossDark } else if y + voxel > block.top { Mat::Path } else { Mat::RockDark },
+            Stuff::Weave => {
+                // Strands that cross: one way round, then the other.
+                let arc = q.x.atan2(q.y) * 9.0;
+                let strand = |way: f32| ((arc + way * (y - self.at.y) * 2.6) / 1.5).rem_euclid(1.0);
+                let over = ((arc / 1.5).floor() + ((y - self.at.y) / 0.6).floor()).rem_euclid(2.0) < 1.0;
+                let here = strand(if over { 1.0 } else { -1.0 });
+                match () {
+                    _ if here < 0.14 => Mat::BarkDark,
+                    _ if here < 0.45 => Mat::Bark,
+                    _ if speck(1.8, salt + 47) > 0.8 => Mat::Ochre,
+                    _ if here < 0.75 => Mat::Bark,
+                    _ => Mat::Earth,
+                }
+            }
+            Stuff::Bedding => match () {
+                _ if !top && y.rem_euclid(0.5) < 0.25 => Mat::Bark,
+                _ if speck(2.2, salt + 49) > 0.66 => Mat::Path,
+                _ if speck(1.3, salt + 51) > 0.7 => Mat::Ochre,
+                _ => Mat::Earth,
+            },
+            Stuff::Twig => if speck(1.0, salt + 53) > 0.6 { Mat::BarkDark } else { Mat::Bark },
+            Stuff::Straw => if speck(1.6, salt + 55) > 0.5 { Mat::Ochre } else { Mat::Path },
+            Stuff::Fluff => Mat::Flower,
+            Stuff::Egg => match () {
+                _ if speck(2.4, salt + 57) > 0.86 => Mat::Path,
+                _ => Mat::Flower,
+            },
+            Stuff::Root | Stuff::Ramp => {
+                let grain = ((q.x * 0.8 + q.y * 0.5 + y * 0.35).sin() * 2.0 + q.x * 2.3 + q.y * 1.7).rem_euclid(1.0);
+                match () {
+                    _ if top && block.stuff == Stuff::Ramp && speck(0.9, salt + 59) > 0.66 => Mat::Path,
+                    _ if top && speck(0.45, salt + 61) > 0.55 => Mat::Moss,
+                    _ if top && speck(0.9, salt + 63) > 0.6 => Mat::MossDark,
+                    _ if grain < 0.22 => Mat::BarkDark,
+                    _ if speck(0.5, salt + 65) > 0.92 => Mat::MossDark,
+                    _ => Mat::Bark,
+                }
+            }
             Stuff::Leaf => match speck(1.4, salt + 33) {
                 n if n > 0.66 => Mat::LeafLight,
                 n if n > 0.25 => Mat::LeafMid,
@@ -475,9 +534,9 @@ impl Terrain {
     }
 
     /// Whether a great place takes this ground, or close to it: nothing grows there.
-    pub fn on_great(&self, p: Vec2, margin: f32) -> bool {
+    pub fn on_great(&self, p: Vec2) -> bool {
         let region = self.region(p);
-        self.great(region).is_some_and(|great| great.covers(p, margin))
+        self.great(region).is_some_and(|great| great.clears(p))
     }
 }
 
@@ -538,7 +597,10 @@ impl Ground<'_> {
         }
         let reached = |p: Vec3| (-1..=1).any(|x| (-1..=1).any(|z| self.walked.reaches(p.xz() + vec2(x as f32, z as f32) * 2.0)));
         let ways = [&great.way, &great.hidden];
-        ways.into_iter().all(|way| {
+        ways.into_iter().enumerate().all(|(i, way)| {
+            if i == 1 && great.kind.design().drops {
+                return way.first().is_some_and(|p| reached(*p));
+            }
             let mut points = way.clone();
             // Where nobody keeps it, the last stretch may be no walk: the water of a temple.
             if great.kind.design().keeper.is_some() {
@@ -658,6 +720,9 @@ mod tests {
                 let mut world = World::new(terrain.seed);
                 world.follow(&[great.at.xz(), terrain.heart(id)]);
                 for (name, way) in [("way", &great.way), ("hidden", &great.hidden)] {
+                    if name == "hidden" && kind.design().drops {
+                        continue;
+                    }
                     let mut points = way.clone();
                     if kind.design().keeper.is_some() {
                         points.push(great.keep);
@@ -699,6 +764,25 @@ mod tests {
         assert!(placed * 100 >= all * 75, "only {placed} of {all} have a fort");
         assert!(shapes.len() > placed / 3, "{} shapes for {placed} forts", shapes.len());
         println!("{placed} of {all} mesa regions have a fort, {} shapes", shapes.len());
+    }
+
+    #[test]
+    fn the_nests_are_found_and_nothing_of_what_was_there_moves() {
+        let (mut all, mut placed) = (0, 0);
+        for (terrain, id) in places(GreatKind::Nest, 100, 1) {
+            all += 1;
+            let Some(great) = terrain.great(id) else { continue };
+            placed += 1;
+            let site = Site::new(terrain, id);
+            let old = &site.lairs[..great.garrison.start];
+            let others = site.chests.iter().map(|(at, _)| *at).chain(old.iter().map(|(_, at)| *at)).chain(site.finds.iter().map(|find| find.at)).chain([site.spawn, site.rest]);
+            for at in others {
+                assert!(!great.crowds(at.xz(), 1.0), "seed {}, {id}: the nest stands on what was there at {at}", terrain.seed);
+            }
+            assert!(great.garrison.len() >= 7, "seed {}, {id}", terrain.seed);
+        }
+        println!("{placed} of {all} giant roots regions have a nest");
+        assert!(placed * 100 >= all * 60, "only {placed} of {all}");
     }
 
     #[test]

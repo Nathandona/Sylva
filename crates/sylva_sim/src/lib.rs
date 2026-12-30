@@ -71,6 +71,7 @@ impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
             .add_message::<fight::Struck>()
+            .add_message::<places::nest::Rattled>()
             .add_message::<mastery::Earned>()
             .add_message::<book::Deed>()
             .add_message::<book::Discovered>()

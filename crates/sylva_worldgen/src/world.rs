@@ -152,7 +152,7 @@ impl World {
         let mut trees: Vec<_> = (-1..=1).flat_map(|z| (-1..=1).map(move |x| tile + ivec2(x, z))).flat_map(|tile| self.terrain.trees(tile)).collect();
         // Nothing grows where a great place stands.
         let places: Vec<_> = self.sites.values().filter_map(|site| site.great.as_deref()).collect();
-        trees.retain(|plant| !places.iter().any(|great| great.covers(plant.at.xz(), 1.5)));
+        trees.retain(|plant| !places.iter().any(|great| great.clears(plant.at.xz())));
         let over = |cap: &Cap| (cap.at - middle).abs().max_element() < TILE / 2.0 + cap.radius() + MARGIN;
         self.caps.insert(tile, trees.iter().filter_map(Cap::of).filter(over).collect());
         let range = (middle / RANGE).floor().as_ivec2();

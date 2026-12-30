@@ -26,7 +26,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
-use sylva_sim::places::temple::{Flow, Sluice};
+use sylva_sim::places::{nest::Rattled, temple::{Flow, Sluice}};
 use sylva_sim::named::{Chime, Chimed};
 use sylva_sim::{
     skills::Spell,
@@ -530,7 +530,12 @@ fn finds(
 }
 
 /// A wheel that turns and the water that follows, a pad that is pushed: heard where they are.
-fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>) {
+fn temples(mut ears: Ears, place: Res<Place>, temples: Query<(Entity, &Sluice, &Flow)>, mut before: Local<HashMap<Entity, Sluice>>, mut rattled: MessageReader<Rattled>) {
+    // The nest shakes: stone on wood, deep.
+    for news in rattled.read() {
+        ears.at(Snd::Stone, news.at, 1.0, 0.45, 2);
+        ears.at(Snd::Stone, news.at + Vec3::X * 2.0, 0.6, 0.8, 2);
+    }
     for (entity, sluice, flow) in &temples {
         let Some(was) = before.insert(entity, *sluice) else { continue };
         let Some(great) = place.0.site(sluice.region).and_then(|site| site.great.as_deref()) else { continue };

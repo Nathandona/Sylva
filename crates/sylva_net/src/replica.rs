@@ -32,7 +32,7 @@ pub(super) fn install(app: &mut App) {
         .replicate::<roots::Delver>().replicate::<roots::Deepest>().replicate::<roots::Prey>()
         .replicate::<wild::Lair>().replicate::<forest::Woken>().replicate::<elites::Elite>()
         .replicate::<packs::Role>().replicate::<packs::Band>().replicate::<packs::Called>()
-        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>()
+        .replicate::<packs::Cast>().replicate::<reasons::Quarry>().replicate::<places::Keeper>().replicate::<places::Dormant>()
         .replicate::<night::Prowls>()
         .replicate::<ending::Waiting>().replicate::<gardener::Gardener>().replicate::<gardener::Weak>()
         .replicate::<sylva_sim::book::Book>();
@@ -139,4 +139,5 @@ news! {
     Found(sylva_sim::book::Discovered) by,
     Called(trials::Called) by, Over(trials::Over), Ended(roots::Ended) who,
     Rested(risk::Rested) who, Revived(risk::Revived) who by, Solved(finds::Solved),
+    Rattled(places::nest::Rattled),
 }

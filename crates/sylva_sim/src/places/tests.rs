@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    Intent, SimPlugin,
+    Gait, Intent, SimPlugin,
     arms::{Arms, Attack, Seeds, Weapon},
     fight::{Fighter, Side},
     foe::Foe,
@@ -123,4 +123,67 @@ fn one_thrown_off_its_wall_comes_back_to_it() {
     assert_eq!(again.len(), 1);
     let at = app.world().get::<Body>(again[0]).unwrap().at;
     assert!((at.y - home.y).abs() < 0.5, "back on the keep, not at {at}");
+}
+
+fn count<T: bevy_ecs::component::Component>(app: &mut App) -> usize {
+    app.world_mut().query_filtered::<(), With<T>>().iter(app.world()).count()
+}
+
+fn awake_beside_keeper(app: &mut App) -> usize {
+    app.world_mut().query_filtered::<(), (With<nest::Clutch>, Without<Dormant>, Without<Keeper>)>().iter(app.world()).count()
+}
+
+#[test]
+fn the_eggs_that_sleep_wake_when_one_comes_near_or_strikes_them() {
+    let (mut app, heroes, _, _) = at_a(GreatKind::Nest, false);
+    run(&mut app, 120);
+    assert_eq!(count::<Dormant>(&mut app), 5, "the four false eggs and the great one");
+    let keeper = keepers(&mut app)[0];
+    assert_eq!(app.world().get::<Elite>(keeper).unwrap().rule, Rule::Plated);
+    assert!(app.world().get::<Gait>(keeper).unwrap().radius > 1.0, "larger than any");
+    // They neither move nor think while they sleep.
+    let places = |app: &mut App| -> Vec<Vec3> { app.world_mut().query_filtered::<&Body, With<Dormant>>().iter(app.world()).map(|body| body.at).collect() };
+    let before = places(&mut app);
+    run(&mut app, 300);
+    assert_eq!(places(&mut app), before);
+
+    let egg = app.world_mut().query_filtered::<Entity, (With<Dormant>, Without<Keeper>)>().iter(app.world()).next().unwrap();
+    let at = app.world().get::<Body>(egg).unwrap().at;
+    app.world_mut().write_message(Struck { by: heroes[0], victim: egg, at, towards: Vec2::Y, attack: Attack::Bolt, seeds: Seeds::default(), deadly: false, behind: false });
+    run(&mut app, 2);
+    assert!(app.world().get::<Dormant>(egg).is_none(), "one who is struck wakes");
+
+    let other = app.world_mut().query_filtered::<Entity, (With<Dormant>, Without<Keeper>)>().iter(app.world()).next().unwrap();
+    let at = app.world().get::<Body>(other).unwrap().at;
+    *app.world_mut().get_mut::<Body>(heroes[0]).unwrap() = Body::new(at + Vec3::Y * 0.1 + Vec3::X * 1.6);
+    run(&mut app, 30);
+    assert!(app.world().get::<Dormant>(other).is_none(), "and one who is come near");
+}
+
+#[test]
+fn a_roll_against_the_rim_wakes_one_more_but_never_more_than_two() {
+    let (mut app, _, great, _) = at_a(GreatKind::Nest, false);
+    run(&mut app, 120);
+    let keeper = keepers(&mut app)[0];
+    app.world_mut().entity_mut(keeper).remove::<Dormant>();
+    let out = (great.world(Vec2::new(-20.0, 0.0)) - great.at.xz()).normalize();
+    for turn in 1..=4 {
+        // Rolling outwards, at the edge of the bowl.
+        let middle = great.at.xz();
+        let at = middle + out * 6.6;
+        {
+            let mut body = app.world_mut().get_mut::<Body>(keeper).unwrap();
+            *body = Body::new(Vec3::new(at.x, great.keep.y, at.y));
+            body.yaw = crate::movement::heading(out);
+        }
+        let mut fighter = app.world_mut().get_mut::<Fighter>(keeper).unwrap();
+        fighter.flinch = 0.0;
+        fighter.begin(Attack::Tumble);
+        fighter.since = Attack::Tumble.blow().windup + 0.05;
+        run(&mut app, 30);
+        assert!(awake_beside_keeper(&mut app) <= nest::AWAKE, "turn {turn}");
+        assert_eq!(awake_beside_keeper(&mut app), turn.min(nest::AWAKE), "turn {turn}");
+        let body = app.world().get::<Body>(keeper).unwrap().at;
+        assert!(body.xz().distance(great.at.xz()) <= sylva_worldgen::nest::BOWL - 1.0, "the keeper stays in the bowl");
+    }
 }

@@ -2,6 +2,7 @@
 //! `--try <short>` puts the hero at the gate of one, and the views of `--capture` its plan names
 //! stand where one does on the way through.
 
+mod nest;
 mod temple;
 
 use crate::{camera::Orbit, capture::View, endtry};
@@ -19,7 +20,9 @@ pub struct PlacesPlugin;
 
 impl Plugin for PlacesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (temple::pose, temple::show, temple::follow).chain().after(SimSystems));
+        app.add_systems(Update, (temple::pose, temple::show, temple::follow).chain().after(SimSystems))
+            .add_systems(Startup, nest::carve)
+            .add_systems(Update, (nest::dress, nest::breathe, nest::grow, nest::hatch, nest::rattle).chain().after(SimSystems));
     }
 }
 
