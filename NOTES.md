@@ -182,7 +182,9 @@ Order decided with Nathan on 2026-12-29: four more great places first, one in ea
 - [ ] **One great place in each region**, of its own kind for each character: seen from afar, gone into, climbed, with a fight or a secret (a fort on the mesas, a sunken temple in the lakes, a nest in the giant roots, a mine in the gorge)
 - Decided with Nathan (2026-12-30): the next four great places are a giant nest (giant roots), an abandoned mine (deep gorge), a broken bridge crossed partly by gliding (windy isles) and a climb inside a giant mushroom (great caps). Each great place, the fort and the temple too, has a named item with one special rule
 - Agreed with Nathan (2026-12-30), plans and items: nest (false eggs that breathe, a boulder as keeper), mine (goes up inside the rock, lamps lit by hand keep lizards in the ground), bridge (glide, ride the wind, a ram on the deck that climbs back badly hurt, the first across lets down a rope bridge), mushroom (soft caps that throw one up, the light on top is the keeper). Items: Late Sting (fort), Lily boots (temple), Eggshell cloak (nest), Lamp hat (mine), Ram's Fall (bridge), Wandering Light (mushroom). The first place of a kind gives its item, later ones a random rare piece and bring the named weapon up to their power. Each keeper has the elite rule of its kind, each place is painted by its land
-- [ ] In work: the nest then the mine, and the six items beside them. Then the bridge and the mushroom, which bring new ways to move
+- [x] The six named items (`sylva_sim/src/named.rs`, `--try named`, views `named-*`). The nest and the mine are not built: their items are given once a place of that `short` exists
+- [ ] Playtest the named items: is Late Sting worth taking (bots with daggers win 11 % sooner, with a staff 4 %), are the eggshell and the lamp's price fair, is running on water pleasant. A named item thrown away can be won again in another such place, while the thrown one still lies where it fell
+- [ ] In work: the nest then the mine. Then the bridge and the mushroom, which bring new ways to move
 - [x] The caravan under attack and the tower to climb (`--try caravan`, `--try tower`), about a third of the regions each
 - [ ] Playtest both: is the caravan seen from the road, is the tower's way up clear and the camera good on its inner stair
 - Decided with Nathan (2026-12-29): the cart's chest is opened by hand, as a camp's, and hands may climb the lower walls of the tower up to the gallery at 9 m. A quarter of the regions that should have a tower have no room for it
@@ -342,6 +344,7 @@ Which helper wrote what, so that the parts most likely to hide mistakes are read
 | The fixes of the review, prizes kept with the world | Sonnet 5.6 | `trials.rs`, `spell.rs`, `region.rs`, `save.rs`, `lean.rs` | [x] |
 | The caravan under attack and the tower to climb | Sonnet 5.6 | `detours.rs` and `tower.rs` of worldgen, `caravan.rs`, `tower.rs`, `detourviews.rs` of the client, `camera.rs`, `detour_tests.rs` | [x] the rules, the placement and the pictures, not every line of the drawing |
 | The fort and the sunken temple | Sonnet 5.6 | `places.rs`, `fort.rs`, `temple.rs` in worldgen, sim and client | [x] the rules, the placement and the pictures |
+| The six named items of the great places | Sonnet 5.6 | `named.rs` and `named_tests.rs` of the sim, `named.rs` of the client, `fight.rs`, `movement.rs`, `places.rs` of the sim | [ ] |
 | The shared kit for places | Sonnet 5.6 | `kit.rs`, `places.rs`, `fort.rs`, `temple.rs` of worldgen, `places.rs` of the client | [x] the kit, the table and the client, the plans by their hash (119 places the same as before) |
 
 ### Found by the review of 2026-12-29

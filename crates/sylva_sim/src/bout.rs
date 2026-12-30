@@ -6,7 +6,7 @@ use crate::elites::Rule;
 use crate::places;
 use crate::{
     Body, Intent, Place, Player as Hero, SimPlugin, SimSystems,
-    arms::{Arms, Attack, Seed, Weapon},
+    arms::{Knack, Arms, Attack, Seed, Weapon},
     bot::{Danger, Me, Player, Seen, Sight, Skill},
     canyon::Vent,
     fungal::Cloud,
@@ -133,12 +133,14 @@ pub struct Kit {
     /// their spells on the keys.
     pub taken: Vec<tree::Skill>,
     pub keys: Vec<tree::Spell>,
+    /// What the weapon does besides, for a named one (`named.rs`).
+    pub knack: Option<Knack>,
 }
 
 impl Kit {
     /// The worn weapon one sets out with, and no seed.
     pub fn start(weapon: Weapon) -> Self {
-        Self { weapon, power: 10, slots: 1, health: 100.0, seeds: Vec::new(), taken: Vec::new(), keys: Vec::new() }
+        Self { weapon, power: 10, slots: 1, health: 100.0, seeds: Vec::new(), taken: Vec::new(), keys: Vec::new(), knack: None }
     }
 
     /// The same hero with `points` of the tree in each branch named, taken the way a player takes
@@ -457,7 +459,7 @@ impl Bench {
         };
         let kit = setup.kit;
         let mut arms = Arms::new(kit.weapon);
-        (arms.gear.power, arms.gear.slots) = (kit.power, kit.slots);
+        (arms.gear.power, arms.gear.slots, arms.gear.knack) = (kit.power, kit.slots, kit.knack);
         for seed in &kit.seeds {
             arms.found.toggle(*seed);
             arms.plant(*seed);

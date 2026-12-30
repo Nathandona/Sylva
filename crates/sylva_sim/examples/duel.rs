@@ -5,7 +5,7 @@
 //! `tree [names] [--scenes a,b] [--heroes 1,2]` (the skill tree and strong mixes at 0, 6, 18 and 23 points), `log <scene> <skill> <far> <seed> [daggers|sword]`.
 
 use sylva_sim::{
-    arms::{Seed, Weapon},
+    arms::{Knack, Seed, Weapon},
     bot::Skill,
     bout::*,
     roots::play,
@@ -82,6 +82,41 @@ fn table(title: &str, scenes: &[(Scene, Vec<Kit>)], far: u32, fights: u32, threa
             share(u, 3),
             u.each(u.wasted),
         );
+    }
+}
+
+/// Each named weapon against the same weapon without its rule: how much faster the won fights
+/// end, and how many more are won, over every scene two regions out.
+fn named_weapons(fights: u32, threads: usize) {
+    let all = scenes(2);
+    let of = |weapon: Weapon, knack: Option<Knack>| {
+        let picked: Vec<(Scene, Vec<Kit>)> = all.iter().map(|(scene, kits)| (scene.clone(), kits.iter().filter(|kit| kit.weapon == weapon).map(|kit| Kit { knack, ..kit.clone() }).collect())).collect();
+        measure(&cells(&picked, 2), fights, threads)
+    };
+    println!("\n== named weapons at distance 2: faster kills and more fights won, in %, new | usual | good ==");
+    for weapon in Weapon::HELD {
+        let without = of(weapon, None);
+        for knack in [Knack::LateSting, Knack::RamsFall, Knack::Wandering] {
+            let with = of(weapon, Some(knack));
+            let row = |from: usize| {
+                Skill::ALL.into_iter().enumerate().map(|(skill, _)| {
+                    let (mut speed, mut scored, mut wins) = (0.0, 0, 0.0);
+                    let scenes = (from..all.len()).map(|i| i * 3 + skill);
+                    let count = scenes.len() as f32;
+                    for i in scenes {
+                        if without[i].won > 0 && with[i].won > 0 {
+                            speed += (without[i].time() / with[i].time()).ln();
+                            scored += 1;
+                        }
+                        wins += with[i].win() - without[i].win();
+                    }
+                    format!("{:+5.1} {:+5.1}", 100.0 * ((speed / scored.max(1) as f32).exp() - 1.0), wins / count)
+                }).collect::<Vec<_>>().join("  |  ")
+            };
+            let guardians = all.iter().position(|(scene, _)| scene.guardian()).unwrap_or(0);
+            println!("{:8} {:10}  all {}", format!("{weapon:?}"), format!("{knack:?}"), row(0));
+            println!("{:19}  guardians {}", "", row(guardians));
+        }
     }
 }
 
@@ -411,6 +446,7 @@ fn main() {
             table(&format!("distance {far}"), &picked, far, fights, threads);
         }
         "seeds" => seeds(fights, threads),
+        "named" => named_weapons(fights, threads),
         "fort" => fort(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(7), fights, threads),
         "wanted" => wanted(fights, threads, args.get(1).filter(|a| !a.starts_with("--")).map(String::as_str)),
         "blows" => [0, 2].into_iter().for_each(|far| blows(far, fights, threads)),

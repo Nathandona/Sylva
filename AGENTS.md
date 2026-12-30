@@ -50,6 +50,12 @@ A place on the ground, one in each region of a character (never the first).
 4. Check it: `cargo test -p sylva_worldgen places` (found in most worlds, both ways walked), `cargo test -p sylva_sim places` (a hero walks to each keeper under the rules), `--try <short>`, `--capture <folder>` with its views, one place in each pass.
 5. A rule of its own, as the temple has: `sylva_sim/src/places/<name>.rs`, its systems in `schedule.rs`, what a guest must be told in `replica.rs` of `sylva_net`, what it looks like in `sylva_client/src/places/<name>.rs` and its sounds. Without a keeper, it says when it is won: `regions.conquered` and `places::award` for each hero (`temple::win`).
 
+## To add a named item
+What a great place gives the first time (`sylva_sim/src/named.rs`: its numbers, its rule and `PLACES`, the `short` of each place to its item; the tests are in `named_tests.rs`).
+1. A line in `Named` and `PLACES`: a `Knack` (`arms.rs`) for a weapon or a `Wear` of `Wear::NAMED` (`wear.rs`) for clothes, never both, and neither is drawn by chance.
+2. Its rule in `named.rs`, and its systems in `schedule.rs`. What others must see is a `Chimed` (an entity, not a message, so that guests get it), and another `Chime` if none fits.
+3. Words (`words.rs`: name, what it gives and costs from the numbers of the rules), its name in the save (`DOES` or `known_wear` of `save.rs`), its look (`wanderer.rs` `mark`, or `clothes.rs`), its effect (`named.rs` of the client), its sound (`synth.rs`, `items` of `sound.rs`), `--try named` and a view. `PROTOCOL` goes up (`sylva_net/src/lib.rs`).
+
 ## To add a page
 1. A variant of `Page` in `menu.rs`, and its file `menu/<name>.rs` with `const BOARD: Board = Board { wide, lay, ..UNSAID }`: fill in only what differs.
 2. Its line in `board` (`menu.rs`). A button that does something new is a variant of `Act`, handled by the page's `act`.
